@@ -303,7 +303,7 @@ public final class ModPortJvmTest {
     }
 
     static final String RECIPE = String.join("\n", "name\tTrack Pack", "match\tromfs/Course/CT_30",
-            "cup\t12301\tCT_30\tCT_31\tCT_32\tCT_33",
+            "cup\t12301\tExtraMushroom\tCT_30\tCT_31\tCT_32\tCT_33",
             "track\tCT_30\t12401\t-\tGu_MarioCircuit", "track\tCT_31\t12402\t1462\tGu_WaterPark", "track\tCT_32\t12403\t-\tCnsw_37", "track\tCT_33\t12404\t-\tGu_Cake",
             "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12301\t{mod Pack.msbt 700012}",
             "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12401\t{game Common.msbt 1461} {mod Pack.msbt 500143}",
@@ -313,14 +313,14 @@ public final class ModPortJvmTest {
 
     static void testRecipe(File dir) throws IOException {
         ModPort p = ModPort.parse("t.tsv", RECIPE);
-        check(new String(p.cups(), StandardCharsets.UTF_8).equals("# Track Pack: extra cups (cup <name label> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n"
-                + "cup\t12301\tCT_30\tCT_31\tCT_32\tCT_33\ntrack\tCT_30\t12401\t-\tGu_MarioCircuit\ntrack\tCT_31\t12402\t1462\tGu_WaterPark\n"
+        check(new String(p.cups(), StandardCharsets.UTF_8).equals("# Track Pack: extra cups (cup <name label> <icon name> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n"
+                + "cup\t12301\tExtraMushroom\tCT_30\tCT_31\tCT_32\tCT_33\ntrack\tCT_30\t12401\t-\tGu_MarioCircuit\ntrack\tCT_31\t12402\t1462\tGu_WaterPark\n"
                 + "track\tCT_32\t12403\t-\tCnsw_37\ntrack\tCT_33\t12404\t-\tGu_Cake\n"), "the cups table: cup rows, then their tracks");
         check(ModPort.parse("t.tsv", "name\tX\nmatch\ty\n").cups() == null, "no cup rows, no cups table");
-        for (String bad : new String[] {"cup\t12301\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\n",   // a folder without a track row
-                "cup\t12301\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\ntrack\tE\t1\t-\tx\n",   // a track in no cup
-                "cup\t12301\tA\tA\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\n",   // a folder twice
-                "frame\ta\tb\tP\tx\tT\n", "cup\t1\tA\tB\tC\n", "newtexture\ta\tb\tc\td\n"}) {
+        for (String bad : new String[] {"cup\t12301\tI\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\n",   // a folder without a track row
+                "cup\t12301\tI\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\ntrack\tE\t1\t-\tx\n",   // a track in no cup
+                "cup\t12301\tI\tA\tA\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\n",   // a folder twice
+                "frame\ta\tb\tP\tx\tT\n", "cup\t1\tA\tB\tC\tD\n", "newtexture\ta\tb\tc\td\n"}) {
             boolean refused = false;
             try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + bad); } catch (IOException e) { refused = true; }
             check(refused, "not a recipe: " + bad);
