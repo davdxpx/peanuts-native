@@ -594,43 +594,43 @@ text	romfs/UI/*/message.sarc	Common.msbt	1495	{mod CTGPText.msbt 500000} {mod CT
 text	romfs/UI/*/message.sarc	Common.msbt	1595	{mod CTGPText.msbt 500000} {mod CTGPText.msbt 500250}
 text	romfs/UI/*/message.sarc	Common.msbt	1496	{mod CTGPText.msbt 500145}
 text	romfs/UI/*/message.sarc	Common.msbt	1596	{mod CTGPText.msbt 500245}
-# the extra cups' names (new labels)
+# the extra cups' names (new labels); each race opening text (label + 100) is the name without the mod's own size tags, in the game's (those of 1501)
 text	romfs/UI/*/message.sarc	Common.msbt	12301	{mod CTGPText.msbt 700012}
 text	romfs/UI/*/message.sarc	Common.msbt	12401	{mod CTGPText.msbt 500143}
-text	romfs/UI/*/message.sarc	Common.msbt	12501	{mod CTGPText.msbt 500243}
+text	romfs/UI/*/message.sarc	Common.msbt	12501	{tag Common.msbt 1501 0}{mod CTGPText.msbt 500143 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12402	{mod CTGPText.msbt 500002} {mod CTGPText.msbt 500144}
-text	romfs/UI/*/message.sarc	Common.msbt	12502	{mod CTGPText.msbt 500002} {mod CTGPText.msbt 500244}
+text	romfs/UI/*/message.sarc	Common.msbt	12502	{tag Common.msbt 1501 0}{mod CTGPText.msbt 500002 plain} {mod CTGPText.msbt 500144 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12403	{game Common.msbt 1464} {mod CTGPText.msbt 500114}
-text	romfs/UI/*/message.sarc	Common.msbt	12503	{game Common.msbt 1464} {mod CTGPText.msbt 500214}
+text	romfs/UI/*/message.sarc	Common.msbt	12503	{tag Common.msbt 1501 0}{game Common.msbt 1464 plain} {mod CTGPText.msbt 500114 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12404	{game Common.msbt 1465} {mod CTGPText.msbt 500101}
-text	romfs/UI/*/message.sarc	Common.msbt	12504	{game Common.msbt 1465} {mod CTGPText.msbt 500201}
+text	romfs/UI/*/message.sarc	Common.msbt	12504	{tag Common.msbt 1501 0}{game Common.msbt 1465 plain} {mod CTGPText.msbt 500101 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12302	{mod CTGPText.msbt 700013}
 text	romfs/UI/*/message.sarc	Common.msbt	12405	{mod CTGPText.msbt 500002} {mod CTGPText.msbt 500139}
-text	romfs/UI/*/message.sarc	Common.msbt	12505	{mod CTGPText.msbt 500002} {mod CTGPText.msbt 500239}
+text	romfs/UI/*/message.sarc	Common.msbt	12505	{tag Common.msbt 1501 0}{mod CTGPText.msbt 500002 plain} {mod CTGPText.msbt 500139 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12406	{mod CTGPText.msbt 500132}
-text	romfs/UI/*/message.sarc	Common.msbt	12506	{mod CTGPText.msbt 500232}
+text	romfs/UI/*/message.sarc	Common.msbt	12506	{tag Common.msbt 1501 0}{mod CTGPText.msbt 500132 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12407	{game Common.msbt 1461} {mod CTGPText.msbt 500101}
-text	romfs/UI/*/message.sarc	Common.msbt	12507	{game Common.msbt 1461} {mod CTGPText.msbt 500201}
+text	romfs/UI/*/message.sarc	Common.msbt	12507	{tag Common.msbt 1501 0}{game Common.msbt 1461 plain} {mod CTGPText.msbt 500101 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12408	{game Common.msbt 1462} {game Common.msbt 1456}
-text	romfs/UI/*/message.sarc	Common.msbt	12508	{game Common.msbt 1462} {game Common.msbt 1556}
+text	romfs/UI/*/message.sarc	Common.msbt	12508	{tag Common.msbt 1501 0}{game Common.msbt 1462 plain} {game Common.msbt 1456 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12303	{mod CTGPText.msbt 700014}
 text	romfs/UI/*/message.sarc	Common.msbt	12409	{game Common.msbt 1466} {mod CTGPText.msbt 500127}
-text	romfs/UI/*/message.sarc	Common.msbt	12509	{game Common.msbt 1466} {mod CTGPText.msbt 500227}
+text	romfs/UI/*/message.sarc	Common.msbt	12509	{tag Common.msbt 1501 0}{game Common.msbt 1466 plain} {mod CTGPText.msbt 500127 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12410	{mod CTGPText.msbt 500004} {mod CTGPText.msbt 500129}
-text	romfs/UI/*/message.sarc	Common.msbt	12510	{mod CTGPText.msbt 500004} {mod CTGPText.msbt 500229}
+text	romfs/UI/*/message.sarc	Common.msbt	12510	{tag Common.msbt 1501 0}{mod CTGPText.msbt 500004 plain} {mod CTGPText.msbt 500129 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12411	{game Common.msbt 1464} {mod CTGPText.msbt 500101}
-text	romfs/UI/*/message.sarc	Common.msbt	12511	{game Common.msbt 1464} {mod CTGPText.msbt 500201}
+text	romfs/UI/*/message.sarc	Common.msbt	12511	{tag Common.msbt 1501 0}{game Common.msbt 1464 plain} {mod CTGPText.msbt 500101 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12412	{game Common.msbt 1463} {game Common.msbt 1456}
-text	romfs/UI/*/message.sarc	Common.msbt	12512	{game Common.msbt 1463} {game Common.msbt 1556}
+text	romfs/UI/*/message.sarc	Common.msbt	12512	{tag Common.msbt 1501 0}{game Common.msbt 1463 plain} {game Common.msbt 1456 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12304	{mod CTGPText.msbt 700015}
 text	romfs/UI/*/message.sarc	Common.msbt	12413	{game Common.msbt 1467} {mod CTGPText.msbt 500153}
-text	romfs/UI/*/message.sarc	Common.msbt	12513	{game Common.msbt 1467} {mod CTGPText.msbt 500253}
+text	romfs/UI/*/message.sarc	Common.msbt	12513	{tag Common.msbt 1501 0}{game Common.msbt 1467 plain} {mod CTGPText.msbt 500153 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12414	{game Common.msbt 1462} {mod CTGPText.msbt 500107}
-text	romfs/UI/*/message.sarc	Common.msbt	12514	{game Common.msbt 1462} {mod CTGPText.msbt 500207}
+text	romfs/UI/*/message.sarc	Common.msbt	12514	{tag Common.msbt 1501 0}{game Common.msbt 1462 plain} {mod CTGPText.msbt 500107 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12415	{game Common.msbt 1463} {mod CTGPText.msbt 500154}
-text	romfs/UI/*/message.sarc	Common.msbt	12515	{game Common.msbt 1463} {mod CTGPText.msbt 500254}
+text	romfs/UI/*/message.sarc	Common.msbt	12515	{tag Common.msbt 1501 0}{game Common.msbt 1463 plain} {mod CTGPText.msbt 500154 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	12416	{mod CTGPText.msbt 500109}
-text	romfs/UI/*/message.sarc	Common.msbt	12516	{mod CTGPText.msbt 500209}
+text	romfs/UI/*/message.sarc	Common.msbt	12516	{tag Common.msbt 1501 0}{mod CTGPText.msbt 500109 plain}{tag Common.msbt 1501 1}
 text	romfs/UI/*/message.sarc	Common.msbt	1461	
 text	romfs/UI/*/message.sarc	Common.msbt	1462	
 text	romfs/UI/*/message.sarc	Common.msbt	1463	

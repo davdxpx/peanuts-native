@@ -80,6 +80,39 @@ public final class Msbt {
         return i == null || i >= texts.size() ? null : texts.get(i);
     }
 
+    /** The n-th control tag of a label's text (0x0E with its parameters, or a closing 0x0F) as raw UTF-16: empty when the text has fewer tags, null
+     *  when the file has no such label */
+    public byte[] tag(String label, int n) {
+        byte[] t = get(label);
+        if (t == null) return null;
+        for (int i = 0; i + 1 < t.length; ) {
+            int len = tagAt(t, i);
+            if (len == 0) { i += 2; continue; }
+            if (n-- == 0) return java.util.Arrays.copyOfRange(t, i, Math.min(i + len, t.length));
+            i += len;
+        }
+        return new byte[0];
+    }
+
+    /** A label's text without its control tags (raw UTF-16), null when the file has no such label */
+    public byte[] plain(String label) {
+        byte[] t = get(label);
+        if (t == null) return null;
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (int i = 0; i + 1 < t.length; ) {
+            int len = tagAt(t, i);
+            if (len == 0) { o.write(t, i, 2); i += 2; } else i += len;
+        }
+        return o.toByteArray();
+    }
+
+    /** The length in bytes of the control tag at i of a text, 0 when there is none */
+    private int tagAt(byte[] t, int i) {
+        ByteBuffer x = ByteBuffer.wrap(t).order(order);
+        int unit = x.getShort(i) & 0xffff;
+        return unit == 0x0E && i + 8 <= t.length ? 8 + (x.getShort(i + 6) & 0xffff) : unit == 0x0F && i + 6 <= t.length ? 6 : 0;
+    }
+
     /** Sets a label's text (raw UTF-16 in this file's byte order, without the closing 0); false when the file has no such label */
     public boolean set(String label, byte[] raw) {
         Integer i = labels.get(label);
