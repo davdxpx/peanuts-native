@@ -30,8 +30,9 @@ import java.util.zip.ZipInputStream;
  *     moved it is not also kept at its own path. A source the mod does not have is skipped (a recipe names everything a mod may ship)</li>
  * <li>{@code text <archive> <msbt> <label> <text>}: a label of the game's own text, in its own SARC archive at that path ({@code *} for the language
  *     folder: each archive the mod ships there), set to text, where {@code {mod <msbt> <label>}} is a text of the mod's archive at the same path and
- *     {@code {game <msbt> <label>}} one of the game's (as it was before the port changed anything). A label the game's file does not have is added
- *     ({@link Msbt#add}). A row whose text names something neither has is skipped. The mod's own archive does not replace the game's: a mod for
+ *     {@code {game <msbt> <label>}} one of the game's (as it was before the port changed anything), either followed by {@code plain} for the text
+ *     without its control tags, and {@code {tag <msbt> <label> <n>}} the n-th control tag of one of the game's (nothing when it has fewer: a name in
+ *     the game's own font size tags). A label the game's file does not have is added ({@link Msbt#add}). A row whose text names something neither has is skipped. The mod's own archive does not replace the game's: a mod for
  *     another version ships that version's archives, and the game's own carry this version's texts</li>
  * <li>{@code texture <archive> <inner archive> <texture> <mod texture>}: a texture in a BNTX file of an archive inside the game's own archive takes
  *     the texture of the mod's archive at the same path ({@link Bntx#copyTexture}: same size, its own format, in the game's texture's space)</li>
@@ -165,7 +166,7 @@ public final class ModPort {
         return b.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static final Pattern REF = Pattern.compile("\\{(mod|game) ([^ }]+) ([^ }]+)\\}");
+    private static final Pattern REF = Pattern.compile("\\{(mod|game|tag) ([^ }]+) ([^ }]+)(?: (\\d{1,3}|plain))?\\}");
 
     /**
      * The game's own archives the text, texture, newtexture and frame rows change, changed: their path in the mod → their bytes, which the install
@@ -213,7 +214,10 @@ public final class ModPort {
                     byte[] lit = target.encode(r[3].substring(at, m.start()));
                     v.write(lit, 0, lit.length);
                     Msbt src = m.group(1).equals("mod") ? msbt(theirs, m.group(2), mod) : msbt(Sarc.read(own), m.group(2), before);
-                    byte[] t = src == null ? null : src.get(m.group(3));
+                    boolean tag = m.group(1).equals("tag");
+                    String opt = m.group(4) == null ? "" : m.group(4);
+                    byte[] t = src == null || tag == (opt.isEmpty() || opt.equals("plain")) ? null : tag ? src.tag(m.group(3), Integer.parseInt(opt))
+                            : opt.isEmpty() ? src.get(m.group(3)) : opt.equals("plain") ? src.plain(m.group(3)) : null;
                     if (t == null) ok = false; else v.write(t, 0, t.length);
                     at = m.end();
                 }

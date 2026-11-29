@@ -24,6 +24,9 @@ public final class ModPortJvmTest {
 
     static byte[] utf16(String s) { return s.getBytes(StandardCharsets.UTF_16LE); }
 
+    /** The game's font size tag (0x0E, group 0, type 2, 2 bytes of parameter: the size in percent) */
+    static String size(int percent) { return new String(new char[] {0x0E, 0, 2, 2, (char) percent}); }
+
     // ---- MSBT ----
 
     static int hash(String label, int buckets) {
@@ -82,6 +85,7 @@ public final class ModPortJvmTest {
     static void testMsbt() throws IOException {
         Map<String, String> t = new LinkedHashMap<>();
         t.put("1301", "Mushroom Cup"); t.put("1401", "Mario Kart Stadium"); t.put("1501", "\u000e\u0000\u0002LMario Kart Stadium"); t.put("1461", "Wii");
+        t.put("1601", size(76) + "Big Name" + size(100));
         for (int attr : new int[] {-1, 0, 4}) {
             byte[] b = msbt(t, 101, attr);
             check(Arrays.equals(Msbt.read(b).write(), b), "MSBT read and written unchanged is byte for byte (ATR1 " + attr + ")");
@@ -94,13 +98,16 @@ public final class ModPortJvmTest {
             check(new String(r.get("12301"), StandardCharsets.UTF_16LE).equals("Extra Cup") && new String(r.get("12501"), StandardCharsets.UTF_16LE).equals("Big Extra Track"),
                     "added labels read back");
             check(new String(r.get("1401"), StandardCharsets.UTF_16LE).equals("CTGP Track") && Arrays.equals(r.get("1501"), utf16(t.get("1501"))), "the file's own labels stay");
+            check(Arrays.equals(r.tag("1601", 0), utf16(size(76))) && Arrays.equals(r.tag("1601", 1), utf16(size(100))) && r.tag("1601", 2).length == 0
+                    && r.tag("1401", 0).length == 0 && r.tag("9999", 0) == null, "a text's control tags by number");
+            check(Arrays.equals(r.plain("1601"), utf16("Big Name")) && Arrays.equals(r.plain("1401"), utf16("CTGP Track")) && r.plain("9999") == null, "a text without its tags");
             Map<String, String> all = new LinkedHashMap<>(t);
             all.put("1401", "CTGP Track"); all.put("12301", "Extra Cup"); all.put("12401", "Extra Track"); all.put("12501", "Big Extra Track");
             byte[] expect = msbt(all, 101, attr);
             if (attr > 0) {   // the new texts' attributes are empty
                 ByteBuffer e = ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN);
                 int atr = 0x20 + 16 + ((ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN).getInt(0x24) + 15) & ~15) + 16;
-                for (int i = 4 * attr; i < 7 * attr; i++) e.put(atr + 8 + i, (byte) 0);
+                for (int i = t.size() * attr; i < (t.size() + 3) * attr; i++) e.put(atr + 8 + i, (byte) 0);
             }
             check(Arrays.equals(w, expect), "labels go into their hash buckets, texts at the end (ATR1 " + attr + ")");
         }
@@ -307,7 +314,8 @@ public final class ModPortJvmTest {
             "track\tCT_30\t12401\t-\tGu_MarioCircuit", "track\tCT_31\t12402\t1462\tGu_WaterPark", "track\tCT_32\t12403\t-\tCnsw_37", "track\tCT_33\t12404\t-\tGu_Cake",
             "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12301\t{mod Pack.msbt 700012}",
             "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12401\t{game Common.msbt 1461} {mod Pack.msbt 500143}",
-            "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12501\t{mod Pack.msbt 500243}",
+            "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12501\t{tag Common.msbt 1501 0}{game Common.msbt 1461} {mod Pack.msbt 500143 plain}{tag Common.msbt 1501 1}",
+            "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12502\t{tag Common.msbt 1501}{mod Pack.msbt 500143}",   // a tag without its number: skipped
             "newtexture\tromfs/UI/cmn/menu.sarc\tmn_L_CupSlctBtn_00.szs\tU^s\tromfs/UI/cmn/menu.sarc\tBig^h",
             "frame\tromfs/UI/cmn/menu.sarc\tmn_L_CupSlctBtn_00.szs\tP_CupIcon_00\t25\tU^s", "");
 
@@ -328,12 +336,13 @@ public final class ModPortJvmTest {
         // the install's edits: a mod with its own archives, the game's own archives
         File mod = new File(dir, "mod"), game = new File(dir, "game");
         Map<String, String> modText = new LinkedHashMap<>();
-        modText.put("700012", "Extra Cup"); modText.put("500143", "Cow Hill"); modText.put("500243", "\u000e\u0000\u0002LCow Hill");
+        modText.put("700012", "Extra Cup"); modText.put("500143", size(80) + "Cow Hill" + size(80)); modText.put("500243", "\u000e\u0000\u0002LCow Hill");
         write(new File(mod, "romfs/Course/CT_30/course_model.szs"), new byte[] {1});
         for (String lang : new String[] {"EUde", "USen"}) {
             write(new File(mod, "romfs/UI/" + lang + "/message.sarc"), sarc(Map.of("Pack.msbt", msbt(modText, 13, -1))));
             Map<String, String> own = new LinkedHashMap<>();
             own.put("1301", "Mushroom " + lang); own.put("1461", "Wii");
+            own.put("1501", lang.equals("EUde") ? size(76) + "Stadion" + size(100) : "Stadium");   // the game's opening text, with size tags or none
             write(new File(game, "UI/" + lang + "/message.sarc"), sarc(Map.of("Common.msbt", msbt(own, 101, -1), "Menu.msbt", msbt(Map.of("1", "Start"), 101, -1))));
         }
         int[][] dic1 = {{-1, 1, 0}, {3, 0, 1}}, rlt1 = {{0x28, 2, 1, 45}, {0x38, 2, 2, 70}, {0x1E0, 2, 1, 1}, {0x258, 1, 3, 0}}, data1 = {{0x30, 2, 1, 140}};
@@ -350,8 +359,9 @@ public final class ModPortJvmTest {
         check(Arrays.equals(out.get(ModPort.CUPS), p.cups()), "the cups table is written with the edits");
         for (String lang : new String[] {"EUde", "USen"}) {
             Msbt m = Msbt.read(Sarc.read(out.get("romfs/UI/" + lang + "/message.sarc")).get("Common.msbt").data);
-            check(new String(m.get("12301"), StandardCharsets.UTF_16LE).equals("Extra Cup") && new String(m.get("12401"), StandardCharsets.UTF_16LE).equals("Wii Cow Hill")
-                    && new String(m.get("12501"), StandardCharsets.UTF_16LE).equals(modText.get("500243")) && new String(m.get("1301"), StandardCharsets.UTF_16LE).equals("Mushroom " + lang),
+            check(new String(m.get("12301"), StandardCharsets.UTF_16LE).equals("Extra Cup") && new String(m.get("12401"), StandardCharsets.UTF_16LE).equals("Wii " + modText.get("500143"))
+                    && new String(m.get("12501"), StandardCharsets.UTF_16LE).equals(lang.equals("EUde") ? size(76) + "Wii Cow Hill" + size(100) : "Wii Cow Hill")
+                    && m.get("12502") == null && new String(m.get("1301"), StandardCharsets.UTF_16LE).equals("Mushroom " + lang),
                     "new labels in " + lang + ", the game's own kept");
         }
         Sarc menu = Sarc.read(out.get("romfs/UI/cmn/menu.sarc"));
