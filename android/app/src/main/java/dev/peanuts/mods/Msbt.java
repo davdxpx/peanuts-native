@@ -11,8 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * An MSBT message file (a game's text by label, UTF-16), read and written back with only its texts changed: every other section stays byte for byte.
- * A text is kept as its raw UTF-16 code units, the game's control tags (0x0E ...) included, without the closing 0. Plain Java, for {@link ModPort}.
+ * An MSBT message file (a game's text by label, UTF-16), read and written back with only its texts and labels changed: every other section stays byte
+ * for byte. A text is kept as its raw UTF-16 code units, the game's control tags (0x0E ...) included, without the closing 0. A new label goes into its
+ * LBL1 hash bucket with a new text at the end of TXT2 (and an empty attribute in ATR1, when the file has one). Plain Java, for {@link ModPort}.
  */
 public final class Msbt {
     private final ByteOrder order;
@@ -20,8 +21,9 @@ public final class Msbt {
     private final List<String> magic = new ArrayList<>();
     private final List<byte[]> body = new ArrayList<>();
     private final Map<String, Integer> labels = new HashMap<>();
+    private final List<List<String>> buckets = new ArrayList<>();   // LBL1: each hash bucket's labels, in the file's order
     private final List<byte[]> texts = new ArrayList<>();
-    private int txt = -1;
+    private int txt = -1, lbl = -1, atr = -1;
 
     private Msbt(ByteOrder order, byte[] head) { this.order = order; this.head = head; }
 
@@ -41,15 +43,22 @@ public final class Msbt {
             m.body.add(bd);
             ByteBuffer y = ByteBuffer.wrap(bd).order(order);
             if (mg.equals("LBL1")) {
+                m.lbl = s;
                 int groups = y.getInt(0);
                 for (int g = 0; g < groups; g++) {
                     int count = y.getInt(4 + g * 8), o = y.getInt(8 + g * 8);
+                    List<String> bucket = new ArrayList<>();
                     for (int k = 0; k < count; k++) {
                         int len = bd[o] & 0xff;
-                        m.labels.put(new String(bd, o + 1, len, StandardCharsets.UTF_8), y.getInt(o + 1 + len));
+                        String label = new String(bd, o + 1, len, StandardCharsets.UTF_8);
+                        m.labels.put(label, y.getInt(o + 1 + len));
+                        bucket.add(label);
                         o += 5 + len;
                     }
+                    m.buckets.add(bucket);
                 }
+            } else if (mg.equals("ATR1")) {
+                m.atr = s;
             } else if (mg.equals("TXT2")) {
                 m.txt = s;
                 int count = y.getInt(0);
@@ -61,7 +70,7 @@ public final class Msbt {
             }
             p = (p + 16 + size + 15) & ~15;
         }
-        if (m.txt < 0) throw new IOException("MSBT: no TXT2 section");
+        if (m.txt < 0 || m.lbl < 0 || m.buckets.isEmpty()) throw new IOException("MSBT: no TXT2 or LBL1 section");
         return m;
     }
 
@@ -79,6 +88,27 @@ public final class Msbt {
         return true;
     }
 
+    /** Sets a label's text, adding the label (with a new text) when the file has none; false when its name does not fit a label or the file's
+     *  attributes are more than a table (strings after it) */
+    public boolean add(String label, byte[] raw) {
+        if (set(label, raw)) return true;
+        byte[] name = label.getBytes(StandardCharsets.UTF_8);
+        byte[] a = atr < 0 ? null : body.get(atr);
+        ByteBuffer y = a == null ? null : ByteBuffer.wrap(a).order(order);
+        if (name.length == 0 || name.length > 255 || (y != null && (y.getInt(0) != texts.size() || a.length != 8 + y.getInt(0) * y.getInt(4)))) return false;
+        if (y != null) {   // one attribute per text: the new text's is empty
+            byte[] grown = java.util.Arrays.copyOf(a, a.length + y.getInt(4));
+            ByteBuffer.wrap(grown).order(order).putInt(0, texts.size() + 1);
+            body.set(atr, grown);
+        }
+        int h = 0;
+        for (byte c : name) h = h * 0x492 + (c & 0xff);   // the label hash the game looks labels up by
+        buckets.get(Integer.remainderUnsigned(h, buckets.size())).add(label);
+        labels.put(label, texts.size());
+        texts.add(raw);
+        return true;
+    }
+
     /** Plain text as raw UTF-16 in this file's byte order */
     public byte[] encode(String s) { return s.getBytes(order == ByteOrder.LITTLE_ENDIAN ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE); }
 
@@ -90,6 +120,20 @@ public final class Msbt {
         t.write(idx.array(), 0, idx.capacity());
         for (byte[] s : texts) { t.write(s, 0, s.length); t.write(0); t.write(0); }
         body.set(txt, t.toByteArray());
+        ByteArrayOutputStream l = new ByteArrayOutputStream(), e = new ByteArrayOutputStream();
+        int at = 4 + 8 * buckets.size();
+        l.write(ByteBuffer.allocate(4).order(order).putInt(buckets.size()).array(), 0, 4);
+        for (List<String> bucket : buckets) {
+            l.write(ByteBuffer.allocate(8).order(order).putInt(bucket.size()).putInt(at + e.size()).array(), 0, 8);
+            for (String label : bucket) {
+                byte[] name = label.getBytes(StandardCharsets.UTF_8);
+                e.write(name.length);
+                e.write(name, 0, name.length);
+                e.write(ByteBuffer.allocate(4).order(order).putInt(labels.get(label)).array(), 0, 4);
+            }
+        }
+        l.write(e.toByteArray(), 0, e.size());
+        body.set(lbl, l.toByteArray());
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         o.write(head, 0, head.length);
         for (int s = 0; s < body.size(); s++) {

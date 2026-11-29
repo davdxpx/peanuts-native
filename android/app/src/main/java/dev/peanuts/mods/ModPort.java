@@ -30,11 +30,19 @@ import java.util.zip.ZipInputStream;
  *     moved it is not also kept at its own path. A source the mod does not have is skipped (a recipe names everything a mod may ship)</li>
  * <li>{@code text <archive> <msbt> <label> <text>}: a label of the game's own text, in its own SARC archive at that path ({@code *} for the language
  *     folder: each archive the mod ships there), set to text, where {@code {mod <msbt> <label>}} is a text of the mod's archive at the same path and
- *     {@code {game <msbt> <label>}} one of the game's (as it was before the port changed anything). A row whose text names something neither has is
- *     skipped. The mod's own archive does not replace the game's: a mod for another version ships that version's archives, and the game's own
- *     carry this version's texts</li>
+ *     {@code {game <msbt> <label>}} one of the game's (as it was before the port changed anything). A label the game's file does not have is added
+ *     ({@link Msbt#add}). A row whose text names something neither has is skipped. The mod's own archive does not replace the game's: a mod for
+ *     another version ships that version's archives, and the game's own carry this version's texts</li>
  * <li>{@code texture <archive> <inner archive> <texture> <mod texture>}: a texture in a BNTX file of an archive inside the game's own archive takes
  *     the texture of the mod's archive at the same path ({@link Bntx#copyTexture}: same size, its own format, in the game's texture's space)</li>
+ * <li>{@code newtexture <archive> <inner archive> <texture> <mod file> <mod texture>}: the BNTX file of an archive inside the game's own archive gets a
+ *     new texture, a copy of the mod's texture from a file of the mod: a BNTX file, or an archive that holds an archive of the inner archive's name
+ *     ({@link Bntx#addTexture})</li>
+ * <li>{@code frame <archive> <inner archive> <pane> <frame> <texture>}: the layout animations of an archive inside the game's own archive that pick
+ *     the pane's texture by frame show that texture at that frame ({@link Bflan}), as a layout shows a cup's icon at the frame of its cup</li>
+ * <li>{@code cup <name label> <folder 1> <folder 2> <folder 3> <folder 4>} and {@code track <folder> <name label> <prefix label or -> <sound bank track>}:
+ *     the mod's extra cups for a game this app adds cups to (Mario Kart 8 Deluxe), in page order, each with its four tracks (folders the port keeps),
+ *     written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then each cup's track rows) with the game's texts: their labels are text rows</li>
  * <li>{@code gamefile <game path> <to>}: a file of the game's own RomFS (its path there) at a path of the port, as a mod made for another version took
  *     one of the game's files by its own code (a track that plays another track's music)</li>
  * </ul>
@@ -45,8 +53,11 @@ public final class ModPort {
     private final List<String> match = new ArrayList<>();
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
-    private final List<String[]> edit = new ArrayList<>();   // text and texture rows: {kind, archive, ...}
+    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture and frame rows: {kind, archive, ...}
     private final List<String[]> gamefile = new ArrayList<>();
+    private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>();
+    /** Where a port's extra cups go (read by the game's host) */
+    public static final String CUPS = "romfs/Peanuts/cups.tsv";
 
     /** The game's own RomFS files (the port reads the archives it edits from them) */
     public interface GameFiles { byte[] read(String romfsPath) throws IOException; }
@@ -65,9 +76,10 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture") ? 5 : 2;
+            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame|cup") ? 6 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|gamefile") || c.length != want || c[1].isEmpty() || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains(".."))
+            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile") || c.length != want || c[1].isEmpty()
+                    || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}")))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
             if (c[0].equals("name")) name = c[1]; else rows.add(c);
         }
@@ -78,9 +90,14 @@ public final class ModPort {
             else if (c[0].equals("drop")) p.drop.add(glob(c[1]));
             else if (c[0].equals("move")) p.move.add(new String[] {c[1], c[2]});
             else if (c[0].equals("gamefile")) p.gamefile.add(new String[] {c[1], c[2]});
+            else if (c[0].equals("cup")) p.cups.add(c);
+            else if (c[0].equals("track")) p.tracks.add(c);
             else p.edit.add(c);
         }
         if (p.match.isEmpty()) throw new IOException(file + ": no match row");
+        java.util.Set<String> folders = new java.util.HashSet<>();
+        for (String[] c : p.cups) for (int i = 2; i < 6; i++) if (!folders.add(c[i]) || p.track(c[i]) == null) throw new IOException(file + ": cup " + c[1] + ": no track row for " + c[i] + " or a track twice");
+        for (String[] t : p.tracks) if (!folders.remove(t[1])) throw new IOException(file + ": track " + t[1] + " is in no cup or has two rows");
         return p;
     }
 
@@ -133,15 +150,32 @@ public final class ModPort {
         return out;
     }
 
+    private String[] track(String folder) {
+        for (String[] t : tracks) if (t[1].equals(folder)) return t;
+        return null;
+    }
+
+    /** The extra cups table (UTF-8, tab-separated): the cup rows in page order, then each cup's track rows; null without cup rows */
+    public byte[] cups() {
+        if (cups.isEmpty()) return null;
+        StringBuilder b = new StringBuilder("# ").append(name).append(": extra cups (cup <name label> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n");
+        for (String[] c : cups) b.append(String.join("\t", c)).append('\n');
+        for (String[] c : cups) for (int i = 2; i < 6; i++) b.append(String.join("\t", track(c[i]))).append('\n');
+        return b.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     private static final Pattern REF = Pattern.compile("\\{(mod|game) ([^ }]+) ([^ }]+)\\}");
 
     /**
-     * The game's own archives the text and texture rows change, changed: their path in the mod → their bytes, which the install writes over whatever
-     * the plan put there. Empty without such rows or the game's files (game null): the port's other files still install, the game's archives stay its own.
+     * The game's own archives the text, texture, newtexture and frame rows change, changed: their path in the mod → their bytes, which the install
+     * writes over whatever the plan put there, and the extra cups table ({@link #CUPS}). Empty without the game's files (game null): the port's other
+     * files still install, the game's archives stay its own, and there are no extra cups (their names would be missing).
      */
     public Map<String, byte[]> edits(File root, GameFiles game) throws IOException {
         Map<String, byte[]> out = new LinkedHashMap<>();
-        if (game == null || edit.isEmpty()) return out;
+        if (game == null) return out;
+        if (!cups.isEmpty()) out.put(CUPS, cups());
+        if (edit.isEmpty()) return out;
         Map<String, File> files = new java.util.TreeMap<>();
         list(root, "", files);
         for (String path : files.keySet()) {
@@ -157,6 +191,14 @@ public final class ModPort {
             for (String[] row : rows) {
                 if (row[0].equals("texture")) {
                     if (texture(inner(mine, row[2], inner), inner(theirs, row[2], innerMod), row[3], row[4])) innerEdited.add(row[2]);
+                    continue;
+                }
+                if (row[0].equals("newtexture")) {
+                    if (newTexture(inner(mine, row[2], inner), modTexture(root, row[4], row[2], row[5]), row[3], row[5])) innerEdited.add(row[2]);
+                    continue;
+                }
+                if (row[0].equals("frame")) {
+                    if (frame(inner(mine, row[2], inner), row[3], Integer.parseInt(row[4]), row[5])) innerEdited.add(row[2]);
                     continue;
                 }
                 String[] r = {row[1], row[2], row[3], row[4]};
@@ -177,7 +219,7 @@ public final class ModPort {
                 if (!ok) continue;
                 byte[] lit = target.encode(r[3].substring(at));
                 v.write(lit, 0, lit.length);
-                target.set(r[2], v.toByteArray());
+                target.add(r[2], v.toByteArray());
             }
             if (edited.isEmpty() && innerEdited.isEmpty()) continue;
             for (Map.Entry<String, Msbt> e : edited.entrySet()) mine.get(e.getKey()).data = e.getValue().write();
@@ -229,6 +271,48 @@ public final class ModPort {
             }
         }
         return false;
+    }
+
+    /** The mod's BNTX file (file itself, or one inside its archive called inner, where file is an archive) that has the texture called name; null: none */
+    private static byte[] modTexture(File root, String file, String inner, String name) throws IOException {
+        File f = new File(root, file);
+        if (file.contains("..") || !f.isFile()) return null;
+        byte[] b = Sarc.yaz0(java.nio.file.Files.readAllBytes(f.toPath()));
+        if (Bntx.find(b, name) >= 0) return b;
+        Sarc in;
+        try { in = inner(Sarc.read(b), inner, new java.util.HashMap<>()); } catch (IOException x) { return null; }
+        if (in != null) for (Sarc.Entry e : in.files) { byte[] t = Sarc.yaz0(e.data); if (Bntx.find(t, name) >= 0) return t; }
+        return null;
+    }
+
+    /** The (first) BNTX file in mine gets source's texture from as name; false when it has no BNTX file, already has name, or source has no such texture */
+    private static boolean newTexture(Sarc mine, byte[] source, String name, String from) throws IOException {
+        if (mine == null || source == null) return false;
+        for (Sarc.Entry t : mine.files) {
+            byte[] b = Sarc.yaz0(t.data);
+            if (b.length < 4 || b[0] != 'B' || b[1] != 'N' || b[2] != 'T' || b[3] != 'X') continue;
+            byte[] added = Bntx.addTexture(b, name, source, from);
+            if (added == null) return false;
+            t.data = yaz0Like(t.data, added);
+            return true;
+        }
+        return false;
+    }
+
+    /** The layout animations in mine with a texture pattern curve of pane show texture at frame; false when none has one */
+    private static boolean frame(Sarc mine, String pane, int frame, String texture) throws IOException {
+        if (mine == null) return false;
+        boolean any = false;
+        for (Sarc.Entry t : mine.files) {
+            byte[] b = Sarc.yaz0(t.data);
+            if (b.length < 4 || b[0] != 'F' || b[1] != 'L' || b[2] != 'A' || b[3] != 'N') continue;
+            Bflan f;
+            try { f = Bflan.read(b); } catch (IOException x) { continue; }   // an animation without a pattern section
+            if (!f.patternKey(pane, frame, texture)) continue;
+            t.data = yaz0Like(t.data, f.write());
+            any = true;
+        }
+        return any;
     }
 
     /** An archive's message file, read once per cache; null when the archive has no such file */
