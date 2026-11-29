@@ -33,6 +33,8 @@ import java.util.zip.ZipInputStream;
  *     {@code {game <msbt> <label>}} one of the game's (as it was before the port changed anything). A row whose text names something neither has is
  *     skipped. The mod's own archive does not replace the game's: a mod for another version ships that version's archives, and the game's own
  *     carry this version's texts</li>
+ * <li>{@code texture <archive> <inner archive> <texture> <mod texture>}: a texture in a BNTX file of an archive inside the game's own archive takes
+ *     the texture of the mod's archive at the same path ({@link Bntx#copyTexture}: same size, its own format, in the game's texture's space)</li>
  * </ul>
  * Paths are relative to the mod's root, the folder that holds its {@code romfs/} and {@code exefs/}. Every other file of the mod keeps its path.
  */
@@ -41,7 +43,7 @@ public final class ModPort {
     private final List<String> match = new ArrayList<>();
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
-    private final List<String[]> text = new ArrayList<>();
+    private final List<String[]> edit = new ArrayList<>();   // text and texture rows: {kind, archive, ...}
 
     /** The game's own RomFS files (the port reads the archives it edits from them) */
     public interface GameFiles { byte[] read(String romfsPath) throws IOException; }
@@ -60,8 +62,9 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].equals("move") ? 3 : c[0].equals("text") ? 5 : 2;   // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text") || c.length != want || c[1].isEmpty() || (want != 5 && c[want - 1].isEmpty()) || c[1].contains(".."))
+            int want = c[0].equals("move") ? 3 : c[0].matches("text|texture") ? 5 : 2;
+            // a text row's text may be empty: the label then shows nothing
+            if (!c[0].matches("name|match|drop|move|text|texture") || c.length != want || c[1].isEmpty() || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains(".."))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
             if (c[0].equals("name")) name = c[1]; else rows.add(c);
         }
@@ -71,7 +74,7 @@ public final class ModPort {
             if (c[0].equals("match")) p.match.add(c[1]);
             else if (c[0].equals("drop")) p.drop.add(glob(c[1]));
             else if (c[0].equals("move")) p.move.add(new String[] {c[1], c[2]});
-            else p.text.add(new String[] {c[1], c[2], c[3], c[4]});
+            else p.edit.add(c);
         }
         if (p.match.isEmpty()) throw new IOException(file + ": no match row");
         return p;
@@ -129,23 +132,30 @@ public final class ModPort {
     private static final Pattern REF = Pattern.compile("\\{(mod|game) ([^ }]+) ([^ }]+)\\}");
 
     /**
-     * The game's own archives the text rows change, changed: their path in the mod → their bytes, which the install writes over whatever the plan put
-     * there. Empty without text rows or the game's files (game null): the port's other files still install, the texts stay the game's.
+     * The game's own archives the text and texture rows change, changed: their path in the mod → their bytes, which the install writes over whatever
+     * the plan put there. Empty without such rows or the game's files (game null): the port's other files still install, the game's archives stay its own.
      */
-    public Map<String, byte[]> texts(File root, GameFiles game) throws IOException {
+    public Map<String, byte[]> edits(File root, GameFiles game) throws IOException {
         Map<String, byte[]> out = new LinkedHashMap<>();
-        if (game == null || text.isEmpty()) return out;
+        if (game == null || edit.isEmpty()) return out;
         Map<String, File> files = new java.util.TreeMap<>();
         list(root, "", files);
         for (String path : files.keySet()) {
             List<String[]> rows = new ArrayList<>();
-            for (String[] r : text) if (glob(r[0]).matcher(path).matches()) rows.add(r);
+            for (String[] r : edit) if (glob(r[1]).matcher(path).matches()) rows.add(r);
             if (rows.isEmpty() || !path.startsWith("romfs/")) continue;
             byte[] own = game.read(path.substring("romfs/".length()));
             if (own == null) continue;
             Sarc mine = Sarc.read(own), theirs = Sarc.read(java.nio.file.Files.readAllBytes(files.get(path).toPath()));
             Map<String, Msbt> edited = new LinkedHashMap<>(), before = new java.util.HashMap<>(), mod = new java.util.HashMap<>();
-            for (String[] r : rows) {
+            Map<String, Sarc> inner = new LinkedHashMap<>(), innerMod = new java.util.HashMap<>();
+            java.util.Set<String> innerEdited = new java.util.LinkedHashSet<>();
+            for (String[] row : rows) {
+                if (row[0].equals("texture")) {
+                    if (texture(inner(mine, row[2], inner), inner(theirs, row[2], innerMod), row[3], row[4])) innerEdited.add(row[2]);
+                    continue;
+                }
+                String[] r = {row[1], row[2], row[3], row[4]};
                 Msbt target = msbt(mine, r[1], edited);
                 if (target == null) continue;
                 java.io.ByteArrayOutputStream v = new java.io.ByteArrayOutputStream();
@@ -165,12 +175,44 @@ public final class ModPort {
                 v.write(lit, 0, lit.length);
                 target.set(r[2], v.toByteArray());
             }
-            if (edited.isEmpty()) continue;
+            if (edited.isEmpty() && innerEdited.isEmpty()) continue;
             for (Map.Entry<String, Msbt> e : edited.entrySet()) mine.get(e.getKey()).data = e.getValue().write();
-            byte[] b = mine.write();
-            out.put(path, own.length > 4 && own[0] == 'Y' && own[1] == 'a' && own[2] == 'z' && own[3] == '0' ? Sarc.yaz0Stored(b) : b);
+            for (String n : innerEdited) { Sarc.Entry e = mine.get(n); e.data = yaz0Like(e.data, inner.get(n).write()); }
+            out.put(path, yaz0Like(own, mine.write()));
         }
         return out;
+    }
+
+    /** b, Yaz0-wrapped (stored) when like was a Yaz0 stream */
+    private static byte[] yaz0Like(byte[] like, byte[] b) {
+        return like.length > 4 && like[0] == 'Y' && like[1] == 'a' && like[2] == 'z' && like[3] == '0' ? Sarc.yaz0Stored(b) : b;
+    }
+
+    /** An archive inside an archive, read once per cache; null when there is no such file or it is no archive */
+    private static Sarc inner(Sarc s, String name, Map<String, Sarc> cache) {
+        if (cache.containsKey(name)) return cache.get(name);
+        Sarc.Entry e = s.get(name);
+        Sarc in;
+        try { in = e == null ? null : Sarc.read(e.data); } catch (IOException x) { in = null; }
+        cache.put(name, in);
+        return in;
+    }
+
+    /** The BNTX file in mine that has the texture called name takes theirs' texture called from (in whichever of its BNTX files has it) */
+    private static boolean texture(Sarc mine, Sarc theirs, String name, String from) throws IOException {
+        if (mine == null || theirs == null) return false;
+        for (Sarc.Entry t : mine.files) {
+            if (Bntx.find(Sarc.yaz0(t.data), name) < 0) continue;
+            for (Sarc.Entry f : theirs.files) {
+                byte[] src = Sarc.yaz0(f.data);
+                if (Bntx.find(src, from) < 0) continue;
+                byte[] dst = Sarc.yaz0(t.data).clone();
+                if (!Bntx.copyTexture(dst, name, src, from)) return false;
+                t.data = yaz0Like(t.data, dst);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** An archive's message file, read once per cache; null when the archive has no such file */

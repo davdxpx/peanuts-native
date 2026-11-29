@@ -14,6 +14,7 @@ SRCS = [
     REPO / 'android/app/src/main/java/dev/peanuts/mods/ModPort.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Sarc.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Msbt.java',
+    REPO / 'android/app/src/main/java/dev/peanuts/mods/Bntx.java',
 ]
 
 
@@ -77,6 +78,53 @@ def sarc(files):
     out = b'SARC' + struct.pack('<HHIIHH', 0x14, 0xFEFF, data_off + len(data), data_off, 0x100, 0)
     out += b'SFAT' + struct.pack('<HHI', 0xC, len(files), 0x65) + nodes + b'SFNT' + struct.pack('<HH', 8, 0) + names
     return out + bytes(data_off - len(out)) + data
+
+
+def bntx(textures):
+    """A small BNTX file: name -> (format, width, height, block height, image bytes, image space); each image at a 0x200-aligned offset"""
+    n = len(textures)
+    infos, brti0 = 0x40, 0x40 + 8 * n
+    names_at = brti0 + 0x90 * n
+    names = b''
+    name_off = []
+    for k in textures:
+        name_off.append(names_at + len(names))
+        names += struct.pack('<H', len(k)) + k.encode() + b'\0'
+        names += bytes(-len(names) % 8)
+    ptrs_at = names_at + len(names)
+    data_at = ptrs_at + 8 * n
+    data_at += -data_at % 0x200
+    out = bytearray(data_at)
+    out[0:4] = b'BNTX'
+    struct.pack_into('<4sIQ', out, 0x20, b'NX  ', n, infos)
+    data = b''
+    for i, (k, (fmt, w, h, bh, img, space)) in enumerate(textures.items()):
+        p = brti0 + 0x90 * i
+        struct.pack_into('<Q', out, infos + 8 * i, p)
+        out[p:p + 4] = b'BRTI'
+        struct.pack_into('<BBHHH', out, p + 0x10, 0, 1, 0, 0, 1)   # flags, dim, tile mode, swizzle, mips
+        struct.pack_into('<I', out, p + 0x1C, fmt)
+        struct.pack_into('<iiiii', out, p + 0x24, w, h, 1, 1, bh)
+        struct.pack_into('<III', out, p + 0x50, len(img), 0x200, 0x05040302)
+        struct.pack_into('<Q', out, p + 0x60, name_off[i])
+        struct.pack_into('<Q', out, p + 0x70, ptrs_at + 8 * i)
+        struct.pack_into('<Q', out, ptrs_at + 8 * i, data_at + len(data))
+        data += img + bytes(space - len(img))
+        data += bytes(-len(data) % 0x200)
+    out[names_at:names_at + len(names)] = names
+    return bytes(out) + data
+
+
+def bntx_texture(b, name):
+    """(format, block height, size, image) of a texture of a BNTX file"""
+    n, infos = struct.unpack_from('<IQ', b, 0x24)
+    for i in range(n):
+        p = struct.unpack_from('<Q', b, infos + 8 * i)[0]
+        at = struct.unpack_from('<Q', b, p + 0x60)[0]
+        if b[at + 2:at + 2 + struct.unpack_from('<H', b, at)[0]].decode() == name:
+            size = struct.unpack_from('<I', b, p + 0x50)[0]
+            data = struct.unpack_from('<Q', b, struct.unpack_from('<Q', b, p + 0x70)[0])[0]
+            return struct.unpack_from('<I', b, p + 0x1C)[0], struct.unpack_from('<i', b, p + 0x34)[0], size, b[data:data + size]
 
 
 def sarc_files(b):
@@ -382,6 +430,30 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
         m = self.mod_dir('Track Pack')
         self.assertTrue((m / 'romfs/Course/Slot_A/course_model.szs').is_file())
         self.assertFalse((m / 'romfs/UI/USen/message.sarc').exists())
+
+    def test_a_port_puts_the_mods_texture_into_the_games_own_texture(self):
+        base = f'atmosphere/contents/{self.title}/'
+        self.write(base + 'romfs/skyline/plugins/Pack.nro')
+        self.write(base + 'romfs/Course/CT_00/course_model.szs')
+        mine = bntx({'ym_CupIconMushroom^h': (0x701, 200, 200, 4, b'\x11' * 0x400, 0x400), 'ym_CupIconStar^h': (0x701, 200, 200, 4, b'\x22' * 0x400, 0x400)})
+        theirs = bntx({'ym_CupIconTeresa^h': (0x2006, 200, 200, 3, b'\x77' * 0x300, 0x300), 'ym_Big^h': (0x2006, 200, 200, 3, b'\x66' * 0x800, 0x800),
+                       'ym_Small^h': (0x2006, 100, 100, 3, b'\x55' * 0x100, 0x100)})
+        self.write(base + 'romfs/UI/cmn/menu.sarc', sarc({'mn_L_CupSlctBtn_00.szs': sarc({'a.bntx': theirs})}))
+        game = self.root / ('game_%s' % self.staging.name)
+        (game / 'UI/cmn').mkdir(parents=True)
+        (game / 'UI/cmn/menu.sarc').write_bytes(sarc({'mn_L_CupSlctBtn_00.szs': sarc({'x.bflyt': b'layout', 'b.bntx': mine}), 'other.szs': b'kept'}))
+        recipe = self.PORT + '\n'.join([
+            'texture	romfs/UI/cmn/menu.sarc	mn_L_CupSlctBtn_00.szs	ym_CupIconMushroom^h	ym_CupIconTeresa^h',
+            'texture	romfs/UI/cmn/menu.sarc	mn_L_CupSlctBtn_00.szs	ym_CupIconStar^h	ym_Big^h',     # does not fit: the game's stays
+            'texture	romfs/UI/cmn/menu.sarc	mn_L_CupSlctBtn_00.szs	ym_CupIconStar^h	ym_Small^h',   # another size: the game's stays
+        ]) + '\n'
+        self.assertEqual(self.run_import(recipe=recipe, game_romfs=game), 'ok: Track Pack files')
+        out = sarc_files((self.mod_dir('Track Pack') / 'romfs/UI/cmn/menu.sarc').read_bytes())
+        self.assertEqual(out['other.szs'], b'kept')
+        inner = sarc_files(out['mn_L_CupSlctBtn_00.szs'])
+        self.assertEqual(inner['x.bflyt'], b'layout')
+        self.assertEqual(bntx_texture(inner['b.bntx'], 'ym_CupIconMushroom^h'), (0x2006, 3, 0x300, b'\x77' * 0x300))
+        self.assertEqual(bntx_texture(inner['b.bntx'], 'ym_CupIconStar^h'), (0x701, 4, 0x400, b'\x22' * 0x400))
 
     def test_a_port_needs_every_match(self):
         tid = self.title
