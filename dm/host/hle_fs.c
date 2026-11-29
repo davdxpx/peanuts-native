@@ -1088,10 +1088,12 @@ static Result commit_mount_locked(int i, int *notify_error) {
     }
     return r;
 }
+void dm_save_commit_extra(const char *name, const char *work_dir) __attribute__((weak));   // PEANUTS: writes a host part's file into a save's working folder before it is committed
 HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv; transactional save: the whole work directory tree is cloned, then swapped atomically with the committed directory (renamex_np RENAME_SWAP)", Result, h_fs_Commit, const char *name) { dm_thread_service_request();
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int i = 0; while (i < g_nmnt && strcmp(g_mnt[i].name, name)) i++;
     if (i == g_nmnt || !g_mnt[i].commit[0]) { pthread_mutex_unlock(&g_lock); return RES_OK; }   // non-transactional mount: nothing to commit
+    if (dm_save_commit_extra) dm_save_commit_extra(name, g_mnt[i].dir);   // PEANUTS: a host part's own file joins this commit (hle_mk8_cups.c: the extra tracks' records)
     int notify_error = 0; Result r = commit_mount_locked(i, &notify_error);
     pthread_mutex_unlock(&g_lock);
     if (notify_error) front_save_failed(notify_error);

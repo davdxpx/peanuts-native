@@ -5,6 +5,7 @@
 // cups keep the pass's answer, and an extra cup holds the mod's tracks under their own IDs and folders.
 #include "hle.h"
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +148,72 @@ static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
         if (stride == 0x1a0 && s >= (uintptr_t)e && s < (uintptr_t)e + stride) *(char *)(uintptr_t)s = 0;
     }
 }
+// The extra tracks' records are kept in a file of the player's own save (UserSave): hle_fs.c calls dm_save_commit_extra before a save's working folder becomes
+// the save, so the file is committed with the game's files; it is read back from the save the first time an entry is made. An entry is found again by its
+// table's place in the save object (main+0x8aceb4 returns that object: [[[[main+0x12fb388]]+0x28]+0x190]+0x810; time trial tables are at an offset from
+// it, the ghost list at an offset from its list [[save+0x160]+0x188]) and by its track's folder. Pointers in an entry are kept relative to the entry (its
+// string's buffer) or to main (vtables); tag 0 keeps a word as it is
+#define REC_FILE "peanuts_extra_cups.bin"
+#define REC_MAGIC "PNXCUPS1"
+enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 512, REC_MAX_STRIDE = 0x200 };
+typedef struct { uint16_t stride; uint8_t origin; uint8_t pad; uint32_t off; char folder[32]; uint8_t data[REC_MAX_STRIDE]; uint8_t tag[REC_MAX_STRIDE / 8]; } rec_saved_t;
+static rec_saved_t *g_saved; static int g_nsaved, g_saved_read;
+static uint64_t rd64(uint64_t a) { return a && !(a & 7) ? *(const uint64_t *)(uintptr_t)a : 0; }
+static uint64_t save_object(void) {
+    uint8_t *m = main_base(); if (!m) return 0;
+    uint64_t p = rd64(rd64((uint64_t)(uintptr_t)(m + SAVE_CHAIN))); p = rd64(p ? p + 0x28 : 0); p = rd64(p ? p + 0x190 : 0); return rd64(p ? p + 0x810 : 0);
+}
+static uint64_t (*g_save_object)(void) = save_object;   // the tests give their own
+static uint64_t rec_origin(int64_t stride, uint64_t save, int *kind) {
+    if (!save) return 0;
+    if (stride == 0x1a0) { *kind = 0; return save; }
+    if (stride == 0x5c) { uint64_t l = rd64(save + 0x160); *kind = 1; return rd64(l ? l + 0x188 : 0); }
+    return 0;
+}
+static void main_range(uint64_t *lo, uint64_t *hi) { *lo = *hi = 0; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) { *lo = (uintptr_t)g_mod[i].base; *hi = *lo + g_mod[i].size; } }
+static void rec_pack(rec_saved_t *s, const uint8_t *e, int64_t stride) {   // an entry -> its saved form
+    uint64_t lo, hi; main_range(&lo, &hi);
+    memcpy(s->data, e, (size_t)stride); memset(s->tag, 0, sizeof s->tag);
+    for (int64_t o = 0; o + 8 <= stride; o += 8) {
+        uint64_t v; memcpy(&v, e + o, 8);
+        if (v >= (uintptr_t)e && v < (uintptr_t)e + stride) { v -= (uintptr_t)e; s->tag[o / 8] = 1; }
+        else if (lo && v >= lo && v < hi) { v -= lo; s->tag[o / 8] = 2; }
+        memcpy(s->data + o, &v, 8);
+    }
+}
+static void rec_unpack(uint8_t *e, const rec_saved_t *s, int64_t stride) {
+    uint64_t lo, hi; main_range(&lo, &hi);
+    memcpy(e, s->data, (size_t)stride);
+    for (int64_t o = 0; o + 8 <= stride; o += 8) {
+        uint64_t v; memcpy(&v, e + o, 8);
+        if (s->tag[o / 8] == 1) v += (uintptr_t)e; else if (s->tag[o / 8] == 2) v += lo;
+        memcpy(e + o, &v, 8);
+    }
+}
+// The save's file, read once (the committed save: DM_SAVE; a damaged file is left out whole, red)
+static void rec_read_saved(void) {
+    if (g_saved_read) return;
+    g_saved_read = 1;
+    if (!(g_saved = calloc(REC_MAX_SAVED, sizeof *g_saved))) return;
+    const char *d = getenv("DM_SAVE"); char path[1100]; if (!d) return;
+    snprintf(path, sizeof path, "%s/%s", d, REC_FILE);
+    FILE *f = fopen(path, "rb"); if (!f) return;
+    char magic[8]; uint32_t n = 0;
+    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, REC_MAGIC, 8) || fread(&n, 4, 1, f) != 1 || n > REC_MAX_SAVED) { LOG("[RED] mk8 cups: %s is not a records file: left out", path); fclose(f); return; }
+    for (uint32_t i = 0; i < n; i++) {
+        rec_saved_t *s = &g_saved[i];
+        if (fread(s, offsetof(rec_saved_t, data), 1, f) != 1 || !s->stride || s->stride > REC_MAX_STRIDE || fread(s->data, s->stride, 1, f) != 1 || fread(s->tag, (s->stride + 7) / 8, 1, f) != 1) {
+            LOG("[RED] mk8 cups: %s is cut short at entry %u: left out", path, i); g_nsaved = 0; fclose(f); return;
+        }
+        s->folder[31] = 0;
+    }
+    g_nsaved = (int)n; fclose(f);
+    LOG("mk8 cups: %d extra track records from %s", g_nsaved, path);
+}
+static rec_saved_t *rec_find(int64_t stride, int kind, uint64_t off, const char *folder) {
+    for (int i = 0; i < g_nsaved; i++) if (g_saved[i].stride == stride && g_saved[i].origin == kind && g_saved[i].off == off && !strcmp(g_saved[i].folder, folder)) return &g_saved[i];
+    return NULL;
+}
 static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
     pthread_mutex_lock(&g_rec_lock);
     int b = 0; while (b < 32 && g_rec[b].mem && !(g_rec[b].base == base && g_rec[b].stride == stride)) b++;
@@ -158,12 +225,48 @@ static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
         }
         if (g_rec[b].mem) {
             uint8_t *e = g_rec[b].mem + (size_t)k * stride;
-            if (!g_rec[b].made[k]) { rec_make(e, base, stride, k); g_rec[b].made[k] = 1; }
+            if (!g_rec[b].made[k]) {
+                int kind = -1; uint64_t o = rec_origin(stride, g_save_object(), &kind);
+                rec_read_saved();
+                const rec_saved_t *s = o && base >= o ? rec_find(stride, kind, base - o, g.track[k].folder) : NULL;
+                if (s) rec_unpack(e, s, stride); else rec_make(e, base, stride, k);
+                g_rec[b].made[k] = 1;
+            }
             out = (uint64_t)(uintptr_t)e;
         }
     }
     pthread_mutex_unlock(&g_rec_lock);
     return out;
+}
+// Before UserSave's commit: the save's records file again, the entries made in this run in their saved form and the others as read
+void dm_save_commit_extra(const char *name, const char *work_dir) {
+    if (!g.ntracks || strcmp(name, "UserSave")) return;
+    uint64_t save = g_save_object();
+    pthread_mutex_lock(&g_rec_lock);
+    rec_read_saved();
+    int changed = 0;
+    for (int b = 0; b < 32 && g_rec[b].mem && g_saved; b++) {
+        int kind = -1; uint64_t o = rec_origin(g_rec[b].stride, save, &kind);
+        if (!o || g_rec[b].base < o || g_rec[b].stride > REC_MAX_STRIDE) continue;
+        for (int k = 0; k < g.ntracks; k++) {
+            if (!g_rec[b].made[k]) continue;
+            rec_saved_t *s = rec_find(g_rec[b].stride, kind, g_rec[b].base - o, g.track[k].folder);
+            if (!s && g_nsaved < REC_MAX_SAVED) s = &g_saved[g_nsaved++];
+            if (!s) continue;
+            s->stride = (uint16_t)g_rec[b].stride; s->origin = (uint8_t)kind; s->off = (uint32_t)(g_rec[b].base - o);
+            snprintf(s->folder, sizeof s->folder, "%s", g.track[k].folder);
+            rec_pack(s, g_rec[b].mem + (size_t)k * g_rec[b].stride, g_rec[b].stride); changed = 1;
+        }
+    }
+    if (changed) {
+        char path[1100], tmp[1110]; snprintf(path, sizeof path, "%s/%s", work_dir, REC_FILE); snprintf(tmp, sizeof tmp, "%s.tmp", path);
+        FILE *f = fopen(tmp, "wb"); uint32_t n = (uint32_t)g_nsaved; int ok = f && fwrite(REC_MAGIC, 1, 8, f) == 8 && fwrite(&n, 4, 1, f) == 1;
+        for (int i = 0; ok && i < g_nsaved; i++)
+            ok = fwrite(&g_saved[i], offsetof(rec_saved_t, data), 1, f) == 1 && fwrite(g_saved[i].data, g_saved[i].stride, 1, f) == 1 && fwrite(g_saved[i].tag, (g_saved[i].stride + 7) / 8, 1, f) == 1;
+        if (f && fclose(f)) ok = 0;
+        if (!ok || rename(tmp, path)) { LOG("[RED] mk8 cups: could not write %s (%s): the extra tracks' records of this run are not saved", path, strerror(errno)); remove(tmp); }
+    }
+    pthread_mutex_unlock(&g_rec_lock);
 }
 
 static void set_cmp(uint64_t *regs, uint32_t a, uint32_t b) {   // the flags of cmp wA, wB

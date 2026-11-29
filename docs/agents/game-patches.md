@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 208 | 128 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 210 | 128 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -471,7 +471,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **`build` → `game`**, runtime, gap, judgement: extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records. The game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0
 
-- **4.0.1 `main`** `158c0c73…` ([patches.py:21](../../dm/games/0100152000022000/patches.py#L21))
+- **4.0.1 `main`** `158c0c73…` ([patches.py:22](../../dm/games/0100152000022000/patches.py#L22))
   - cut `+0x1b4d0`: mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder
   - cut `+0x388e60`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x388e68`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
@@ -678,6 +678,8 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x8a5024`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a5444`: madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a5574`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a9864`: cmp w8, #0x7b → #0x97: a ghost file's track ID (two hex digits of its name) is valid for the extra tracks too
+  - cut `+0x8dc290`: cmp w8, #0x7b → #0x97: a ghost file's track ID (two hex digits of its name) is valid for the extra tracks too
   - cut `+0x8deb80`: smaddl x23, w8, w10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8defd8`: smaddl x0, w21, w20, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1059 at `+0x1b4d0`: mov x0, xzr: track name for enum index w19 above 123: an extra track's folder

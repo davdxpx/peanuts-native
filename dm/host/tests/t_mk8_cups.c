@@ -2,6 +2,7 @@
 // and register frame. Without a table every gate must give the game's own value.
 #include "../hle_mk8_cups.c"
 #include <assert.h>
+#include <unistd.h>
 
 static module_t test_modules[1];
 module_t *g_mod = test_modules;
@@ -129,11 +130,43 @@ static void test_gates(int with_table) {
     assert(with_table ? !strcmp((const char *)(uintptr_t)r[2], "Coin") : !strcmp((const char *)(uintptr_t)r[2], "Togezo"));
 }
 
+// The records file: an entry the game changed is written at UserSave's commit and comes back, found by its table's place and its track's folder,
+// with its own pointers moved to where the entry is now; entries of another run that this run did not touch stay in the file
+static uint8_t g_savebuf[0x530 + 96 * 0x1a0] __attribute__((aligned(16)));
+static uint64_t test_save(void) { return (uint64_t)(uintptr_t)g_savebuf; }
+static void forget_run(void) {   // a new run: no host entries, the file not read yet
+    for (int b = 0; b < 32; b++) { free(g_rec[b].mem); memset(&g_rec[b], 0, sizeof g_rec[b]); }
+    free(g_saved); g_saved = NULL; g_nsaved = 0; g_saved_read = 0;
+}
+static void test_records_file(void) {
+    char dir[512]; snprintf(dir, sizeof dir, "%s/t_mk8_cups.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+    assert(mkdtemp(dir)); setenv("DM_SAVE", dir, 1);
+    memset(&g, 0, sizeof g); assert(mk8_cups_parse(TABLE, LIST, &g) == 0);
+    g_save_object = test_save; forget_run();
+    uint64_t base = (uint64_t)(uintptr_t)g_savebuf + 0x530;
+    for (int i = 0; i < 96; i++) { uint8_t *e = g_savebuf + 0x530 + i * 0x1a0; memset(e + 0xc, 0xff, 4); uint64_t self = (uint64_t)(uintptr_t)(e + 0x94); memcpy(e + 0x88, &self, 8); }
+    uint64_t r[100]; reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));
+    uint8_t *e = (uint8_t *)(uintptr_t)r[12]; int32_t t = 98765; memcpy(e + 0xc, &t, 4); strcpy((char *)e + 0x94, "05.dat");   // a record and a ghost name
+    dm_save_commit_extra("CommonSave", dir);
+    char path[600]; snprintf(path, sizeof path, "%s/%s", dir, REC_FILE); assert(access(path, F_OK) != 0);   // only UserSave carries it
+    dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0);
+    forget_run(); setenv("DM_SAVE", dir, 1);
+    reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));
+    uint8_t *e2 = (uint8_t *)(uintptr_t)r[12]; int32_t t2; memcpy(&t2, e2 + 0xc, 4); uint64_t p; memcpy(&p, e2 + 0x88, 8);
+    assert(t2 == 98765 && p == (uint64_t)(uintptr_t)(e2 + 0x94) && !strcmp((char *)e2 + 0x94, "05.dat"));
+    reg_frame(r); r[9] = 107; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));   // another track: an empty entry, not CT_32's
+    int32_t t3; memcpy(&t3, (uint8_t *)(uintptr_t)r[12] + 0xc, 4); assert(t3 == -1);
+    dm_save_commit_extra("UserSave", dir); forget_run();
+    rec_read_saved(); assert(g_nsaved == 2);   // CT_32's, kept although not touched again, and CT_30's
+    remove(path); rmdir(dir); forget_run(); g_save_object = save_object;
+}
+
 int main(void) {
     assert(g_gate);
     test_parse();
     test_gates(0);
     test_gates(1);
+    test_records_file();
     puts("t_mk8_cups: ok");
     return 0;
 }

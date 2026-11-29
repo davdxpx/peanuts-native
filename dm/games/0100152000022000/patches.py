@@ -13,6 +13,7 @@
 # (main+0x4966c8 stores the page, main+0x495564 fills page 2's buttons with cups 12 to 23). Time trial records are 96 entries of 0x1a0 bytes per class in each user's block of the
 # save (position ID - 16 below ID 75, ID - 27 up to 122; an ID from 123 takes ID - 16, past the table): each record address (madd position, stride, base) gets a gate that gives an
 # extra track an entry in a table of the host's, so the player's own records are never touched. Five race-track checks (ID 16-66 or 75-122) take the extra IDs as race tracks.
+# Two ghost file checks take a ghost's track ID (two hex digits of its file name) as valid for the extra tracks too (main+0x8a9864, main+0x8dc290).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
 # position conversion (mov #-0x1b) whose result addresses a record (madd); each original is asserted.
 
@@ -225,6 +226,8 @@ CUTS = {
     (0x8a5024, '4821099b', '1f2003d5', "madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x8a5444, '4b2d0c9b', '1f2003d5', "madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x8a5574, '4821099b', '1f2003d5', "madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
+    (0x8a9864, '1fed0171', '1f5d0271', "cmp w8, #0x7b → #0x97: a ghost file's track ID (two hex digits of its name) is valid for the extra tracks too"),
+    (0x8dc290, '1fed0171', '1f5d0271', "cmp w8, #0x7b → #0x97: a ghost file's track ID (two hex digits of its name) is valid for the extra tracks too"),
     (0x8deb80, '17252a9b', '1f2003d5', "smaddl x23, w8, w10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x8defd8, 'a022349b', '1f2003d5', "smaddl x0, w21, w20, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
   ],
