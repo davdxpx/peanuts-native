@@ -479,16 +479,22 @@ public final class ModsSection {
         ModImportUi.pick(a, titleId, () -> ModImportUi.pickFolder(a, LibrarySettings.REQ_MOD_FOLDER), () -> ModImportUi.pickZip(a, LibrarySettings.REQ_MOD_ZIP));
     }
 
+    /** The game's own RomFS files for a mod port's texts (dev.peanuts.mods.ModPort): the built game's; null before it is built */
+    private dev.peanuts.mods.ModPort.GameFiles gameFiles() {
+        File g = game, p = pack;
+        return g == null || p == null ? null : path -> dev.nxnative.android.GameFilesBridge.romfsFile(g, p, path);
+    }
+
     /** The folder picker's result. a: the activity that got it (the one the pick was started in may have been made again meanwhile) */
     public static void pickedFolder(Activity a, Uri tree) {
         ModsSection s = startImport();
-        if (s != null) ModImportUi.importFolder(a, tree, ModRuntime.modsRoot(s.home), s.titleId, null, ModdedBuild.buildIds(s.pack), ModsSection::importProgress, (ok, message) -> importDone(a, s, ok, message));
+        if (s != null) ModImportUi.importFolder(a, tree, ModRuntime.modsRoot(s.home), s.titleId, null, ModdedBuild.buildIds(s.pack), s.gameFiles(), ModsSection::importProgress, (ok, message) -> importDone(a, s, ok, message));
     }
 
     /** The zip picker's result; displayName: the picked file's name, the mod's name when its layout has none */
     public static void pickedZip(Activity a, Uri doc, String displayName) {
         ModsSection s = startImport();
-        if (s != null) ModImportUi.importZip(a, doc, ModRuntime.modsRoot(s.home), s.titleId, displayName, ModdedBuild.buildIds(s.pack), ModsSection::importProgress, (ok, message) -> importDone(a, s, ok, message));
+        if (s != null) ModImportUi.importZip(a, doc, ModRuntime.modsRoot(s.home), s.titleId, displayName, ModdedBuild.buildIds(s.pack), s.gameFiles(), ModsSection::importProgress, (ok, message) -> importDone(a, s, ok, message));
     }
 
     /** The section the pick was for, with its import marked as started; null when there is none (the app was started again while the picker showed) or another import runs */

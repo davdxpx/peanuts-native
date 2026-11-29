@@ -1,5 +1,7 @@
-"""ModImporter's layout normalizer (Atmosphere / Yuzu-Eden "load" / bare), plain-Java javac/java, same pattern as test_runtime_shader_map.py."""
+"""ModImporter's layout normalizer (Atmosphere / Yuzu-Eden "load" / bare) and its mod ports (ModPort), plain-Java javac/java, same pattern as
+test_runtime_shader_map.py."""
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -9,7 +11,82 @@ REPO = Path(__file__).resolve().parents[2]
 SRCS = [
     REPO / 'android/app/src/main/java/dev/peanuts/mods/ModStore.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/ModImporter.java',
+    REPO / 'android/app/src/main/java/dev/peanuts/mods/ModPort.java',
+    REPO / 'android/app/src/main/java/dev/peanuts/mods/Sarc.java',
+    REPO / 'android/app/src/main/java/dev/peanuts/mods/Msbt.java',
 ]
+
+
+def msbt(texts):
+    """A small MSBT file (UTF-16LE): one label group, labels in order, a TXT2 section"""
+    def section(magic, body):
+        out = magic + struct.pack('<I', len(body)) + bytes(8) + body
+        return out + b'\xab' * (-len(out) % 16)
+    labels = b''
+    for i, k in enumerate(texts):
+        labels += bytes([len(k)]) + k.encode() + struct.pack('<I', i)
+    lbl = struct.pack('<III', 1, len(texts), 12) + labels
+    strs = [t.encode('utf-16-le') + b'\0\0' for t in texts.values()]
+    offs, at = [], 4 + 4 * len(strs)
+    for x in strs:
+        offs.append(at)
+        at += len(x)
+    txt = struct.pack('<I', len(strs)) + b''.join(struct.pack('<I', o) for o in offs) + b''.join(strs)
+    body = section(b'LBL1', lbl) + section(b'TXT2', txt)
+    head = b'MsgStdBn' + b'\xff\xfe' + bytes(2) + bytes([1, 3]) + struct.pack('<H', 2) + bytes(2) + struct.pack('<I', 0x20 + len(body)) + bytes(10)
+    return head + body
+
+
+def msbt_texts(b):
+    """label -> text of an MSBT file (no tags in these tests)"""
+    n, p, labels, texts = struct.unpack_from('<H', b, 0xE)[0], 0x20, {}, []
+    for _ in range(n):
+        magic, size = b[p:p + 4], struct.unpack_from('<I', b, p + 4)[0]
+        body = b[p + 16:p + 16 + size]
+        if magic == b'LBL1':
+            groups = struct.unpack_from('<I', body)[0]
+            for g in range(groups):
+                count, o = struct.unpack_from('<II', body, 4 + g * 8)
+                for _ in range(count):
+                    ln = body[o]
+                    labels[body[o + 1:o + 1 + ln].decode()] = struct.unpack_from('<I', body, o + 1 + ln)[0]
+                    o += 5 + ln
+        elif magic == b'TXT2':
+            count = struct.unpack_from('<I', body)[0]
+            offs = list(struct.unpack_from('<%dI' % count, body, 4)) + [size]
+            texts = [body[offs[i]:offs[i + 1]].decode('utf-16-le').rstrip('\0') for i in range(count)]
+        p = (p + 16 + size + 15) & ~15
+    return {k: texts[i] for k, i in labels.items()}
+
+
+def sarc(files):
+    """A small SARC archive (little endian) of named files, each at a 4-aligned offset"""
+    names, offs = b'', []
+    for k in files:
+        offs.append(len(names) // 4)
+        names += k.encode() + b'\0'
+        names += bytes(-len(names) % 4)
+    data, starts = b'', []
+    for v in files.values():
+        data += bytes(-len(data) % 4)
+        starts.append((len(data), len(data) + len(v)))
+        data += v
+    nodes = b''.join(struct.pack('<IIII', i, 0x01000000 | offs[i], a, e) for i, (a, e) in enumerate(starts))
+    head_len = 0x14 + 12 + len(nodes) + 8 + len(names)
+    data_off = head_len + (-head_len % 4)
+    out = b'SARC' + struct.pack('<HHIIHH', 0x14, 0xFEFF, data_off + len(data), data_off, 0x100, 0)
+    out += b'SFAT' + struct.pack('<HHI', 0xC, len(files), 0x65) + nodes + b'SFNT' + struct.pack('<HH', 8, 0) + names
+    return out + bytes(data_off - len(out)) + data
+
+
+def sarc_files(b):
+    data_off, n = struct.unpack_from('<I', b, 0xC)[0], struct.unpack_from('<H', b, 0x14 + 6)[0]
+    names_base, out = 0x14 + 12 + n * 16 + 8, {}
+    for i in range(n):
+        _, attr, a, e = struct.unpack_from('<IIII', b, 0x14 + 12 + i * 16)
+        o = names_base + (attr & 0xFFFF) * 4
+        out[b[o:b.index(b'\0', o)].decode()] = b[data_off + a:data_off + e]
+    return out
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -23,13 +100,23 @@ class ModImporterTest(unittest.TestCase):
         runner = cls.root / 'ModImporterTest.java'
         runner.write_text('''package dev.peanuts.mods;
 import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
 public final class ModImporterTest {
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("--parse")) {   // every recipe file named after it must parse
+            for (int i = 1; i < args.length; i++) ModPort.parse(new File(args[i]).getName(), new String(Files.readAllBytes(new File(args[i]).toPath()), "UTF-8"));
+            System.out.println("parsed " + (args.length - 1));
+            return;
+        }
         File staging = new File(args[0]);
         File modsRoot = new File(args[1]);
         String titleId = args[2];
         String displayName = args[3];
-        ModImporter.Result r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, null);
+        List<ModPort> ports = args.length > 4 ? List.of(ModPort.parse("test.tsv", new String(Files.readAllBytes(new File(args[4]).toPath()), "UTF-8"))) : null;
+        File gameRomfs = args.length > 5 ? new File(args[5]) : null;
+        ModPort.GameFiles game = gameRomfs == null ? null : path -> { File f = new File(gameRomfs, path); return f.isFile() ? Files.readAllBytes(f.toPath()) : null; };
+        ModImporter.Result r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, null, ports, game, null);
         if (!r.ok) { System.out.println("error: " + r.error); return; }
         System.out.println("ok: " + r.modName + " " + r.kind);
     }
@@ -46,9 +133,14 @@ public final class ModImporterTest {
         self.mods_root = Path(tempfile.mkdtemp(dir=self.root, prefix='mods_'))
         self.title = '0100000000000000'
 
-    def run_import(self, name='My Mod'):
+    def run_import(self, name='My Mod', recipe=None, game_romfs=None):
+        extra = []
+        if recipe is not None:
+            f = self.root / ('recipe_%s.tsv' % self.staging.name)
+            f.write_text(recipe, encoding='utf-8')
+            extra = [str(f)] + ([str(game_romfs)] if game_romfs else [])
         r = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest',
-                             str(self.staging), str(self.mods_root), self.title, name],
+                             str(self.staging), str(self.mods_root), self.title, name] + extra,
                             check=True, capture_output=True, text=True)
         return r.stdout.strip()
 
@@ -189,6 +281,120 @@ public final class ModImporterTest {
                              str(staging2), str(self.mods_root), self.title, 'Dupe'],
                             check=True, capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), 'ok: Dupe (2) files')
+
+
+    # ---- a mod made for a 32-bit version, and mod ports ----
+    @staticmethod
+    def npdm(bits64):
+        b = bytearray(0x80)
+        b[0:4] = b'META'
+        b[0xC] = 0x01 if bits64 else 0x04   # flags: bit 0 = 64-bit instructions
+        return bytes(b)
+
+    def test_a_32bit_code_mod_is_refused_with_its_reason(self):
+        tid = self.title
+        self.write(f'atmosphere/contents/{tid}/exefs/main.npdm', self.npdm(False))
+        self.write(f'atmosphere/contents/{tid}/exefs/subsdk1')
+        self.write(f'atmosphere/contents/{tid}/romfs/Course/CT_00/course_model.szs')
+        out = self.run_import()
+        self.assertTrue(out.startswith('error: '), out)
+        self.assertIn('32-bit', out)
+        self.assertFalse(self.mod_dir('My Mod').exists())
+
+    def test_a_64bit_code_mod_still_installs(self):
+        self.write('exefs/main.npdm', self.npdm(True))
+        self.write('exefs/subsdk9')
+        self.assertEqual(self.run_import(), 'ok: My Mod code')
+
+    PORT = """# a test port
+name	Track Pack
+match	romfs/skyline/plugins/Pack.nro
+match	romfs/Course/CT_00
+drop	exefs/**
+drop	romfs/skyline/**
+drop	romfs/UI/cmn/*.sarc
+drop	romfs/Course/CT_**
+move	romfs/Course/CT_00/	romfs/Course/Slot_A/
+move	romfs/Course/CT_01/	romfs/Course/Slot_B_Summer/
+move	romfs/Course/CT_01/	romfs/Course/Slot_B_Winter/
+move	romfs/Audio/pBGM_CT_00_N.bfstm	romfs/Audio/pBGM_SlotA_N.bfstm
+move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
+"""
+
+    def test_a_port_lays_out_the_mod_and_leaves_its_code_out(self):
+        base = f'atmosphere/contents/{self.title}/'
+        self.write(base + 'exefs/main.npdm', self.npdm(False))
+        self.write(base + 'exefs/subsdk1')
+        self.write(base + 'romfs/skyline/plugins/Pack.nro')
+        self.write(base + 'romfs/Course/CT_00/course_model.szs', b'model0')
+        self.write(base + 'romfs/Course/CT_00/MapObj/obj.bfres', b'obj0')
+        self.write(base + 'romfs/Course/CT_00/Course_CT_00.bars', b'bank')
+        self.write(base + 'romfs/Course/CT_01/course_model.szs', b'model1')
+        self.write(base + 'romfs/Course/CT_3F/course_model.szs', b'no slot')
+        self.write(base + 'romfs/Audio/pBGM_CT_00_N.bfstm', b'music')
+        self.write(base + 'romfs/UI/cmn/menu.sarc', b'old menu')
+        self.write(base + 'romfs/UI/cmn/menu/ym_Extra.bntx', b'kept')
+        out = self.run_import('CTGPDX v1.1.1', recipe=self.PORT)
+        self.assertEqual(out, 'ok: Track Pack files')
+        m = self.mod_dir('Track Pack')
+        files = sorted(str(p.relative_to(m)).replace('\\', '/') for p in m.rglob('*') if p.is_file())
+        self.assertEqual(files, ['mod.json', 'romfs/Audio/pBGM_SlotA_N.bfstm', 'romfs/Course/Slot_A/Course_CT_00.bars', 'romfs/Course/Slot_A/MapObj/obj.bfres',
+                                 'romfs/Course/Slot_A/course_model.szs',
+                                 'romfs/Course/Slot_B_Summer/course_model.szs', 'romfs/Course/Slot_B_Winter/course_model.szs', 'romfs/UI/cmn/menu/ym_Extra.bntx'])
+        self.assertEqual((m / 'romfs/Course/Slot_A/course_model.szs').read_bytes(), b'model0')
+        self.assertEqual((m / 'romfs/Course/Slot_B_Winter/course_model.szs').read_bytes(), b'model1')
+
+    def test_a_port_writes_names_into_the_games_own_texts(self):
+        base = f'atmosphere/contents/{self.title}/'
+        self.write(base + 'exefs/main.npdm', self.npdm(False))
+        self.write(base + 'romfs/skyline/plugins/Pack.nro')
+        self.write(base + 'romfs/Course/CT_00/course_model.szs')
+        self.write(base + 'romfs/UI/USen/message.sarc', sarc({'Common.msbt': msbt({'1401': 'Old Stadium', '1461': 'Wii'}),
+                                                               'Pack.msbt': msbt({'500002': 'GPDX', '500100': 'Omatsuri Circuit'})}))
+        self.write(base + 'romfs/UI/JPja/message.sarc', sarc({'Pack.msbt': msbt({'500100': 'Omatsuri JP'})}))   # the game has no JPja: nothing to change
+        game = self.root / ('game_%s' % self.staging.name)
+        (game / 'UI/USen').mkdir(parents=True)
+        (game / 'UI/USen/message.sarc').write_bytes(sarc({'Common.msbt': msbt({'1401': 'Mario Kart Stadium', '1448': 'DK Jungle', '1461': 'Wii',
+                                                                              '1302': 'Flower Cup'}),
+                                                          'Menu.msbt': msbt({'1': 'Start'})}))
+        recipe = self.PORT + '\n'.join([
+            'drop	romfs/UI/*/message.sarc',
+            'text	romfs/UI/*/message.sarc	Common.msbt	1401	{mod Pack.msbt 500002} {mod Pack.msbt 500100}',
+            'text	romfs/UI/*/message.sarc	Common.msbt	1302	{game Common.msbt 1448} Cup',
+            'text	romfs/UI/*/message.sarc	Common.msbt	1461	',
+            'text	romfs/UI/*/message.sarc	Common.msbt	9999	{mod Pack.msbt 404}',   # names a text the mod lacks: skipped
+        ]) + '\n'
+        self.assertEqual(self.run_import(recipe=recipe, game_romfs=game), 'ok: Track Pack files')
+        m = self.mod_dir('Track Pack')
+        self.assertFalse((m / 'romfs/UI/JPja/message.sarc').exists())
+        out = sarc_files((m / 'romfs/UI/USen/message.sarc').read_bytes())
+        self.assertEqual(sorted(out), ['Common.msbt', 'Menu.msbt'])   # the game's own archive, not the mod's
+        self.assertEqual(msbt_texts(out['Common.msbt']), {'1401': 'GPDX Omatsuri Circuit', '1448': 'DK Jungle', '1461': '', '1302': 'DK Jungle Cup'})
+        self.assertEqual(msbt_texts(out['Menu.msbt']), {'1': 'Start'})
+
+    def test_a_port_without_the_games_files_still_installs_its_files(self):
+        base = f'atmosphere/contents/{self.title}/'
+        self.write(base + 'romfs/skyline/plugins/Pack.nro')
+        self.write(base + 'romfs/Course/CT_00/course_model.szs')
+        self.write(base + 'romfs/UI/USen/message.sarc', sarc({'Pack.msbt': msbt({'500100': 'Omatsuri Circuit'})}))
+        recipe = self.PORT + 'drop	romfs/UI/*/message.sarc\ntext	romfs/UI/*/message.sarc	Common.msbt	1401	{mod Pack.msbt 500100}\n'
+        self.assertEqual(self.run_import(recipe=recipe), 'ok: Track Pack files')
+        m = self.mod_dir('Track Pack')
+        self.assertTrue((m / 'romfs/Course/Slot_A/course_model.szs').is_file())
+        self.assertFalse((m / 'romfs/UI/USen/message.sarc').exists())
+
+    def test_a_port_needs_every_match(self):
+        tid = self.title
+        self.write(f'atmosphere/contents/{tid}/exefs/main.npdm', self.npdm(False))
+        self.write(f'atmosphere/contents/{tid}/romfs/skyline/plugins/Pack.nro')   # no Course/CT_00: not this port's mod
+        out = self.run_import(recipe=self.PORT)
+        self.assertIn('32-bit', out)
+
+    def test_the_shipped_ports_parse(self):
+        recipes = sorted(str(p) for p in (REPO / 'dm/games').glob('*/mod_ports/*.tsv'))
+        r = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest', '--parse'] + recipes,
+                           check=True, capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), 'parsed %d' % len(recipes))
 
 
 if __name__ == '__main__':

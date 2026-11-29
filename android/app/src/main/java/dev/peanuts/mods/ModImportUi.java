@@ -60,7 +60,7 @@ public final class ModImportUi {
     /** A picked folder's tree result (ACTION_OPEN_DOCUMENT_TREE): resolved to a real path (as every other folder picker in this app does), then
      *  imported directly from there — no separate staging copy for the folder case, since the source is already real files on the device's own
      *  storage and {@link ModImporter} never writes into it. {@code progress} and {@code done} are called on the main thread. */
-    public static void importFolder(Activity a, Uri tree, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ProgressUi progress, Callback done) {
+    public static void importFolder(Activity a, Uri tree, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String path = treeToPath(tree);
         if (path == null) { done.onDone(false, "That folder is not on the phone's storage (a cloud provider, say). Pick one on the phone or its SD card."); return; }
         File staging = new File(path);
@@ -72,7 +72,7 @@ public final class ModImportUi {
             try { problem = ModImporter.freeSpaceProblem(staging, modsRoot); } catch (RuntimeException e) { problem = "Could not read that folder: " + e; }   // always an end: the section waits for done
             final String fproblem = problem;
             if (fproblem != null) { UI.post(() -> done.onDone(false, fproblem)); return; }
-            doImport(staging, modsRoot, titleId, displayName, gameBuilds, false, progress, done);
+            doImport(a, staging, modsRoot, titleId, displayName, gameBuilds, gameFiles, false, progress, done);
         }, "peanuts-mod-import").start();
     }
 
@@ -80,10 +80,10 @@ public final class ModImportUi {
      *  provider, an archive app's content provider) is copied into the app's cache first, exactly as {@code LibrarySettings.pickedFirmwareZip}
      *  does for a firmware zip, since the content resolver's stream can only be read once and extraction needs to retry-safe seek in spirit (and,
      *  more simply, so the free-space check below can see the whole file's size before extracting a byte). */
-    public static void importZip(Activity a, Uri doc, File modsRoot, String titleId, String displayNameHint, Map<String, String> gameBuilds, ProgressUi progress, Callback done) {
+    public static void importZip(Activity a, Uri doc, File modsRoot, String titleId, String displayNameHint, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String local = documentToPath(doc);
         String displayName = displayNameHint != null ? ModImporter.nameFromPickedDisplayName(displayNameHint) : null;
-        if (local != null && new File(local).isFile()) { extractAndImport(a, new File(local), null, modsRoot, titleId, displayName, gameBuilds, progress, done); return; }
+        if (local != null && new File(local).isFile()) { extractAndImport(a, new File(local), null, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done); return; }
         progress.onProgress(0, 0, "Copying the zip…");
         new Thread(() -> {
             File tmp = new File(a.getCacheDir(), "mod_import_" + System.nanoTime() + ".zip");
@@ -96,11 +96,11 @@ public final class ModImportUi {
                 UI.post(() -> done.onDone(false, "Could not copy the zip: " + e.getMessage()));
                 return;
             }
-            UI.post(() -> extractAndImport(a, tmp, tmp, modsRoot, titleId, displayName, gameBuilds, progress, done));
+            UI.post(() -> extractAndImport(a, tmp, tmp, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done));
         }, "peanuts-mod-copy").start();
     }
 
-    private static void extractAndImport(Activity a, File zipFile, File deleteAfter, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ProgressUi progress, Callback done) {
+    private static void extractAndImport(Activity a, File zipFile, File deleteAfter, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String problem = sizeProblem(zipFile, modsRoot);
         if (problem != null) { if (deleteAfter != null) deleteAfter.delete(); done.onDone(false, problem); return; }
         new Thread(() -> {
@@ -116,7 +116,7 @@ public final class ModImportUi {
                     ModImporter.Progress p = throttled(progress);
                     ModImporter.extractZip(in, staging, zipFile.length(), (done2, total, name) -> p.onProgress(Math.min(read[0], total), total, name));
                 }
-                doImport(staging, modsRoot, titleId, displayName, gameBuilds, true, progress, done);
+                doImport(a, staging, modsRoot, titleId, displayName, gameBuilds, gameFiles, true, progress, done);
             } catch (IOException | RuntimeException e) {
                 // RuntimeException: ZipInputStream throws IllegalArgumentException at an entry whose name is not UTF-8 (a zip made on Windows with names in
                 // another code page); uncaught it ended this thread without an end, and the section showed "Installing a mod" until the app was closed
@@ -142,12 +142,18 @@ public final class ModImportUi {
 
     /** Already off the UI thread (called from {@code importFolder}'s or {@code extractAndImport}'s own worker thread): the import itself, plus the
      *  staging cleanup and the result callback, so every import path reports the same "Installed <name>" / "<error>" wording */
-    private static void doImport(File staging, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, boolean deleteStagingAfter, ProgressUi progress, Callback done) {
-        ModImporter.Result r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, gameBuilds, throttled(progress));
+    private static void doImport(Activity a, File staging, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, boolean deleteStagingAfter, ProgressUi progress, Callback done) {
+        ModImporter.Result r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, gameBuilds, ports(a, titleId), gameFiles, throttled(progress));
         if (deleteStagingAfter) ModImporter.deleteTree(staging);
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
         UI.post(() -> done.onDone(r.ok, r.ok ? "Installed " + r.modName + ". It is on from the game's next start."
                 + (ModStore.KIND_CODE.equals(r.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : r.error));
+    }
+
+    /** The game's mod ports, from the profile in the app's tools archive; none when it cannot be read (the mod then installs as it is, or is refused as before) */
+    private static java.util.List<ModPort> ports(Activity a, String titleId) {
+        try (InputStream in = a.getAssets().open("pack/tools.zip")) { return ModPort.load(in, titleId); }
+        catch (IOException e) { android.util.Log.w("peanuts", "mod ports of " + titleId + " not read: " + e.getMessage()); return null; }
     }
 
     public interface ProgressUi { void onProgress(long bytesDone, long total, String currentFile); }

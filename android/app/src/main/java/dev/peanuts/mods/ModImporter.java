@@ -68,6 +68,13 @@ public final class ModImporter {
      * whose exefs/main.npdm is another game's is refused ({@link #npdmTitleId}).
      */
     public static Result importFrom(File staging, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, Progress progress) {
+        return importFrom(staging, modsRoot, titleId, displayName, gameBuilds, null, null, progress);
+    }
+
+    /** Same, with the game's mod ports ({@link ModPort}, from its profile): a mod one of them is for is installed as that port lays it out. game: the
+     *  game's own files, which a port's text rows edit (null: their texts stay the game's) */
+    public static Result importFrom(File staging, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, List<ModPort> ports,
+                                    ModPort.GameFiles game, Progress progress) {
         if (progress == null) progress = NONE;
         File dest = null;   // the mod's folder once it is being written: taken away again when the install does not end well
         try {
@@ -79,12 +86,16 @@ public final class ModImporter {
             String npdmId = layout.exefs == null ? null : npdmTitleId(new File(layout.exefs, "main.npdm"));
             if (npdmId != null && !npdmId.equalsIgnoreCase(titleId)) return Result.fail("This mod is for another game: its exefs/main.npdm is for title ID "
                     + npdmId + ", not this game (" + titleId.toUpperCase(Locale.ROOT) + "). Not installed.");
-            String wrongBuild = buildIdProblem(layout, gameBuilds);
+            ModPort port = ModPort.find(ports, layout.root);
+            if (port == null && layout.exefs != null && npdm32(new File(layout.exefs, "main.npdm")))
+                return Result.fail("This mod's code is made for a 32-bit version of the game (its exefs/main.npdm says so). This app plays only the game's 64-bit "
+                        + "versions, so that code cannot run here. Not installed.");
+            String wrongBuild = port != null ? null : buildIdProblem(layout, gameBuilds);
             if (wrongBuild != null) return Result.fail(wrongBuild);
             // The Yuzu/Eden "load" layout's wrapper folder name is the mod's real name (that is how those tools organize mods); it wins over whatever
             // the picked zip/folder was called. The Atmosphère and bare layouts carry no such embedded name, so the player's own name (from the
             // picked document, usually the zip's own filename) is all there is
-            String preferred = layout.suggestedName != null && !layout.suggestedName.isBlank() ? layout.suggestedName
+            String preferred = port != null ? port.name : layout.suggestedName != null && !layout.suggestedName.isBlank() ? layout.suggestedName
                     : displayName != null && !displayName.isBlank() ? displayName : staging.getName();
             String name = ModStore.freeName(modsRoot, titleId, preferred);
             File made = new File(ModStore.gameDir(modsRoot, titleId), name);
@@ -94,13 +105,25 @@ public final class ModImporter {
             // and ModStore.sweepDeleted knows it by this file
             Files.write(new File(dest, ModStore.INSTALLING).toPath(), new byte[0]);
             boolean anyCode = false;
-            if (layout.romfs != null && layout.romfs.isDirectory()) copyTree(layout.romfs, new File(dest, "romfs"), progress);
-            if (layout.exefs != null && layout.exefs.isDirectory() && hasFiles(layout.exefs)) { copyTree(layout.exefs, new File(dest, "exefs"), progress); anyCode = true; }
-            if (layout.exefsPatches != null && layout.exefsPatches.isDirectory() && hasIps(layout.exefsPatches)) {
-                copyTree(layout.exefsPatches, new File(dest, "exefs_patches"), progress); anyCode = true;
+            if (port != null) {
+                // the port's files only: the mod's code and the files the port leaves out never reach the mods folder
+                Map<String, File> plan = port.plan(layout.root);
+                copyPlan(plan, dest, progress);
+                for (Map.Entry<String, byte[]> e : port.texts(layout.root, game).entrySet()) {
+                    File t = new File(dest, e.getKey());
+                    Files.createDirectories(t.getParentFile().toPath());
+                    Files.write(t.toPath(), e.getValue());
+                }
+                for (String rel : plan.keySet()) anyCode |= rel.startsWith("exefs/") || rel.startsWith("exefs_patches/");
+            } else {
+                if (layout.romfs != null && layout.romfs.isDirectory()) copyTree(layout.romfs, new File(dest, "romfs"), progress);
+                if (layout.exefs != null && layout.exefs.isDirectory() && hasFiles(layout.exefs)) { copyTree(layout.exefs, new File(dest, "exefs"), progress); anyCode = true; }
+                if (layout.exefsPatches != null && layout.exefsPatches.isDirectory() && hasIps(layout.exefsPatches)) {
+                    copyTree(layout.exefsPatches, new File(dest, "exefs_patches"), progress); anyCode = true;
+                }
+                if (layout.cheats != null && layout.cheats.isDirectory() && hasFiles(layout.cheats)) copyTree(layout.cheats, new File(dest, "cheats"), progress);
+                for (Map.Entry<Integer, File> e : layout.addOns.entrySet()) copyTree(e.getValue(), new File(dest, "aoc/" + e.getKey() + "/romfs"), progress);   // ModStore.Mod.addOnRomfs
             }
-            if (layout.cheats != null && layout.cheats.isDirectory() && hasFiles(layout.cheats)) copyTree(layout.cheats, new File(dest, "cheats"), progress);
-            for (Map.Entry<Integer, File> e : layout.addOns.entrySet()) copyTree(e.getValue(), new File(dest, "aoc/" + e.getKey() + "/romfs"), progress);   // ModStore.Mod.addOnRomfs
             if (!new File(dest, "romfs").isDirectory() && !new File(dest, "exefs").isDirectory()
                     && !new File(dest, "exefs_patches").isDirectory() && !new File(dest, "cheats").isDirectory() && !new File(dest, "aoc").isDirectory()) {
                 deleteTree(dest);
@@ -126,6 +149,7 @@ public final class ModImporter {
 
     private static final class Layout {
         File romfs, exefs, exefsPatches, cheats;
+        File root;   // the folder that holds romfs/ and exefs/, which a ModPort's paths are relative to (null: patches only)
         String suggestedName;
         String mismatchedTitleId;   // set only for the Atmosphère case when contents/<TID> doesn't match the game
         final java.util.TreeMap<Integer, File> addOns = new java.util.TreeMap<>();   // add-on index → the romfs folder made for that add-on (#633)
@@ -162,6 +186,7 @@ public final class ModImporter {
                 addOnFolders(tids, titleId, l);   // contents/<an add-on's title ID>/romfs: files for that add-on, beside or without the game's own
                 if (match != null || !l.addOns.isEmpty()) {
                     if (match != null) {
+                        l.root = match;
                         l.romfs = new File(match, "romfs");
                         l.exefs = new File(match, "exefs");
                         l.cheats = new File(match, "cheats");
@@ -200,6 +225,7 @@ public final class ModImporter {
             if (named != null && named.length == 1) {
                 Layout l = new Layout();
                 File m = named[0];
+                l.root = m;
                 l.romfs = new File(m, "romfs"); l.exefs = new File(m, "exefs"); l.cheats = new File(m, "cheats"); l.exefsPatches = new File(m, "exefs_patches");
                 l.suggestedName = m.getName();
                 l.addOns.putAll(ad.addOns);
@@ -212,6 +238,7 @@ public final class ModImporter {
         File romfs = new File(staging, "romfs"), exefs = new File(staging, "exefs"), cheats = new File(staging, "cheats");
         if (romfs.isDirectory() || (exefs.isDirectory() && hasFiles(exefs)) || (cheats.isDirectory() && hasFiles(cheats)) || hasIps(new File(staging, "exefs_patches"))) {
             Layout l = new Layout();
+            l.root = staging;
             l.romfs = romfs; l.exefs = exefs; l.cheats = cheats;
             l.exefsPatches = new File(staging, "exefs_patches");
             return l;   // no suggestedName: bare layout has no name of its own either, only the picked folder/zip's own name
@@ -230,6 +257,7 @@ public final class ModImporter {
                 if (r.isDirectory() || (e.isDirectory() && hasFiles(e)) || (ch.isDirectory() && hasFiles(ch)) || hasIps(new File(k, "exefs_patches"))) { candidate = k; nCandidates++; }
             }
             if (nCandidates == 1) {
+                l.root = candidate;
                 l.romfs = new File(candidate, "romfs");
                 l.exefs = new File(candidate, "exefs");
                 l.cheats = new File(candidate, "cheats");
@@ -256,6 +284,15 @@ public final class ModImporter {
             if (aci < 0x80 || aci + 0x18 > b.length || b[(int) aci] != 'A' || b[(int) aci + 1] != 'C' || b[(int) aci + 2] != 'I' || b[(int) aci + 3] != '0') return null;
             return String.format(Locale.ROOT, "%016X", le(b, (int) aci + 0x10, 8));
         } catch (IOException e) { return null; }
+    }
+
+    /** Whether a mod's exefs/main.npdm is a 32-bit program's: its META flags byte (+0xC) has bit 0, "64-bit instructions", clear. false: no such file, or not an npdm */
+    private static boolean npdm32(File npdm) {
+        if (!npdm.isFile() || npdm.length() < 0x80 || npdm.length() > (1 << 20)) return false;
+        try {
+            byte[] b = Files.readAllBytes(npdm.toPath());
+            return b[0] == 'M' && b[1] == 'E' && b[2] == 'T' && b[3] == 'A' && (b[0xC] & 1) == 0;
+        } catch (IOException e) { return false; }
     }
 
     private static long le(byte[] b, int at, int n) {
@@ -362,6 +399,19 @@ public final class ModImporter {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    /** {@link #copyTree} for a port's plan: each of its files to its own path under dst */
+    private static void copyPlan(Map<String, File> plan, File dst, Progress progress) throws IOException {
+        long total = 0, done = 0;
+        for (File f : plan.values()) total += f.length();
+        for (Map.Entry<String, File> e : plan.entrySet()) {
+            File target = new File(dst, e.getKey());
+            Files.createDirectories(target.getParentFile().toPath());
+            Files.copy(e.getValue().toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+            done += e.getValue().length();
+            progress.onProgress(done, total, target.getName());
+        }
     }
 
     private static long estimateSize(File f) {
