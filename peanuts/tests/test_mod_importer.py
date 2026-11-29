@@ -1,5 +1,6 @@
 """ModImporter's layout normalizer (Atmosphere / Yuzu-Eden "load" / bare) and its mod ports (ModPort), plain-Java javac/java, same pattern as
-test_runtime_shader_map.py."""
+test_runtime_shader_map.py. PortFormats runs android/app/src/jvmtest's ModPortJvmTest: MSBT labels, BNTX textures and BFLAN texture pattern keys added
+(each written back byte for byte when nothing is added), the cup and track rows, the install's edits."""
 import shutil
 import struct
 import subprocess
@@ -15,6 +16,7 @@ SRCS = [
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Sarc.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Msbt.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Bntx.java',
+    REPO / 'android/app/src/main/java/dev/peanuts/mods/Bflan.java',
 ]
 
 
@@ -493,6 +495,22 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
         r = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest', '--parse'] + recipes,
                            check=True, capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), 'parsed %d' % len(recipes))
+
+
+
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class PortFormats(unittest.TestCase):
+    def test_port_formats(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            srcs = [s for s in SRCS if s.name in ('ModPort.java', 'Sarc.java', 'Msbt.java', 'Bntx.java', 'Bflan.java')]
+            test = REPO / 'android/app/src/jvmtest/java/dev/peanuts/mods/ModPortJvmTest.java'
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes')] + [str(s) for s in srcs] + [str(test)],
+                           check=True, capture_output=True, text=True)
+            (d / 'work').mkdir()
+            r = subprocess.run(['java', '-cp', str(d / 'classes'), 'dev.peanuts.mods.ModPortJvmTest', str(d / 'work')], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.strip(), 'ok')
 
 
 if __name__ == '__main__':

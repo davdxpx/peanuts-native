@@ -1,0 +1,380 @@
+package dev.peanuts.mods;   // PEANUTS: a mod port's file formats and extra cups (ModPort, Msbt, Bntx, Bflan)
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ModPort's formats on the JVM, driven by peanuts/tests/test_mod_importer.py (PortFormats). args[0]: an empty folder. Prints "ok" or throws. The files are made up
+ * here in the layouts the game's own have (an MSBT with hash buckets, a BNTX with its string table, name dictionary and relocation table, a BFLAN with a
+ * texture pattern curve), never game data: written back unchanged they must come out byte for byte, and what is added must read back.
+ */
+public final class ModPortJvmTest {
+    static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
+
+    static ByteBuffer le(int n) { return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN); }
+
+    static byte[] utf16(String s) { return s.getBytes(StandardCharsets.UTF_16LE); }
+
+    // ---- MSBT ----
+
+    static int hash(String label, int buckets) {
+        int h = 0;
+        for (byte c : label.getBytes(StandardCharsets.UTF_8)) h = h * 0x492 + (c & 0xff);
+        return Integer.remainderUnsigned(h, buckets);
+    }
+
+    /** An MSBT file: labels in their hash buckets (the game's 101, or fewer), texts in order, an ATR1 of attrSize bytes per text when attrSize >= 0 */
+    static byte[] msbt(Map<String, String> texts, int buckets, int attrSize) {
+        List<String> labels = List.copyOf(texts.keySet());
+        ByteArrayOutputStream e = new ByteArrayOutputStream();
+        ByteBuffer heads = le(4 + 8 * buckets).putInt(buckets);
+        for (int b = 0; b < buckets; b++) {
+            int count = 0, at = 4 + 8 * buckets + e.size();
+            for (int i = 0; i < labels.size(); i++) {
+                if (hash(labels.get(i), buckets) != b) continue;
+                byte[] n = labels.get(i).getBytes(StandardCharsets.UTF_8);
+                e.write(n.length); e.write(n, 0, n.length); e.write(le(4).putInt(i).array(), 0, 4);
+                count++;
+            }
+            heads.putInt(count).putInt(at);
+        }
+        ByteArrayOutputStream lbl = new ByteArrayOutputStream();
+        lbl.write(heads.array(), 0, heads.capacity()); lbl.write(e.toByteArray(), 0, e.size());
+        ByteArrayOutputStream txt = new ByteArrayOutputStream();
+        ByteBuffer idx = le(4 + 4 * labels.size()).putInt(labels.size());
+        int off = idx.capacity();
+        ByteArrayOutputStream strs = new ByteArrayOutputStream();
+        for (String l : labels) { idx.putInt(off); byte[] s = utf16(texts.get(l)); strs.write(s, 0, s.length); strs.write(0); strs.write(0); off += s.length + 2; }
+        txt.write(idx.array(), 0, idx.capacity()); txt.write(strs.toByteArray(), 0, strs.size());
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        int sections = attrSize >= 0 ? 3 : 2;
+        o.write(new byte[0x20], 0, 0x20);
+        section(o, "LBL1", lbl.toByteArray());
+        if (attrSize >= 0) {
+            ByteBuffer a = le(8 + attrSize * labels.size()).putInt(labels.size()).putInt(attrSize);
+            for (int i = 0; i < labels.size() * attrSize; i++) a.put((byte) (i + 1));
+            section(o, "ATR1", a.array());
+        }
+        section(o, "TXT2", txt.toByteArray());
+        byte[] out = o.toByteArray();
+        ByteBuffer h = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
+        h.put("MsgStdBn".getBytes(StandardCharsets.US_ASCII)).putShort((short) 0xFEFF).putShort((short) 0).put((byte) 1).put((byte) 3)
+                .putShort((short) sections).putShort((short) 0).putInt(out.length);
+        return out;
+    }
+
+    static void section(ByteArrayOutputStream o, String magic, byte[] body) {
+        o.write(magic.getBytes(StandardCharsets.US_ASCII), 0, 4);
+        o.write(le(12).putInt(body.length).array(), 0, 12);
+        o.write(body, 0, body.length);
+        while (o.size() % 16 != 0) o.write(0xAB);
+    }
+
+    static void testMsbt() throws IOException {
+        Map<String, String> t = new LinkedHashMap<>();
+        t.put("1301", "Mushroom Cup"); t.put("1401", "Mario Kart Stadium"); t.put("1501", "\u000e\u0000\u0002LMario Kart Stadium"); t.put("1461", "Wii");
+        for (int attr : new int[] {-1, 0, 4}) {
+            byte[] b = msbt(t, 101, attr);
+            check(Arrays.equals(Msbt.read(b).write(), b), "MSBT read and written unchanged is byte for byte (ATR1 " + attr + ")");
+            Msbt m = Msbt.read(b);
+            check(m.add("1401", utf16("CTGP Track")), "add sets a label the file has");
+            check(m.add("12301", utf16("Extra Cup")) && m.add("12401", utf16("Extra Track")) && m.add("12501", utf16("Big Extra Track")), "new labels are added");
+            check(!m.add("", utf16("x")), "an empty label is refused");
+            byte[] w = m.write();
+            Msbt r = Msbt.read(w);
+            check(new String(r.get("12301"), StandardCharsets.UTF_16LE).equals("Extra Cup") && new String(r.get("12501"), StandardCharsets.UTF_16LE).equals("Big Extra Track"),
+                    "added labels read back");
+            check(new String(r.get("1401"), StandardCharsets.UTF_16LE).equals("CTGP Track") && Arrays.equals(r.get("1501"), utf16(t.get("1501"))), "the file's own labels stay");
+            Map<String, String> all = new LinkedHashMap<>(t);
+            all.put("1401", "CTGP Track"); all.put("12301", "Extra Cup"); all.put("12401", "Extra Track"); all.put("12501", "Big Extra Track");
+            byte[] expect = msbt(all, 101, attr);
+            if (attr > 0) {   // the new texts' attributes are empty
+                ByteBuffer e = ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN);
+                int atr = 0x20 + 16 + ((ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN).getInt(0x24) + 15) & ~15) + 16;
+                for (int i = 4 * attr; i < 7 * attr; i++) e.put(atr + 8 + i, (byte) 0);
+            }
+            check(Arrays.equals(w, expect), "labels go into their hash buckets, texts at the end (ATR1 " + attr + ")");
+        }
+    }
+
+    // ---- BNTX ----
+
+    /** One BNTX texture: name, format, width/height, image */
+    record Tex(String name, int format, int size, byte[] image) {}
+
+    /**
+     * A BNTX file laid out as the game's are, written by hand: header, NX header, memory pool space, texture list, string table (file name first), name
+     * dictionary, BRTI blocks (0x2A8 each), image data aligned to 0x1000, relocation table. dic and rlt are the expected dictionary nodes {bit, left,
+     * right} and relocation entries, worked out by hand for these names.
+     */
+    static byte[] bntx(List<Tex> tex, int[][] dic, int[][] mainRlt, int[][] dataRlt) {
+        int n = tex.size(), infos = 0x198, str = (infos + 8 * n + 7) & ~7;
+        ByteBuffer o = le(0x40000);
+        o.position(str + 0x18);
+        int[] at = new int[n + 1];
+        List<String> names = new java.util.ArrayList<>();
+        names.add("__Combined");
+        for (Tex t : tex) names.add(t.name);
+        for (int i = 0; i <= n; i++) {
+            at[i] = o.position();
+            byte[] s = names.get(i).getBytes(StandardCharsets.UTF_8);
+            o.putShort((short) s.length).put(s).put((byte) 0);
+            if ((o.position() & 1) != 0) o.put((byte) 0);
+        }
+        int dicAt = (o.position() + 7) & ~7;
+        o.position(dicAt);
+        o.putInt(0x4349445F).putInt(n);
+        for (int i = 0; i <= n; i++) o.putInt(dic[i][0]).putShort((short) dic[i][1]).putShort((short) dic[i][2]).putLong(i == 0 ? str + 0x14 : at[i]);
+        int first = o.position();
+        o.putInt(str, 0x5254535F).putInt(str + 4, first - str).putInt(str + 8, first - str).putInt(str + 0x10, n + 1);
+        int end = first + 0x2A8 * n, brtd = ((end + 0x10 + 0xFFF) & ~0xFFF) - 0x10;
+        int data = brtd + 0x10;
+        for (int i = 0; i < n; i++) {
+            int b = first + 0x2A8 * i;
+            Tex t = tex.get(i);
+            o.putInt(b, 0x49545242).putInt(b + 4, i + 1 < n ? 0x2A8 : brtd - b).putInt(b + 8, i + 1 < n ? 0x2A8 : brtd - b);
+            o.put(b + 0x10, (byte) 1).put(b + 0x11, (byte) 2).putShort(b + 0x16, (short) 1).putShort(b + 0x18, (short) 1).putInt(b + 0x1C, t.format).putInt(b + 0x20, 0x20)
+                    .putInt(b + 0x24, t.size).putInt(b + 0x28, t.size).putInt(b + 0x2C, 1).putInt(b + 0x30, 1).putInt(b + 0x34, 0x10007)
+                    .putInt(b + 0x50, t.image.length).putInt(b + 0x54, 0x200).putInt(b + 0x58, 0x05040302).putInt(b + 0x5C, 1)
+                    .putLong(b + 0x60, at[i + 1]).putLong(b + 0x68, 0x20).putLong(b + 0x70, b + 0x2A0).putLong(b + 0x80, b + 0xA0).putLong(b + 0x88, b + 0x1A0);
+            o.putLong(b + 0x2A0, data);
+            o.position(data);
+            o.put(t.image);
+            data = (data + t.image.length + 0x1FF) & ~0x1FF;
+        }
+        int rlt = (data + 0xFFF) & ~0xFFF;
+        o.putInt(brtd, 0x44545242).putInt(brtd + 8, rlt - brtd);
+        o.position(rlt);
+        o.putInt(0x544C525F).putInt(rlt).putInt(2).putInt(0);
+        o.putLong(0).putInt(0).putInt(end).putInt(0).putInt(mainRlt.length);
+        o.putLong(0).putInt(brtd).putInt(rlt - brtd).putInt(mainRlt.length).putInt(dataRlt.length);
+        for (int[][] list : new int[][][] {mainRlt, dataRlt}) for (int[] e : list) o.putInt(e[0]).putShort((short) e[1]).put((byte) e[2]).put((byte) e[3]);
+        int size = o.position();
+        o.put(0, "BNTX".getBytes(StandardCharsets.US_ASCII)).putInt(8, 0x40000).putShort(0xC, (short) 0xFEFF).put(0xE, (byte) 12).put(0xF, (byte) 0x40)
+                .putInt(0x10, at[0] + 2).putShort(0x16, (short) str).putInt(0x18, rlt).putInt(0x1C, size);
+        o.putInt(0x20, 0x2020584E).putInt(0x24, n).putLong(0x28, infos).putLong(0x30, brtd).putLong(0x38, dicAt).putLong(0x40, 0x58);
+        for (int i = 0; i < n; i++) o.putLong(infos + 8 * i, first + 0x2A8 * i);
+        return Arrays.copyOf(o.array(), size);
+    }
+
+    /** The texture a BNTX file's name dictionary finds for name (the game's lookup), -1 when none */
+    static int lookup(byte[] b, String name) {
+        ByteBuffer x = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        int dic = (int) x.getLong(0x38) + 8;
+        byte[] k = name.getBytes(StandardCharsets.UTF_8);
+        int parent = 0, child = x.getShort(dic + 4) & 0xffff;
+        while (x.getInt(dic + 16 * parent) < x.getInt(dic + 16 * child)) {
+            parent = child;
+            int bit = x.getInt(dic + 16 * child);
+            boolean one = bit >> 3 < k.length && ((k[k.length - 1 - (bit >> 3)] >> (bit & 7)) & 1) != 0;
+            child = x.getShort(dic + 16 * child + (one ? 6 : 4)) & 0xffff;
+        }
+        int s = (int) x.getLong(dic + 16 * child + 8);
+        return new String(b, s + 2, x.getShort(s) & 0xffff, StandardCharsets.UTF_8).equals(name) ? child - 1 : -1;
+    }
+
+    /** The pointer positions a BNTX file's relocation table names */
+    static java.util.Set<Integer> relocated(byte[] b) {
+        ByteBuffer x = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        int r = x.getInt(0x18), sections = x.getInt(r + 8), e = r + 0x10 + 0x18 * sections, total = 0;
+        for (int s = 0; s < sections; s++) total += x.getInt(r + 0x10 + 0x18 * s + 0x14);
+        java.util.Set<Integer> out = new java.util.TreeSet<>();
+        for (int i = 0; i < total; i++) {
+            int p = x.getInt(e + 8 * i), structs = x.getShort(e + 8 * i + 4) & 0xffff, ptrs = b[e + 8 * i + 6] & 0xff, pad = b[e + 8 * i + 7] & 0xff;
+            for (int s = 0; s < structs; s++) for (int k = 0; k < ptrs; k++) out.add(p + 8 * ((ptrs + pad) * s + k));
+        }
+        return out;
+    }
+
+    static byte[] image(int size, int seed) { byte[] b = new byte[size]; for (int i = 0; i < size; i++) b[i] = (byte) (seed + i * 7); return b; }
+
+    static void testBntx() {
+        // one texture "T^h": the dictionary's node splits on bit 3 ('h' = 0x68); main pointers 0x28 0x38 0x40 0x198 0x1E0 0x1F0 BRTI+0x60/68/70/80/88
+        byte[] one = bntx(List.of(new Tex("T^h", 0x701, 16, image(0x200, 1))), new int[][] {{-1, 1, 0}, {3, 0, 1}},
+                new int[][] {{0x28, 2, 1, 45}, {0x38, 2, 2, 70}, {0x1E0, 2, 1, 1}, {0x258, 1, 3, 0}}, new int[][] {{0x30, 2, 1, 140}});
+        check(Arrays.equals(Bntx.write(one, null, null, 0, null), one), "BNTX written unchanged is byte for byte");
+        check(Bntx.find(one, "T^h") > 0 && lookup(one, "T^h") == 0, "the hand-made file reads");
+        byte[] source = bntx(List.of(new Tex("Big^h", 0x2006, 32, image(0x300, 9))), new int[][] {{-1, 1, 0}, {3, 0, 1}},
+                new int[][] {{0x28, 2, 1, 45}, {0x38, 2, 2, 70}, {0x1E0, 2, 1, 1}, {0x258, 1, 3, 0}}, new int[][] {{0x30, 2, 1, 140}});
+        check(Bntx.addTexture(one, "T^h", source, "Big^h") == null, "a texture the file has is not added again");
+        check(Bntx.addTexture(one, "New^s", source, "Missing") == null, "a texture the source lacks is not added");
+        byte[] two = Bntx.addTexture(one, "U^s", source, "Big^h");
+        check(two != null && Arrays.equals(Bntx.write(two, null, null, 0, null), two), "a file with an added texture is laid out the same way");
+        ByteBuffer x = ByteBuffer.wrap(two).order(ByteOrder.LITTLE_ENDIAN);
+        int t = Bntx.find(two, "T^h"), u = Bntx.find(two, "U^s");
+        check(t > 0 && u > 0 && x.getInt(0x24) == 2 && lookup(two, "T^h") == 0 && lookup(two, "U^s") == 1, "both textures are found, by list and dictionary");
+        check(x.getInt(u + 0x1C) == 0x2006 && x.getInt(u + 0x24) == 32 && x.getInt(u + 0x50) == 0x300, "the new texture has the source's description");
+        int tData = (int) x.getLong((int) x.getLong(t + 0x70)), uData = (int) x.getLong((int) x.getLong(u + 0x70));
+        check(Arrays.equals(Arrays.copyOfRange(two, tData, tData + 0x200), image(0x200, 1)) && Arrays.equals(Arrays.copyOfRange(two, uData, uData + 0x300), image(0x300, 9)),
+                "both images are there");
+        check(tData % 0x200 == 0 && uData % 0x200 == 0 && (x.getLong(0x30) + 0x10) % 0x1000 == 0, "images and data are aligned");
+        // every pointer the file has is relocated, and nothing else: header 3, list 2, dictionary 3, 5 per BRTI; into the data: header 1, 1 mip each
+        java.util.Set<Integer> expect = new java.util.TreeSet<>(List.of(0x28, 0x30, 0x38, 0x40, 0x198, 0x1A0));
+        int dic = (int) x.getLong(0x38);
+        for (int i = 0; i < 3; i++) expect.add(dic + 16 + 16 * i);
+        for (int b : new int[] {t, u}) for (int f : new int[] {0x60, 0x68, 0x70, 0x80, 0x88, 0x2A0}) expect.add(b + f);
+        check(relocated(two).equals(expect), "the relocation table names every pointer: " + relocated(two) + " vs " + expect);
+        for (int p : expect) check(x.getLong(p) > 0 && x.getLong(p) < two.length, "pointer at " + p + " points into the file");
+    }
+
+    // ---- BFLAN ----
+
+    /** A BFLAN file: a pat1 section, then pai1 with textures, a pane's visibility curve (hermite, 12-byte keys) and a material's texture pattern curve */
+    static byte[] bflan(List<String> textures, float[][] pattern) {
+        ByteArrayOutputStream pai = new ByteArrayOutputStream();
+        int namesAt = 0x14 + 4 * textures.size();
+        ByteArrayOutputStream names = new ByteArrayOutputStream();
+        ByteBuffer offs = le(4 * textures.size());
+        for (String s : textures) { offs.putInt(namesAt - 0x14 + names.size()); byte[] b = s.getBytes(StandardCharsets.UTF_8); names.write(b, 0, b.length); names.write(0); }
+        while ((namesAt + names.size()) % 4 != 0) names.write(0);
+        int entOff = namesAt + names.size();
+        byte[] e1 = entry("P_Glow_00", 0, "FLVI", 2, new float[][] {{0, 0, 0}, {12, 1, 0}});
+        byte[] e2 = entry("P_CupIcon_00", 1, "FLTP", 1, pattern);
+        ByteBuffer h = le(0x14).putInt(0x31696170).putInt(entOff + 8 + e1.length + e2.length).putShort((short) 23).putShort((short) 0)
+                .putShort((short) textures.size()).putShort((short) 2).putInt(entOff);
+        pai.write(h.array(), 0, 0x14); pai.write(offs.array(), 0, offs.capacity()); pai.write(names.toByteArray(), 0, names.size());
+        pai.write(le(8).putInt(entOff + 8).putInt(entOff + 8 + e1.length).array(), 0, 8);
+        pai.write(e1, 0, e1.length); pai.write(e2, 0, e2.length);
+        byte[] pat = le(0x24).putInt(0x31746170).putInt(0x24).putShort((short) 3).putShort((short) 1).putInt(0x1C).putInt(0x20).putInt(0x206E6141).putInt(0x206E6147).array();
+        ByteBuffer f = le(0x14 + pat.length + pai.size());
+        f.putInt(0x4E414C46).putShort((short) 0xFEFF).putShort((short) 0x14).putInt(0x08000000).putInt(f.capacity()).putShort((short) 2).putShort((short) 0);
+        f.put(pat).put(pai.toByteArray());
+        return f.array();
+    }
+
+    static byte[] entry(String name, int type, String tag, int curve, float[][] keys) {
+        ByteBuffer e = le(32 + 4 + 8 + 4 + 12 + keys.length * (curve == 1 ? 8 : 12));
+        e.put(Arrays.copyOf(name.getBytes(StandardCharsets.UTF_8), 28)).put((byte) 1).put((byte) type).putShort((short) 0).putInt(36);
+        e.put(tag.getBytes(StandardCharsets.US_ASCII)).put((byte) 1).put(new byte[3]).putInt(12);
+        e.put((byte) (curve == 1 ? 1 : 0)).put((byte) 0).put((byte) curve).put((byte) 0).putShort((short) keys.length).putShort((short) 0).putInt(12);
+        for (float[] k : keys) { e.putFloat(k[0]); if (curve == 1) e.putShort((short) k[1]).putShort((short) 0); else e.putFloat(k[1]).putFloat(k[2]); }
+        return e.array();
+    }
+
+    static void testBflan() throws IOException {
+        List<String> tex = List.of("ym_A^h", "ym_B^h");
+        byte[] b = bflan(tex, new float[][] {{0, 1}, {1, 0}});
+        check(Arrays.equals(Bflan.read(b).write(), b), "BFLAN read and written unchanged is byte for byte");
+        Bflan f = Bflan.read(b);
+        check(!f.patternKey("P_Glow_00", 25, "ym_C^h") && !f.patternKey("P_None", 25, "ym_C^h"), "only a pane's texture pattern curve takes a key");
+        check(f.patternKey("P_CupIcon_00", 25, "ym_C^h") && f.patternKey("P_CupIcon_00", 26, "ym_A^h") && f.patternKey("P_CupIcon_00", 1, "ym_C^h"), "keys are added");
+        byte[] w = f.write();
+        ByteBuffer x = ByteBuffer.wrap(w).order(ByteOrder.LITTLE_ENDIAN);
+        check(x.getInt(0xC) == w.length && Arrays.equals(Arrays.copyOfRange(w, 0x14, 0x14 + 0x24), Arrays.copyOfRange(b, 0x14, 0x14 + 0x24)), "the file's size is new, pat1 stays");
+        byte[] expect = bflan(List.of("ym_A^h", "ym_B^h", "ym_C^h"), new float[][] {{0, 1}, {1, 2}, {25, 2}, {26, 0}});
+        ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN).putShort(0x14 + 0x24 + 8, (short) 26);   // the animation runs to the last frame
+        check(Arrays.equals(w, expect), "the texture joins the list, the keys stay in frame order, the animation is long enough");
+    }
+
+    // ---- recipe, cups table, the install's edits ----
+
+    static byte[] sarc(Map<String, byte[]> files) {
+        ByteArrayOutputStream names = new ByteArrayOutputStream(), data = new ByteArrayOutputStream();
+        int[] nameAt = new int[files.size()], start = new int[files.size()], end = new int[files.size()];
+        int i = 0;
+        for (Map.Entry<String, byte[]> e : files.entrySet()) {
+            nameAt[i] = names.size() / 4;
+            byte[] n = e.getKey().getBytes(StandardCharsets.UTF_8);
+            names.write(n, 0, n.length);
+            do names.write(0); while (names.size() % 4 != 0);
+            while (data.size() % 0x80 != 0) data.write(0);
+            start[i] = data.size();
+            data.write(e.getValue(), 0, e.getValue().length);
+            end[i++] = data.size();
+        }
+        int head = 0x14 + 12 + 16 * files.size() + 8 + names.size(), dataOff = (head + 0x7F) & ~0x7F;
+        ByteBuffer o = le(dataOff + data.size());
+        o.putInt(0x43524153).putShort((short) 0x14).putShort((short) 0xFEFF).putInt(o.capacity()).putInt(dataOff).putShort((short) 0x100).putShort((short) 0);
+        o.putInt(0x54414653).putShort((short) 0xC).putShort((short) files.size()).putInt(0x65);
+        for (i = 0; i < files.size(); i++) o.putInt(i).putInt(0x01000000 | nameAt[i]).putInt(start[i]).putInt(end[i]);
+        o.putInt(0x544E4653).putShort((short) 8).putShort((short) 0).put(names.toByteArray());
+        o.position(dataOff);
+        o.put(data.toByteArray());
+        return o.array();
+    }
+
+    static final String RECIPE = String.join("\n", "name\tTrack Pack", "match\tromfs/Course/CT_30",
+            "cup\t12301\tCT_30\tCT_31\tCT_32\tCT_33",
+            "track\tCT_30\t12401\t-\tGu_MarioCircuit", "track\tCT_31\t12402\t1462\tGu_WaterPark", "track\tCT_32\t12403\t-\tCnsw_37", "track\tCT_33\t12404\t-\tGu_Cake",
+            "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12301\t{mod Pack.msbt 700012}",
+            "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12401\t{game Common.msbt 1461} {mod Pack.msbt 500143}",
+            "text\tromfs/UI/*/message.sarc\tCommon.msbt\t12501\t{mod Pack.msbt 500243}",
+            "newtexture\tromfs/UI/cmn/menu.sarc\tmn_L_CupSlctBtn_00.szs\tU^s\tromfs/UI/cmn/menu.sarc\tBig^h",
+            "frame\tromfs/UI/cmn/menu.sarc\tmn_L_CupSlctBtn_00.szs\tP_CupIcon_00\t25\tU^s", "");
+
+    static void testRecipe(File dir) throws IOException {
+        ModPort p = ModPort.parse("t.tsv", RECIPE);
+        check(new String(p.cups(), StandardCharsets.UTF_8).equals("# Track Pack: extra cups (cup <name label> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n"
+                + "cup\t12301\tCT_30\tCT_31\tCT_32\tCT_33\ntrack\tCT_30\t12401\t-\tGu_MarioCircuit\ntrack\tCT_31\t12402\t1462\tGu_WaterPark\n"
+                + "track\tCT_32\t12403\t-\tCnsw_37\ntrack\tCT_33\t12404\t-\tGu_Cake\n"), "the cups table: cup rows, then their tracks");
+        check(ModPort.parse("t.tsv", "name\tX\nmatch\ty\n").cups() == null, "no cup rows, no cups table");
+        for (String bad : new String[] {"cup\t12301\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\n",   // a folder without a track row
+                "cup\t12301\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\ntrack\tE\t1\t-\tx\n",   // a track in no cup
+                "cup\t12301\tA\tA\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\n",   // a folder twice
+                "frame\ta\tb\tP\tx\tT\n", "cup\t1\tA\tB\tC\n", "newtexture\ta\tb\tc\td\n"}) {
+            boolean refused = false;
+            try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + bad); } catch (IOException e) { refused = true; }
+            check(refused, "not a recipe: " + bad);
+        }
+        // the install's edits: a mod with its own archives, the game's own archives
+        File mod = new File(dir, "mod"), game = new File(dir, "game");
+        Map<String, String> modText = new LinkedHashMap<>();
+        modText.put("700012", "Extra Cup"); modText.put("500143", "Cow Hill"); modText.put("500243", "\u000e\u0000\u0002LCow Hill");
+        write(new File(mod, "romfs/Course/CT_30/course_model.szs"), new byte[] {1});
+        for (String lang : new String[] {"EUde", "USen"}) {
+            write(new File(mod, "romfs/UI/" + lang + "/message.sarc"), sarc(Map.of("Pack.msbt", msbt(modText, 13, -1))));
+            Map<String, String> own = new LinkedHashMap<>();
+            own.put("1301", "Mushroom " + lang); own.put("1461", "Wii");
+            write(new File(game, "UI/" + lang + "/message.sarc"), sarc(Map.of("Common.msbt", msbt(own, 101, -1), "Menu.msbt", msbt(Map.of("1", "Start"), 101, -1))));
+        }
+        int[][] dic1 = {{-1, 1, 0}, {3, 0, 1}}, rlt1 = {{0x28, 2, 1, 45}, {0x38, 2, 2, 70}, {0x1E0, 2, 1, 1}, {0x258, 1, 3, 0}}, data1 = {{0x30, 2, 1, 140}};
+        byte[] theirs = bntx(List.of(new Tex("Big^h", 0x2006, 32, image(0x300, 9))), dic1, rlt1, data1);
+        byte[] mine = bntx(List.of(new Tex("T^h", 0x701, 16, image(0x200, 1))), dic1, rlt1, data1);
+        byte[] anim = bflan(List.of("ym_A^h", "ym_B^h"), new float[][] {{0, 1}, {1, 0}});
+        write(new File(mod, "romfs/UI/cmn/menu.sarc"), sarc(Map.of("mn_L_CupSlctBtn_00.szs", Sarc.yaz0Stored(sarc(Map.of("timg/__Combined.bntx", theirs))))));
+        Map<String, byte[]> layout = new LinkedHashMap<>();
+        layout.put("blyt/x.bflyt", new byte[] {7}); layout.put("anim/x.bflan", anim); layout.put("timg/__Combined.bntx", mine);
+        write(new File(game, "UI/cmn/menu.sarc"), sarc(Map.of("mn_L_CupSlctBtn_00.szs", Sarc.yaz0Stored(sarc(layout)), "other.szs", new byte[] {8})));
+        ModPort.GameFiles files = path -> { File f = new File(game, path); return f.isFile() ? Files.readAllBytes(f.toPath()) : null; };
+        check(p.edits(mod, null).isEmpty(), "without the game's files: no edits and no cups table");
+        Map<String, byte[]> out = p.edits(mod, files);
+        check(Arrays.equals(out.get(ModPort.CUPS), p.cups()), "the cups table is written with the edits");
+        for (String lang : new String[] {"EUde", "USen"}) {
+            Msbt m = Msbt.read(Sarc.read(out.get("romfs/UI/" + lang + "/message.sarc")).get("Common.msbt").data);
+            check(new String(m.get("12301"), StandardCharsets.UTF_16LE).equals("Extra Cup") && new String(m.get("12401"), StandardCharsets.UTF_16LE).equals("Wii Cow Hill")
+                    && new String(m.get("12501"), StandardCharsets.UTF_16LE).equals(modText.get("500243")) && new String(m.get("1301"), StandardCharsets.UTF_16LE).equals("Mushroom " + lang),
+                    "new labels in " + lang + ", the game's own kept");
+        }
+        Sarc menu = Sarc.read(out.get("romfs/UI/cmn/menu.sarc"));
+        check(Arrays.equals(menu.get("other.szs").data, new byte[] {8}), "the menu archive's other files stay");
+        Sarc lay = Sarc.read(menu.get("mn_L_CupSlctBtn_00.szs").data);
+        byte[] tex = Sarc.yaz0(lay.get("timg/__Combined.bntx").data);
+        check(Bntx.find(tex, "T^h") > 0 && Bntx.find(tex, "U^s") > 0 && lookup(tex, "U^s") == 1, "the layout's textures have the new one");
+        byte[] expect = bflan(List.of("ym_A^h", "ym_B^h", "U^s"), new float[][] {{0, 1}, {1, 0}, {25, 2}});
+        ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN).putShort(0x14 + 0x24 + 8, (short) 25);
+        check(Arrays.equals(Sarc.yaz0(lay.get("anim/x.bflan").data), expect), "the cup icon frame 25 shows the new texture");
+        check(Arrays.equals(lay.get("blyt/x.bflyt").data, new byte[] {7}), "the layout itself stays");
+    }
+
+    static void write(File f, byte[] b) throws IOException {
+        Files.createDirectories(f.getParentFile().toPath());
+        Files.write(f.toPath(), b);
+    }
+
+    public static void main(String[] args) throws Exception {
+        testMsbt();
+        testBntx();
+        testBflan();
+        testRecipe(new File(args[0]));
+        System.out.println("ok");
+    }
+}
