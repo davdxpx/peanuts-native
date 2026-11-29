@@ -52,6 +52,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `engine` | RedpointEOS without an EOS platform: a null object's delegate registration skipped | runtime | gap | judgement | 1 | [Tetris Effect: Connected](../../dm/games/0100DE501433A000/README.md) | Redpoint's EOS online subsystem plugin for Unreal, which any game shipping it has: its registration function could be found by the plugin's L"RedpointEOS" name and a fingerprint |
 | `build` → `engine` | Unity QualitySettings.vSyncCount held at 1 | frame rate | gap | judgement | 1 | [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md) | an IL2CPP player registers the setter by its icall name, so the place can be found in any Unity game; holding it at 1 stays this profile's choice (its logic steps by the count) |
 | `build` → `game` | dress-up slots: an empty slot skips the call that reads its handle | race | gap | judgement | 1 | [Pokémon Shield](../../dm/games/01008DB008C2C000/README.md) | the game's own dress-up function: its four call sites can be found by the function's fingerprint in another build |
+| `build` → `game` | extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records | runtime | gap | judgement | 1 | [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) | the game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0 |
 | `build` → `game` | frame limiter 30 → 60 fps and the 1/60 update step | frame rate | gap | judgement | 1 | [DARK SOULS: REMASTERED](../../dm/games/01004AB00A260000/README.md) | the game's own limiter constant and fixed step |
 | `build` → `game` | frame limiter spin: its branch back cut | frame rate | gap | judgement | 1 | [Need For Speed™ Hot Pursuit Remastered](../../dm/games/010029B0118E8000/README.md) | the engine's own spin limiter; a function-matched rule could carry it over the game's updates |
 | `build` → `game` | interval controller: the lower bound and the GPU-time path | frame rate | gap | judgement | 1 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | sead::GameFrameworkNx's interval controller in this build; Tears of the Kingdom shares sead but not this code |
@@ -107,6 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 208 | 128 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -462,6 +464,350 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x16430c`: Snowdrop allocator: override the large range-size field to 2 GB (str x1,[x19,#0xa8]); AllocateAddressRegion wrapper never reads x2
   - cut `+0x164338`: Snowdrop large allocator: maximum 64 KB page count 65536 -> 32768, matching its 2 GB range (mov w5,#0x8000)
   - cut `+0x94354`: Unused 272-byte slot pool: 4,194,304 -> 65,536 slots, 1.06 GB -> 17 MB of address space (mov w1,#0x10000)
+
+### Mario Kart 8 Deluxe
+
+[Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md), `0100152000022000`, [patches.py](../../dm/games/0100152000022000/patches.py).
+
+- **`build` → `game`**, runtime, gap, judgement: extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records. The game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0
+
+- **4.0.1 `main`** `158c0c73…` ([patches.py:21](../../dm/games/0100152000022000/patches.py#L21))
+  - cut `+0x1b4d0`: mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder
+  - cut `+0x388e60`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x388e68`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x3fb1bc`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb1c8`: add x13, x21, x13, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb318`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb320`: add x9, x21, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb3b4`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb3bc`: add x10, x21, x8, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb3f4`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb400`: add x10, x21, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb42c`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb438`: add x10, x21, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb464`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb470`: add x10, x21, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb540`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb54c`: add x13, x21, x13, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb658`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb660`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb6f4`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb6fc`: add x8, x0, x8, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb738`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb744`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb774`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb780`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb7ac`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb7b8`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb7e8`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb7f4`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb820`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb82c`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb85c`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb868`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fb894`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb8a0`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc0e0`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc0e8`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc190`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc19c`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc1c0`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc1cc`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc1f4`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc200`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc220`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc22c`: add x12, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc274`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc27c`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc328`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc334`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc358`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc364`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc38c`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc398`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x3fc3b8`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc3c4`: add x12, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x418ea0`: cmp w20, #0x7b → nop: course pictures loaded at the menu start: the loop also takes the extra tracks
+  - cut `+0x419064`: ldr x20, [x8] → nop: course picture name of track [x21]: an extra track's is the host's
+  - cut `+0x41fd8c`: ldr w0, [x8, x9, lsl #2] → nop: cup name label of cup x9: an extra cup's is the host's
+  - cut `+0x44611c`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x446124`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x44613c`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x446148`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x45b648`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x45b650`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x45b668`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x45b674`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4715a4`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x471630`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x471638`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x471768`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x471770`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x471784`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x471790`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x489710`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x489718`: add x1, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4897a0`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4897a8`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x489838`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x489840`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4898c8`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4898d0`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x48a698`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48a6a0`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x48a720`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48a728`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x48ba68`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48ba70`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x48bd2c`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48bd34`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x48cf44`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48cfd0`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x48cfd8`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x48d08c`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x48d094`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x48d0a8`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48d0b4`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x48d794`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48dbcc`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48e5cc`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48e65c`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48e738`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48e748`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4950d4`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4950dc`: add x1, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x495164`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x49516c`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4951fc`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x495204`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x49528c`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x495294`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x495324`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x49532c`: add x1, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4953b4`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4953bc`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x49544c`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x495454`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4954dc`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4954e4`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x498384`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4983ec`: add x8, x22, x24, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4989b4`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4989bc`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x498f5c`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x498fbc`: add x8, x24, x25, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4a14a8`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4a14b0`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x4a1570`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4a1578`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x4a3a58`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4a3a60`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x4a3a74`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4a3a80`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4a3b28`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a43c0`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a44fc`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a55c0`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6630`: madd x14, x13, x18, x4 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a66c8`: madd x8, x8, x10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6a4c`: madd x10, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6ab8`: madd x8, x8, x10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a70ec`: madd x12, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a72ac`: madd x12, x12, x15, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7318`: madd x8, x8, x12, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7454`: madd x23, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7578`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a75c4`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7608`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7654`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7698`: madd x11, x11, x12, x13 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a76e4`: madd x11, x11, x12, x13 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7728`: madd x12, x12, x13, x14 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7774`: madd x12, x12, x13, x14 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a77b8`: madd x13, x13, x14, x15 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7800`: madd x13, x13, x14, x15 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7854`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a78a4`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a78ec`: madd x8, x8, x9, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7934`: madd x8, x8, x9, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a88c4`: madd x9, x10, x11, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9a0c`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9c68`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9d4c`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9e34`: madd x8, x10, x11, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4aa7f8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4e5e24`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4e5e2c`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x4e5ea4`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4e5eac`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x4e5ec0`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4e5ecc`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4fb610`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4fb618`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x4fc8cc`: cmp w8, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4fc944`: add x8, x21, x24, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x4fd5f0`: cmp w8, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4fd668`: add x8, x21, x24, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x501964`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50196c`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x5019f4`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x5019fc`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x501a10`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x501a1c`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x502268`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x502270`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x50d2ec`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50d2f4`: add x24, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x50d32c`: ldr x2, [x8, x9, lsl #3] → nop: in-race cup icon name for cup [sp+0x2c]: an extra cup's is the host's
+  - cut `+0x50dd18`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50dd20`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x50dd3c`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x50dd48`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
+  - cut `+0x50ddf0`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50ddf8`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
+  - cut `+0x50e5f4`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50e5fc`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x5340bc`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x5340c4`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x5473a8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x552e04`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x552ef4`: madd x8, x8, x9, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8636ac`: mov w9, #3 → nop: pass check of cup [x1] for cups beyond 23: an extra cup is available
+  - cut `+0x870150`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a17e8`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a5024`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a5444`: madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a5574`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8deb80`: smaddl x23, w8, w10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8defd8`: smaddl x0, w21, w20, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1059 at `+0x1b4d0`: mov x0, xzr: track name for enum index w19 above 123: an extra track's folder
+  - gate 38830627 at `+0x388e68`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 35 at `+0x3f96b0`: stp x28, x27, [sp, #-0x60]!: the course object's constructor: x0 = the object (the host fills its extra cups)
+  - gate 57332003 at `+0x3fb1c8`: add x13, x21, x13, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 40538403 at `+0x3fb320`: add x9, x21, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 36348195 at `+0x3fb3bc`: add x10, x21, x8, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 44736803 at `+0x3fb400`: add x10, x21, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 44736803 at `+0x3fb438`: add x10, x21, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 44736803 at `+0x3fb470`: add x10, x21, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 57332003 at `+0x3fb54c`: add x13, x21, x13, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46182691 at `+0x3fb660`: add x11, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 33587491 at `+0x3fb6fc`: add x8, x0, x8, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fb744`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46182691 at `+0x3fb780`: add x11, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fb7b8`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46182691 at `+0x3fb7f4`: add x11, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fb82c`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46182691 at `+0x3fb868`: add x11, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fb8a0`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46182691 at `+0x3fc0e8`: add x11, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fc19c`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fc1cc`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fc200`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46186787 at `+0x3fc22c`: add x12, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46182691 at `+0x3fc27c`: add x11, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fc334`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fc364`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 41984291 at `+0x3fc398`: add x10, x0, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 46186787 at `+0x3fc3c4`: add x12, x0, x11, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 84771 at `+0x418ea0`: cmp w20, #0x7b: course pictures loaded at the menu start: the loop also takes the extra tracks
+  - gate 1827 at `+0x419064`: ldr x20, [x8]: course picture name of track [x21]: an extra track's is the host's
+  - gate 1571 at `+0x41fd8c`: ldr w0, [x8, x9, lsl #2]: cup name label of cup x9: an extra cup's is the host's
+  - gate 38834723 at `+0x446124`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 43024675 at `+0x446148`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38834723 at `+0x45b650`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 43024675 at `+0x45b674`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38834723 at `+0x471638`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 38834979 at `+0x471770`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 43024675 at `+0x471790`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38801699 at `+0x489718`: add x1, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x4897a8`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x489840`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x4898d0`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x48a6a0`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x48a728`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x48ba70`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x48bd34`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38834723 at `+0x48cfd8`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 38834979 at `+0x48d094`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 43024675 at `+0x48d0b4`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x48e748`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38801699 at `+0x4950dc`: add x1, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x49516c`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x495204`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x495294`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38801699 at `+0x49532c`: add x1, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x4953bc`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x495454`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x4954e4`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 2339 at `+0x4955fc`: str w25, [sp, #0x38]: page 2 button cup w25: an extra cup when page 2 shows them
+  - gate 2083 at `+0x496868`: strb w8, [x19, #0x5a3]: cup select turns to page 2: the host picks the Booster or the extra cups by the shoulder button (w20)
+  - gate 103579939 at `+0x4983ec`: add x8, x22, x24, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x4989bc`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 108036387 at `+0x498fbc`: add x8, x24, x25, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38834979 at `+0x4a14b0`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 38834723 at `+0x4a1578`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 38834723 at `+0x4a3a60`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 43024675 at `+0x4a3a80`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 1519561251 at `+0x4a3b28`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a43c0`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a44fc`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a55c0`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 614132259 at `+0x4a6630`: madd x14, x13, x18, x4: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1250986531 at `+0x4a66c8`: madd x8, x8, x10, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1393994275 at `+0x4a6a4c`: madd x10, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1250986531 at `+0x4a6ab8`: madd x8, x8, x10, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1394002467 at `+0x4a70ec`: madd x12, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 64539171 at `+0x4a72ac`: madd x12, x12, x15, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1259375139 at `+0x4a7318`: madd x8, x8, x12, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116961315 at `+0x4a7454`: madd x23, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1658104355 at `+0x4a7578`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1658104355 at `+0x4a75c4`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1658104355 at `+0x4a7608`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1658104355 at `+0x4a7654`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1796651555 at `+0x4a7698`: madd x11, x11, x12, x13: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1796651555 at `+0x4a76e4`: madd x11, x11, x12, x13: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1935198755 at `+0x4a7728`: madd x12, x12, x13, x14: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1935198755 at `+0x4a7774`: madd x12, x12, x13, x14: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 2073745955 at `+0x4a77b8`: madd x13, x13, x14, x15: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 2073745955 at `+0x4a7800`: madd x13, x13, x14, x15: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1658104355 at `+0x4a7854`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1658104355 at `+0x4a78a4`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1381009955 at `+0x4a78ec`: madd x8, x8, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1381009955 at `+0x4a7934`: madd x8, x8, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1255447075 at `+0x4a88c4`: madd x9, x10, x11, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a9a0c`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a9c68`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a9d4c`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1121225251 at `+0x4a9e34`: madd x8, x10, x11, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4aa7f8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 38834979 at `+0x4e5e2c`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 38834723 at `+0x4e5eac`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 43024675 at `+0x4e5ecc`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830371 at `+0x4fb618`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 103449123 at `+0x4fc944`: add x8, x21, x24, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 103449379 at `+0x4fd668`: add x8, x21, x24, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 38834979 at `+0x50196c`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 38834723 at `+0x5019fc`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 43024675 at `+0x501a1c`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38830627 at `+0x502270`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 38896163 at `+0x50d2f4`: add x24, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 3107 at `+0x50d32c`: ldr x2, [x8, x9, lsl #3]: in-race cup icon name for cup [sp+0x2c]: an extra cup's is the host's
+  - gate 38834723 at `+0x50dd20`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 43024675 at `+0x50dd48`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 38834979 at `+0x50ddf8`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
+  - gate 38834723 at `+0x50e5fc`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 38830627 at `+0x5340c4`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 1519561251 at `+0x5473a8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x552e04`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 38832675 at `+0x552ef4`: madd x8, x8, x9, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1315 at `+0x8636ac`: mov w9, #3: pass check of cup [x1] for cups beyond 23: an extra cup is available
+  - gate 1519561251 at `+0x870150`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1112836643 at `+0x8a17e8`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1112836643 at `+0x8a5024`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1528085027 at `+0x8a5444`: madd x11, x10, x12, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1112836643 at `+0x8a5574`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1251047971 at `+0x8deb80`: smaddl x23, w8, w10, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1160383011 at `+0x8defd8`: smaddl x0, w21, w20, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
 
 ### Metroid Dread
 

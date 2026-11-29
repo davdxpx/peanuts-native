@@ -1,0 +1,136 @@
+// PEANUTS: Mario Kart 8 Deluxe 4.0.1's extra cups (hle_mk8_cups.c): the cups table a mod port writes, and every gate kind against a synthetic course object, record table
+// and register frame. Without a table every gate must give the game's own value.
+#include "../hle_mk8_cups.c"
+#include <assert.h>
+
+static module_t test_modules[1];
+module_t *g_mod = test_modules;
+int g_nmod;
+static void (*g_gate)(uint64_t *, int);
+void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_MK8_CUPS) g_gate = fn; }
+int dm_aoc_usable(int index) { (void)index; return 0; }
+
+static int P(int kind, int a, int b, int c, int d) { return kind | a << 4 | b << 9 | c << 14 | d << 19; }   // a gate's parameter, as the rows' generator writes it
+static const char *LIST = "Invalid , Gu_Menu , Test , R01, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, Gu_MarioCircuit , Gu_DossunIseki";   // IDs -1.. 17
+static const char *TABLE =
+    "# a port's cups table\n"
+    "cup\t12301\tBoo\tCT_30\tCT_31\tCT_32\tCT_33\n"
+    "cup\t12302\tCoin\tCT_34\tCT_35\tCT_36\tCT_37\r\n"
+    "track\tCT_30\t12401\t-\tGu_DossunIseki\n"
+    "track\tCT_31\t12402\t1461\tGu_MarioCircuit\n"
+    "track\tCT_32\t12403\t-\tNoSuchTrack\n"
+    "track\tCT_33\t12404\t-\tGu_DossunIseki\n"
+    "track\tCT_34\t12405\t-\tGu_DossunIseki\n"
+    "track\tCT_35\t12406\t-\tGu_DossunIseki\n"
+    "track\tCT_36\t12407\t-\tGu_DossunIseki\n"
+    "track\tCT_37\t12408\t-\tGu_DossunIseki\n";
+
+static void test_parse(void) {
+    mk8_cups_t c;
+    assert(mk8_cups_parse(TABLE, LIST, &c) == 0);
+    assert(c.ncups == 2 && c.ntracks == 8);
+    assert(c.cup_label[1] == 12302 && !strcmp(c.cup_icon[0], "Boo") && !strcmp(c.cup_icon[1], "Coin"));
+    assert(!strcmp(c.track[0].folder, "CT_30") && !strcmp(c.track[0].pict, "CT_30_00") && c.track[1].label == 12402 && c.track[1].prefix == 1461 && c.track[0].prefix == -1);
+    assert(c.track[0].standin == 17 && c.track[1].standin == 16 && c.track[2].standin == 16);   // a bank track that is no race track stands in as ID 16
+    int32_t e[4]; memcpy(e, c.cup[1] + 16 * 2, 16);
+    assert(e[0] == 123 + 6 && e[1] == -1 && e[2] == 12407 && c.cup[1][16 * 2 + 12] == 0 && c.cup[0][16 * 4] == 0);
+    memcpy(e, c.cup[0] + 16, 16); assert(e[0] == 124 && e[1] == 1461 && e[2] == 12402);   // the platform prefix label
+    assert(c.race_map[5][0] == 26 && c.race_map[5][1] == 1 && c.race_map[8][0] == -1 && c.arena_map[0][0] == -1);
+    // refused: nothing is taken
+    assert(mk8_cups_parse("cup\tx\tBoo\tA\tB\tC\tD\n", LIST, &c) == 1 && c.ncups == 0);
+    assert(mk8_cups_parse("cup\t1\tBoo\tA\tB\tC\tD\ntrack\tA\t1\t-\tX\n", LIST, &c) == -1);   // tracks B, C, D have no row
+    assert(mk8_cups_parse("cup\t1\tB o\tA\tB\tC\tD\n", LIST, &c) == 1);
+    assert(mk8_cups_parse("track\tA\t1\t-\tX\n", LIST, &c) == -1);   // no cup
+    assert(mk8_cups_parse("cup\t1\tBoo\tA\tB\tC\n", LIST, &c) == 1);
+    char big[4096] = ""; for (int i = 0; i < 13; i++) strcat(big, "cup\t1\tBoo\tA\tB\tC\tD\n");
+    assert(mk8_cups_parse(big, LIST, &c) == 13);
+}
+
+static uint8_t obj[0x2460];
+static void reg_frame(uint64_t *r) { memset(r, 0, 100 * sizeof *r); }
+
+static void test_gates(int with_table) {
+    uint64_t r[100];
+    memset(&g, 0, sizeof g);
+    if (with_table) assert(mk8_cups_parse(TABLE, LIST, &g) == 0);
+    g_obj = (uint64_t)(uintptr_t)obj; g_has_pass = 0; g_page_extra = 0;
+    uint64_t O = g_obj;
+    // cup entries: the game's own, an extra cup's, index out of range (entry 0), another table's
+    reg_frame(r); r[8] = O; r[9] = 3; g_gate(r, P(K_CUP, 10, 8, 9, 0)); assert(r[10] == O + 3 * 0x80);
+    reg_frame(r); r[8] = O; r[9] = 26; g_gate(r, P(K_CUP, 10, 8, 9, 0));
+    assert(r[10] == (with_table ? (uint64_t)(uintptr_t)g.cup[1] : O));
+    reg_frame(r); r[8] = O; r[9] = 27; g_gate(r, P(K_CUP, 10, 8, 9, 0)); assert(r[10] == O);
+    reg_frame(r); r[8] = O + 8; r[9] = 25; g_gate(r, P(K_CUP, 8, 8, 9, 0)); assert(r[8] == O + 8);
+    // map entries, read at +0xC80 / +0x1058
+    reg_frame(r); r[8] = O; r[9] = 40; g_gate(r, P(K_MAP_RACE, 9, 8, 9, 0)); assert(r[9] == O + 40 * 8);
+    reg_frame(r); r[8] = O; r[9] = 128; g_gate(r, P(K_MAP_RACE, 9, 8, 9, 0));
+    if (with_table) { const int32_t *m = (const int32_t *)(uintptr_t)(r[9] + 0xc80); assert(m[0] == 26 && m[1] == 1); } else assert(r[9] == O);
+    reg_frame(r); r[8] = O; r[9] = 128; g_gate(r, P(K_MAP_ARENA, 9, 8, 9, 0));
+    if (with_table) { const int32_t *m = (const int32_t *)(uintptr_t)(r[9] + 0x1058); assert(m[0] == -1 && m[1] == -1); } else assert(r[9] == O);
+    reg_frame(r); r[8] = O; r[9] = 131; g_gate(r, P(K_MAP_RACE, 9, 8, 9, 0)); assert(r[9] == O);   // past the last extra track
+    // the track enum's name above 123 (w19 = ID + 1)
+    reg_frame(r); r[19] = 125; r[0] = 7; g_gate(r, P(K_NAME, 0, 0, 0, 0));
+    assert(with_table ? !strcmp((const char *)(uintptr_t)r[0], "CT_31") : r[0] == 0);
+    reg_frame(r); r[19] = 200; g_gate(r, P(K_NAME, 0, 0, 0, 0)); assert(r[0] == 0);
+    // the pass check: an extra cup is there, the pass's own cups and beyond keep "none"
+    int32_t cup = 26; reg_frame(r); r[1] = (uint64_t)(uintptr_t)&cup; g_gate(r, P(K_PASS, 0, 0, 0, 0)); assert(r[9] == (with_table ? 0u : 3u));
+    cup = 24; g_gate(r, P(K_PASS, 0, 0, 0, 0)); assert(r[9] == 3);
+    // cup name labels
+    uint32_t labels[26] = {1301}; labels[3] = 1304;
+    reg_frame(r); r[8] = (uint64_t)(uintptr_t)labels; r[9] = 3; g_gate(r, P(K_CUPLABEL, 0, 0, 0, 0)); assert(r[0] == 1304);
+    r[9] = 25; g_gate(r, P(K_CUPLABEL, 0, 0, 0, 0)); assert(r[0] == (with_table ? 12301u : 0u));
+    // course picture names
+    const char *own = "Gu_FirstCircuit_00"; int32_t id = 124;
+    reg_frame(r); r[8] = (uint64_t)(uintptr_t)&own; r[21] = (uint64_t)(uintptr_t)&id; g_gate(r, P(K_PICT, 0, 0, 0, 0));
+    assert(with_table ? !strcmp((const char *)(uintptr_t)r[20], "CT_31_00") : r[20] == (uint64_t)(uintptr_t)own);
+    id = 27; g_gate(r, P(K_PICT, 0, 0, 0, 0)); assert(r[20] == (uint64_t)(uintptr_t)own);
+    // page 2: without the pass it shows the extra cups (none past the last)
+    reg_frame(r); r[20] = 1u << 12; g_gate(r, P(K_PAGE, 0, 0, 0, 0));
+    reg_frame(r); r[25] = 13; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == (with_table ? 26u : 13u));
+    r[25] = 14; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == (with_table ? 0xffffffffu : 14u));
+    r[25] = 5; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == 5);
+    if (with_table) {   // with the pass: R keeps the pass's cups, L shows the extra ones
+        g_has_pass = 1;
+        reg_frame(r); r[20] = 1u << 12; g_gate(r, P(K_PAGE, 0, 0, 0, 0)); reg_frame(r); r[25] = 13; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == 13);
+        reg_frame(r); r[20] = 1u << 11; g_gate(r, P(K_PAGE, 0, 0, 0, 0)); reg_frame(r); r[25] = 12; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == 25);
+    }
+    // track records: positions of the table are the game's; an extra track's (position 107 + k) is a copy of its stand-in's with its own pointers moved
+    static uint8_t recs[96 * 0x1a0], recs2[96 * 0x1a0];
+    for (int i = 0; i < 96; i++) {
+        recs[i * 0x1a0] = (uint8_t)i; recs[i * 0x1a0 + 0x94] = 'g';
+        uint64_t self = (uint64_t)(uintptr_t)(recs + i * 0x1a0 + 0x94); memcpy(recs + i * 0x1a0 + 0x88, &self, 8);
+    }
+    memcpy(recs2, recs, sizeof recs2); memset(recs2 + 50 * 0x1a0 + 0xc, 0xff, 4);   // a second table with one empty entry (50)
+    reg_frame(r); r[9] = 5; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(r[12] == r[11] + 5 * 0x1a0);
+    reg_frame(r); r[9] = 107 + 1; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs; g_gate(r, P(K_REC, 12, 9, 10, 11));
+    if (with_table) {
+        const uint8_t *e = (const uint8_t *)(uintptr_t)r[12]; uint64_t p; memcpy(&p, e + 0x88, 8); int32_t mark; memcpy(&mark, e + 0xc, 4);
+        // no empty entry: track 124's stand-in (ID 16, position 0), emptied: -1 at +0xc and an empty ghost name, the stand-in's own entry untouched
+        assert(e != recs + 108 * 0x1a0 && e[0] == 0 && p == (uint64_t)(uintptr_t)(e + 0x94) && mark == -1 && e[0x94] == 0 && recs[0x94] == 'g');
+        reg_frame(r); r[9] = 108; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert((const uint8_t *)(uintptr_t)r[12] == e);   // the same entry again
+        reg_frame(r); r[9] = 107; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(((const uint8_t *)(uintptr_t)r[12])[0] == 1);   // ID 17: position 1
+        // a table with an empty entry: the copy is that entry's, its string moved with it
+        reg_frame(r); r[9] = 107; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs2; g_gate(r, P(K_REC, 12, 9, 10, 11));
+        e = (const uint8_t *)(uintptr_t)r[12]; memcpy(&p, e + 0x88, 8);
+        assert(e[0] == 50 && e[0x94] == 'g' && p == (uint64_t)(uintptr_t)(e + 0x94));
+    } else assert(r[12] == r[11] + 108 * 0x1a0);
+    // the course picture loop: cmp w20, #(123 + extra tracks)
+    for (uint32_t v = 120; v < 140; v++) {
+        reg_frame(r); r[20] = v; g_gate(r, P(K_LOOP, 20, 0, 0, 0));
+        int z = (r[NZCV] >> 30) & 1; assert(z == (v == 123u + (with_table ? 8u : 0u)));
+    }
+    // the in-race cup icon: the cup at [sp + 0x2c] (the gate block's sp + 16)
+    uint8_t stack[0x100] = {0}; int32_t c26 = 26; memcpy(stack + 16 + 0x2c, &c26, 4);
+    const char *names[24] = {"Kinoko"}; names[23] = "Togezo";
+    reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)stack; r[8] = (uint64_t)(uintptr_t)names; r[9] = 23; g_gate(r, P(K_ICON, 0, 0, 0, 0));
+    assert(with_table ? !strcmp((const char *)(uintptr_t)r[2], "Coin") : !strcmp((const char *)(uintptr_t)r[2], "Togezo"));
+}
+
+int main(void) {
+    assert(g_gate);
+    test_parse();
+    test_gates(0);
+    test_gates(1);
+    puts("t_mk8_cups: ok");
+    return 0;
+}
