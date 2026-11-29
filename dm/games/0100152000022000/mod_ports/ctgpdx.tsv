@@ -1,3 +1,4 @@
+# PEANUTS: a mod port (dev.peanuts.mods.ModPort), Peanuts Native's own file.
 # CTGP Deluxe 1.1.1 (by the CTGP Deluxe Team, ctgpdx.com) is made for version 3.0.3 of the game, a 32-bit program, and its own code (a Skyline module
 # and its plugin) is 32-bit too: it cannot run here. Its tracks can. The track files of version 3.0.3 are the same format, and a track runs in another
 # track's place without code. This port puts CTGP's cups 1 to 12 into the 12 cups of the base game, each track with its music, picture and name; the
