@@ -44,7 +44,8 @@ import java.util.zip.ZipInputStream;
  * <li>{@code cup <name label> <icon name> <folder 1> <folder 2> <folder 3> <folder 4>} and {@code track <folder> <name label> <prefix label or ->
  *     <sound bank track>}: the mod's extra cups for a game this app adds cups to (Mario Kart 8 Deluxe), in page order, each with the name its icon
  *     files go by in the race and its four tracks (files and folders the port keeps), written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then
- *     each cup's track rows) with the game's texts: their labels are text rows</li>
+ *     each cup's track rows) with the game's texts: their labels are text rows. A track whose folder has no sound bank list of its own
+ *     ({@code Course_<folder>.barslist}) gets its sound bank track's from the game ({@link #gamefiles})</li>
  * <li>{@code gamefile <game path> <to>}: a file of the game's own RomFS (its path there) at a path of the port, as a mod made for another version took
  *     one of the game's files by its own code (a track that plays another track's music)</li>
  * </ul>
@@ -234,16 +235,29 @@ public final class ModPort {
         return out;
     }
 
-    /** The gamefile rows' files, written under dest one at a time (music: MBs each); a file the game does not have is skipped. Nothing without game files */
+    /** The gamefile rows' files, written under dest one at a time (music: MBs each), and the sound banks of the extra tracks without their own: the
+     *  bank track's list under the track's name, its bank under both names (the list names it by the bank track's) and its Course.bars. A file the game
+     *  does not have is skipped. Nothing without game files */
     public void gamefiles(GameFiles game, File dest) throws IOException {
         if (game == null) return;
-        for (String[] g : gamefile) {
-            byte[] b = game.read(g[0]);
-            if (b == null) continue;
-            File t = new File(dest, g[1]);
-            java.nio.file.Files.createDirectories(t.getParentFile().toPath());
-            java.nio.file.Files.write(t.toPath(), b);
+        for (String[] g : gamefile) copy(game, g[0], dest, g[1]);
+        for (String[] t : tracks) {
+            String to = "romfs/Course/" + t[1] + "/", from = "Course/" + t[4] + "/";
+            if (new File(dest, to + "Course_" + t[1] + ".barslist").isFile()) continue;   // its own bank: a race without one crashes as it loads
+            copy(game, from + "Course_" + t[4] + ".barslist", dest, to + "Course_" + t[1] + ".barslist");
+            copy(game, from + "Course_" + t[4] + ".bars", dest, to + "Course_" + t[4] + ".bars");
+            copy(game, from + "Course_" + t[4] + ".bars", dest, to + "Course_" + t[1] + ".bars");
+            copy(game, from + "Course.bars", dest, to + "Course.bars");
         }
+    }
+
+    /** A file of the game's RomFS at a path under dest; nothing when the game has no such file */
+    private static void copy(GameFiles game, String from, File dest, String to) throws IOException {
+        byte[] b = game.read(from);
+        if (b == null) return;
+        File t = new File(dest, to);
+        java.nio.file.Files.createDirectories(t.getParentFile().toPath());
+        java.nio.file.Files.write(t.toPath(), b);
     }
 
     /** b, Yaz0-wrapped (stored) when like was a Yaz0 stream */

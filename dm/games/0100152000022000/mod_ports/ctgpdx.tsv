@@ -441,7 +441,8 @@ move	romfs/UI/cmn/race/ym_CupIconShineSprite_Line128x128^s.bntx	romfs/UI/cmn/rac
 move	romfs/UI/cmn/race/ym_CupIconShineSprite_Line^s.bntx	romfs/UI/cmn/race/ym_CupIconDLC05_Line^s.bntx
 move	romfs/UI/cmn/race/ym_CupIconShineSprite_Nml^l.bntx	romfs/UI/cmn/race/ym_CupIconDLC05_Nml^l.bntx
 # extra cups: CTGP's cups 13 to 16 after the game's own, each with its race icon files (UI/cmn/race/ym_CupIcon<icon name>_*.bntx, kept as CTGP
-# names them) and each track in its own folder (prefix: none, the names carry it; sound bank: the track whose sounds CTGP's plugin gives it)
+# names them) and each track in its own folder (prefix: none, the names carry it; sound bank: the track whose sounds CTGP's plugin gives it, whose
+# bank files the port copies from the game into each folder without its own: all but CT_30 and CT_33)
 cup	12301	ExtraMushroom	CT_30	CT_31	CT_32	CT_33
 cup	12302	IceFlower	CT_34	CT_35	CT_36	CT_37
 cup	12303	PranksterComet	CT_38	CT_39	CT_3A	CT_3B
