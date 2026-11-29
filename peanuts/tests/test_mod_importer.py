@@ -402,6 +402,8 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
         self.write(base + 'romfs/UI/JPja/message.sarc', sarc({'Pack.msbt': msbt({'500100': 'Omatsuri JP'})}))   # the game has no JPja: nothing to change
         game = self.root / ('game_%s' % self.staging.name)
         (game / 'UI/USen').mkdir(parents=True)
+        (game / 'Audio').mkdir()
+        (game / 'Audio/pBGM_Other_N.bfstm').write_bytes(b'other music')
         (game / 'UI/USen/message.sarc').write_bytes(sarc({'Common.msbt': msbt({'1401': 'Mario Kart Stadium', '1448': 'DK Jungle', '1461': 'Wii',
                                                                               '1302': 'Flower Cup'}),
                                                           'Menu.msbt': msbt({'1': 'Start'})}))
@@ -411,6 +413,8 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
             'text	romfs/UI/*/message.sarc	Common.msbt	1302	{game Common.msbt 1448} Cup',
             'text	romfs/UI/*/message.sarc	Common.msbt	1461	',
             'text	romfs/UI/*/message.sarc	Common.msbt	9999	{mod Pack.msbt 404}',   # names a text the mod lacks: skipped
+            'gamefile	Audio/pBGM_Other_N.bfstm	romfs/Audio/pBGM_SlotB_N.bfstm',
+            'gamefile	Audio/pBGM_Missing_N.bfstm	romfs/Audio/pBGM_SlotC_N.bfstm',   # the game has none: nothing
         ]) + '\n'
         self.assertEqual(self.run_import(recipe=recipe, game_romfs=game), 'ok: Track Pack files')
         m = self.mod_dir('Track Pack')
@@ -419,6 +423,8 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
         self.assertEqual(sorted(out), ['Common.msbt', 'Menu.msbt'])   # the game's own archive, not the mod's
         self.assertEqual(msbt_texts(out['Common.msbt']), {'1401': 'GPDX Omatsuri Circuit', '1448': 'DK Jungle', '1461': '', '1302': 'DK Jungle Cup'})
         self.assertEqual(msbt_texts(out['Menu.msbt']), {'1': 'Start'})
+        self.assertEqual((m / 'romfs/Audio/pBGM_SlotB_N.bfstm').read_bytes(), b'other music')
+        self.assertFalse((m / 'romfs/Audio/pBGM_SlotC_N.bfstm').exists())
 
     def test_a_port_without_the_games_files_still_installs_its_files(self):
         base = f'atmosphere/contents/{self.title}/'

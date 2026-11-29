@@ -35,6 +35,8 @@ import java.util.zip.ZipInputStream;
  *     carry this version's texts</li>
  * <li>{@code texture <archive> <inner archive> <texture> <mod texture>}: a texture in a BNTX file of an archive inside the game's own archive takes
  *     the texture of the mod's archive at the same path ({@link Bntx#copyTexture}: same size, its own format, in the game's texture's space)</li>
+ * <li>{@code gamefile <game path> <to>}: a file of the game's own RomFS (its path there) at a path of the port, as a mod made for another version took
+ *     one of the game's files by its own code (a track that plays another track's music)</li>
  * </ul>
  * Paths are relative to the mod's root, the folder that holds its {@code romfs/} and {@code exefs/}. Every other file of the mod keeps its path.
  */
@@ -44,6 +46,7 @@ public final class ModPort {
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
     private final List<String[]> edit = new ArrayList<>();   // text and texture rows: {kind, archive, ...}
+    private final List<String[]> gamefile = new ArrayList<>();
 
     /** The game's own RomFS files (the port reads the archives it edits from them) */
     public interface GameFiles { byte[] read(String romfsPath) throws IOException; }
@@ -62,9 +65,9 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].equals("move") ? 3 : c[0].matches("text|texture") ? 5 : 2;
+            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture") ? 5 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture") || c.length != want || c[1].isEmpty() || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains(".."))
+            if (!c[0].matches("name|match|drop|move|text|texture|gamefile") || c.length != want || c[1].isEmpty() || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains(".."))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
             if (c[0].equals("name")) name = c[1]; else rows.add(c);
         }
@@ -74,6 +77,7 @@ public final class ModPort {
             if (c[0].equals("match")) p.match.add(c[1]);
             else if (c[0].equals("drop")) p.drop.add(glob(c[1]));
             else if (c[0].equals("move")) p.move.add(new String[] {c[1], c[2]});
+            else if (c[0].equals("gamefile")) p.gamefile.add(new String[] {c[1], c[2]});
             else p.edit.add(c);
         }
         if (p.match.isEmpty()) throw new IOException(file + ": no match row");
@@ -181,6 +185,18 @@ public final class ModPort {
             out.put(path, yaz0Like(own, mine.write()));
         }
         return out;
+    }
+
+    /** The gamefile rows' files, written under dest one at a time (music: MBs each); a file the game does not have is skipped. Nothing without game files */
+    public void gamefiles(GameFiles game, File dest) throws IOException {
+        if (game == null) return;
+        for (String[] g : gamefile) {
+            byte[] b = game.read(g[0]);
+            if (b == null) continue;
+            File t = new File(dest, g[1]);
+            java.nio.file.Files.createDirectories(t.getParentFile().toPath());
+            java.nio.file.Files.write(t.toPath(), b);
+        }
     }
 
     /** b, Yaz0-wrapped (stored) when like was a Yaz0 stream */

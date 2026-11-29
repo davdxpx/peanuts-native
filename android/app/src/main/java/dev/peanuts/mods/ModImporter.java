@@ -109,6 +109,7 @@ public final class ModImporter {
                 // the port's files only: the mod's code and the files the port leaves out never reach the mods folder
                 Map<String, File> plan = port.plan(layout.root);
                 copyPlan(plan, dest, progress);
+                port.gamefiles(game, dest);
                 for (Map.Entry<String, byte[]> e : port.edits(layout.root, game).entrySet()) {
                     File t = new File(dest, e.getKey());
                     Files.createDirectories(t.getParentFile().toPath());
