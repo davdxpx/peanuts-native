@@ -440,12 +440,12 @@ move	romfs/UI/cmn/race/ym_CupIconShineSprite_130x130^h.bntx	romfs/UI/cmn/race/ym
 move	romfs/UI/cmn/race/ym_CupIconShineSprite_Line128x128^s.bntx	romfs/UI/cmn/race/ym_CupIconDLC05_Line128x128^s.bntx
 move	romfs/UI/cmn/race/ym_CupIconShineSprite_Line^s.bntx	romfs/UI/cmn/race/ym_CupIconDLC05_Line^s.bntx
 move	romfs/UI/cmn/race/ym_CupIconShineSprite_Nml^l.bntx	romfs/UI/cmn/race/ym_CupIconDLC05_Nml^l.bntx
-# extra cups: CTGP's cups 13 to 16 after the game's own, each track in its own folder (prefix: none, the names carry it; sound bank: the track
-# whose sounds CTGP's plugin gives it)
-cup	12301	CT_30	CT_31	CT_32	CT_33
-cup	12302	CT_34	CT_35	CT_36	CT_37
-cup	12303	CT_38	CT_39	CT_3A	CT_3B
-cup	12304	CT_3C	CT_3D	CT_3E	CT_3F
+# extra cups: CTGP's cups 13 to 16 after the game's own, each with its race icon files (UI/cmn/race/ym_CupIcon<icon name>_*.bntx, kept as CTGP
+# names them) and each track in its own folder (prefix: none, the names carry it; sound bank: the track whose sounds CTGP's plugin gives it)
+cup	12301	ExtraMushroom	CT_30	CT_31	CT_32	CT_33
+cup	12302	IceFlower	CT_34	CT_35	CT_36	CT_37
+cup	12303	PranksterComet	CT_38	CT_39	CT_3A	CT_3B
+cup	12304	Coin	CT_3C	CT_3D	CT_3E	CT_3F
 track	CT_30	12401	-	Gu_MarioCircuit
 track	CT_31	12402	-	Gu_WaterPark
 track	CT_32	12403	-	G64_PeachCircuit

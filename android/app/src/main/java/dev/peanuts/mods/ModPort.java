@@ -40,9 +40,10 @@ import java.util.zip.ZipInputStream;
  *     ({@link Bntx#addTexture})</li>
  * <li>{@code frame <archive> <inner archive> <pane> <frame> <texture>}: the layout animations of an archive inside the game's own archive that pick
  *     the pane's texture by frame show that texture at that frame ({@link Bflan}), as a layout shows a cup's icon at the frame of its cup</li>
- * <li>{@code cup <name label> <folder 1> <folder 2> <folder 3> <folder 4>} and {@code track <folder> <name label> <prefix label or -> <sound bank track>}:
- *     the mod's extra cups for a game this app adds cups to (Mario Kart 8 Deluxe), in page order, each with its four tracks (folders the port keeps),
- *     written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then each cup's track rows) with the game's texts: their labels are text rows</li>
+ * <li>{@code cup <name label> <icon name> <folder 1> <folder 2> <folder 3> <folder 4>} and {@code track <folder> <name label> <prefix label or ->
+ *     <sound bank track>}: the mod's extra cups for a game this app adds cups to (Mario Kart 8 Deluxe), in page order, each with the name its icon
+ *     files go by in the race and its four tracks (files and folders the port keeps), written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then
+ *     each cup's track rows) with the game's texts: their labels are text rows</li>
  * <li>{@code gamefile <game path> <to>}: a file of the game's own RomFS (its path there) at a path of the port, as a mod made for another version took
  *     one of the game's files by its own code (a track that plays another track's music)</li>
  * </ul>
@@ -76,7 +77,7 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame|cup") ? 6 : 2;
+            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6 : c[0].equals("cup") ? 7 : 2;
             // a text row's text may be empty: the label then shows nothing
             if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile") || c.length != want || c[1].isEmpty()
                     || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}")))
@@ -96,7 +97,7 @@ public final class ModPort {
         }
         if (p.match.isEmpty()) throw new IOException(file + ": no match row");
         java.util.Set<String> folders = new java.util.HashSet<>();
-        for (String[] c : p.cups) for (int i = 2; i < 6; i++) if (!folders.add(c[i]) || p.track(c[i]) == null) throw new IOException(file + ": cup " + c[1] + ": no track row for " + c[i] + " or a track twice");
+        for (String[] c : p.cups) for (int i = 3; i < 7; i++) if (!folders.add(c[i]) || p.track(c[i]) == null) throw new IOException(file + ": cup " + c[1] + ": no track row for " + c[i] + " or a track twice");
         for (String[] t : p.tracks) if (!folders.remove(t[1])) throw new IOException(file + ": track " + t[1] + " is in no cup or has two rows");
         return p;
     }
@@ -158,9 +159,9 @@ public final class ModPort {
     /** The extra cups table (UTF-8, tab-separated): the cup rows in page order, then each cup's track rows; null without cup rows */
     public byte[] cups() {
         if (cups.isEmpty()) return null;
-        StringBuilder b = new StringBuilder("# ").append(name).append(": extra cups (cup <name label> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n");
+        StringBuilder b = new StringBuilder("# ").append(name).append(": extra cups (cup <name label> <icon name> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n");
         for (String[] c : cups) b.append(String.join("\t", c)).append('\n');
-        for (String[] c : cups) for (int i = 2; i < 6; i++) b.append(String.join("\t", track(c[i]))).append('\n');
+        for (String[] c : cups) for (int i = 3; i < 7; i++) b.append(String.join("\t", track(c[i]))).append('\n');
         return b.toString().getBytes(StandardCharsets.UTF_8);
     }
 
