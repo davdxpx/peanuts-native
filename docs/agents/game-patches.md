@@ -473,136 +473,136 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **4.0.1 `main`** `158c0c73…` ([patches.py:21](../../dm/games/0100152000022000/patches.py#L21))
   - cut `+0x1b4d0`: mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder
-  - cut `+0x388e60`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x388e60`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x388e68`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x3fb1bc`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb1bc`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb1c8`: add x13, x21, x13, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb318`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb318`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb320`: add x9, x21, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb3b4`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb3b4`: cmp w8, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb3bc`: add x10, x21, x8, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb3f4`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb3f4`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb400`: add x10, x21, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb42c`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb42c`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb438`: add x10, x21, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb464`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb464`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb470`: add x10, x21, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb540`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb540`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb54c`: add x13, x21, x13, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb658`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb658`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb660`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb6f4`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb6f4`: cmp w8, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb6fc`: add x8, x0, x8, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb738`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb738`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb744`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb774`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb774`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb780`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb7ac`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb7ac`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb7b8`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb7e8`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb7e8`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb7f4`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb820`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb820`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb82c`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb85c`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb85c`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb868`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fb894`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fb894`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb8a0`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc0e0`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc0e0`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc0e8`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc190`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc190`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc19c`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc1c0`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc1c0`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc1cc`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc1f4`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc1f4`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc200`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc220`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc220`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc22c`: add x12, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc274`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc274`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc27c`: add x11, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc328`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc328`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc334`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc358`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc358`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc364`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc38c`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc38c`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc398`: add x10, x0, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x3fc3b8`: cmp w11, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x3fc3b8`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fc3c4`: add x12, x0, x11, lsl #7 → nop: cup entry address; an extra cup's is the host's
   - cut `+0x418ea0`: cmp w20, #0x7b → nop: course pictures loaded at the menu start: the loop also takes the extra tracks
   - cut `+0x419064`: ldr x20, [x8] → nop: course picture name of track [x21]: an extra track's is the host's
   - cut `+0x41fd8c`: ldr w0, [x8, x9, lsl #2] → nop: cup name label of cup x9: an extra cup's is the host's
-  - cut `+0x44611c`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x44611c`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x446124`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x44613c`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x44613c`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x446148`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x45b648`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x45b648`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x45b650`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x45b668`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x45b668`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x45b674`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4715a4`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
-  - cut `+0x471630`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4715a4`: cmp w8, #0x7a → #0x96: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x471630`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x471638`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x471768`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x471768`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x471770`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x471784`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x471784`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x471790`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x489710`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x489710`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x489718`: add x1, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4897a0`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4897a0`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4897a8`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x489838`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x489838`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x489840`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4898c8`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4898c8`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4898d0`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x48a698`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48a698`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x48a6a0`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x48a720`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48a720`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x48a728`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x48ba68`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48ba68`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x48ba70`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x48bd2c`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48bd2c`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x48bd34`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x48cf44`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
-  - cut `+0x48cfd0`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x48cf44`: cmp w8, #0x7a → #0x96: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48cfd0`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x48cfd8`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x48d08c`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x48d08c`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x48d094`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x48d0a8`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48d0a8`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x48d0b4`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x48d794`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
-  - cut `+0x48dbcc`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
-  - cut `+0x48e5cc`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
-  - cut `+0x48e65c`: cmp w8, #0x7a → #0xaa: a race track ID check takes the extra tracks as race tracks
-  - cut `+0x48e738`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x48d794`: cmp w8, #0x7a → #0x96: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48dbcc`: cmp w8, #0x7a → #0x96: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48e5cc`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
+  - cut `+0x48e65c`: cmp w8, #0x7a → #0x96: a race track ID check takes the extra tracks as race tracks
+  - cut `+0x48e738`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x48e748`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4950d4`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4950d4`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4950dc`: add x1, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x495164`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x495164`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x49516c`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4951fc`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4951fc`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x495204`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x49528c`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x49528c`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x495294`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x495324`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x495324`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x49532c`: add x1, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4953b4`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4953b4`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4953bc`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x49544c`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x49544c`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x495454`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4954dc`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4954dc`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4954e4`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x498384`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x498384`: cmp w8, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4983ec`: add x8, x22, x24, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4989b4`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4989b4`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4989bc`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x498f5c`: cmp w8, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x498f5c`: cmp w8, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x498fbc`: add x8, x24, x25, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4a14a8`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4a14a8`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4a14b0`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x4a1570`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4a1570`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4a1578`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x4a3a58`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4a3a58`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4a3a60`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x4a3a74`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4a3a74`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4a3a80`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
   - cut `+0x4a3b28`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a43c0`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
@@ -636,38 +636,38 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x4a9d4c`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a9e34`: madd x8, x10, x11, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4aa7f8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
-  - cut `+0x4e5e24`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4e5e24`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4e5e2c`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x4e5ea4`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4e5ea4`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4e5eac`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x4e5ec0`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4e5ec0`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4e5ecc`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4fb610`: cmp w9, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x4fb610`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x4fb618`: add x8, x8, x9, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x4fc8cc`: cmp w8, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4fc8cc`: cmp w8, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4fc944`: add x8, x21, x24, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x4fd5f0`: cmp w8, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x4fd5f0`: cmp w8, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4fd668`: add x8, x21, x24, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x501964`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x501964`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x50196c`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x5019f4`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x5019f4`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x5019fc`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x501a10`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x501a10`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x501a1c`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x502268`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x502268`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x502270`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x50d2ec`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50d2ec`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x50d2f4`: add x24, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
   - cut `+0x50d32c`: ldr x2, [x8, x9, lsl #3] → nop: in-race cup icon name for cup [sp+0x2c]: an extra cup's is the host's
-  - cut `+0x50dd18`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50dd18`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x50dd20`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x50dd3c`: cmp w10, #0x19 → #0x25: the cup index check lets the extra cups through
+  - cut `+0x50dd3c`: cmp w10, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x50dd48`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
-  - cut `+0x50ddf0`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50ddf0`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x50ddf8`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
-  - cut `+0x50e5f4`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x50e5f4`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x50e5fc`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
-  - cut `+0x5340bc`: cmp w9, #0x7b → #0xab: the track ID check lets the extra tracks through
+  - cut `+0x5340bc`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x5340c4`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
   - cut `+0x5473a8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x552e04`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's

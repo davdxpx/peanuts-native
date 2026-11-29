@@ -42,8 +42,8 @@ static void test_parse(void) {
     assert(mk8_cups_parse("cup\t1\tB o\tA\tB\tC\tD\n", LIST, &c) == 1);
     assert(mk8_cups_parse("track\tA\t1\t-\tX\n", LIST, &c) == -1);   // no cup
     assert(mk8_cups_parse("cup\t1\tBoo\tA\tB\tC\n", LIST, &c) == 1);
-    char big[4096] = ""; for (int i = 0; i < 13; i++) strcat(big, "cup\t1\tBoo\tA\tB\tC\tD\n");
-    assert(mk8_cups_parse(big, LIST, &c) == 13);
+    char big[4096] = ""; for (int i = 0; i < 8; i++) strcat(big, "cup\t1\tBoo\tA\tB\tC\tD\n");
+    assert(mk8_cups_parse(big, LIST, &c) == 8);   // 7 extra cups at most (cup 31: the save's rows of 32 a class)
 }
 
 static uint8_t obj[0x2460];
@@ -93,6 +93,9 @@ static void test_gates(int with_table) {
         g_has_pass = 1;
         reg_frame(r); r[20] = 1u << 12; g_gate(r, P(K_PAGE, 0, 0, 0, 0)); reg_frame(r); r[25] = 13; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == 13);
         reg_frame(r); r[20] = 1u << 11; g_gate(r, P(K_PAGE, 0, 0, 0, 0)); reg_frame(r); r[25] = 12; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == 25);
+        setenv("DM_COOP", "1", 1);   // local wireless play: never the extra cups
+        reg_frame(r); r[20] = 1u << 11; g_gate(r, P(K_PAGE, 0, 0, 0, 0)); reg_frame(r); r[25] = 12; g_gate(r, P(K_PAGE2, 0, 0, 0, 0)); assert(r[25] == 12);
+        unsetenv("DM_COOP"); g_has_pass = 0;
     }
     // track records: positions of the table are the game's; an extra track's (position 107 + k) is a copy of its stand-in's with its own pointers moved
     static uint8_t recs[96 * 0x1a0], recs2[96 * 0x1a0];

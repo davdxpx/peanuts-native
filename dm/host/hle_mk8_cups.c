@@ -1,5 +1,5 @@
 // PEANUTS: Mario Kart 8 Deluxe 4.0.1: the extra cups a mod adds (its cups table romfs/Peanuts/cups.tsv, written by dev.peanuts.mods.ModPort). The game has 25 cups (12 base, 12
-// Booster Course Pass, the battle cup) and 123 track IDs; an extra cup is index 25 and up, an extra track ID 123 and up, and both live in tables of the host's. The game reaches them
+// Booster Course Pass, the battle cup) and 123 track IDs; an extra cup is index 25 to 31, an extra track ID 123 and up, and both live in tables of the host's. The game reaches them
 // through the observation gates of its patches.py (dm/games/0100152000022000/patches.py says where and why), each a site of one kind below: the host computes the game's own
 // value, or an extra cup's or track's. Without a cups table there are no extra cups, and every gate gives the game's own value. The Booster Course Pass is never touched: its
 // cups keep the pass's answer, and an extra cup holds the mod's tracks under their own IDs and folders.
@@ -11,8 +11,9 @@
 
 int dm_aoc_usable(int index);   // hle_fs.c
 
-#define MK8_MAIN "158c0c7399aabd7bf83795c2ef3484c7"   // 4.0.1
-enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 12, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96,
+// At most 7 extra cups (25-31): the save keeps a cup's Grand Prix rank and trophy as a byte in rows of 32 a class (main+0x8670b4 reads +0x588 + class * 0x20 +
+// cup), so cups up to 31 keep their results in the game's own save, in bytes no other cup uses
+enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96,
        TRACK_ENUM = 0xed765d, NZCV = 768 / 8, GATE_SP = 792 / 8 };
 // The site kinds (bits 0-3 of a gate's parameter, then 5 bits per register); the generator of the rows numbers them the same way
 enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON };
@@ -104,7 +105,7 @@ static uint8_t *main_base(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g
 // The first cups table in the mods' folders (DM_ROMFS_OVERLAY, the first folder wins as for any file)
 static void load_table(void) {
     const char *ov = getenv("DM_ROMFS_OVERLAY");
-    if (!ov || strcmp(dm_main_build(), MK8_MAIN)) return;
+    if (!ov) return;   // the gates are in 4.0.1's main only (its patches.py rows are keyed by its build), so this runs on no other build
     char *roots = strdup(ov), *save = NULL;
     if (!roots) return;
     for (char *root = strtok_r(roots, ":", &save); root; root = strtok_r(NULL, ":", &save)) {
@@ -212,8 +213,9 @@ static void cups_gate(uint64_t *regs, int param) {
         regs[20] = extra_id(id) ? (uint64_t)(uintptr_t)g.track[id - BASE_IDS].pict : *(const uint64_t *)(uintptr_t)regs[8];
         return;
     }
-    case K_PAGE:   // the cup select turns to page 2 with the buttons in w20: without the pass it shows the extra cups, with it L does (bit 11; R and the cursor show the pass's)
-        if (g.ncups) g_page_extra = !g_has_pass || (regs[20] & 1u << 11);
+    case K_PAGE:   // the cup select turns to page 2 with the buttons in w20: without the pass it shows the extra cups, with it L does (bit 11; R and the cursor show the pass's).
+        // Never in local wireless play (DM_COOP, hle_coop.c): another console without the same mod has no track 123
+        if (g.ncups) g_page_extra = !getenv("DM_COOP") && (!g_has_pass || (regs[20] & 1u << 11));
         return;
     case K_PAGE2: {   // str w25: page 2's button cup (12 to 23); an extra cup, or none (-1) past the last
         int32_t c = (int32_t)regs[25];
