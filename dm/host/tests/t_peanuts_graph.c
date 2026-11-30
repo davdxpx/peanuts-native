@@ -41,7 +41,7 @@ int main(void) {
     // column 0: a frame at the target = bucket 4 -> h * 5 / 8 = 10 rows, bottom aligned, light grey premultiplied
     check(at(8, 19)[3] == 217 && at(8, 19)[0] == (uint8_t)((0xBD * 217 + 127) / 255) && at(8, 19)[1] == at(8, 19)[0] && at(8, 19)[2] == at(8, 19)[0], "light grey bar on pace, premultiplied, alpha 217");
     check(at(8, 10)[3] == 217 && at(8, 9)[3] == 200, "a grey bar at the target: bucket 4, 5/8 of h = 10 rows (row 9 above it: its own background)");
-    check(at(8 + 10, 19)[0] == (uint8_t)((0xFF * 217 + 127) / 255) && at(8 + 10, 19)[1] == (uint8_t)((0x96 * 217 + 127) / 255), "the pill's slow bar in column 10 is orange");
+    check(at(8 + 10, 19)[0] == (uint8_t)((0xFF * 217 + 127) / 255) && at(8 + 10, 19)[1] == (uint8_t)((0x96 * 217 + 127) / 255), "the pill's slow bar in column 10 is orange");   // PEANUTS: the pill's slow bars are orange (#1201)
     check(at(8 + 47, 19)[0] == (uint8_t)((0xF4 * 217 + 127) / 255) && at(8 + 47, 19)[1] == (uint8_t)((0x43 * 217 + 127) / 255), "red newest bar on the right");
     check(at(8 + 47, 4)[3] == 217, "red bar 40 / (2 * 16.7) -> bucket 7: full height");
     check(at(8 + 47 + 1, 19)[3] == 200, "nothing right of the box");
