@@ -17,7 +17,7 @@
 // The race music: the sound parameters' music rows (+0x78 of [[main+0x12f9d98]] + 0xa0, 32 bytes a track) are read by the track ID kept in a stack slot
 // and checked against their count (cmp wI, wC): H_BGMROW gives an extra track its sound bank track's row (mk8_cups_sound_row), in the register and the slot;
 // its own music is then served in that row's stream's place (dm_rom_redirect, hle_mk8_cups.c)
-// The race music's second version, live as CTGP Deluxe has it: D-pad down in a race switches between a track's music and its B (when the mod has one). The race
+// The race music's second version (CTGP Deluxe's B), live: D-pad down in a race switches between a track's music and its B (when the mod has one). The race
 // music controller's update (main+0x9e148, every frame) returns through the music manager's play (main+0x79dfc: manager x0, music x1, flag w2), which plays a
 // music only when it is not the sound playing. The manager holds the race's two musics (main+0x7fcb8 fills them: the laps' at +0x260, the last lap's at +0x328);
 // a switch plays the other one first, the next frame the one that was playing (the files of the version chosen, dm_rom_redirect); every other frame the play
