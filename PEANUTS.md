@@ -484,15 +484,19 @@ check and the upstream edit list are gone with it.
   prepares its shaders. 0.1.7 measured each run itself, from `last-exit.txt` to the process's end in Android's exit records; that is gone, and with it
   the file read and the binder calls. On the first look after an update from 0.1.7 the ledger so far counts as counted (`seenAtFirstLook`), so no hour
   counts twice. Tests `peanuts/tests/test_peanuts_cracked.py` (the rule on the JVM, the wiring).
-- 2026-11-24 (the overlay's pill): Overlay › Style is Table (the default), Pill or Classic. The pill (`Hud.pill`) is one line, plain: white values, grey units,
-  warm light icons (`IconSpan`, drawn in code) on its own background (`PillBg`: a dark peanut brown with a top sheen, a thin
-  rim in the shell's #D9A066 and a soft inner glow); yellow and red only mark a problem (the fps number in the frame time's colour, TEMP, BAT and RAM
-  by their levels), and the pill's bars on pace are light grey (`HistogramSpan(chars, true)`, the host's `pn_graph_plain` through `Bridge.graphPlain`; the table keeps green, igawa6 landing #538). Its histogram is 6 chars of the newest 20 frames (the
+- 2026-11-24 (the overlay's pill; its look since 2026-11-30, #1201, is the in-game menu's): Overlay › Style is Table (the default), Pill or Classic. The pill (`Hud.pill`)
+  is one line in `dev.peanuts.ingame.Look`'s colours: `TEXT` values, `QUIET` labels, the menu's two-tone icons (`IconSpan`, drawn in code; a yellow kernel), the
+  system sans, on the panel's grey with its hairline (`PillBg`, flat). The frame rate comes first, in a segment of its own (`ChipSpan`: "59 FPS", medium, on a
+  15 % tint of its colour, in that colour: `Look.YELLOW` while the game keeps its pace, `Look.BAD` orange and red when the frame time is slow); the segment makes
+  the line taller, so the pill's text has room. Yellow means on pace only: the pill's warnings (1% low, TEMP, BAT and RAM by their levels, `Hud.alert`) are orange
+  and red, and its bars are light grey on pace and orange when slow (`HistogramSpan(chars, true)`, the host's `pn_graph_plain` through `Bridge.graphPlain`; the table
+  keeps green, yellow and red, igawa6 landing #538). Its histogram is 6 chars of the newest 20 frames (the
   host splits the box into as many columns, `Bridge.graphBars` / `pn_graph_bars`; the table keeps 48). Its 100 % is 1.5 times the overlay's 8 sp (`PILL_BASE`; Table and Classic keep 8 sp). A pill wider than 75 % of the game's window is made
   smaller from the next tick (`Hud.fitTo`, from the width the view laid out against the GameActivity window's; a `[overlay] pill fit` log line when it changes):
-  no cut at the edge, room for the build tag. Everything is one size; the fps number is bold, and a thin line (`IconSpan.SEP`)
-  splits the frames' group (graph, 1%L) from the phone's (temperature, battery, RAM), whose values are a dimmer white. Presets (`HudSettings.pillItems`): Minimal the fps; Normal the
-  fps, the graph and the temperature; Full adds the throttle dot, 1%L, the battery and RAM; Custom the item switches (1%L with the graph). TEMP, BAT and RAM also show
+  no cut at the edge, room for the build tag. Everything is one size; items are set apart by room, not lines: an en space between items, an em space between the
+  frames' group (graph, 1% low) and the phone's (temperature, battery, RAM). The pill has no throttle dot: `Overlay.level()` reads red on a capped CPU clock,
+  not on heat, and the bottom screen stats page shows the throttle. Presets (`HudSettings.pillItems`): Minimal the FPS; Normal the FPS and the temperature; Full
+  adds the graph, 1% low, the battery and RAM; Custom the item switches (1% low with the graph). TEMP, BAT and RAM also show
   when they turn yellow or red (BAT and RAM only while their switch is on: `Overlay.tick` reads nothing else). Before the player picks one, the pill uses Normal and
   sits at the top centre; Table and Classic keep Full and the top right. Position has six places (`Hud.CORNERS` / `CORNER_IDS`, the host's `VKO_TOP_CENTER` and
   `VKO_BOTTOM_CENTER`; `pn_graph_corner` accepts 4 and 6, a bottom place is bit 2). The pill floats 6 dp off the edges with round ends, and a centred or left block
