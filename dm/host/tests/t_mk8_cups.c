@@ -37,6 +37,12 @@ static void test_parse(void) {
     assert(e[0] == 123 + 6 && e[1] == -1 && e[2] == 12407 && c.cup[1][16 * 2 + 12] == 0 && c.cup[0][16 * 4] == 0);
     memcpy(e, c.cup[0] + 16, 16); assert(e[0] == 124 && e[1] == 1461 && e[2] == 12402);   // the platform prefix label
     assert(c.race_map[5][0] == 26 && c.race_map[5][1] == 1 && c.race_map[8][0] == -1 && c.arena_map[0][0] == -1);
+    // the main menu's line: at most one menutext row
+    char withmenu[2048]; snprintf(withmenu, sizeof withmenu, "%smenutext\tT_PortBy_00\t12600\n", TABLE);
+    assert(mk8_cups_parse(withmenu, LIST, &c) == 0 && !strcmp(c.menu_pane, "T_PortBy_00") && c.menu_label == 12600 && c.ncups == 2);
+    assert(mk8_cups_parse(TABLE, LIST, &c) == 0 && !c.menu_pane[0]);
+    snprintf(withmenu, sizeof withmenu, "%smenutext\tA\t1\nmenutext\tB\t2\n", TABLE); assert(mk8_cups_parse(withmenu, LIST, &c) > 0);
+    snprintf(withmenu, sizeof withmenu, "%smenutext\tT x\t1\n", TABLE); assert(mk8_cups_parse(withmenu, LIST, &c) > 0);
     // refused: nothing is taken
     assert(mk8_cups_parse("cup\tx\tBoo\tA\tB\tC\tD\n", LIST, &c) == 1 && c.ncups == 0);
     assert(mk8_cups_parse("cup\t1\tBoo\tA\tB\tC\tD\ntrack\tA\t1\t-\tX\n", LIST, &c) == -1);   // tracks B, C, D have no row

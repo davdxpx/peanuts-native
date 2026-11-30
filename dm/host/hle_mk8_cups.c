@@ -28,10 +28,12 @@ typedef struct {
     mk8_track_t track[MAX_TRACKS];
     uint8_t cup[MAX_CUPS][0x80];                                 // the game's cup entry layout: up to 8 tracks of {ID, platform prefix label or -1, name label, flag}
     int32_t race_map[MAX_TRACKS][2], arena_map[MAX_TRACKS][2];   // the game's track -> {cup, place} entries
+    char menu_pane[24]; uint32_t menu_label;                     // a text pane of the main menu's layout and the game text it shows (hle_mk8_hud.c); none: ""
 } mk8_cups_t;
 static mk8_cups_t g;
 static uint64_t g_obj;            // the game's course object (cup table at +0, maps at +0xC80 and +0x1058)
-static int g_ready, g_has_pass, g_page_extra;
+static int g_has_pass, g_page_extra;
+static pthread_once_t g_table_once = PTHREAD_ONCE_INIT;   // the cups table loads once, at the first course object or main menu
 
 static int extra_cup(int64_t c) { return c >= BASE_CUPS && c < BASE_CUPS + g.ncups; }
 static int extra_id(int64_t id) { return id >= BASE_IDS && id < BASE_IDS + g.ntracks; }
@@ -58,6 +60,7 @@ static int track_id(const char *list, const char *name) {
 
 // Parses a cups table (text) into *c. 0 on success, else a line number (or -1) and nothing is taken; track_list is main's track enum text (NULL: stand-ins become ID 16).
 // Rows: "cup <name label> <icon name> <folder 1..4>" in page order, "track <folder> <name label> <prefix label or -> <sound bank track>"
+// and at most one "menutext <pane> <label>": the main menu's text pane that shows the game text of that label, in the game's language (who made the port)
 int mk8_cups_parse(const char *text, const char *track_list, mk8_cups_t *c) {
     memset(c, 0, sizeof *c);
     char folders[MAX_CUPS][4][32];
@@ -83,6 +86,9 @@ int mk8_cups_parse(const char *text, const char *track_list, mk8_cups_t *c) {
             uint32_t pre;
             if (!strcmp(f[3], "-")) rows[nrows].prefix = -1; else if (number(f[3], &pre)) rows[nrows].prefix = (int32_t)pre; else return line;
             strcpy(rows[nrows].folder, f[1]); strcpy(rows[nrows].bank, f[4]); nrows++;
+        } else if (!strcmp(f[0], "menutext") && nf == 3) {
+            if (c->menu_pane[0] || !name_ok(f[1], sizeof c->menu_pane) || !number(f[2], &c->menu_label)) return line;
+            strcpy(c->menu_pane, f[1]);
         } else return line;
     }
     if (!c->ncups) return -1;
@@ -277,12 +283,20 @@ static void set_cmp(uint64_t *regs, uint32_t a, uint32_t b) {   // the flags of 
     regs[NZCV] = (uint64_t)((r >> 31) << 31 | (uint32_t)(r == 0) << 30 | (uint32_t)(a >= b) << 29 | (((a ^ b) & (a ^ r)) >> 31) << 28);
 }
 
+// The main menu's text pane and its label (hle_mk8_hud.c): 1 when the cups table has one. The menu can come before the first course object, so the table loads here too
+int mk8_cups_menu_text(const char **pane, uint32_t *label) {
+    pthread_once(&g_table_once, load_table);
+    if (!g.menu_pane[0]) return 0;
+    *pane = g.menu_pane; *label = g.menu_label;
+    return 1;
+}
+
 static void cups_gate(uint64_t *regs, int param) {
     int kind = param & 15, r0 = param >> 4 & 31, r1 = param >> 9 & 31, r2 = param >> 14 & 31, r3 = param >> 19 & 31;
     switch (kind) {
     case K_CTOR:   // x0 = the course object; its constructor runs once, at the first menu
         g_obj = regs[0];
-        if (!g_ready) { g_ready = 1; load_table(); }
+        pthread_once(&g_table_once, load_table);
         return;
     case K_CUP: {   // add xD, xB, xI, lsl #7: the cup entry (an index the game's check let through only for the extra cups; any other out of range reads entry 0, as before)
         int64_t i = (int64_t)regs[r2];

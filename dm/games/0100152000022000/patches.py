@@ -22,6 +22,9 @@
 # lookup of T_Molec_00 runs a second time for T_SOM_00, which the host keeps. The part's update (main+0x512e0c, every frame) returns through the game's text
 # setter (main+0x8adc54) as a tail call: the host gives it the pane and the speed in the game's full-width digits, or no pane (it then returns at once).
 # Without a layout that has T_SOM_00 nothing shows.
+# The same gate shows the port's line in the main menu (who made it) in the game's language: the menu's set-up (main+0x4d7ba4) fills each small button's
+# text with find (main+0x8ad8e8), the text of a label (main+0x8adb88) and set (main+0x8adc54); its last such block runs a second time for the cups table's
+# menutext pane and label, in the menu's own layout (its handle, x20 after main+0x8bbf04, kept by the host).
 # The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
 # track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
@@ -199,6 +202,9 @@ CUTS = {
     (0x4a9d4c, '28210a9b', '1f2003d5', "madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x4a9e34, '48210b9b', '1f2003d5', "madd x8, x10, x11, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x4aa7f8, '2a2d0a9b', '1f2003d5', "madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
+    (0x4d829c, '80128152', '1f2003d5', "mov w0, #0x894 → nop: main menu set-up, its last button text block's label: the port's line's label on the second pass"),
+    (0x4d82b0, '61c20f91', '1f2003d5', "add x1, x19, #0x3f0 → nop: main menu set-up after its last button text block: once more for the port's line (its pane in the menu's own layout), then the replaced add and on"),
+    (0x4d82b4, 'e00313aa', '01ffff54', "mov x0, x19 → b.ne to the block's find: the block runs once more for the port's line (the gate sets x0 as the game did)"),
     (0x4e5e24, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x4e5e2c, '090d098b', '1f2003d5', "add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's"),
     (0x4e5ea4, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
@@ -364,6 +370,9 @@ OBS = {
     (0x4a9d4c, 0x42928a23, 'd503201f', "madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x4a9e34, 0x42d48a23, 'd503201f', "madd x8, x10, x11, x8: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x4aa7f8, 0x5a92aa23, 'd503201f', "madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's"),
+    (0x4d7c48, 0x224, '91276908', "add x8, x8, #0x9da: main menu set-up after it registers its own layout (bl main+0x8bbf04): x20 is the layout's handle, which the host keeps for the port's line"),
+    (0x4d829c, 0x324, 'd503201f', "mov w0, #0x894: main menu set-up, its last button text block's label: the port's line's label on the second pass"),
+    (0x4d82b0, 0x424, 'd503201f', "add x1, x19, #0x3f0: main menu set-up after its last button text block: once more for the port's line (its pane in the menu's own layout), then the replaced add and on"),
     (0x4e5e2c, 0x2509323, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's"),
     (0x4e5eac, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x4e5ecc, 0x2908123, 'd503201f', "add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's"),

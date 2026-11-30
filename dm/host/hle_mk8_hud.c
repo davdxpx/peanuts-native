@@ -6,11 +6,21 @@
 //            the second time for T_SOM_00, which the host keeps for the part; the game gets T_Molec_00 as before.
 //   H_SPEED  the part's update (main+0x512e0c, every frame) ends in a tail call of the game's text setter (main+0x8adc54, pane x0, UTF-16 text x1); the host
 //            gives it the speedometer's pane and the speed, or no pane (the setter then returns at once) while the number shown is still right.
+// The main menu (after L+R at the title) shows a line of the port's, who made it, in the game's language: the cups table's "menutext <pane> <label>"
+// (hle_mk8_cups.c), a text pane the port added to the menu's layout (mn_TopMenuNX_00) and a game text it added in every language's message.sarc. The
+// menu's set-up (main+0x4d7ba4) fills each small button's text with find (main+0x8ad8e8), text of a label (main+0x8adb88) and set (main+0x8adc54);
+// its last such block runs a second time for the port's pane:
+//   H_MENU_MAIN   after the set-up registers its own layout (bl main+0x8bbf04, x20 its handle): the host keeps the handle
+//   H_MENU_LABEL  the label the block asks the text of (mov w0, #0x894): the port's on the second pass
+//   H_MENU_NEXT   after the block (add x1, x19, #0x3f0, then b.ne back to the find): the second pass's find (the port's pane in the menu's own
+//                 layout), or the replaced instructions and on
 #include "hle.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { H_FIND, H_SPEED };
+enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT };
+enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
+int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
 enum { NZCV = 768 / 8, GATE_SP = 792 / 8, Z = 1u << 30 };
 enum { PART_PANE_MOLEC = 0xc8, PART_ANIMS = 0x70, PART_LAYOUT = 0x30, PART_PLAYER = 0xd3, MAX_PARTS = 8, MAX_RACERS = 12 };
 // The race manager (main+0x7e7434): [[[main+0x12fb388]] + 0x20] + 8, when bit 2 of its byte +0x180 is set; its racers (main+0x508310, the minimap):
@@ -21,6 +31,7 @@ enum { RACE_ROOT = 0x12fb388, RACER_LIST = 0x238, KART = 0x50, KART_SPEED = 0x57
 static const char SOM_NAME[] = "T_SOM_00";
 static struct { uint64_t part, pane; int shown; uint16_t text[4]; } g_part[MAX_PARTS];
 static __thread uint64_t t_pending_part, t_pending_molec;   // between the two passes of a part's lookup
+static __thread uint64_t t_menu_layout; static __thread uint32_t t_menu_label; static __thread int t_menu_pass;   // the main menu's set-up
 
 static uint8_t *main_base(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) return g_mod[i].base; return NULL; }
 static uint64_t (*g_main)(void) = NULL;   // the tests give main's base of their own
@@ -84,6 +95,28 @@ static void hud_gate(uint64_t *regs, int param) {
         g_part[i].shown = v;
         digits(g_part[i].text, v);
         regs[0] = g_part[i].pane; regs[1] = (uint64_t)(uintptr_t)g_part[i].text;
+        return;
+    }
+    case H_MENU_MAIN:   // the menu's own layout handle, in x20 after its registration
+        t_menu_layout = regs[20]; t_menu_pass = 0;
+        return;
+    case H_MENU_LABEL:   // nop for `mov w0, #0x894`
+        regs[0] = t_menu_pass ? t_menu_label : MENU_LABEL;
+        return;
+    case H_MENU_NEXT: {   // nop for `add x1, x19, #0x3f0`, before `b.ne <the block's find>` (the cut `mov x0, x19`)
+        const char *pane; uint32_t label;
+        if (!t_menu_pass && t_menu_layout && mk8_cups_menu_text(&pane, &label)) {   // once more: find the port's pane in the menu's own layout (a SafeString {x21, name} at sp)
+            uint8_t *sp = (uint8_t *)(uintptr_t)(regs[GATE_SP] + 16);
+            uint64_t name = (uint64_t)(uintptr_t)pane;
+            memcpy(sp, &regs[21], 8); memcpy(sp + 8, &name, 8);
+            regs[0] = t_menu_layout; regs[1] = (uint64_t)(uintptr_t)sp;
+            t_menu_pass = 1; t_menu_label = label;
+            regs[NZCV] = 0;
+            return;
+        }
+        t_menu_pass = 0; t_menu_layout = 0;
+        regs[1] = regs[19] + MENU_X1; regs[0] = regs[19];
+        regs[NZCV] = Z;
         return;
     }
     }

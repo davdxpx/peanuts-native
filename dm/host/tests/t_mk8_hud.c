@@ -1,5 +1,5 @@
-// PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer (hle_mk8_hud.c): the second pane lookup of the lap and coin part's set-up and the text its
-// update hands the game's text setter, against a synthetic part, stack and race manager chain.
+// PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer and main menu line (hle_mk8_hud.c): the second pane lookup of the lap and coin part's set-up,
+// the text its update hands the game's text setter, and the main menu set-up's second pass for the port's line, against a synthetic part, stack and race manager chain.
 #include "../hle_mk8_hud.c"
 #include <assert.h>
 
@@ -10,6 +10,28 @@ static void (*g_gate)(uint64_t *, int);
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_MK8_HUD) g_gate = fn; }
 
 static void reg_frame(uint64_t *r) { memset(r, 0, 100 * sizeof *r); }
+static int g_menu_on;   // the cups table's menutext row (hle_mk8_cups.c's answer)
+int mk8_cups_menu_text(const char **pane, uint32_t *label) { if (!g_menu_on) return 0; *pane = "T_PortBy_00"; *label = 12600; return 1; }
+
+// The main menu's set-up: the layout handle kept, the last button block once more for the port's pane and label, then the game's own way on
+static void test_menu(void) {
+    uint64_t r[100]; uint8_t stack[0x40] __attribute__((aligned(16))) = {0}; uint64_t screen = 0x50000;
+    for (int on = 0; on < 2; on++) {
+        g_menu_on = on;
+        reg_frame(r); r[20] = 0x7770; g_gate(r, H_MENU_MAIN);
+        reg_frame(r); g_gate(r, H_MENU_LABEL); assert(r[0] == 0x894);   // the first pass: the game's label
+        reg_frame(r); r[19] = screen; r[21] = 0x2222; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, H_MENU_NEXT);
+        if (!on) { assert(r[1] == screen + 0x3f0 && r[0] == screen && (r[NZCV] & Z)); continue; }   // no menutext: on as the game
+        uint64_t vt, name; memcpy(&vt, stack, 8); memcpy(&name, stack + 8, 8);
+        assert(r[0] == 0x7770 && r[1] == (uint64_t)(uintptr_t)stack && vt == 0x2222 && !strcmp((const char *)(uintptr_t)name, "T_PortBy_00") && !(r[NZCV] & Z));
+        reg_frame(r); g_gate(r, H_MENU_LABEL); assert(r[0] == 12600);   // the second pass: the port's label
+        reg_frame(r); r[19] = screen; g_gate(r, H_MENU_NEXT); assert(r[1] == screen + 0x3f0 && r[0] == screen && (r[NZCV] & Z));
+        reg_frame(r); g_gate(r, H_MENU_LABEL); assert(r[0] == 0x894);
+    }
+    // a set-up whose layout the host did not see: the game's way
+    g_menu_on = 1; t_menu_layout = 0;
+    reg_frame(r); r[19] = screen; g_gate(r, H_MENU_NEXT); assert(r[0] == screen && (r[NZCV] & Z));
+}
 
 // The race manager chain: [[[main + 0x12fb388]] + 0x20] + 8 -> manager (bit 2 of +0x180), [[manager + 0x1b0] + 0x238] + 0x50 + i * 8 -> racer, [racer + 0x50] -> kart
 static uint64_t root_slot, p2[1], p3[8], mgr[0x200 / 8], obj[0x240 / 8], list[(0x50 + 12 * 8) / 8], racer[0x60 / 8];
@@ -65,6 +87,7 @@ int main(void) {
     reg_frame(r); r[19] = 0x12345678; g_gate(r, H_SPEED); assert(r[0] == 0);   // a part the set-up never saw
     reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "60"));
     part[PART_PLAYER] = 12; reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));   // no such racer
+    test_menu();
     puts("t_mk8_hud: ok");
     return 0;
 }

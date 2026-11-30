@@ -53,6 +53,8 @@ import java.util.zip.ZipInputStream;
  *     files go by in the race and its four tracks (files and folders the port keeps), written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then
  *     each cup's track rows) with the game's texts: their labels are text rows. A track whose folder has no sound bank list of its own
  *     ({@code Course_<folder>.barslist}) gets its sound bank track's from the game ({@link #gamefiles})</li>
+ * <li>{@code menutext <pane> <label>}: the main menu's text pane (added with a textpane row) shows the game text of that label (added with text rows,
+ *     in every language) in the game's language; written into the extra cups table for the game's host, at most one</li>
  * <li>{@code gamefile <game path> <to>}: a file of the game's own RomFS (its path there) at a path of the port, as a mod made for another version took
  *     one of the game's files by its own code (a track that plays another track's music)</li>
  * </ul>
@@ -65,7 +67,7 @@ public final class ModPort {
     private final List<String[]> move = new ArrayList<>();
     private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame, textpane and member rows: {kind, archive, ...}
     private final List<String[]> gamefile = new ArrayList<>();
-    private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>();
+    private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>(), menutext = new ArrayList<>();
     /** Where a port's extra cups go (read by the game's host) */
     public static final String CUPS = "romfs/Peanuts/cups.tsv";
 
@@ -86,11 +88,12 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile|member") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6 : c[0].equals("cup") ? 7
-                    : c[0].equals("textpane") ? 10 : 2;
+            int want = c[0].matches("move|gamefile|member|menutext") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6
+                    : c[0].equals("cup") ? 7 : c[0].equals("textpane") ? 10 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane|member") || c.length != want || c[1].isEmpty()
+            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane|member|menutext") || c.length != want || c[1].isEmpty()
                     || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}"))
+                    || (c[0].equals("menutext") && !(c[1].matches("[A-Za-z0-9_]{1,23}") && c[2].matches("\\d{1,9}")))
                     || (c[0].equals("textpane") && !(c[6] + " " + c[7] + " " + c[8]).matches("-?\\d{1,4}(\\.\\d+)? -?\\d{1,4}(\\.\\d+)? \\d{1,3}(\\.\\d+)?")))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
             if (c[0].equals("name")) name = c[1]; else rows.add(c);
@@ -104,6 +107,7 @@ public final class ModPort {
             else if (c[0].equals("gamefile")) p.gamefile.add(new String[] {c[1], c[2]});
             else if (c[0].equals("cup")) p.cups.add(c);
             else if (c[0].equals("track")) p.tracks.add(c);
+            else if (c[0].equals("menutext")) { if (!p.menutext.isEmpty()) throw new IOException(file + ": two menutext rows"); p.menutext.add(c); }
             else p.edit.add(c);
         }
         if (p.match.isEmpty()) throw new IOException(file + ": no match row");
@@ -173,6 +177,7 @@ public final class ModPort {
         StringBuilder b = new StringBuilder("# ").append(name).append(": extra cups (cup <name label> <icon name> <4 track folders>, track <folder> <name label> <prefix label or -> <sound bank track>)\n");
         for (String[] c : cups) b.append(String.join("\t", c)).append('\n');
         for (String[] c : cups) for (int i = 3; i < 7; i++) b.append(String.join("\t", track(c[i]))).append('\n');
+        for (String[] c : menutext) b.append(String.join("\t", c)).append('\n');
         return b.toString().getBytes(StandardCharsets.UTF_8);
     }
 

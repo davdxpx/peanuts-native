@@ -492,6 +492,23 @@ member	romfs/UI/cmn/race.sarc	rc_L_LapCoin_00.szs
 # who made the port, at the right bottom of the main menu (after L+R at the title): a text pane in the game's font, a copy of the main menu
 # buttons' text (mn_TopMenuNX_00 shows the buttons, mn_L_TopMenuBtn_00 is a button)
 textpane	romfs/UI/cmn/menu.sarc	mn_TopMenuNX_00.szs	T_PortBy_00	mn_L_TopMenuBtn_00.szs	T_BtnText_00	616	-346	26	Port by davdxpx
+# ... in the game's language: the line is game text 12600 (every language's Common.msbt), which the host sets in the pane (menutext, dev.peanuts.mods.ModPort)
+text	romfs/UI/USen/message.sarc	Common.msbt	12600	Port by davdxpx
+text	romfs/UI/EUen/message.sarc	Common.msbt	12600	Port by davdxpx
+text	romfs/UI/EUde/message.sarc	Common.msbt	12600	Portiert von davdxpx
+text	romfs/UI/EUfr/message.sarc	Common.msbt	12600	Portage par davdxpx
+text	romfs/UI/USfr/message.sarc	Common.msbt	12600	Portage par davdxpx
+text	romfs/UI/EUes/message.sarc	Common.msbt	12600	Portado por davdxpx
+text	romfs/UI/USes/message.sarc	Common.msbt	12600	Portado por davdxpx
+text	romfs/UI/EUit/message.sarc	Common.msbt	12600	Porting di davdxpx
+text	romfs/UI/EUnl/message.sarc	Common.msbt	12600	Geport door davdxpx
+text	romfs/UI/EUpt/message.sarc	Common.msbt	12600	Portado por davdxpx
+text	romfs/UI/EUru/message.sarc	Common.msbt	12600	Портирование: davdxpx
+text	romfs/UI/JPja/message.sarc	Common.msbt	12600	移植：davdxpx
+text	romfs/UI/KRko/message.sarc	Common.msbt	12600	포팅: davdxpx
+text	romfs/UI/CNzh/message.sarc	Common.msbt	12600	移植：davdxpx
+text	romfs/UI/TWzh/message.sarc	Common.msbt	12600	移植：davdxpx
+menutext	T_PortBy_00	12600
 # names: the cups, the tracks (each also in its larger form, label + 100), and no platform prefix of a slot (the prefix is part of each name)
 text	romfs/UI/*/message.sarc	Common.msbt	1301	{mod CTGPText.msbt 700000}
 text	romfs/UI/*/message.sarc	Common.msbt	1401	{mod CTGPText.msbt 500002} {mod CTGPText.msbt 500100}

@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 223 | 137 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 226 | 140 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -471,7 +471,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **`build` → `game`**, runtime, gap, judgement: extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records. The game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0
 
-- **4.0.1 `main`** `158c0c73…` ([patches.py:32](../../dm/games/0100152000022000/patches.py#L32))
+- **4.0.1 `main`** `158c0c73…` ([patches.py:35](../../dm/games/0100152000022000/patches.py#L35))
   - cut `+0x1b4d0`: mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder
   - cut `+0x8ecd8`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
   - cut `+0x8ee08`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
@@ -641,6 +641,9 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x4a9d4c`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a9e34`: madd x8, x10, x11, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4aa7f8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4d829c`: mov w0, #0x894 → nop: main menu set-up, its last button text block's label: the port's line's label on the second pass
+  - cut `+0x4d82b0`: add x1, x19, #0x3f0 → nop: main menu set-up after its last button text block: once more for the port's line (its pane in the menu's own layout), then the replaced add and on
+  - cut `+0x4d82b4`: mov x0, x19 → b.ne to the block's find: the block runs once more for the port's line (the gate sets x0 as the game did)
   - cut `+0x4e5e24`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x4e5e2c`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's
   - cut `+0x4e5ea4`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
@@ -800,6 +803,9 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 1116899875 at `+0x4a9d4c`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1121225251 at `+0x4a9e34`: madd x8, x10, x11, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1519561251 at `+0x4aa7f8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 548 at `+0x4d7c48`: add x8, x8, #0x9da: main menu set-up after it registers its own layout (bl main+0x8bbf04): x20 is the layout's handle, which the host keeps for the port's line
+  - gate 804 at `+0x4d829c`: mov w0, #0x894: main menu set-up, its last button text block's label: the port's line's label on the second pass
+  - gate 1060 at `+0x4d82b0`: add x1, x19, #0x3f0: main menu set-up after its last button text block: once more for the port's line (its pane in the menu's own layout), then the replaced add and on
   - gate 38834979 at `+0x4e5e2c`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
   - gate 38834723 at `+0x4e5eac`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 43024675 at `+0x4e5ecc`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's

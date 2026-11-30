@@ -400,6 +400,15 @@ public final class ModPortJvmTest {
         boolean refused = false;
         try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\nmember\ta\n"); } catch (IOException e) { refused = true; }
         check(refused, "not a recipe: a member row without its inner archive");
+        // menutext: the main menu's pane and the game text it shows go into the cups table, after the tracks
+        String cupsRows = "cup\t12301\tI\tA\tB\tC\tD\ntrack\tA\t1\t-\tx\ntrack\tB\t1\t-\tx\ntrack\tC\t1\t-\tx\ntrack\tD\t1\t-\tx\n";
+        String table = new String(ModPort.parse("t.tsv", "name\tX\nmatch\ty\nmenutext\tT_PortBy_00\t12600\n" + cupsRows).cups(), StandardCharsets.UTF_8);
+        check(table.endsWith("track\tD\t1\t-\tx\nmenutext\tT_PortBy_00\t12600\n"), "the menutext row ends the cups table: " + table);
+        for (String bad : new String[] {"menutext\tT_A\t1\nmenutext\tT_B\t2\n", "menutext\tT x\t1\n", "menutext\tT_A\tx\n", "menutext\tT_A\n"}) {
+            refused = false;
+            try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + cupsRows + bad); } catch (IOException e) { refused = true; }
+            check(refused, "not a recipe: " + bad);
+        }
     }
 
     // ---- recipe, cups table, the install's edits ----
