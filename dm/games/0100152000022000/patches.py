@@ -33,6 +33,9 @@
 # the music manager's play (main+0x79dfc), which plays a music only when it is not the sound playing. The manager holds the race's two musics (main+0x7fcb8: the
 # laps' at +0x260, the last lap's at +0x328): a switch plays the other one, the next frame the one that was playing, whose files are then the version chosen;
 # every other frame the play gets a muted manager (hle_mk8_hud.c).
+# The main menu's play buttons are Peanuts' own, with or without a mod: Online Play (game text 2105) shows Peanuts Online and Wireless Play (2108) Peanuts Local
+# (LAN Play, 2109, stays). The big buttons' set-up (main+0x4383c4) loads its button's label before a shared tail (text of the label main+0x8adb88, then the text
+# setter): the host keeps Online's and Wireless's and gives their text at the tail's mov x1, x0; the Wireless button's update (main+0x4d8ae4) has its label in w19.
 # The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
 # track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
@@ -318,6 +321,9 @@ OBS = {
     (0x418ea0, 0x14b23, 'd503201f', "cmp w20, #0x7b: course pictures loaded at the menu start: the loop also takes the extra tracks"),
     (0x419064, 0x723, 'd503201f', "ldr x20, [x8]: course picture name of track [x21]: an extra track's is the host's"),
     (0x41fd8c, 0x623, 'd503201f', "ldr w0, [x8, x9, lsl #2]: cup name label of cup x9: an extra cup's is the host's"),
+    (0x439168, 0x839824, '52810720', "mov w0, #0x839: main menu's big buttons' set-up, the Online Play button's label (2105): the host keeps it for the shared text tail"),
+    (0x43949c, 0x83c824, '52810780', "mov w0, #0x83c: main menu's big buttons' set-up, the Wireless Play button's label (2108): the host keeps it for the shared text tail"),
+    (0x43951c, 0x924, 'aa0003e1', "mov x1, x0: main menu's big buttons' text tail after the text of the label: Online Play and Wireless Play get Peanuts' names (Peanuts Online, Peanuts Local)"),
     (0x446124, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x446148, 0x2908123, 'd503201f', "add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's"),
     (0x45b650, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
@@ -389,6 +395,7 @@ OBS = {
     (0x4d7c48, 0x224, '91276908', "add x8, x8, #0x9da: main menu set-up after it registers its own layout (bl main+0x8bbf04): x20 is the layout's handle, which the host keeps for the port's line"),
     (0x4d829c, 0x324, 'd503201f', "mov w0, #0x894: main menu set-up, its last button text block's label: the port's line's label on the second pass"),
     (0x4d82b0, 0x424, 'd503201f', "add x1, x19, #0x3f0: main menu set-up after its last button text block: once more for the port's line (its pane in the menu's own layout), then the replaced add and on"),
+    (0x4d8bc8, 0x1924, 'aa0003e1', "mov x1, x0: main menu's Wireless Play button update (2108, or 2109 LAN Play) after the text of its label in w19: Wireless Play gets Peanuts Local"),
     (0x4e5e2c, 0x2509323, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's"),
     (0x4e5eac, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x4e5ecc, 0x2908123, 'd503201f', "add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's"),

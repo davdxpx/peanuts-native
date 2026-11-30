@@ -24,12 +24,16 @@
 // gets a manager that is muted (it returns at once):
 //   H_BGMCTRL    the update's start (mov x19, x0): the host keeps the controller (its manager at +0x880)
 //   H_BGMSWITCH  the update's epilogue: the play's arguments
+// The main menu's two play buttons are Peanuts' own: Online Play (game text 2105) shows "Peanuts Online" and Wireless Play (2108) "Peanuts Local", in every language
+// and with or without a mod (LAN Play, 2109, stays the game's). The texts are set where a label's text (main+0x8adb88) goes to the text setter (mov x1, x0):
+//   H_RENAME_LABEL  the big buttons' set-up (main+0x4383c4) loads the label of its button (mov w0, #label) before its shared text tail: the host keeps it
+//   H_RENAME        mov x1, x0 after the text of a label: the label kept (the shared tail) or in w19 (the Wireless button's update, main+0x4d8ae4); a renamed one's text
 #include "hle.h"
 #include "dm_input.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMCTRL, H_BGMSWITCH };
+enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMCTRL, H_BGMSWITCH, H_RENAME_LABEL, H_RENAME };
 enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
 int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
 int mk8_cups_sound_row(int id);                                // hle_mk8_cups.c
@@ -42,6 +46,8 @@ static const uint8_t g_mute[0xb0] = {[0xa8] = 1};
 static const uint8_t *const g_no_mgr[6] = {[5] = g_mute};
 static uint64_t g_bgm_mgr, g_bgm_music; static int g_bgm_next, g_bgm_held;   // g_bgm_next: updates left for the second play (a manager gone by then: none)
 static __thread uint64_t t_bgm_ctrl;
+static const struct { uint32_t label; const uint16_t *text; } g_rename[] = {{2105, u"Peanuts Online"}, {2108, u"Peanuts Local"}};
+static __thread uint32_t t_rename_label;
 enum { NZCV = 768 / 8, GATE_SP = 792 / 8, Z = 1u << 30 };
 enum { PART_PANE_MOLEC = 0xc8, PART_ANIMS = 0x70, PART_LAYOUT = 0x30, PART_PLAYER = 0xd3, MAX_PARTS = 8, MAX_RACERS = 12 };
 // The race manager (main+0x7e7434): [[[main+0x12fb388]] + 0x20] + 8, when bit 2 of its byte +0x180 is set; its racers (main+0x508310, the minimap):
@@ -144,6 +150,15 @@ static void hud_gate(uint64_t *regs, int param) {
         if (!own || !rd(other + MUSIC_ARCHIVE) || !rd(other + MUSIC_SOUND) || !mk8_cups_music_switch((const char *)(uintptr_t)rd(mgr + MGR_MUSIC + 8))) return;   // no race music playing
         g_bgm_mgr = mgr; g_bgm_music = own; g_bgm_next = 8;
         regs[0] = mgr; regs[1] = other;
+        return;
+    }
+    case H_RENAME_LABEL:   // mov w0, #label (bits 4-19 of the parameter) before the big buttons' shared text tail
+        t_rename_label = (uint32_t)param >> 4 & 0xffff;
+        return;
+    case H_RENAME: {   // mov x1, x0 after the text of a label (x0): bit 4 of the parameter, the label in w19; else the one kept
+        uint32_t label = param >> 4 & 1 ? (uint32_t)regs[19] : t_rename_label;
+        t_rename_label = 0;
+        for (size_t i = 0; i < sizeof g_rename / sizeof g_rename[0]; i++) if (label == g_rename[i].label) regs[0] = (uint64_t)(uintptr_t)g_rename[i].text;
         return;
     }
     case H_MENU_MAIN:   // the menu's own layout handle, in x20 after its registration

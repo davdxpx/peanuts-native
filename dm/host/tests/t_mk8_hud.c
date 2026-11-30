@@ -63,6 +63,18 @@ static void test_bgm_switch(void) {
     g_btn = 0; UPDATE(); assert(MUTED());
 }
 
+// The main menu's play buttons: Online Play and Wireless Play show Peanuts' names; every other label's text is the game's
+static int is16(uint64_t p, const char *ascii) { const uint16_t *t = (const uint16_t *)(uintptr_t)p; for (int i = 0; ; i++) { if (t[i] != (uint8_t)ascii[i]) return 0; if (!ascii[i]) return 1; } }
+static void test_rename(void) {
+    uint64_t r[100];
+    reg_frame(r); g_gate(r, H_RENAME_LABEL | 2105 << 4); reg_frame(r); r[0] = 0x1000; g_gate(r, H_RENAME); assert(is16(r[0], "Peanuts Online"));   // the big buttons' tail
+    reg_frame(r); g_gate(r, H_RENAME_LABEL | 2108 << 4); reg_frame(r); r[0] = 0x1000; g_gate(r, H_RENAME); assert(is16(r[0], "Peanuts Local"));
+    reg_frame(r); g_gate(r, H_RENAME_LABEL | 2101 << 4); reg_frame(r); r[0] = 0x1000; g_gate(r, H_RENAME); assert(r[0] == 0x1000);   // Single Player: the game's
+    reg_frame(r); r[0] = 0x1000; g_gate(r, H_RENAME); assert(r[0] == 0x1000);   // a label the host did not see (the others of the tail): the game's
+    reg_frame(r); r[0] = 0x2000; r[19] = 2108; g_gate(r, H_RENAME | 1 << 4); assert(is16(r[0], "Peanuts Local"));   // the Wireless button's update
+    reg_frame(r); r[0] = 0x2000; r[19] = 2109; g_gate(r, H_RENAME | 1 << 4); assert(r[0] == 0x2000);   // LAN Play: the game's
+}
+
 static int g_menu_on;   // the cups table's menutext row (hle_mk8_cups.c's answer)
 int mk8_cups_menu_text(const char **pane, uint32_t *label) { if (!g_menu_on) return 0; *pane = "T_PortBy_00"; *label = 12600; return 1; }
 
@@ -143,6 +155,7 @@ int main(void) {
     test_menu();
     test_bgm_row();
     test_bgm_switch();
+    test_rename();
     puts("t_mk8_hud: ok");
     return 0;
 }
