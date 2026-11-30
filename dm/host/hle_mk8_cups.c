@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 int dm_aoc_usable(int index);   // hle_fs.c
 
@@ -288,22 +289,67 @@ static void set_cmp(uint64_t *regs, uint32_t a, uint32_t b) {   // the flags of 
 // row has no music: the race was silent); any other track's is its own
 int mk8_cups_sound_row(int id) { return extra_id(id) ? g.track[id - BASE_IDS].standin : id; }
 
-// An extra track's music (hle_fs.c asks before it looks a RomFS path up in the mods' folders). The game picks a track's music by the track's row of its sound
+// The race music's second version (CTGP Deluxe's B: some of its tracks have pBGM_<name>_B_N / _B_F beside their own), switched live in a race (hle_mk8_hud.c
+// restarts the music). While switched, the race's own streams (home: its name, N and F) are the version chosen. Both reset at each race's course sound set-up (K_SOUND)
+static _Atomic int g_music_b;
+static char g_music_home[32];
+
+// "Audio/Resource/Stream/pBGM_<name>_N.bfstm" (or _F, the last lap): 1 with the name's span and the kind; anything else 0
+static int course_stream(const char *p, const char **name, size_t *len, char *kind) {
+    const char *dir = "Audio/Resource/Stream/pBGM_";
+    size_t dl = strlen(dir), n = strlen(p);
+    if (strncmp(p, dir, dl) || n < dl + 9 || strcmp(p + n - 6, ".bfstm") || p[n - 8] != '_' || (p[n - 7] != 'N' && p[n - 7] != 'F')) return 0;
+    *name = p + dl; *len = n - dl - 8; *kind = p[n - 7];
+    return *len < 32;
+}
+
+// A file of the mods' folders (DM_ROMFS_OVERLAY), as hle_fs.c would find it
+static int overlay_has(const char *rel) {
+    const char *ov = getenv("DM_ROMFS_OVERLAY");
+    char *roots = ov ? strdup(ov) : NULL, *save = NULL; int found = 0;
+    for (char *root = roots ? strtok_r(roots, ":", &save) : NULL; root && !found; root = strtok_r(NULL, ":", &save)) {
+        char path[1024]; snprintf(path, sizeof path, "%s/%s", root, rel); found = !access(path, F_OK);
+    }
+    free(roots);
+    return found;
+}
+
+// The music manager plays `playing` (a music name, pBGM_<name>_N or _F): switch the race's music to its other version when the race's track has a B. 1 when switched
+// (the caller restarts the music); 0 when the race's music has no second version (or this is no course music), and nothing changes
+int mk8_cups_music_switch(const char *playing) {
+    char path[128]; const char *name; size_t len; char kind;
+    snprintf(path, sizeof path, "Audio/Resource/Stream/%.60s.bfstm", playing ? playing : "");
+    if (!playing || !course_stream(path, &name, &len, &kind)) return 0;
+    int id = g_race_id;
+    char home[32]; snprintf(home, sizeof home, "%.*s", (int)len, name);
+    if (extra_id(id)) snprintf(home, sizeof home, "%s", g.track[id - BASE_IDS].folder);   // an extra track plays its bank track's name (dm_rom_redirect)
+    else if (id < 0) return 0;
+    char b[96]; snprintf(b, sizeof b, "Audio/Resource/Stream/pBGM_%s_B_N.bfstm", home);
+    if (!overlay_has(b)) return 0;
+    snprintf(g_music_home, sizeof g_music_home, "%s", home);
+    int now = !g_music_b; g_music_b = now;
+    LOG("mk8 cups: the race music of %s switched to its version %c", home, now ? 'B' : 'A');
+    return 1;
+}
+
+// A race's music (hle_fs.c asks before it looks a RomFS path up in the mods' folders). The game picks a track's music by the track's row of its sound
 // parameters (Audio/Bin/slink2.bslnk, main+0x7f560), which has no row for an extra track (its default row has none: the race was silent; mk8_cups_sound_row gives it its bank track's). While an extra
 // track is raced, a course stream (Audio/Resource/Stream/pBGM_<name>_N.bfstm, or _F for the last lap) is the extra track's own of the same kind,
-// pBGM_<folder>_N / _F (the port keeps CTGP's under the track's folder name); hle_fs.c serves it only when a mod folder has it. NULL: the path as asked
+// pBGM_<folder>_N / _F (the port keeps CTGP's under the track's folder name). After a switch (mk8_cups_music_switch) the race's own streams are the version chosen:
+// pBGM_<home>_N / _F, or pBGM_<home>_B_N / _B_F. hle_fs.c serves it only when a mod folder has it. NULL: the path as asked
 const char *dm_rom_redirect(const char *rest) {
     static __thread char alt[256];
-    int id = g_race_id;
-    if (!extra_id(id)) return NULL;
-    const char *dir = "Audio/Resource/Stream/pBGM_", *p = rest;
+    const char *p = rest, *name; size_t len; char kind;
     while (*p == '/') p++;
-    size_t dl = strlen(dir), n = strlen(p);
-    if (strncmp(p, dir, dl) || n < dl + 8 || strcmp(p + n - 6, ".bfstm") || p[n - 8] != '_' || (p[n - 7] != 'N' && p[n - 7] != 'F')) return NULL;
-    snprintf(alt, sizeof alt, "%.*s%s_%c.bfstm", (int)(p - rest + dl), rest, g.track[id - BASE_IDS].folder, p[n - 7]);
+    if (!course_stream(p, &name, &len, &kind)) return NULL;
+    int id = g_race_id, b = g_music_b;
+    const char *home = extra_id(id) ? g.track[id - BASE_IDS].folder : NULL;
+    if (!home && g_music_home[0] && !strncmp(name, g_music_home, len) && !g_music_home[len]) home = g_music_home;
+    if (!home) return NULL;
+    snprintf(alt, sizeof alt, "%.*spBGM_%s%s_%c.bfstm", (int)(name - rest - 5), rest, home, b ? "_B" : "", kind);
     static _Atomic uint32_t logged;   // once a stream of a race: the hash of the last one logged
     uint32_t h = 2166136261u; for (const char *q = alt; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
-    if (logged != h) { logged = h; LOG("mk8 cups: %s of %s's race is %s (when a mod has it)", p, g.track[id - BASE_IDS].folder, alt); }
+    if (logged != h) { logged = h; LOG("mk8 cups: %s of %s's race is %s (when a mod has it)", p, home, alt); }
     return alt;
 }
 
@@ -401,6 +447,7 @@ static void cups_gate(uint64_t *regs, int param) {
     case K_SOUND: {   // ldr wD, [xB, #0x494]: the course sound's track ID, read for its per-track sound rows; an extra track reads its sound bank track's (its bank is a copy of that track's)
         int32_t id = *(const int32_t *)(uintptr_t)(regs[r1] + SOUND_ID);
         regs[r0] = (uint32_t)(extra_id(id) ? g.track[id - BASE_IDS].standin : id);
+        g_music_home[0] = 0; g_music_b = 0;   // a race starts with its music's first version
         g_race_id = id;
         return;
     }

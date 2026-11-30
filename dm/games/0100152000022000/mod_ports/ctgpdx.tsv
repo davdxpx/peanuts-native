@@ -13,6 +13,8 @@
 # the music of the CTGP track in Wario Stadium's place.
 # Sound banks: a place loads Course_<place>.barslist. Each CTGP track in a base game place gets the bank it needs there (its own list, else its
 # plugin bank track's, rows below); an extra track gets its bank track's from its track row (ModPort).
+# Music: 13 CTGP tracks have a second music, pBGM_CT_<n>_B_N / _F. An extra track keeps it under its folder name, a track in a base game place
+# under that place's stream name (pBGM_<name>_B_N / _F); D-pad down in a race switches between the two (dm/host/hle_mk8_hud.c).
 # Track order and names: CT_<n> is CTGP's cup n / 4, place n % 4; names and prefixes are the labels CTGP's plugin gives each track.
 name	CTGP Deluxe
 match	romfs/skyline/plugins/CTGPDX.nro
@@ -101,6 +103,8 @@ move	romfs/Course/CT_09/Course_CT_09.bars	romfs/Course/Gu_Ocean/Course_Ggc_Sherb
 move	romfs/Audio/Resource/Stream/pBGM_CT_09_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_OCEAN_N.bfstm
 move	romfs/Audio/Resource/Stream/pBGM_CT_09_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_OCEAN_REPLAY.bfstm
 move	romfs/Audio/Resource/Stream/pBGM_CT_09_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_OCEAN_F.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_09_B_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_OCEAN_B_N.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_09_B_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_OCEAN_B_F.bfstm
 move	romfs/UI/cmn/menu/ym_CoursePict_CT_09_00^u.bntx	romfs/UI/cmn/menu/ym_CoursePict_Gu_Ocean_00^u.bntx
 # CT_0A: cup 3, place 3
 move	romfs/Course/CT_0A/	romfs/Course/Gu_Techno/
@@ -124,6 +128,8 @@ move	romfs/Course/CT_0C/Course_CT_0C.barslist	romfs/Course/Gu_Cloud/Course_Gu_Cl
 move	romfs/Course/CT_0C/Course_CT_0C.bars	romfs/Course/Gu_Cloud/Course_Gsfc_DonutsPlain3.bars
 move	romfs/Audio/Resource/Stream/pBGM_CT_0C_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_CLOUD_N.bfstm
 move	romfs/Audio/Resource/Stream/pBGM_CT_0C_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_CLOUD_F.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_0C_B_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_CLOUD_B_N.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_0C_B_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_CLOUD_B_F.bfstm
 move	romfs/UI/cmn/menu/ym_CoursePict_CT_0C_00^u.bntx	romfs/UI/cmn/menu/ym_CoursePict_Gu_Cloud_00^u.bntx
 # CT_0D: cup 4, place 2
 move	romfs/Course/CT_0D/	romfs/Course/Gu_Desert/
@@ -137,6 +143,8 @@ move	romfs/Course/CT_0E/	romfs/Course/Gu_BowserCastle/
 move	romfs/Course/CT_0E/Course_CT_0E.barslist	romfs/Course/Gu_BowserCastle/Course_Gu_BowserCastle.barslist
 move	romfs/Audio/Resource/Stream/pBGM_CT_0E_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_BOWSER_CASTLE_N.bfstm
 move	romfs/Audio/Resource/Stream/pBGM_CT_0E_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_BOWSER_CASTLE_F.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_0E_B_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_BOWSER_CASTLE_B_N.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_0E_B_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WU_BOWSER_CASTLE_B_F.bfstm
 move	romfs/UI/cmn/menu/ym_CoursePict_CT_0E_00^u.bntx	romfs/UI/cmn/menu/ym_CoursePict_Gu_BowserCastle_00^u.bntx
 # CT_0F: cup 4, place 4
 move	romfs/Course/CT_0F/	romfs/Course/Gu_RainbowRoad/
@@ -206,6 +214,8 @@ move	romfs/Course/CT_18/	romfs/Course/Gds_WarioStadium/
 move	romfs/Course/CT_18/Course_Gds_PukupukuBeach.barslist	romfs/Course/Gds_WarioStadium/Course_Gds_WarioStadium.barslist
 move	romfs/Audio/Resource/Stream/pBGM_CT_18_N.bfstm	romfs/Audio/Resource/Stream/pBGM_DS_WARIO_STADIUM_N.bfstm
 move	romfs/Audio/Resource/Stream/pBGM_CT_18_F.bfstm	romfs/Audio/Resource/Stream/pBGM_DS_WARIO_STADIUM_F.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_18_B_N.bfstm	romfs/Audio/Resource/Stream/pBGM_DS_WARIO_STADIUM_B_N.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_18_B_F.bfstm	romfs/Audio/Resource/Stream/pBGM_DS_WARIO_STADIUM_B_F.bfstm
 move	romfs/UI/cmn/menu/ym_CoursePict_CT_18_00^u.bntx	romfs/UI/cmn/menu/ym_CoursePict_Gds_WarioStadium_00^u.bntx
 # CT_19: cup 7, place 2
 move	romfs/Course/CT_19/	romfs/Course/Ggc_SherbetLand/
@@ -246,6 +256,8 @@ gamefile	Course/Gu_MarioCircuit/Course_Gu_MarioCircuit.barslist	romfs/Course/Gwi
 gamefile	Course/Gu_MarioCircuit/Course_Gu_MarioCircuit.bars	romfs/Course/Gwii_GrumbleVolcano/Course_Gu_MarioCircuit.bars
 move	romfs/Audio/Resource/Stream/pBGM_CT_1E_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WII_GRUMBLE_VOLCANO_N.bfstm
 move	romfs/Audio/Resource/Stream/pBGM_CT_1E_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WII_GRUMBLE_VOLCANO_F.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_1E_B_N.bfstm	romfs/Audio/Resource/Stream/pBGM_WII_GRUMBLE_VOLCANO_B_N.bfstm
+move	romfs/Audio/Resource/Stream/pBGM_CT_1E_B_F.bfstm	romfs/Audio/Resource/Stream/pBGM_WII_GRUMBLE_VOLCANO_B_F.bfstm
 move	romfs/UI/cmn/menu/ym_CoursePict_CT_1E_00^u.bntx	romfs/UI/cmn/menu/ym_CoursePict_Gwii_GrumbleVolcano_00^u.bntx
 # CT_1F: cup 8, place 4
 move	romfs/Course/CT_1F/	romfs/Course/G64_RainbowRoad/

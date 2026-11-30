@@ -3,6 +3,7 @@
 #include "../hle_mk8_cups.c"
 #include <assert.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 static module_t test_modules[1];
 module_t *g_mod = test_modules;
@@ -219,12 +220,50 @@ static void test_music(void) {
     assert(!dm_rom_redirect("/Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_N.bfstm"));
 }
 
+// The race music's second version: a switch where the mods have the race's B; the race's own streams then play the version chosen, until the next race
+static void race(int32_t id) { uint64_t r[100]; uint8_t snd[0x500] = {0}; memcpy(snd + 0x494, &id, 4); reg_frame(r); r[19] = (uint64_t)(uintptr_t)snd; g_gate(r, P(K_SOUND, 9, 19, 0, 0)); }
+static int is(const char *a, const char *want) { return a && !strcmp(a, want); }
+static void test_music_switch(void) {
+    char dir[512], p[700]; snprintf(dir, sizeof dir, "%s/t_mk8_music.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp"); assert(mkdtemp(dir));
+    const char *sub[] = {"Audio", "Audio/Resource", "Audio/Resource/Stream"}, *b[] = {"pBGM_CT_31_B_N", "pBGM_WU_OCEAN_B_N"};
+    for (int i = 0; i < 3; i++) { snprintf(p, sizeof p, "%s/%s", dir, sub[i]); assert(!mkdir(p, 0755)); }
+    for (int i = 0; i < 2; i++) { snprintf(p, sizeof p, "%s/Audio/Resource/Stream/%s.bfstm", dir, b[i]); FILE *f = fopen(p, "wb"); assert(f); fclose(f); }
+    setenv("DM_ROMFS_OVERLAY", dir, 1);
+    assert(mk8_cups_parse(TABLE, LIST, &g) == 0);
+    race(124);   // CT_31, an extra track: the music playing is its bank track's name
+    assert(mk8_cups_music_switch("pBGM_WU_FIRST_CIRCUIT_N"));
+    assert(is(dm_rom_redirect("/Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_N.bfstm"), "/Audio/Resource/Stream/pBGM_CT_31_B_N.bfstm"));
+    assert(is(dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_F.bfstm"), "Audio/Resource/Stream/pBGM_CT_31_B_F.bfstm"));
+    assert(mk8_cups_music_switch("pBGM_WU_FIRST_CIRCUIT_F"));   // back to its first version (on the last lap)
+    assert(is(dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_F.bfstm"), "Audio/Resource/Stream/pBGM_CT_31_F.bfstm"));
+    race(123); assert(!mk8_cups_music_switch("pBGM_WU_DOSSUN_N"));   // CT_30 has no B
+    assert(is(dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_DOSSUN_N.bfstm"), "Audio/Resource/Stream/pBGM_CT_30_N.bfstm"));
+    race(40);   // a track of the game's own whose music the mod has a B of (a CTGP track in its place): its own streams play the B, no other stream
+    assert(!dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEAN_N.bfstm"));
+    assert(mk8_cups_music_switch("pBGM_WU_OCEAN_N"));
+    assert(is(dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEAN_N.bfstm"), "Audio/Resource/Stream/pBGM_WU_OCEAN_B_N.bfstm"));
+    assert(is(dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEAN_F.bfstm"), "Audio/Resource/Stream/pBGM_WU_OCEAN_B_F.bfstm"));
+    assert(!dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_CAKE_N.bfstm") && !dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEAN_REPLAY.bfstm")
+           && !dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEANX_N.bfstm"));
+    assert(mk8_cups_music_switch("pBGM_WU_OCEAN_N"));
+    assert(is(dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEAN_N.bfstm"), "Audio/Resource/Stream/pBGM_WU_OCEAN_N.bfstm"));   // version A: the file as asked
+    assert(mk8_cups_music_switch("pBGM_WU_OCEAN_N"));
+    race(40); assert(!dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_OCEAN_N.bfstm"));   // a new race: its first version
+    race(41); assert(!mk8_cups_music_switch("pBGM_WU_CAKE_N"));   // no B in the mods
+    assert(!mk8_cups_music_switch("BGM_START_GRID_GP") && !mk8_cups_music_switch("pBGM_WU_OCEAN_REPLAY") && !mk8_cups_music_switch(NULL));
+    race(-1); assert(!mk8_cups_music_switch("pBGM_WU_OCEAN_N"));   // no race
+    for (int i = 0; i < 2; i++) { snprintf(p, sizeof p, "%s/Audio/Resource/Stream/%s.bfstm", dir, b[i]); remove(p); }
+    for (int i = 2; i >= 0; i--) { snprintf(p, sizeof p, "%s/%s", dir, sub[i]); rmdir(p); }
+    rmdir(dir); unsetenv("DM_ROMFS_OVERLAY");
+}
+
 int main(void) {
     assert(g_gate);
     test_parse();
     test_gates(0);
     test_gates(1);
     test_music();
+    test_music_switch();
     test_records_file();
     puts("t_mk8_cups: ok");
     return 0;

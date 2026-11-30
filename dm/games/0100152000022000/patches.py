@@ -29,6 +29,10 @@
 # for an extra track, and its default row has no music: the race was silent. A gate at each race read's cmp gives an extra track its sound bank track's
 # row (register and slot), and the host serves the extra track's own stream (pBGM_<folder>_N / _F) in that row's stream's place (hle_fs.c asks
 # dm_rom_redirect, hle_mk8_cups.c).
+# CTGP's second music (pBGM_<name>_B_N / _F), switched live with D-pad down: the race music controller's update (main+0x9e148, every frame) returns through
+# the music manager's play (main+0x79dfc), which plays a music only when it is not the sound playing. The manager holds the race's two musics (main+0x7fcb8: the
+# laps' at +0x260, the last lap's at +0x328): a switch plays the other one, the next frame the one that was playing, whose files are then the version chosen;
+# every other frame the play gets a muted manager (hle_mk8_hud.c).
 # The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
 # track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
@@ -42,6 +46,7 @@ CUTS = {
     (0x8ee08, '699644b9', '1f2003d5', "ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8fa14, '699644b9', '1f2003d5', "ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8fa88, '60f200f9', '1f2003d5', "str x0, [x19, #0x1e0] → nop: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks"),
+    (0x9e2c0, 'c0035fd6', 'cf6eff17', "ret → b main+0x79dfc: the update returns through the music manager's play (a muted manager returns at once)"),
     (0x388e60, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x388e68, '080d098b', '1f2003d5', "add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
     (0x390a64, 'e0031faa', '1f2003d5', "mov x0, xzr → nop: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
@@ -279,6 +284,8 @@ OBS = {
     (0x8fa14, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8fa88, 0xe23, 'd503201f', "str x0, [x19, #0x1e0]: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks"),
     (0x9d0a4, 0xa804524, '6b0b015f', "cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)"),
+    (0x9e158, 0x624, 'aa0003f3', "mov x19, x0: race music controller's update (every frame): the controller (its music manager at +0x880), for the update's end"),
+    (0x9e2b4, 0x724, 'a9427bfd', "ldp x29, x30, [sp, #0x20]: race music controller's update, its epilogue: the music manager's play it returns through: a switch's other race music, then the one playing; else a muted manager"),
     (0x388e68, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x390a64, 0x1423, 'd503201f', "mov x0, xzr: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
     (0x3f96b0, 0x23, 'a9ba6ffc', "stp x28, x27, [sp, #-0x60]!: the course object's constructor: x0 = the object (the host fills its extra cups)"),

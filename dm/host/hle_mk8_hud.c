@@ -17,14 +17,31 @@
 // The race music: the sound parameters' music rows (+0x78 of [[main+0x12f9d98]] + 0xa0, 32 bytes a track) are read by the track ID kept in a stack slot
 // and checked against their count (cmp wI, wC): H_BGMROW gives an extra track its sound bank track's row (mk8_cups_sound_row), in the register and the slot;
 // its own music is then served in that row's stream's place (dm_rom_redirect, hle_mk8_cups.c)
+// The race music's second version, live as CTGP Deluxe has it: D-pad down in a race switches between a track's music and its B (when the mod has one). The race
+// music controller's update (main+0x9e148, every frame) returns through the music manager's play (main+0x79dfc: manager x0, music x1, flag w2), which plays a
+// music only when it is not the sound playing. The manager holds the race's two musics (main+0x7fcb8 fills them: the laps' at +0x260, the last lap's at +0x328);
+// a switch plays the other one first, the next frame the one that was playing (the files of the version chosen, dm_rom_redirect); every other frame the play
+// gets a manager that is muted (it returns at once):
+//   H_BGMCTRL    the update's start (mov x19, x0): the host keeps the controller (its manager at +0x880)
+//   H_BGMSWITCH  the update's epilogue: the play's arguments
 #include "hle.h"
+#include "dm_input.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW };
+enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMCTRL, H_BGMSWITCH };
 enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
 int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
 int mk8_cups_sound_row(int id);                                // hle_mk8_cups.c
+int mk8_cups_music_switch(const char *playing);   // hle_mk8_cups.c
+// The music manager: the music playing at +0x100, the race's at +0x260 and +0x328. A music: a sead::BufferedSafeString (its text at +8), the sound archive's at +0x98
+// and the sound's entry at +0xa8 (the play compares the sounds, main+0x7b2994). Muted when the byte +0xa8 of [manager + 0x28] is set
+enum { CTRL_MGR = 0x880, MGR_MUSIC = 0x100, MGR_LAPS = 0x260, MGR_LAST_LAP = 0x328, MUSIC_ARCHIVE = 0x98, MUSIC_SOUND = 0xa8 };
+#define BGM_BUTTON DM_BTN_DOWN
+static const uint8_t g_mute[0xb0] = {[0xa8] = 1};
+static const uint8_t *const g_no_mgr[6] = {[5] = g_mute};
+static uint64_t g_bgm_mgr, g_bgm_music; static int g_bgm_next, g_bgm_held;   // g_bgm_next: updates left for the second play (a manager gone by then: none)
+static __thread uint64_t t_bgm_ctrl;
 enum { NZCV = 768 / 8, GATE_SP = 792 / 8, Z = 1u << 30 };
 enum { PART_PANE_MOLEC = 0xc8, PART_ANIMS = 0x70, PART_LAYOUT = 0x30, PART_PLAYER = 0xd3, MAX_PARTS = 8, MAX_RACERS = 12 };
 // The race manager (main+0x7e7434): [[[main+0x12fb388]] + 0x20] + 8, when bit 2 of its byte +0x180 is set; its racers (main+0x508310, the minimap):
@@ -107,6 +124,26 @@ static void hud_gate(uint64_t *regs, int param) {
         if (row == id) return;
         regs[ri] = (uint32_t)row;
         memcpy((uint8_t *)(uintptr_t)((rb == 31 ? regs[GATE_SP] + 16 : regs[rb]) + (uint64_t)(int64_t)off), &row, 4);
+        return;
+    }
+    case H_BGMCTRL:   // mov x19, x0: the controller
+        t_bgm_ctrl = regs[0];
+        return;
+    case H_BGMSWITCH: {   // `ldp x29, x30, [sp, #0x20]` of the controller's update; it returns through `b main+0x79dfc`
+        regs[0] = (uint64_t)(uintptr_t)g_no_mgr; regs[2] = 0;
+        uint64_t btn = 0, mgr = rd(t_bgm_ctrl + CTRL_MGR); dm_pad_raw(NULL, &btn, NULL);
+        int press = (btn & BGM_BUTTON) && !g_bgm_held; g_bgm_held = !!(btn & BGM_BUTTON);
+        if (g_bgm_next) {   // the frame after the other music: the one that was playing, now in the version chosen
+            g_bgm_next--;
+            if (mgr && mgr == g_bgm_mgr) { regs[0] = mgr; regs[1] = g_bgm_music; g_bgm_next = 0; }
+            return;
+        }
+        if (!mgr || !press) return;
+        uint64_t sound = rd(mgr + MGR_MUSIC + MUSIC_SOUND), laps = mgr + MGR_LAPS, last = mgr + MGR_LAST_LAP;
+        uint64_t own = sound && sound == rd(laps + MUSIC_SOUND) ? laps : sound && sound == rd(last + MUSIC_SOUND) ? last : 0, other = own == laps ? last : laps;
+        if (!own || !rd(other + MUSIC_ARCHIVE) || !rd(other + MUSIC_SOUND) || !mk8_cups_music_switch((const char *)(uintptr_t)rd(mgr + MGR_MUSIC + 8))) return;   // no race music playing
+        g_bgm_mgr = mgr; g_bgm_music = own; g_bgm_next = 8;
+        regs[0] = mgr; regs[1] = other;
         return;
     }
     case H_MENU_MAIN:   // the menu's own layout handle, in x20 after its registration

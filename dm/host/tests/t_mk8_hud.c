@@ -28,6 +28,41 @@ static void test_bgm_row(void) {
     memcpy(&v, frame + 0x80 - 0x44, 4); assert(r[11] == 30 && v == 30);
 }
 
+static uint64_t g_btn; static int g_switch_ok;   // player 1's buttons (hle_hid.c); whether the race's music has a second version (hle_mk8_cups.c)
+void dm_pad_raw(uint32_t *npad, uint64_t *buttons, int32_t axes[4]) { (void)npad; (void)axes; if (buttons) *buttons = g_btn; }
+int mk8_cups_music_switch(const char *playing) { return g_switch_ok && playing && !strcmp(playing, "pBGM_WU_OCEAN_N"); }
+
+// The race music's live switch: a press plays the manager's other race music, the next update the one that was playing; every other update a muted manager
+static void test_bgm_switch(void) {
+    uint64_t r[100]; static uint8_t ctrl[0x900] __attribute__((aligned(8))), mgr[0x400] __attribute__((aligned(8))); static char name[32] = "pBGM_WU_OCEAN_N";
+    static uint8_t snd_n[8], snd_f[8];
+    uint64_t m = (uint64_t)(uintptr_t)mgr, nm = (uint64_t)(uintptr_t)name, arch = 0xA4C4, sn = (uint64_t)(uintptr_t)snd_n, sf = (uint64_t)(uintptr_t)snd_f;
+    memcpy(ctrl + CTRL_MGR, &m, 8); memcpy(mgr + MGR_MUSIC + 8, &nm, 8); memcpy(mgr + MGR_MUSIC + MUSIC_SOUND, &sn, 8);   // the laps' music plays
+    memcpy(mgr + MGR_LAPS + MUSIC_ARCHIVE, &arch, 8); memcpy(mgr + MGR_LAPS + MUSIC_SOUND, &sn, 8);
+    memcpy(mgr + MGR_LAST_LAP + MUSIC_ARCHIVE, &arch, 8); memcpy(mgr + MGR_LAST_LAP + MUSIC_SOUND, &sf, 8);
+#define UPDATE() do { reg_frame(r); r[0] = (uint64_t)(uintptr_t)ctrl; g_gate(r, H_BGMCTRL); reg_frame(r); r[2] = 9; g_gate(r, H_BGMSWITCH); } while (0)
+#define MUTED() (r[0] == (uint64_t)(uintptr_t)g_no_mgr && ((const uint8_t *)(uintptr_t)rd(r[0] + 0x28))[0xa8] && r[2] == 0)
+    g_switch_ok = 1; g_btn = 0; UPDATE(); assert(MUTED());
+    g_btn = BGM_BUTTON; UPDATE(); assert(r[0] == m && r[1] == m + MGR_LAST_LAP && r[2] == 0);   // the last lap's music first
+    UPDATE(); assert(r[0] == m && r[1] == m + MGR_LAPS);   // still held: the laps' again, in the version chosen
+    UPDATE(); assert(MUTED());   // held: no second switch
+    g_btn = 0; UPDATE(); assert(MUTED());
+    memcpy(mgr + MGR_MUSIC + MUSIC_SOUND, &sf, 8);   // on the last lap: the laps' music first, then the last lap's
+    g_btn = BGM_BUTTON; UPDATE(); assert(r[0] == m && r[1] == m + MGR_LAPS); UPDATE(); assert(r[0] == m && r[1] == m + MGR_LAST_LAP);
+    g_btn = 0; UPDATE(); assert(MUTED());
+    g_switch_ok = 0; g_btn = BGM_BUTTON; UPDATE(); assert(MUTED());   // a music without a second version
+    g_btn = 0; UPDATE(); g_switch_ok = 1;
+    uint64_t other = 0x5555; memcpy(mgr + MGR_MUSIC + MUSIC_SOUND, &other, 8); g_btn = BGM_BUTTON; UPDATE(); assert(MUTED());   // not a race music (the start, the goal)
+    g_btn = 0; UPDATE(); memcpy(mgr + MGR_MUSIC + MUSIC_SOUND, &sn, 8);
+    memset(mgr + MGR_LAST_LAP + MUSIC_SOUND, 0, 8); g_btn = BGM_BUTTON; UPDATE(); assert(MUTED());   // the other music has no sound
+    g_btn = 0; UPDATE(); memcpy(mgr + MGR_LAST_LAP + MUSIC_SOUND, &sf, 8);
+    g_btn = BGM_BUTTON; UPDATE(); assert(r[0] == m && r[1] == m + MGR_LAST_LAP); g_btn = 0;   // the race ends before the second play: it expires
+    memset(ctrl + CTRL_MGR, 0, 8); for (int i = 0; i < 8; i++) { UPDATE(); assert(MUTED()); }
+    memcpy(ctrl + CTRL_MGR, &m, 8); UPDATE(); assert(MUTED()); g_btn = BGM_BUTTON; UPDATE(); assert(r[0] == m && r[1] == m + MGR_LAST_LAP); UPDATE(); assert(r[1] == m + MGR_LAPS); g_btn = 0;
+    memset(ctrl + CTRL_MGR, 0, 8); g_btn = BGM_BUTTON; UPDATE(); assert(MUTED());   // no manager
+    g_btn = 0; UPDATE(); assert(MUTED());
+}
+
 static int g_menu_on;   // the cups table's menutext row (hle_mk8_cups.c's answer)
 int mk8_cups_menu_text(const char **pane, uint32_t *label) { if (!g_menu_on) return 0; *pane = "T_PortBy_00"; *label = 12600; return 1; }
 
@@ -107,6 +142,7 @@ int main(void) {
     part[PART_PLAYER] = 12; reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));   // no such racer
     test_menu();
     test_bgm_row();
+    test_bgm_switch();
     puts("t_mk8_hud: ok");
     return 0;
 }
