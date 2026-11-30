@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 227 | 151 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 227 | 153 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -838,8 +838,10 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 123329571 at `+0x50e64c`: ldr x2, [x8, x9, lsl #3]: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's
   - gate 36 at `+0x5129c8`: ldr x8, [x19, #0x70]: lap and coin part's set-up after its lookup of T_Molec_00: further passes look T_SOM_00 (CTGP's speedometer) and the song's two lines up, then the game's value and its ldr x8 / str x0
   - gate 292 at `+0x512f8c`: ldp x29, x30, [sp, #0x70]: lap and coin part's update (every frame), its epilogue: a song line's or the speedometer's pane and text for the text setter it returns through (none: no pane, or what is shown is right)
+  - gate 444646692 at `+0x533434`: cmp w10, w11: the map's part: its place and size row (UI parameters, by track ID and view): an extra track reads the usual row (without one it was big, in the middle)
   - gate 38830627 at `+0x5340c4`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 1519561251 at `+0x5473a8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 444744996 at `+0x54cb08`: cmp w10, w11: the race HUD's map: its place and size row (UI parameters, by track ID and view): an extra track reads the usual row (without one it was big, in the middle)
   - gate 1116899875 at `+0x552e04`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 38832675 at `+0x552ef4`: madd x8, x8, x9, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1315 at `+0x8636ac`: mov w9, #3: pass check of cup [x1] for cups beyond 23: an extra cup is available

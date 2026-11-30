@@ -19,7 +19,8 @@
 //                 layout), or the replaced instructions and on
 // The race music: the sound parameters' music rows (+0x78 of [[main+0x12f9d98]] + 0xa0, 32 bytes a track) are read by the track ID kept in a stack slot
 // and checked against their count (cmp wI, wC): H_BGMROW gives an extra track its sound bank track's row (mk8_cups_sound_row), in the register and the slot;
-// its own music is then served in that row's stream's place (dm_rom_redirect, hle_mk8_cups.c)
+// its own music is then served in that row's stream's place (dm_rom_redirect, hle_mk8_cups.c). The race map's rows (place and size by track and view, Common/Mush/UI.bin,
+// +0xf8) are read the same way; an extra track reads the row most tracks share (MAP_TRACK's): the default row, with no scale and no place, put its map big in the middle
 // The race music's second version (CTGP Deluxe's B), live: D-pad down in a race switches between a track's music and its B (when the mod has one). The race
 // music controller's update (main+0x9e148, every frame) returns through the music manager's play (main+0x79dfc: manager x0, music x1, flag w2), which plays a
 // music only when it is not the sound playing. The manager holds the race's two musics (main+0x7fcb8 fills them: the laps' at +0x260, the last lap's at +0x328);
@@ -42,6 +43,7 @@ enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMC
 enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
 int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
 int mk8_cups_sound_row(int id);                                // hle_mk8_cups.c
+enum { MAP_TRACK = 75 };   // the first Booster track: the map row 43 of the game's 99 race tracks have
 int mk8_cups_music_switch(const char *playing);   // hle_mk8_cups.c
 enum { SONG_LEN = 64 };
 int mk8_cups_song(const char *playing, int own, uint16_t title[SONG_LEN], uint16_t author[SONG_LEN]);   // hle_mk8_cups.c, as the next two
@@ -175,10 +177,11 @@ static void hud_gate(uint64_t *regs, int param) {
         regs[0] = g_part[i].pane[P_SOM]; regs[1] = (uint64_t)(uintptr_t)g_part[i].text;
         return;
     }
-    case H_BGMROW: {   // cmp wI, wC of a music row read: the index wI, also in the slot at [base + offset]. Bits 4-13 the offset (signed), 14-18 I, 19 base sp (else x29)
+    case H_BGMROW: {   // cmp wI, wC of a music (map: bit 20) row read: the index wI, also in the slot at [base + offset]. Bits 4-13 the offset (signed), 14-18 I, 19 base sp (else x29)
         int ri = param >> 14 & 31, rb = param >> 19 & 1 ? 31 : 29; int32_t off = (int32_t)((uint32_t)(param >> 4 & 0x3ff) << 22) >> 22;
         int32_t id = (int32_t)regs[ri], row = mk8_cups_sound_row(id);
         if (row == id) return;
+        if (param >> 20 & 1) row = MAP_TRACK;
         regs[ri] = (uint32_t)row;
         memcpy((uint8_t *)(uintptr_t)((rb == 31 ? regs[GATE_SP] + 16 : regs[rb]) + (uint64_t)(int64_t)off), &row, 4);
         return;

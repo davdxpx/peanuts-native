@@ -12,7 +12,7 @@ void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_MK8_HUD) 
 static void reg_frame(uint64_t *r) { memset(r, 0, 100 * sizeof *r); }
 int mk8_cups_sound_row(int id) { return id >= 123 ? 40 : id; }   // hle_mk8_cups.c: an extra track reads its bank track's row (here 40)
 
-// The music rows' reads: an extra track's index becomes its bank track's, in the register and in the stack slot it is read from again
+// The music and map rows' reads: an extra track's index becomes its bank track's (the map's: the usual row's), in the register and in the stack slot it is read from again
 static void test_bgm_row(void) {
     uint64_t r[100]; uint8_t stack[0x200] __attribute__((aligned(16))) = {0}, frame[0x80] __attribute__((aligned(16))) = {0};
     int32_t v = 124; memcpy(stack + 0x18c, &v, 4);
@@ -26,6 +26,13 @@ static void test_bgm_row(void) {
     v = 30; memcpy(frame + 0x80 - 0x44, &v, 4);
     reg_frame(r); r[11] = 30; r[29] = (uint64_t)(uintptr_t)(frame + 0x80); g_gate(r, p);   // a track of the game's: as it is
     memcpy(&v, frame + 0x80 - 0x44, 4); assert(r[11] == 30 && v == 30);
+    p = H_BGMROW | 0x24 << 4 | 10 << 14 | 1 << 19 | 1 << 20;   // the race map's row, [sp + 0x24]: an extra track reads the usual one, a track of the game's its own
+    v = 138; memcpy(stack + 0x24, &v, 4);
+    reg_frame(r); r[10] = 138; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, p);
+    memcpy(&v, stack + 0x24, 4); assert(r[10] == MAP_TRACK && v == MAP_TRACK);
+    v = 30; memcpy(stack + 0x24, &v, 4);
+    reg_frame(r); r[10] = 30; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, p);
+    memcpy(&v, stack + 0x24, 4); assert(r[10] == 30 && v == 30);
 }
 
 static uint64_t g_btn; static int g_switch_ok;   // player 1's buttons (hle_hid.c); whether the race's music has a second version (hle_mk8_cups.c)
