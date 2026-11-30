@@ -11,8 +11,8 @@ import java.util.List;
 
 /**
  * A layout (BFLYT, little endian as on the Switch), for {@link ModPort}: a text pane joins a layout as a copy of another layout's text pane and its
- * material, with its own name, place, font height and text, in white, drawn last under the root pane. The layout's other sections are written back as
- * they were; the game's code knows nothing of the pane, so the layout shows it as it is. Plain Java.
+ * material, with its own name, place, font height and text, in white, drawn last under the root pane. A font the layout does not list yet joins its
+ * font list. The layout's other sections are written back as they were; the game's code knows nothing of the pane, so the layout shows it as it is. Plain Java.
  */
 final class Bflyt {
     private static final int TXT1 = 0x31747874, PAN1 = 0x316E6170, PAS1 = 0x31736170, PAE1 = 0x31656170, MAT1 = 0x3174616D, FNL1 = 0x316C6E66;
@@ -37,11 +37,11 @@ final class Bflyt {
     }
 
     /**
-     * The layout with a new text pane called name: a copy of source's text pane called from and of its material (which must use no texture, and whose
-     * font must be in this layout's font list), its right bottom corner at x, y from the layout's centre, its font height h, white, showing text. null when
-     * this layout already has a pane or material of that name, has no root pane, or source has no such text pane.
+     * The layout with a new text pane called name: a copy of source's text pane called from and of its material (which must use no texture), its right
+     * (left: its left) bottom corner at x, y from the layout's centre, its font height h, white, showing text (left: room for 40 characters, as the host
+     * fills it). null when this layout already has a pane or material of that name, has no root pane or font list, or source has no such text pane.
      */
-    byte[] addText(Bflyt source, String from, String name, float x, float y, float h, String text) throws IOException {
+    byte[] addText(Bflyt source, String from, String name, float x, float y, float h, String text, boolean left) throws IOException {
         if (name.getBytes(StandardCharsets.UTF_8).length >= NAME_LEN || pane(name) != null || material(name) >= 0) return null;
         int[] t = source.pane(from);
         if (t == null || t[1] != TXT1) return null;
@@ -51,10 +51,12 @@ final class Bflyt {
         if (textAt < 0x84 || s.getInt(at + 0x80) != 0 || textAt + ((strBytes + 3) & ~3) != t[2]) return null;
         byte[] material = source.materialEntry(mat);
         String fontName = source.fontName(font);
-        int ourFont = fontName == null ? -1 : fonts().indexOf(fontName);
-        if (material == null || (le(material).getInt(MAT_NAME_LEN) & 3) != 0 || ourFont < 0) return null;   // texture maps: their indexes are source's
-        int[] mat1 = section(MAT1), root = section(PAN1);
+        int[] mat1 = section(MAT1), root = section(PAN1), fnl1 = section(FNL1);
+        if (material == null || (le(material).getInt(MAT_NAME_LEN) & 3) != 0 || fontName == null || fnl1 == null) return null;   // texture maps: their indexes are source's
         if (mat1 == null || root == null) return null;
+        int ourFont = fonts().indexOf(fontName);
+        byte[] newFnl1 = ourFont < 0 ? withFont(fnl1, fontName) : null;
+        if (ourFont < 0) ourFont = fonts().size();
         int rootEnd = end(root);
         if (rootEnd < 0) return null;
 
@@ -83,13 +85,13 @@ final class Bflyt {
         Arrays.fill(pane, NAME, NAME + NAME_LEN, (byte) 0);
         System.arraycopy(nb, 0, pane, NAME, nb.length);
         pane[8] |= 1;                                   // visible
-        pane[9] = (byte) (2 | 2 << 2);                  // origin: right, bottom (of the parent's centre)
+        pane[9] = (byte) ((left ? 1 : 2) | 2 << 2);     // origin: right (left), bottom (of the parent's centre)
         float w = q.getFloat(0x70) * h / q.getFloat(0x74);
         q.putFloat(0x2C, x).putFloat(0x30, y).putFloat(0x34, 0).putFloat(0x38, 0).putFloat(0x3C, 0).putFloat(0x40, 0).putFloat(0x44, 1).putFloat(0x48, 1);
-        q.putFloat(0x4C, w * text.length()).putFloat(0x50, h * 1.25f);
+        q.putFloat(0x4C, w * (left ? Math.max(text.length(), 40) : text.length())).putFloat(0x50, h * 1.25f);
         q.putShort(0x54, (short) Math.max(q.getShort(0x54) & 0xffff, u.length)).putShort(0x56, (short) u.length);
         q.putShort(0x58, (short) count).putShort(0x5A, (short) ourFont);
-        pane[0x5C] = 2;                                 // text position: right, vertical centre
+        pane[0x5C] = (byte) (left ? 1 : 2);             // text position: right (left), vertical centre
         pane[0x5D] = 0;                                 // alignment: as the position
         q.putInt(0x68, -1).putInt(0x6C, -1);            // white, top and bottom
         q.putFloat(0x70, w).putFloat(0x74, h);
@@ -99,6 +101,7 @@ final class Bflyt {
         o.write(file, 0, first);
         for (int[] sec : sections) {
             if (sec == mat1) { o.write(newMat1, 0, newMat1.length); continue; }
+            if (sec == fnl1 && newFnl1 != null) { o.write(newFnl1, 0, newFnl1.length); continue; }
             if (sec[0] == rootEnd) o.write(pane, 0, pane.length);
             o.write(file, sec[0], sec[2]);
         }
@@ -167,6 +170,28 @@ final class Bflyt {
         ByteBuffer x = le(file);
         int count = x.getShort(s[0] + 8) & 0xffff;
         for (int i = 0; i < count; i++) out.add(cstr(file, s[0] + 12 + x.getInt(s[0] + 12 + 4 * i), s[2]));
+        return out;
+    }
+
+    /** The font list with one more font at its end (its offsets count from the offset table) */
+    private byte[] withFont(int[] s, String font) {
+        ByteBuffer x = le(file);
+        int count = x.getShort(s[0] + 8) & 0xffff;
+        ByteArrayOutputStream o = new ByteArrayOutputStream(), names = new ByteArrayOutputStream();
+        o.write(file, s[0], 8);
+        put16(o, count + 1); put16(o, x.getShort(s[0] + 10));
+        List<String> all = fonts();
+        all.add(font);
+        for (String f : all) {
+            put(o, 4 * (count + 1) + names.size());
+            byte[] b = f.getBytes(StandardCharsets.UTF_8);
+            names.write(b, 0, b.length);
+            names.write(0);
+        }
+        o.write(names.toByteArray(), 0, names.size());
+        while (o.size() % 4 != 0) o.write(0);
+        byte[] out = o.toByteArray();
+        le(out).putInt(4, out.length);
         return out;
     }
 

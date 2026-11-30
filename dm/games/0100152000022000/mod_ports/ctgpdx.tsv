@@ -506,6 +506,9 @@ frame	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	P_CupIcon_Line_01	28	ym_CupIc
 # CTGP's speedometer: its lap and coin layout is the game's with a box right of the lap counter (W_SOMBase_00, its text T_SOM_00), which the game's
 # host fills with the player's speed (dm/host/hle_mk8_hud.c); the rest of CTGP's race.sarc stays out (3.0.3's layouts)
 member	romfs/UI/cmn/race.sarc	rc_L_LapCoin_00.szs
+# the song's title and composer, above the lap counter: two lines the host fills when a race's music starts or is switched (dm/host/hle_mk8_hud.c)
+textpane	romfs/UI/cmn/race.sarc	rc_L_LapCoin_00.szs	T_SongName_00	rc_L_RaceInfo_00.szs	T_Info_00	-92	78	36		left
+textpane	romfs/UI/cmn/race.sarc	rc_L_LapCoin_00.szs	T_SongAuthor_00	rc_L_RaceInfo_00.szs	T_Info_00	-92	44	28		left
 # who made the port, at the right bottom of the main menu (after L+R at the title): a text pane in the game's font, a copy of the main menu
 # buttons' text (mn_TopMenuNX_00 shows the buttons, mn_L_TopMenuBtn_00 is a button)
 textpane	romfs/UI/cmn/menu.sarc	mn_TopMenuNX_00.szs	T_PortBy_00	mn_L_TopMenuBtn_00.szs	T_BtnText_00	616	-346	26	Port by davdxpx
@@ -680,3 +683,86 @@ text	romfs/UI/*/message.sarc	Common.msbt	1465
 text	romfs/UI/*/message.sarc	Common.msbt	1466	
 text	romfs/UI/*/message.sarc	Common.msbt	1467	
 text	romfs/UI/*/message.sarc	Common.msbt	1468	
+# songs: the title and composer of each race's music by its stream (an extra track's folder), its version (A, B: the second music) and N, or F for a last lap
+# with a song of its own; as CTGP's plugin has them (a song without a title of its own shows the track's name, one without a composer Nintendo)
+song	WU_FIRST_CIRCUIT	A	N	{mod CTGPText.msbt 500002 plain} {mod CTGPText.msbt 500100 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_WATER_PARK	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630021 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_CAKE	A	N	{game Common.msbt 1462 plain} {mod CTGPText.msbt 500141 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_DOSSUN	A	N	{mod CTGPText.msbt 630004 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_CIRCUIT	A	N	{mod CTGPText.msbt 500000 plain} {mod CTGPText.msbt 630024 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_CITY	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 500131 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_HAUNTED	A	N	{mod CTGPText.msbt 630013 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_EXPERT	A	N	{mod CTGPText.msbt 630017 plain}	{mod CTGPText.msbt 620001 plain}
+song	WU_AIRPORT	A	N	{mod CTGPText.msbt 500002 plain} {game Common.msbt 1448 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_OCEAN	A	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500108 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_OCEAN	B	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500108 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_TECHNO	A	N	{game Common.msbt 1464 plain} {game Common.msbt 1442 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_SNOW_MOUNTAIN	A	N	{mod CTGPText.msbt 500004 plain} {mod CTGPText.msbt 500110 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_CLOUD	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630022 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_CLOUD	B	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630022 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_DESERT	A	N	{game Common.msbt 1467 plain} {game Common.msbt 1442 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_BOWSER_CASTLE	A	N	{game Common.msbt 1463 plain} {mod CTGPText.msbt 500113 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_BOWSER_CASTLE	B	N	{game Common.msbt 1463 plain} {mod CTGPText.msbt 500113 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 600027 plain}
+song	WU_RAINBOW_ROAD	A	N	{mod CTGPText.msbt 630016 plain}	{mod CTGPText.msbt 600001 plain}
+song	WII_MOO_MOO_MEADOWS	A	N	{game Common.msbt 1462 plain} {mod CTGPText.msbt 500148 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	AGB_MARIO_CIRCUIT	A	N	{mod CTGPText.msbt 630010 plain}	{mod CTGPText.msbt 600001 plain}
+song	DS_PUKUPUKU_BEACH	A	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500115 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	N64_KINOPIO_HIGHWAY	A	N	{mod CTGPText.msbt 630003 plain}	{mod CTGPText.msbt 600001 plain}
+song	GC_DRY_DRY_DESERT	A	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500134 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	SFC_DONUTS_PLAIN3	A	N	{game Common.msbt 1464 plain} {mod CTGPText.msbt 500119 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	N64_PEACH_CIRCUIT	A	N	{mod CTGPText.msbt 630001 plain}	{mod CTGPText.msbt 600001 plain}
+song	3DS_DK_JUNGLE	A	N	{mod CTGPText.msbt 500004 plain} {mod CTGPText.msbt 500116 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	DS_WARIO_STADIUM	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630022 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	DS_WARIO_STADIUM	B	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630022 plain}	{mod CTGPText.msbt 600001 plain}
+song	GC_SHERBET_LAND	A	N	{mod CTGPText.msbt 500122 plain}	{mod CTGPText.msbt 620001 plain}
+song	3DS_MUSIC_PARK	A	N	{mod CTGPText.msbt 630000 plain}	{mod CTGPText.msbt 600001 plain}
+song	N64_YOSHI_VALLEY	A	N	{mod CTGPText.msbt 630005 plain}	{mod CTGPText.msbt 600001 plain}
+song	DS_TICK_TOCK_CLOCK	A	N	{game Common.msbt 1461 plain} {mod CTGPText.msbt 500107 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620002 plain}
+song	3DS_PACKUN_SLIDER	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630023 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WII_GRUMBLE_VOLCANO	A	N	{game Common.msbt 1461 plain} {mod CTGPText.msbt 630015 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WII_GRUMBLE_VOLCANO	B	N	{game Common.msbt 1461 plain} {mod CTGPText.msbt 630015 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620008 plain}
+song	N64_RAINBOW_ROAD	A	N	{mod CTGPText.msbt 500142 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 600027 plain}
+song	GC_YOSHICIRCUIT	A	N	{mod CTGPText.msbt 630014 plain}	{mod CTGPText.msbt 620003 plain}
+song	WU_EXCITEBIKE	A	N	{mod CTGPText.msbt 630018 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_DRAGONROAD	A	N	{mod CTGPText.msbt 500002 plain} {mod CTGPText.msbt 500101 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_MUTECITY	A	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500137 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WII_WARIOSMINE	A	N	{mod CTGPText.msbt 630019 plain} {mod CTGPText.msbt 610105 plain}	{mod CTGPText.msbt 600001 plain}
+song	WII_WARIOSMINE	A	F	{mod CTGPText.msbt 630020 plain}	{mod CTGPText.msbt 600001 plain}
+song	SFC_RAINBOWROAD	A	N	{mod CTGPText.msbt 630009 plain}	{mod CTGPText.msbt 620003 plain}
+song	WU_ICEPARK	A	N	{mod CTGPText.msbt 630011 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_HYRULE	A	N	{mod CTGPText.msbt 630002 plain}	{mod CTGPText.msbt 600001 plain}
+song	GC_BABYPARK	A	N	{mod CTGPText.msbt 500004 plain} {mod CTGPText.msbt 500111 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	GBA_CHEESELAND	A	N	{game Common.msbt 1463 plain} {mod CTGPText.msbt 500146 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_WOOD	A	N	{game Common.msbt 1462 plain} {mod CTGPText.msbt 500112 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	WU_ANIMALSUMMER	A	N	{game Common.msbt 1466 plain} {game Common.msbt 11748 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_ANIMALSPRING	A	N	{game Common.msbt 1466 plain} {game Common.msbt 11748 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_ANIMALAUTUMN	A	N	{game Common.msbt 1466 plain} {game Common.msbt 11748 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_ANIMALWINTER	A	N	{game Common.msbt 1466 plain} {game Common.msbt 11748 plain}	{mod CTGPText.msbt 600001 plain}
+song	3DS_NEOBOWSERCITY	A	N	{mod CTGPText.msbt 630012 plain}	{mod CTGPText.msbt 600001 plain}
+song	GBA_RIBBONROAD	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 500136 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_METRO	A	N	{mod CTGPText.msbt 500001 plain} {mod CTGPText.msbt 630025 plain}	{mod CTGPText.msbt 600001 plain}
+song	WU_BIGBLUE	A	N	{mod CTGPText.msbt 630008 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_30	A	N	{mod CTGPText.msbt 630006 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_31	A	N	{mod CTGPText.msbt 500002 plain} {mod CTGPText.msbt 500144 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_32	A	N	{game Common.msbt 1464 plain} {mod CTGPText.msbt 500114 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_33	A	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500101 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_33	B	N	{game Common.msbt 1465 plain} {mod CTGPText.msbt 500101 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 600027 plain}
+song	CT_34	A	N	{mod CTGPText.msbt 500002 plain} {mod CTGPText.msbt 500139 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_35	A	N	{mod CTGPText.msbt 630007 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_36	A	N	{game Common.msbt 1461 plain} {mod CTGPText.msbt 500101 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_37	A	N	{game Common.msbt 1462 plain} {game Common.msbt 1456 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_37	B	N	{game Common.msbt 1462 plain} {game Common.msbt 1456 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620007 plain}
+song	CT_38	A	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630023 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_38	B	N	{game Common.msbt 1466 plain} {mod CTGPText.msbt 630023 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620005 plain}
+song	CT_39	A	N	{mod CTGPText.msbt 500004 plain} {mod CTGPText.msbt 500129 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_3A	A	N	{game Common.msbt 1464 plain} {mod CTGPText.msbt 500101 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_3A	B	N	{game Common.msbt 1464 plain} {mod CTGPText.msbt 500101 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_3B	A	N	{game Common.msbt 1463 plain} {game Common.msbt 1456 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_3B	B	N	{game Common.msbt 1463 plain} {game Common.msbt 1456 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620004 plain}
+song	CT_3C	A	N	{game Common.msbt 1467 plain} {mod CTGPText.msbt 500153 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_3C	B	N	{game Common.msbt 1467 plain} {mod CTGPText.msbt 500153 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 600027 plain}
+song	CT_3D	A	N	{game Common.msbt 1462 plain} {mod CTGPText.msbt 500107 plain}	{mod CTGPText.msbt 600001 plain}
+song	CT_3E	A	N	{game Common.msbt 1463 plain} {mod CTGPText.msbt 500154 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_3E	B	N	{game Common.msbt 1463 plain} {mod CTGPText.msbt 500154 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620005 plain}
+song	CT_3F	A	N	{mod CTGPText.msbt 500109 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620000 plain}
+song	CT_3F	B	N	{mod CTGPText.msbt 500109 plain} {mod CTGPText.msbt 610100 plain}	{mod CTGPText.msbt 620006 plain}

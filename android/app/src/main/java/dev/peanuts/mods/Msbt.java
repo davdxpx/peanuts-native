@@ -143,6 +143,9 @@ public final class Msbt {
     }
 
     /** Plain text as raw UTF-16 in this file's byte order */
+    /** A text's bytes (no tags in them) as a string */
+    public String decode(byte[] t) { return new String(t, order == ByteOrder.LITTLE_ENDIAN ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE); }
+
     public byte[] encode(String s) { return s.getBytes(order == ByteOrder.LITTLE_ENDIAN ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE); }
 
     public byte[] write() {

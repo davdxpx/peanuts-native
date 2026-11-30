@@ -332,6 +332,78 @@ int mk8_cups_music_switch(const char *playing) {
     return 1;
 }
 
+// The songs' titles and composers (the port's romfs/Peanuts/songs.tsv: language folder, stream name, version A or B, N or F, title, composer), in the game's
+// language: the one whose UI/<folder>/message.sarc the game opens. Read at the first race (K_SOUND)
+enum { SONG_MAX = 64 };
+typedef struct { char home[32], set, kind; uint16_t title[SONG_MAX], author[SONG_MAX]; } song_t;
+static song_t *g_songs; static int g_nsongs;
+static char g_lang[8];
+static _Atomic unsigned g_race_serial;   // counts the races (K_SOUND)
+
+static void utf16(uint16_t *out, const char *s) {
+    int n = 0;
+    while (*s && n < SONG_MAX - 2) {
+        const unsigned char *p = (const unsigned char *)s; uint32_t c; int len = *p < 0x80 ? 1 : *p < 0xe0 ? 2 : *p < 0xf0 ? 3 : 4;
+        c = len == 1 ? *p : *p & (0xff >> (len + 1));
+        for (int i = 1; i < len; i++) { if ((p[i] & 0xc0) != 0x80) { out[n] = 0; return; } c = c << 6 | (p[i] & 0x3f); }
+        if (c < 0x10000) out[n++] = (uint16_t)c; else { c -= 0x10000; out[n++] = (uint16_t)(0xd800 | c >> 10); out[n++] = (uint16_t)(0xdc00 | (c & 0x3ff)); }
+        s += len;
+    }
+    out[n] = 0;
+}
+
+static void load_songs(void) {
+    const char *ov = getenv("DM_ROMFS_OVERLAY");
+    if (g_songs || !g_lang[0] || !ov) return;
+    char *roots = strdup(ov), *save = NULL;
+    for (char *root = roots ? strtok_r(roots, ":", &save) : NULL; root; root = strtok_r(NULL, ":", &save)) {
+        char line[1024]; snprintf(line, sizeof line, "%s/Peanuts/songs.tsv", root);
+        FILE *f = fopen(line, "rb"); if (!f) continue;
+        int cap = 0, bad = 0;
+        while (fgets(line, sizeof line, f)) {
+            char *s = line, *c[6] = {0}; int n = 0;
+            line[strcspn(line, "\r\n")] = 0;
+            for (char *t; n < 6 && (t = strsep(&s, "\t")); ) c[n++] = t;
+            if (n != 6 || s || !name_ok(c[1], 32) || strlen(c[2]) != 1 || strlen(c[3]) != 1) { bad++; continue; }
+            if (strcmp(c[0], g_lang)) continue;
+            if (g_nsongs == cap) {
+                song_t *m = realloc(g_songs, (size_t)(cap = cap ? 2 * cap : 128) * sizeof *m);
+                if (!m) break;
+                g_songs = m;
+            }
+            song_t *e = &g_songs[g_nsongs++];
+            snprintf(e->home, sizeof e->home, "%s", c[1]); e->set = c[2][0]; e->kind = c[3][0]; utf16(e->title, c[4]); utf16(e->author, c[5]);
+        }
+        fclose(f);
+        LOG("%smk8 cups: %d songs of the mod in %s%s", bad ? "[RED] " : "", g_nsongs, g_lang, bad ? " (rows that are none left out)" : "");
+        break;
+    }
+    free(roots);
+}
+
+unsigned mk8_cups_race_serial(void) { return g_race_serial; }
+int mk8_cups_music_version(void) { return g_music_b; }
+
+// The title and composer of the race music `playing` (pBGM_<name>_N or _F) in its version: 1 when the mod has them. own: only a last lap's (_F) song of its own
+int mk8_cups_song(const char *playing, int own, uint16_t title[SONG_MAX], uint16_t author[SONG_MAX]) {
+    char path[128], home[32]; const char *name; size_t len; char kind;
+    snprintf(path, sizeof path, "Audio/Resource/Stream/%.60s.bfstm", playing ? playing : "");
+    if (!playing || !course_stream(path, &name, &len, &kind)) return 0;
+    int id = g_race_id, b = g_music_b;
+    snprintf(home, sizeof home, "%.*s", (int)len, name);
+    if (extra_id(id)) snprintf(home, sizeof home, "%s", g.track[id - BASE_IDS].folder);
+    const song_t *best = NULL;
+    for (int i = 0; i < g_nsongs; i++) {
+        const song_t *e = &g_songs[i];
+        if (strcmp(e->home, home) || e->set != (b ? 'B' : 'A')) continue;
+        if (e->kind == kind) { best = e; break; }
+        if (e->kind == 'N' && !own) best = e;
+    }
+    if (!best || (own && best->kind != kind)) return 0;
+    memcpy(title, best->title, sizeof best->title); memcpy(author, best->author, sizeof best->author);
+    return 1;
+}
+
 // A race's music (hle_fs.c asks before it looks a RomFS path up in the mods' folders). The game picks a track's music by the track's row of its sound
 // parameters (Audio/Bin/slink2.bslnk, main+0x7f560), which has no row for an extra track (its default row has none: the race was silent; mk8_cups_sound_row gives it its bank track's). While an extra
 // track is raced, a course stream (Audio/Resource/Stream/pBGM_<name>_N.bfstm, or _F for the last lap) is the extra track's own of the same kind,
@@ -341,6 +413,7 @@ const char *dm_rom_redirect(const char *rest) {
     static __thread char alt[256];
     const char *p = rest, *name; size_t len; char kind;
     while (*p == '/') p++;
+    if (!g_lang[0] && !strncmp(p, "UI/", 3) && strlen(p) == strlen("UI/EUen/message.sarc") && !strcmp(p + 7, "/message.sarc")) { char lang[8]; snprintf(lang, sizeof lang, "%.4s", p + 3); if (name_ok(lang, 8)) memcpy(g_lang, lang, sizeof lang); }   // the game's language
     if (!course_stream(p, &name, &len, &kind)) return NULL;
     int id = g_race_id, b = g_music_b;
     const char *home = extra_id(id) ? g.track[id - BASE_IDS].folder : NULL;
@@ -447,7 +520,8 @@ static void cups_gate(uint64_t *regs, int param) {
     case K_SOUND: {   // ldr wD, [xB, #0x494]: the course sound's track ID, read for its per-track sound rows; an extra track reads its sound bank track's (its bank is a copy of that track's)
         int32_t id = *(const int32_t *)(uintptr_t)(regs[r1] + SOUND_ID);
         regs[r0] = (uint32_t)(extra_id(id) ? g.track[id - BASE_IDS].standin : id);
-        g_music_home[0] = 0; g_music_b = 0;   // a race starts with its music's first version
+        g_music_home[0] = 0; g_music_b = 0; g_race_serial++;   // a race starts with its music's first version
+        load_songs();
         g_race_id = id;
         return;
     }

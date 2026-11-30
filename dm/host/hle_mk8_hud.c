@@ -2,10 +2,13 @@
 // speed into the text pane T_SOM_00 of its lap and coin layout (rc_L_LapCoin_00, the box right of the lap counter); its mod port brings that layout (a
 // "member" row of dev.peanuts.mods.ModPort). Without a layout that has the pane, nothing changes: the lookup finds none and every frame's call does nothing.
 // The game reaches the host through the observation gates of its patches.py (dm/games/0100152000022000/patches.py says where), each of a kind below:
-//   H_FIND   the lap and coin part's set-up (main+0x5128e0) looks its panes up by name (main+0x8ad8e8). Its lookup of T_Molec_00 (the lap number) runs twice:
-//            the second time for T_SOM_00, which the host keeps for the part; the game gets T_Molec_00 as before.
+//   H_FIND   the lap and coin part's set-up (main+0x5128e0) looks its panes up by name (main+0x8ad8e8). Its lookup of T_Molec_00 (the lap number) runs again
+//            for T_SOM_00 and the song's two lines (below), which the host keeps for the part; the game gets T_Molec_00 as before.
 //   H_SPEED  the part's update (main+0x512e0c, every frame) ends in a tail call of the game's text setter (main+0x8adc54, pane x0, UTF-16 text x1); the host
 //            gives it the speedometer's pane and the speed, or no pane (the setter then returns at once) while the number shown is still right.
+// The song's title and composer (CTGP Deluxe's song box) show above the lap counter for some seconds when a race's music starts and when it is switched: two
+// text panes the port adds to that layout (T_SongName_00, T_SongAuthor_00) and the texts of its romfs/Peanuts/songs.tsv (hle_mk8_cups.c), set through H_SPEED's
+// tail call, one text a frame.
 // The main menu (after L+R at the title) shows a line of the port's, who made it, in the game's language: the cups table's "menutext <pane> <label>"
 // (hle_mk8_cups.c), a text pane the port added to the menu's layout (mn_TopMenuNX_00) and a game text it added in every language's message.sarc. The
 // menu's set-up (main+0x4d7ba4) fills each small button's text with find (main+0x8ad8e8), text of a label (main+0x8adb88) and set (main+0x8adc54);
@@ -30,14 +33,21 @@
 //   H_RENAME        mov x1, x0 after the text of a label: the label kept (the shared tail) or in w19 (the Wireless button's update, main+0x4d8ae4); a renamed one's text
 #include "hle.h"
 #include "dm_input.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMCTRL, H_BGMSWITCH, H_RENAME_LABEL, H_RENAME };
 enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
 int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
 int mk8_cups_sound_row(int id);                                // hle_mk8_cups.c
 int mk8_cups_music_switch(const char *playing);   // hle_mk8_cups.c
+enum { SONG_LEN = 64 };
+int mk8_cups_song(const char *playing, int own, uint16_t title[SONG_LEN], uint16_t author[SONG_LEN]);   // hle_mk8_cups.c, as the next two
+unsigned mk8_cups_race_serial(void);
+int mk8_cups_music_version(void);
+#define SONG_SECONDS 6
 // The music manager: the music playing at +0x100, the race's at +0x260 and +0x328. A music: a sead::BufferedSafeString (its text at +8), the sound archive's at +0x98
 // and the sound's entry at +0xa8 (the play compares the sounds, main+0x7b2994). Muted when the byte +0xa8 of [manager + 0x28] is set
 enum { CTRL_MGR = 0x880, MGR_MUSIC = 0x100, MGR_LAPS = 0x260, MGR_LAST_LAP = 0x328, MUSIC_ARCHIVE = 0x98, MUSIC_SOUND = 0xa8 };
@@ -55,8 +65,15 @@ enum { PART_PANE_MOLEC = 0xc8, PART_ANIMS = 0x70, PART_LAYOUT = 0x30, PART_PLAYE
 enum { RACE_ROOT = 0x12fb388, RACER_LIST = 0x238, KART = 0x50, KART_SPEED = 0x574 };
 #define SPEED_SCALE 10.0f   // the number shown: the game's speed times this (no unit; CTGP's box has room for 3 digits)
 
-static const char SOM_NAME[] = "T_SOM_00";
-static struct { uint64_t part, pane; int shown; uint16_t text[4]; } g_part[MAX_PARTS];
+enum { P_SOM, P_TITLE, P_AUTHOR, PANES };
+static const char *const PANE_NAMES[PANES] = {"T_SOM_00", "T_SongName_00", "T_SongAuthor_00"};
+static struct { uint64_t part, pane[PANES]; int shown; uint16_t text[4]; unsigned song[PANES]; uint16_t line[PANES][SONG_LEN]; } g_part[MAX_PARTS];
+// The song shown: its two lines (empty: none), a number that changes with them, and when they go
+static pthread_mutex_t g_song_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint16_t line[PANES][SONG_LEN]; unsigned n; int64_t until; } g_song = {.n = 1};
+static __thread int t_pass;
+static int64_t (*g_clock)(void) = NULL;   // the tests give a clock of their own
+static int64_t seconds(void) { if (g_clock) return g_clock(); struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec; }
 static __thread uint64_t t_pending_part, t_pending_molec;   // between the two passes of a part's lookup
 static __thread uint64_t t_menu_layout; static __thread uint32_t t_menu_label; static __thread int t_menu_pass;   // the main menu's set-up
 
@@ -82,6 +99,36 @@ static int slot(uint64_t part, int make) {
     return MAX_PARTS - 1;
 }
 
+// Shows the song of the race music playing when it is another race's, another version or (a last lap's own song) another music than the one shown last
+static void song_update(const char *playing, int last_lap) {
+    static unsigned serial; static int version, lap;   // of the music looked at last (the music controllers' updates run on one thread)
+    unsigned s = mk8_cups_race_serial(); int v = mk8_cups_music_version();
+    if (s == serial && v == version && last_lap == lap) return;
+    int own = s == serial && v == version;   // only the last lap began: its song shows when it has one of its own
+    serial = s; version = v; lap = last_lap;
+    uint16_t title[SONG_LEN], author[SONG_LEN];
+    if (!mk8_cups_song(playing, own, title, author)) return;
+    pthread_mutex_lock(&g_song_lock);
+    memcpy(g_song.line[P_TITLE], title, sizeof title); memcpy(g_song.line[P_AUTHOR], author, sizeof author);
+    g_song.n++; g_song.until = seconds() + SONG_SECONDS;
+    pthread_mutex_unlock(&g_song_lock);
+}
+
+// The next of the song's lines a part does not show yet: 1 with its pane and text
+static int song_line(int i, uint64_t *pane, const uint16_t **text) {
+    int found = 0;
+    pthread_mutex_lock(&g_song_lock);
+    if (g_song.line[P_TITLE][0] && seconds() >= g_song.until) { memset(g_song.line, 0, sizeof g_song.line); g_song.n++; }
+    for (int k = P_TITLE; k < PANES && !found; k++) {
+        if (g_part[i].song[k] == g_song.n || !g_part[i].pane[k]) continue;
+        g_part[i].song[k] = g_song.n;
+        memcpy(g_part[i].line[k], g_song.line[k], sizeof g_part[i].line[k]);
+        *pane = g_part[i].pane[k]; *text = g_part[i].line[k]; found = 1;
+    }
+    pthread_mutex_unlock(&g_song_lock);
+    return found;
+}
+
 // The number in the game's own digits (full-width, as main+0x8bf59c writes them for this font)
 static void digits(uint16_t *out, int v) {
     char s[8]; snprintf(s, sizeof s, "%d", v < 0 ? 0 : v > 999 ? 999 : v);
@@ -93,18 +140,19 @@ static void hud_gate(uint64_t *regs, int param) {
     switch (param & 15) {
     case H_FIND: {   // nop after `bl main+0x8ad8e8` (x0 = the pane found), before `fmov s8, wzr; b.ne <the bl>`; it stands for `ldr x8, [x19, #0x70]` and `str x0, [x19, #0xc8]`
         uint64_t part = regs[19];
-        if (t_pending_part != part) {   // the first pass: x0 is T_Molec_00. Look T_SOM_00 up the same way (x0 the layout, x1 a sead::SafeString at sp: {vtable x21, name})
-            t_pending_part = part; t_pending_molec = regs[0];
+        if (t_pending_part != part) { t_pending_part = part; t_pending_molec = regs[0]; t_pass = 0; }   // the first pass: x0 is T_Molec_00
+        else { int i = slot(part, 1); g_part[i].pane[t_pass] = regs[0]; g_part[i].song[t_pass] = 0; t_pass++; }   // the next ones: x0 is the pane looked up, or null
+        if (t_pass < PANES) {   // look the next pane up the same way (x0 the layout, x1 a sead::SafeString at sp: {vtable x21, name})
             uint8_t *sp = (uint8_t *)(uintptr_t)(regs[GATE_SP] + 16);
-            uint64_t name = (uint64_t)(uintptr_t)SOM_NAME;
+            uint64_t name = (uint64_t)(uintptr_t)PANE_NAMES[t_pass];
             memcpy(sp, &regs[21], 8); memcpy(sp + 8, &name, 8);
             regs[0] = part + PART_LAYOUT; regs[1] = (uint64_t)(uintptr_t)sp;
             regs[NZCV] = 0;   // b.ne: once more
             return;
         }
-        int i = slot(part, 1);   // the second pass: x0 is T_SOM_00 or null
-        g_part[i].pane = regs[0]; g_part[i].shown = -1;
-        if (regs[0]) LOG("mk8 hud: a speedometer in the race HUD (%s of part %#llx)", SOM_NAME, (unsigned long long)part);
+        int i = slot(part, 1);
+        g_part[i].shown = -1;
+        if (g_part[i].pane[P_SOM]) LOG("mk8 hud: a speedometer in the race HUD (%s of part %#llx)%s", PANE_NAMES[P_SOM], (unsigned long long)part, g_part[i].pane[P_TITLE] ? ", and the song's lines" : "");
         regs[0] = t_pending_molec; t_pending_part = 0;
         memcpy((uint8_t *)(uintptr_t)part + PART_PANE_MOLEC, &regs[0], 8);
         regs[8] = rd(part + PART_ANIMS);
@@ -115,13 +163,16 @@ static void hud_gate(uint64_t *regs, int param) {
         uint64_t part = regs[19];
         int i = slot(part, 0);
         regs[0] = 0;
-        if (i < 0 || !g_part[i].pane) return;
+        if (i < 0) return;
+        uint64_t pane; const uint16_t *text;
+        if (song_line(i, &pane, &text)) { regs[0] = pane; regs[1] = (uint64_t)(uintptr_t)text; return; }   // one text a frame: the song's lines first
+        if (!g_part[i].pane[P_SOM]) return;
         float s = racer_speed(*(const uint8_t *)(uintptr_t)(part + PART_PLAYER));
         int v = s < 0 ? 0 : (int)(s * SPEED_SCALE + 0.5f);
         if (v == g_part[i].shown) return;   // the number shown is still right
         g_part[i].shown = v;
         digits(g_part[i].text, v);
-        regs[0] = g_part[i].pane; regs[1] = (uint64_t)(uintptr_t)g_part[i].text;
+        regs[0] = g_part[i].pane[P_SOM]; regs[1] = (uint64_t)(uintptr_t)g_part[i].text;
         return;
     }
     case H_BGMROW: {   // cmp wI, wC of a music row read: the index wI, also in the slot at [base + offset]. Bits 4-13 the offset (signed), 14-18 I, 19 base sp (else x29)
@@ -144,10 +195,11 @@ static void hud_gate(uint64_t *regs, int param) {
             if (mgr && mgr == g_bgm_mgr) { regs[0] = mgr; regs[1] = g_bgm_music; g_bgm_next = 0; }
             return;
         }
-        if (!mgr || !press) return;
+        if (!mgr) return;
         uint64_t sound = rd(mgr + MGR_MUSIC + MUSIC_SOUND), laps = mgr + MGR_LAPS, last = mgr + MGR_LAST_LAP;
         uint64_t own = sound && sound == rd(laps + MUSIC_SOUND) ? laps : sound && sound == rd(last + MUSIC_SOUND) ? last : 0, other = own == laps ? last : laps;
-        if (!own || !rd(other + MUSIC_ARCHIVE) || !rd(other + MUSIC_SOUND) || !mk8_cups_music_switch((const char *)(uintptr_t)rd(mgr + MGR_MUSIC + 8))) return;   // no race music playing
+        if (own) song_update((const char *)(uintptr_t)rd(mgr + MGR_MUSIC + 8), own == last);
+        if (!press || !own || !rd(other + MUSIC_ARCHIVE) || !rd(other + MUSIC_SOUND) || !mk8_cups_music_switch((const char *)(uintptr_t)rd(mgr + MGR_MUSIC + 8))) return;   // no race music playing
         g_bgm_mgr = mgr; g_bgm_music = own; g_bgm_next = 8;
         regs[0] = mgr; regs[1] = other;
         return;

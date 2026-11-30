@@ -341,7 +341,7 @@ public final class ModPortJvmTest {
                 paneHead("prt1", "L_Single_00", 0x60, 0, 170).array(), PAE, PAE, sec("grp1", new byte[4]));
         byte[] btn = flyt(fnl1("turbo.bffnt"), mat1("W_Base", "T_BtnText_00"), pan1("RootPane"), PAS, txt1("T_BtnText_00", 1, 0, "Single Player"), PAE);
         Bflyt t = Bflyt.read(top), s = Bflyt.read(btn);
-        byte[] out = t.addText(s, "T_BtnText_00", "T_PortBy_00", 616, -346, 26, "Port by davdxpx");
+        byte[] out = t.addText(s, "T_BtnText_00", "T_PortBy_00", 616, -346, 26, "Port by davdxpx", false);
         check(out != null, "a text pane joins the layout");
         ByteBuffer x = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
         check(x.getInt(0xC) == out.length && x.getShort(0x10) == 12, "the file's size and section count are new");
@@ -364,9 +364,18 @@ public final class ModPortJvmTest {
                 "three materials, the table one longer");
         int last = mat + x.getInt(mat + 12 + 8);
         check(new String(out, last, 11, StandardCharsets.UTF_8).equals("T_PortBy_00") && x.getInt(last + 36) == 1, "the new material is source's under the pane's name");
-        check(t.addText(s, "T_None", "T_X", 0, 0, 26, "x") == null && o.addText(s, "T_BtnText_00", "T_PortBy_00", 0, 0, 26, "x") == null
-                && Bflyt.read(flyt(fnl1("other.bffnt"), mat1("W_A"), pan1("RootPane"), PAS, PAE)).addText(s, "T_BtnText_00", "T", 0, 0, 26, "x") == null,
-                "refused: no such source pane, a name the layout has, a font the layout does not have");
+        check(t.addText(s, "T_None", "T_X", 0, 0, 26, "x", false) == null && o.addText(s, "T_BtnText_00", "T_PortBy_00", 0, 0, 26, "x", false) == null
+                && Bflyt.read(flyt(mat1("W_A"), pan1("RootPane"), PAS, PAE)).addText(s, "T_BtnText_00", "T", 0, 0, 26, "x", false) == null,
+                "refused: no such source pane, a name the layout has, a layout without a font list");
+        // a font the layout does not list joins its list; a left line the host fills: empty, its left bottom corner, room for 40 characters
+        byte[] two = Bflyt.read(flyt(fnl1("other.bffnt"), mat1("W_A"), pan1("RootPane"), PAS, PAE)).addText(s, "T_BtnText_00", "T_SongName_00", -92, 74, 26, "", true);
+        check(two != null, "a left text pane with a new font joins the layout");
+        ByteBuffer y = ByteBuffer.wrap(two).order(ByteOrder.LITTLE_ENDIAN);
+        byte[] fonts = fnl1("other.bffnt", "turbo.bffnt");
+        check(y.getShort(0x14 + 8) == 2 && y.getInt(0x14 + 4) == fonts.length && Arrays.equals(Arrays.copyOfRange(two, 0x14, 0x14 + fonts.length), fonts), "the font list with the new font");
+        int[] lp = Bflyt.read(two).pane("T_SongName_00");
+        check(lp != null && y.getShort(lp[0] + 0x5A) == 1 && two[lp[0] + 9] == 0x09 && two[lp[0] + 0x5C] == 1 && y.getShort(lp[0] + 0x56) == 2
+                && y.getFloat(lp[0] + 0x4C) == 40 * y.getFloat(lp[0] + 0x70), "the new font's index, left bottom, text to the left, empty, room for 40 characters");
 
         // the recipe row: the game's menu archive with both layouts, a mod that ships one
         File mod = new File(dir, "flytmod"), game = new File(dir, "flytgame");
@@ -377,7 +386,8 @@ public final class ModPortJvmTest {
         Sarc menu = Sarc.read(edits.get("romfs/UI/cmn/menu.sarc"));
         check(Arrays.equals(Sarc.yaz0(Sarc.read(menu.get("mn_Top.szs").data).get("blyt/top.bflyt").data), out), "the recipe row adds the same pane");
         check(Arrays.equals(Sarc.read(menu.get("mn_Btn.szs").data).get("blyt/btn.bflyt").data, btn), "the source layout stays");
-        for (String bad : new String[] {"textpane\ta\tb\tT\tc\tP\t1\t2\t26\n", "textpane\ta\tb\tT\tc\tP\tx\t2\t26\tt\n", "textpane\ta\tb\tT\tc\tP\t1\t2\t-26\tt\n"}) {
+        ModPort.parse("t.tsv", "name\tX\nmatch\ty\ntextpane\ta\tb\tT\tc\tP\t1\t2\t26\t\tleft\n");
+        for (String bad : new String[] {"textpane\ta\tb\tT\tc\tP\t1\t2\t26\t\tright\n", "textpane\ta\tb\tT\tc\tP\t1\t2\t26\t\n", "textpane\ta\tb\tT\tc\tP\t1\t2\t26\n", "textpane\ta\tb\tT\tc\tP\tx\t2\t26\tt\n", "textpane\ta\tb\tT\tc\tP\t1\t2\t-26\tt\n"}) {
             boolean refused = false;
             try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + bad); } catch (IOException e) { refused = true; }
             check(refused, "not a recipe: " + bad);
@@ -407,6 +417,22 @@ public final class ModPortJvmTest {
         for (String bad : new String[] {"menutext\tT_A\t1\nmenutext\tT_B\t2\n", "menutext\tT x\t1\n", "menutext\tT_A\tx\n", "menutext\tT_A\n"}) {
             refused = false;
             try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + cupsRows + bad); } catch (IOException e) { refused = true; }
+            check(refused, "not a recipe: " + bad);
+        }
+    }
+
+    /** song rows: a line a language for each row, its references filled in as one line; a row with a missing text is left out */
+    static void checkSongs(File mod, File game) throws IOException {
+        ModPort p = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\nsong\tWU_OCEAN\tB\tN\t{game Common.msbt 1461 plain} {mod Pack.msbt 500143 plain}\t{mod Pack.msbt 700012}\n"
+                + "song\tCT_30\tA\tF\t{mod Pack.msbt 999999}\tx\n");
+        Map<String, byte[]> edits = p.edits(mod, path -> { File f = new File(game, path); return f.isFile() ? Files.readAllBytes(f.toPath()) : null; });
+        String[] lines = new String(edits.get(ModPort.SONGS), StandardCharsets.UTF_8).split("\n");
+        check(lines.length == 2 && lines[0].startsWith("EUde\tWU_OCEAN\tB\tN\t") && lines[1].startsWith("USen\tWU_OCEAN\tB\tN\t") && lines[0].split("\t").length == 6
+                && lines[0].split("\t")[4].endsWith("Cow Hill") && lines[0].split("\t")[5].equals("Extra Cup"), "a line a language, the row with a missing text left out: " + String.join("|", lines));
+        check(edits.size() == 1, "song rows change no archive");
+        for (String bad : new String[] {"song\tWU OCEAN\tA\tN\tt\tc\n", "song\tX\tC\tN\tt\tc\n", "song\tX\tA\tL\tt\tc\n", "song\tX\tA\tN\t\tc\n", "song\tX\tA\tN\tt\n"}) {
+            boolean refused = false;
+            try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + bad); } catch (IOException e) { refused = true; }
             check(refused, "not a recipe: " + bad);
         }
     }
@@ -502,6 +528,7 @@ public final class ModPortJvmTest {
         ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN).putShort(0x14 + 0x24 + 8, (short) 25);
         check(Arrays.equals(Sarc.yaz0(lay.get("anim/x.bflan").data), expect), "the cup icon frame 25 shows the new texture");
         check(Arrays.equals(lay.get("blyt/x.bflyt").data, new byte[] {7}), "the layout itself stays");
+        checkSongs(mod, game);
     }
 
     static void write(File f, byte[] b) throws IOException {

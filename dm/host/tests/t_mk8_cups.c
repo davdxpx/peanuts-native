@@ -257,6 +257,31 @@ static void test_music_switch(void) {
     rmdir(dir); unsetenv("DM_ROMFS_OVERLAY");
 }
 
+// The songs: the game's language from the message archive it opens, its rows of the mod's table, by stream name, version and lap; an extra track by its folder
+static int t16(const uint16_t *t, const char *ascii) { for (int i = 0; ; i++) { if (t[i] != (uint8_t)ascii[i]) return 0; if (!ascii[i]) return 1; } }
+static void test_songs(void) {
+    char dir[512], p[700]; snprintf(dir, sizeof dir, "%s/t_mk8_songs.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp"); assert(mkdtemp(dir));
+    snprintf(p, sizeof p, "%s/Peanuts", dir); assert(!mkdir(p, 0755));
+    snprintf(p, sizeof p, "%s/Peanuts/songs.tsv", dir);
+    FILE *f = fopen(p, "wb"); assert(f);
+    fputs("EUde\tWU_OCEAN\tA\tN\tMeer\tKomponist\nEUen\tWU_OCEAN\tA\tN\tOcean\tSomeone\nEUen\tWU_OCEAN\tB\tN\tOcean B\tOther\nEUen\tCT_31\tA\tN\tPok\xc3\xa9mon \xf0\x9f\x8e\xb5\tNintendo\n"
+          "EUen\tWII_MINE\tA\tN\tLaps\tx\nEUen\tWII_MINE\tA\tF\tLast\tx\nnot a row\n", f); fclose(f);
+    setenv("DM_ROMFS_OVERLAY", dir, 1); assert(mk8_cups_parse(TABLE, LIST, &g) == 0);
+    uint16_t t[SONG_MAX], a[SONG_MAX];
+    race(40); assert(g_nsongs == 0);   // no language yet
+    dm_rom_redirect("/UI/cmn/menu.sarc"); dm_rom_redirect("UI/EUen/message.sarcx"); assert(!g_lang[0]);
+    dm_rom_redirect("/UI/EUen/message.sarc"); dm_rom_redirect("/UI/EUde/message.sarc"); assert(!strcmp(g_lang, "EUen"));   // the first one is the game's
+    unsigned s = mk8_cups_race_serial(); race(40); assert(g_nsongs == 5 && mk8_cups_race_serial() == s + 1 && !mk8_cups_music_version());
+    assert(mk8_cups_song("pBGM_WU_OCEAN_N", 0, t, a) && t16(t, "Ocean") && t16(a, "Someone"));
+    assert(mk8_cups_song("pBGM_WU_OCEAN_F", 0, t, a) && t16(t, "Ocean") && !mk8_cups_song("pBGM_WU_OCEAN_F", 1, t, a));   // its last lap has no song of its own
+    assert(mk8_cups_song("pBGM_WII_MINE_N", 0, t, a) && t16(t, "Laps") && mk8_cups_song("pBGM_WII_MINE_F", 1, t, a) && t16(t, "Last") && mk8_cups_song("pBGM_WII_MINE_F", 0, t, a) && t16(t, "Last"));
+    g_music_b = 1; assert(mk8_cups_song("pBGM_WU_OCEAN_N", 0, t, a) && t16(t, "Ocean B") && !mk8_cups_song("pBGM_WII_MINE_N", 0, t, a));
+    race(124); assert(mk8_cups_song("pBGM_WU_FIRST_CIRCUIT_N", 0, t, a) && t[3] == 0xe9 && t[8] == 0xd83c && t[9] == 0xdfb5 && !t[10]);   // CT_31, by its folder
+    race(123); assert(!mk8_cups_song("pBGM_WU_DOSSUN_N", 0, t, a) && !mk8_cups_song("BGM_TITLE", 0, t, a) && !mk8_cups_song(NULL, 0, t, a));
+    uint16_t big[SONG_MAX]; char longer[200]; memset(longer, 'x', 199); longer[199] = 0; utf16(big, longer); assert(big[SONG_MAX - 2] == 0);
+    remove(p); snprintf(p, sizeof p, "%s/Peanuts", dir); rmdir(p); rmdir(dir); unsetenv("DM_ROMFS_OVERLAY");
+}
+
 int main(void) {
     assert(g_gate);
     test_parse();
@@ -264,6 +289,7 @@ int main(void) {
     test_gates(1);
     test_music();
     test_music_switch();
+    test_songs();
     test_records_file();
     puts("t_mk8_cups: ok");
     return 0;

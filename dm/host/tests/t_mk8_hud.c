@@ -30,6 +30,14 @@ static void test_bgm_row(void) {
 
 static uint64_t g_btn; static int g_switch_ok;   // player 1's buttons (hle_hid.c); whether the race's music has a second version (hle_mk8_cups.c)
 void dm_pad_raw(uint32_t *npad, uint64_t *buttons, int32_t axes[4]) { (void)npad; (void)axes; if (buttons) *buttons = g_btn; }
+static unsigned g_serial = 1; static int g_version, g_has_song, g_has_last;   // the race, its music's version, whether the mod has its song and a last lap's own
+unsigned mk8_cups_race_serial(void) { return g_serial; }
+int mk8_cups_music_version(void) { return g_version; }
+int mk8_cups_song(const char *playing, int own, uint16_t title[SONG_LEN], uint16_t author[SONG_LEN]) {
+    if (!playing || !g_has_song || (own && !g_has_last)) return 0;
+    memset(title, 0, SONG_LEN * 2); memset(author, 0, SONG_LEN * 2); title[0] = (uint16_t)(own ? 'L' : g_version ? 'B' : 'A'); author[0] = 'C';
+    return 1;
+}
 int mk8_cups_music_switch(const char *playing) { return g_switch_ok && playing && !strcmp(playing, "pBGM_WU_OCEAN_N"); }
 
 // The race music's live switch: a press plays the manager's other race music, the next update the one that was playing; every other update a muted manager
@@ -118,9 +126,35 @@ static int text_is(uint64_t p, const char *ascii) {   // full-width digits
     for (int i = 0; ; i++) { uint16_t want = ascii[i] ? (uint16_t)(0xFF10 + ascii[i] - '0') : 0; if (t[i] != want) return 0; if (!want) return 1; }
 }
 
+static int64_t g_now = 100;
+static int64_t test_clock(void) { return g_now; }
+static void speed_gate(uint8_t *part, uint64_t *r) { reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); }
+static void song_settle(uint8_t *part) {
+    uint64_t r[100];
+    speed_gate(part, r); assert(r[0] == 0x3344 && !*(const uint16_t *)(uintptr_t)r[1]);
+    speed_gate(part, r); assert(r[0] == 0x3355 && !*(const uint16_t *)(uintptr_t)r[1]);
+}
+// The song's lines: one text a frame, for some seconds, when a race's music starts, is switched, or a last lap has a song of its own
+static void test_song(uint8_t *part) {
+    uint64_t r[100];
+#define LINE(P, C) do { speed_gate(part, r); assert(r[0] == (P) && *(const uint16_t *)(uintptr_t)r[1] == (C)); } while (0)
+#define NONE() do { speed_gate(part, r); assert(r[0] != 0x3344 && r[0] != 0x3355); } while (0)
+    g_has_song = 1; g_serial++; song_update("pBGM_X_N", 0);
+    LINE(0x3344, 'A'); LINE(0x3355, 'C'); NONE();
+    song_update("pBGM_X_N", 0); NONE();   // the same music: shown once
+    g_now += SONG_SECONDS; LINE(0x3344, 0); LINE(0x3355, 0); NONE();   // gone again
+    g_version = 1; song_update("pBGM_X_N", 0); LINE(0x3344, 'B'); LINE(0x3355, 'C');   // switched
+    song_update("pBGM_X_F", 1); NONE();   // the last lap's music is the same song
+    g_has_last = 1; g_serial++; g_version = 0; song_update("pBGM_X_N", 0); LINE(0x3344, 'A'); LINE(0x3355, 'C');
+    song_update("pBGM_X_F", 1); LINE(0x3344, 'L'); LINE(0x3355, 'C');   // a last lap with a song of its own
+    g_now += SONG_SECONDS; LINE(0x3344, 0); LINE(0x3355, 0);
+    g_has_song = 0; g_serial++; song_update("pBGM_X_N", 0); NONE();   // a music the mod has no song of
+    song_update(NULL, 0);
+}
+
 int main(void) {
     uint64_t r[100];
-    g_main = test_main;
+    g_main = test_main; g_clock = test_clock;
     static uint8_t part[0x100] __attribute__((aligned(8))), part2[0x100] __attribute__((aligned(8)));
     uint64_t anims = 0xA11A; memcpy(part + PART_ANIMS, &anims, 8); part[PART_PLAYER] = 2;
     uint8_t stack[0x40] __attribute__((aligned(16))) = {0};
@@ -131,14 +165,19 @@ int main(void) {
     uint64_t vt, name; memcpy(&vt, stack, 8); memcpy(&name, stack + 8, 8);
     assert(r[0] == (uint64_t)(uintptr_t)part + PART_LAYOUT && r[1] == (uint64_t)(uintptr_t)stack && vt == 0x2222 && !strcmp((const char *)(uintptr_t)name, "T_SOM_00"));
     assert(!(r[NZCV] & Z));
-    // the second pass: the pane is kept, the game gets T_Molec_00 at +0xc8 and x8 = [x19 + 0x70], and goes on (Z)
-    r[0] = 0x3333; g_gate(r, H_FIND);
+    // the next passes look the song's two lines up
+    r[0] = 0x3333; g_gate(r, H_FIND); memcpy(&name, stack + 8, 8); assert(!(r[NZCV] & Z) && !strcmp((const char *)(uintptr_t)name, "T_SongName_00") && r[0] == (uint64_t)(uintptr_t)part + PART_LAYOUT);
+    r[0] = 0x3344; g_gate(r, H_FIND); memcpy(&name, stack + 8, 8); assert(!(r[NZCV] & Z) && !strcmp((const char *)(uintptr_t)name, "T_SongAuthor_00"));
+    // the last pass: the panes are kept, the game gets T_Molec_00 at +0xc8 and x8 = [x19 + 0x70], and goes on (Z)
+    r[0] = 0x3355; g_gate(r, H_FIND);
     uint64_t molec; memcpy(&molec, part + PART_PANE_MOLEC, 8);
-    assert(r[0] == 0x1111 && molec == 0x1111 && r[8] == anims && (r[NZCV] & Z) && g_part[slot((uint64_t)(uintptr_t)part, 0)].pane == 0x3333);
+    assert(r[0] == 0x1111 && molec == 0x1111 && r[8] == anims && (r[NZCV] & Z) && g_part[slot((uint64_t)(uintptr_t)part, 0)].pane[P_SOM] == 0x3333
+           && g_part[slot((uint64_t)(uintptr_t)part, 0)].pane[P_TITLE] == 0x3344 && g_part[slot((uint64_t)(uintptr_t)part, 0)].pane[P_AUTHOR] == 0x3355);
+    song_settle(part);   // a new part's two lines are set once (empty: no song)
     // a layout without T_SOM_00 (the game's own): no pane, the game's values as before
     reg_frame(r); r[19] = (uint64_t)(uintptr_t)part2; r[0] = 0x4444; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, H_FIND);
-    r[0] = 0; g_gate(r, H_FIND);
-    memcpy(&molec, part2 + PART_PANE_MOLEC, 8); assert(r[0] == 0x4444 && molec == 0x4444 && g_part[slot((uint64_t)(uintptr_t)part2, 0)].pane == 0);
+    for (int k = 0; k < PANES; k++) { r[0] = 0; g_gate(r, H_FIND); }
+    memcpy(&molec, part2 + PART_PANE_MOLEC, 8); assert(r[0] == 0x4444 && molec == 0x4444 && g_part[slot((uint64_t)(uintptr_t)part2, 0)].pane[P_SOM] == 0);
 
     // the update: the speed of the part's player (racer 2) times 10, in full-width digits, only when the number changes
     race(1, 5.33f);
@@ -152,6 +191,7 @@ int main(void) {
     reg_frame(r); r[19] = 0x12345678; g_gate(r, H_SPEED); assert(r[0] == 0);   // a part the set-up never saw
     reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "60"));
     part[PART_PLAYER] = 12; reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));   // no such racer
+    part[PART_PLAYER] = 2; test_song(part);
     test_menu();
     test_bgm_row();
     test_bgm_switch();

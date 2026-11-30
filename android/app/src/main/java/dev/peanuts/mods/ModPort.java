@@ -44,10 +44,13 @@ import java.util.zip.ZipInputStream;
  * <li>{@code member <archive> <inner archive>}: an archive inside the game's own archive is the mod's archive of that name in the mod's archive at the same
  *     path, whole: a layout of the mod that adds panes the game's code fills (CTGP Deluxe's lap counter with its speedometer). The game's other inner
  *     archives stay its own</li>
- * <li>{@code textpane <archive> <inner archive> <name> <source inner archive> <source pane> <x> <y> <height> <text>}: the layout of an archive inside
- *     the game's own archive gets a text pane called name, a copy of the text pane of another archive's layout there in the game's font, its right
- *     bottom corner at x, y from the layout's centre, its font height, white, showing text ({@link Bflyt#addText}): a line the game's code knows nothing
- *     of, such as who made the port</li>
+ * <li>{@code textpane <archive> <inner archive> <name> <source inner archive> <source pane> <x> <y> <height> <text> [left]}: the layout of an archive
+ *     inside the game's own archive gets a text pane called name, a copy of the text pane of another archive's layout there in the game's font, its right
+ *     bottom corner (with {@code left} its left one, with room for a line the game's host fills) at x, y from the layout's centre, its font height, white,
+ *     showing text ({@link Bflyt#addText}): a line the game's code knows nothing of, such as who made the port</li>
+ * <li>{@code song <stream> <A or B> <N or F> <title> <composer>}: the title and composer of a race's music (its stream's name, its version, N for the
+ *     race or F for a last lap with a music of its own), as a text row's text, in every language the mod has; written as {@code romfs/Peanuts/songs.tsv}
+ *     for the game's host. A row whose text names something neither archive has is skipped in that language</li>
  * <li>{@code cup <name label> <icon name> <folder 1> <folder 2> <folder 3> <folder 4>} and {@code track <folder> <name label> <prefix label or ->
  *     <sound bank track>}: the mod's extra cups for a game this app adds cups to (Mario Kart 8 Deluxe), in page order, each with the name its icon
  *     files go by in the race and its four tracks (files and folders the port keeps), written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then
@@ -67,9 +70,11 @@ public final class ModPort {
     private final List<String[]> move = new ArrayList<>();
     private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame, textpane and member rows: {kind, archive, ...}
     private final List<String[]> gamefile = new ArrayList<>();
-    private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>(), menutext = new ArrayList<>();
+    private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>(), menutext = new ArrayList<>(), songs = new ArrayList<>();
     /** Where a port's extra cups go (read by the game's host) */
     public static final String CUPS = "romfs/Peanuts/cups.tsv";
+    /** Where a port's song texts go (read by the game's host): language folder, stream name, version, kind, title, composer */
+    public static final String SONGS = "romfs/Peanuts/songs.tsv";
 
     /** The game's own RomFS files (the port reads the archives it edits from them) */
     public interface GameFiles { byte[] read(String romfsPath) throws IOException; }
@@ -88,10 +93,11 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile|member|menutext") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6
-                    : c[0].equals("cup") ? 7 : c[0].equals("textpane") ? 10 : 2;
+            int want = c[0].matches("move|gamefile|member|menutext") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame|song") ? 6
+                    : c[0].equals("cup") ? 7 : c[0].equals("textpane") ? c.length == 11 && c[10].equals("left") ? 11 : 10 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane|member|menutext") || c.length != want || c[1].isEmpty()
+            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane|member|menutext|song") || c.length != want || c[1].isEmpty()
+                    || (c[0].equals("song") && !(c[1].matches("[A-Za-z0-9_]{1,31}") && c[2].matches("[AB]") && c[3].matches("[NF]") && !c[4].isEmpty()))
                     || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}"))
                     || (c[0].equals("menutext") && !(c[1].matches("[A-Za-z0-9_]{1,23}") && c[2].matches("\\d{1,9}")))
                     || (c[0].equals("textpane") && !(c[6] + " " + c[7] + " " + c[8]).matches("-?\\d{1,4}(\\.\\d+)? -?\\d{1,4}(\\.\\d+)? \\d{1,3}(\\.\\d+)?")))
@@ -107,6 +113,7 @@ public final class ModPort {
             else if (c[0].equals("gamefile")) p.gamefile.add(new String[] {c[1], c[2]});
             else if (c[0].equals("cup")) p.cups.add(c);
             else if (c[0].equals("track")) p.tracks.add(c);
+            else if (c[0].equals("song")) p.songs.add(c);
             else if (c[0].equals("menutext")) { if (!p.menutext.isEmpty()) throw new IOException(file + ": two menutext rows"); p.menutext.add(c); }
             else p.edit.add(c);
         }
@@ -192,16 +199,18 @@ public final class ModPort {
         Map<String, byte[]> out = new LinkedHashMap<>();
         if (game == null) return out;
         if (!cups.isEmpty()) out.put(CUPS, cups());
-        if (edit.isEmpty()) return out;
+        if (edit.isEmpty() && songs.isEmpty()) return out;
         Map<String, File> files = new java.util.TreeMap<>();
         list(root, "", files);
+        StringBuilder songText = new StringBuilder();
         for (String path : files.keySet()) {
             List<String[]> rows = new ArrayList<>();
             for (String[] r : edit) if (glob(r[1]).matcher(path).matches()) rows.add(r);
-            if (rows.isEmpty() || !path.startsWith("romfs/")) continue;
+            String lang = !songs.isEmpty() && path.matches("romfs/UI/[A-Za-z]{4}/message\\.sarc") ? path.substring(9, 13) : null;
+            if ((rows.isEmpty() && lang == null) || !path.startsWith("romfs/")) continue;
             byte[] own = game.read(path.substring("romfs/".length()));
             if (own == null) continue;
-            Sarc mine = Sarc.read(own), theirs = Sarc.read(java.nio.file.Files.readAllBytes(files.get(path).toPath()));
+            Sarc mine = Sarc.read(own), gameSarc = Sarc.read(own), theirs = Sarc.read(java.nio.file.Files.readAllBytes(files.get(path).toPath()));
             Map<String, Msbt> edited = new LinkedHashMap<>(), before = new java.util.HashMap<>(), mod = new java.util.HashMap<>();
             Map<String, Sarc> inner = new LinkedHashMap<>(), innerMod = new java.util.HashMap<>();
             java.util.Set<String> innerEdited = new java.util.LinkedHashSet<>();
@@ -231,33 +240,49 @@ public final class ModPort {
                 String[] r = {row[1], row[2], row[3], row[4]};
                 Msbt target = msbt(mine, r[1], edited);
                 if (target == null) continue;
-                java.io.ByteArrayOutputStream v = new java.io.ByteArrayOutputStream();
-                java.util.regex.Matcher m = REF.matcher(r[3]);
-                int at = 0;
-                boolean ok = true;
-                while (ok && m.find()) {
-                    byte[] lit = target.encode(r[3].substring(at, m.start()));
-                    v.write(lit, 0, lit.length);
-                    Msbt src = m.group(1).equals("mod") ? msbt(theirs, m.group(2), mod) : msbt(Sarc.read(own), m.group(2), before);
-                    boolean tag = m.group(1).equals("tag");
-                    String opt = m.group(4) == null ? "" : m.group(4);
-                    byte[] t = src == null || tag == (opt.isEmpty() || opt.equals("plain")) ? null : tag ? src.tag(m.group(3), Integer.parseInt(opt))
-                            : opt.isEmpty() ? src.get(m.group(3)) : opt.equals("plain") ? src.plain(m.group(3)) : null;
-                    if (t == null) ok = false; else v.write(t, 0, t.length);
-                    at = m.end();
-                }
-                if (!ok) continue;
-                byte[] lit = target.encode(r[3].substring(at));
-                v.write(lit, 0, lit.length);
-                target.add(r[2], v.toByteArray());
+                byte[] v = resolve(r[3], target, theirs, mod, gameSarc, before);
+                if (v != null) target.add(r[2], v);
             }
+            Msbt enc = lang == null ? null : msbt(gameSarc, "Common.msbt", before);
+            if (enc != null)
+                for (String[] s : songs) {
+                    byte[] title = resolve(s[4], enc, theirs, mod, gameSarc, before), by = resolve(s[5], enc, theirs, mod, gameSarc, before);
+                    if (title == null || by == null) continue;   // a text one of the archives lacks: no line for it
+                    songText.append(String.join("\t", lang, s[1], s[2], s[3], line(enc.decode(title)), line(enc.decode(by)))).append('\n');
+                }
             if (edited.isEmpty() && innerEdited.isEmpty() && !replaced) continue;
             for (Map.Entry<String, Msbt> e : edited.entrySet()) mine.get(e.getKey()).data = e.getValue().write();
             for (String n : innerEdited) { Sarc.Entry e = mine.get(n); e.data = yaz0Like(e.data, inner.get(n).write()); }
             out.put(path, yaz0Like(own, mine.write()));
         }
+        if (songText.length() > 0) out.put(SONGS, songText.toString().getBytes(StandardCharsets.UTF_8));
         return out;
     }
+
+    /** A row's text with its {mod ...}, {game ...} and {tag ...} references filled in, in enc's encoding; null: one of them is missing */
+    private static byte[] resolve(String text, Msbt enc, Sarc theirs, Map<String, Msbt> mod, Sarc game, Map<String, Msbt> before) throws IOException {
+        java.io.ByteArrayOutputStream v = new java.io.ByteArrayOutputStream();
+        java.util.regex.Matcher m = REF.matcher(text);
+        int at = 0;
+        while (m.find()) {
+            byte[] lit = enc.encode(text.substring(at, m.start()));
+            v.write(lit, 0, lit.length);
+            Msbt src = m.group(1).equals("mod") ? msbt(theirs, m.group(2), mod) : msbt(game, m.group(2), before);
+            boolean tag = m.group(1).equals("tag");
+            String opt = m.group(4) == null ? "" : m.group(4);
+            byte[] t = src == null || tag == (opt.isEmpty() || opt.equals("plain")) ? null : tag ? src.tag(m.group(3), Integer.parseInt(opt))
+                    : opt.isEmpty() ? src.get(m.group(3)) : opt.equals("plain") ? src.plain(m.group(3)) : null;
+            if (t == null) return null;
+            v.write(t, 0, t.length);
+            at = m.end();
+        }
+        byte[] lit = enc.encode(text.substring(at));
+        v.write(lit, 0, lit.length);
+        return v.toByteArray();
+    }
+
+    /** A text as one line of a table */
+    private static String line(String s) { return s.replaceAll("[\\p{Cntrl}\\s]+", " ").trim(); }
 
     /** The gamefile rows' files, written under dest one at a time (music: MBs each), and the sound banks of the extra tracks without their own: the
      *  bank track's list under the track's name, its bank under both names (the list names it by the bank track's) and its Course.bars. A file the game
@@ -267,7 +292,7 @@ public final class ModPort {
         for (String[] g : gamefile) copy(game, g[0], dest, g[1]);
         for (String[] t : tracks) {
             String to = "romfs/Course/" + t[1] + "/", from = "Course/" + t[4] + "/";
-            if (new File(dest, to + "Course_" + t[1] + ".barslist").isFile()) continue;   // its own bank: a race without one crashes as it loads
+            if (new File(dest, to + "Course_" + t[1] + ".barslist").isFile()) continue;   // its own bank
             copy(game, from + "Course_" + t[4] + ".barslist", dest, to + "Course_" + t[1] + ".barslist");
             copy(game, from + "Course_" + t[4] + ".bars", dest, to + "Course_" + t[4] + ".bars");
             copy(game, from + "Course_" + t[4] + ".bars", dest, to + "Course_" + t[1] + ".bars");
@@ -364,7 +389,7 @@ public final class ModPort {
         Sarc.Entry target = layout(mine), from = layout(source);
         if (target == null || from == null) return false;
         byte[] out = Bflyt.read(Sarc.yaz0(target.data)).addText(Bflyt.read(Sarc.yaz0(from.data)), row[5], row[3],
-                Float.parseFloat(row[6]), Float.parseFloat(row[7]), Float.parseFloat(row[8]), row[9]);
+                Float.parseFloat(row[6]), Float.parseFloat(row[7]), Float.parseFloat(row[8]), row[9], row.length == 11);
         if (out == null) return false;
         target.data = yaz0Like(target.data, out);
         return true;
