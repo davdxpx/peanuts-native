@@ -14,10 +14,10 @@ int dm_aoc_usable(int index);   // hle_fs.c
 
 // At most 7 extra cups (25-31): the save keeps a cup's Grand Prix rank and trophy as a byte in rows of 32 a class (main+0x8670b4 reads +0x588 + class * 0x20 +
 // cup), so cups up to 31 keep their results in the game's own save, in bytes no other cup uses
-enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96,
+enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96, SOUND_ID = 0x494,
        TRACK_ENUM = 0xed765d, NZCV = 768 / 8, GATE_SP = 792 / 8 };
 // The site kinds (bits 0-3 of a gate's parameter, then 5 bits per register); the generator of the rows numbers them the same way
-enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON };
+enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON, K_SOUND, K_SNDOBJ, K_CUPNAME };   // 16 at most (4 bits)
 
 typedef struct { char folder[32], pict[40]; uint32_t label; int32_t prefix; int standin; } mk8_track_t;
 typedef struct {
@@ -340,6 +340,22 @@ static void cups_gate(uint64_t *regs, int param) {
     case K_ICON: {   // ldr x2, [x8, x9, lsl #3]: the in-race cup icon's name for the cup at [sp + 0x2c] (the game capped it at 23)
         int32_t cup = *(const int32_t *)(uintptr_t)(regs[GATE_SP] + 16 + 0x2c);
         regs[2] = extra_cup(cup) ? (uint64_t)(uintptr_t)g.cup_icon[cup - BASE_CUPS] : *(const uint64_t *)(uintptr_t)(regs[8] + regs[9] * 8);
+        return;
+    }
+    case K_CUPNAME: {   // the cup enum's name for index w19 (cup + 1) above 24, read for the Grand Prix's play report ("Cup"): the game's answer is null; an extra cup's is its icon name
+        int64_t idx = (int32_t)regs[19];
+        regs[0] = extra_cup(idx - 1) ? (uint64_t)(uintptr_t)g.cup_icon[idx - 1 - BASE_CUPS] : 0;
+        return;
+    }
+    case K_SOUND: {   // ldr wD, [xB, #0x494]: the course sound's track ID, read for its per-track sound rows; an extra track reads its sound bank track's (its bank is a copy of that track's)
+        int32_t id = *(const int32_t *)(uintptr_t)(regs[r1] + SOUND_ID);
+        regs[r0] = (uint32_t)(extra_id(id) ? g.track[id - BASE_IDS].standin : id);
+        return;
+    }
+    case K_SNDOBJ: {   // str x0, [x19, #0x1e0]: the sound object of the row at +0x1d8. An extra track whose bank lacks the row's sound gets none: drop the row too, as main+0x93114 checks it
+        uint8_t *o = (uint8_t *)(uintptr_t)regs[19];
+        memcpy(o + 0x1e0, &regs[0], 8);
+        if (!regs[0] && extra_id(*(const int32_t *)(o + SOUND_ID))) memset(o + 0x1d8, 0, 8);
         return;
     }
     }

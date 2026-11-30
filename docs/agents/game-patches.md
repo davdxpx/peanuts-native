@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 210 | 128 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 215 | 133 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -471,10 +471,15 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **`build` → `game`**, runtime, gap, judgement: extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records. The game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0
 
-- **4.0.1 `main`** `158c0c73…` ([patches.py:22](../../dm/games/0100152000022000/patches.py#L22))
+- **4.0.1 `main`** `158c0c73…` ([patches.py:25](../../dm/games/0100152000022000/patches.py#L25))
   - cut `+0x1b4d0`: mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder
+  - cut `+0x8ecd8`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
+  - cut `+0x8ee08`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
+  - cut `+0x8fa14`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
+  - cut `+0x8fa88`: str x0, [x19, #0x1e0] → nop: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks
   - cut `+0x388e60`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x388e68`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x390a64`: mov x0, xzr → nop: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's "Cup": the game's answer is null; an extra cup's is its icon name
   - cut `+0x3fb1bc`: cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through
   - cut `+0x3fb1c8`: add x13, x21, x13, lsl #7 → nop: cup entry address; an extra cup's is the host's
   - cut `+0x3fb318`: cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through
@@ -683,7 +688,12 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x8deb80`: smaddl x23, w8, w10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8defd8`: smaddl x0, w21, w20, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1059 at `+0x1b4d0`: mov x0, xzr: track name for enum index w19 above 123: an extra track's folder
+  - gate 2530595 at `+0x8ecd8`: ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
+  - gate 2530595 at `+0x8ee08`: ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
+  - gate 2530595 at `+0x8fa14`: ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
+  - gate 3619 at `+0x8fa88`: str x0, [x19, #0x1e0]: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks
   - gate 38830627 at `+0x388e68`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
+  - gate 3875 at `+0x390a64`: mov x0, xzr: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's "Cup": the game's answer is null; an extra cup's is its icon name
   - gate 35 at `+0x3f96b0`: stp x28, x27, [sp, #-0x60]!: the course object's constructor: x0 = the object (the host fills its extra cups)
   - gate 57332003 at `+0x3fb1c8`: add x13, x21, x13, lsl #7: cup entry address; an extra cup's is the host's
   - gate 40538403 at `+0x3fb320`: add x9, x21, x9, lsl #7: cup entry address; an extra cup's is the host's

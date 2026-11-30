@@ -14,6 +14,9 @@
 # save (position ID - 16 below ID 75, ID - 27 up to 122; an ID from 123 takes ID - 16, past the table): each record address (madd position, stride, base) gets a gate that gives an
 # extra track an entry in a table of the host's, so the player's own records are never touched. Five race-track checks (ID 16-66 or 75-122) take the extra IDs as race tracks.
 # Two ghost file checks take a ghost's track ID (two hex digits of its file name) as valid for the extra tracks too (main+0x8a9864, main+0x8dc290).
+# The Grand Prix's play report names the cup (main+0x390a40 answers null from cup 24 up): an extra cup gives its icon name.
+# The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
+# track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
 # position conversion (mov #-0x1b) whose result addresses a record (madd); each original is asserted.
 
@@ -21,8 +24,13 @@ CUTS = {
   # 4.0.1 (v1507328) main: extra cups (above)
   '158c0c7399aabd7bf83795c2ef3484c7': [
     (0x1b4d0, 'e0031faa', '1f2003d5', "mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder"),
+    (0x8ecd8, '699644b9', '1f2003d5', "ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
+    (0x8ee08, '699644b9', '1f2003d5', "ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
+    (0x8fa14, '699644b9', '1f2003d5', "ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
+    (0x8fa88, '60f200f9', '1f2003d5', "str x0, [x19, #0x1e0] → nop: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks"),
     (0x388e60, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x388e68, '080d098b', '1f2003d5', "add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
+    (0x390a64, 'e0031faa', '1f2003d5', "mov x0, xzr → nop: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
     (0x3fb1bc, '7f650071', '7f810071', "cmp w11, #0x19 → #0x20: the cup index check lets the extra cups through"),
     (0x3fb1c8, 'ad1e0d8b', '1f2003d5', "add x13, x21, x13, lsl #7 → nop: cup entry address; an extra cup's is the host's"),
     (0x3fb318, '3f650071', '3f810071', "cmp w9, #0x19 → #0x20: the cup index check lets the extra cups through"),
@@ -237,7 +245,12 @@ OBS = {
   # 4.0.1 main: extra cups (above). Gate 35 = OBS_MK8_CUPS (dm/host/dm.h); bits 8-11 of the number are the site's kind, then 5 bits per register (hle_mk8_cups.c)
   '158c0c7399aabd7bf83795c2ef3484c7': [
     (0x1b4d0, 0x423, 'd503201f', "mov x0, xzr: track name for enum index w19 above 123: an extra track's folder"),
+    (0x8ecd8, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
+    (0x8ee08, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
+    (0x8fa14, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
+    (0x8fa88, 0xe23, 'd503201f', "str x0, [x19, #0x1e0]: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks"),
     (0x388e68, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
+    (0x390a64, 0xf23, 'd503201f', "mov x0, xzr: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
     (0x3f96b0, 0x23, 'a9ba6ffc', "stp x28, x27, [sp, #-0x60]!: the course object's constructor: x0 = the object (the host fills its extra cups)"),
     (0x3fb1c8, 0x36ad123, 'd503201f', "add x13, x21, x13, lsl #7: cup entry address; an extra cup's is the host's"),
     (0x3fb320, 0x26a9123, 'd503201f', "add x9, x21, x9, lsl #7: cup entry address; an extra cup's is the host's"),

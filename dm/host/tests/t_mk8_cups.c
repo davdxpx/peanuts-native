@@ -105,6 +105,7 @@ static void test_gates(int with_table) {
         uint64_t self = (uint64_t)(uintptr_t)(recs + i * 0x1a0 + 0x94); memcpy(recs + i * 0x1a0 + 0x88, &self, 8);
     }
     memcpy(recs2, recs, sizeof recs2); memset(recs2 + 50 * 0x1a0 + 0xc, 0xff, 4);   // a second table with one empty entry (50)
+    for (int i = 0; i < 96; i++) { uint64_t self = (uint64_t)(uintptr_t)(recs2 + i * 0x1a0 + 0x94); memcpy(recs2 + i * 0x1a0 + 0x88, &self, 8); }
     reg_frame(r); r[9] = 5; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(r[12] == r[11] + 5 * 0x1a0);
     reg_frame(r); r[9] = 107 + 1; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)recs; g_gate(r, P(K_REC, 12, 9, 10, 11));
     if (with_table) {
@@ -128,6 +129,21 @@ static void test_gates(int with_table) {
     const char *names[24] = {"Kinoko"}; names[23] = "Togezo";
     reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)stack; r[8] = (uint64_t)(uintptr_t)names; r[9] = 23; g_gate(r, P(K_ICON, 0, 0, 0, 0));
     assert(with_table ? !strcmp((const char *)(uintptr_t)r[2], "Coin") : !strcmp((const char *)(uintptr_t)r[2], "Togezo"));
+    // the cup enum's name for cup + 1: null past 24 (the game's), an extra cup's icon name
+    reg_frame(r); r[19] = 27; g_gate(r, P(K_CUPNAME, 0, 0, 0, 0)); assert(with_table ? !strcmp((const char *)(uintptr_t)r[0], "Coin") : r[0] == 0);
+    r[19] = 25; r[0] = 1; g_gate(r, P(K_CUPNAME, 0, 0, 0, 0)); assert(r[0] == 0);   // the battle cup (24) has no name either
+    r[19] = 34; r[0] = 1; g_gate(r, P(K_CUPNAME, 0, 0, 0, 0)); assert(r[0] == 0);
+    // the course sound's track ID for its sound rows: an extra track's is its bank track's (CT_31: Gu_MarioCircuit, 16), any other its own
+    uint8_t snd[0x500] = {0}; int32_t sid = 124; memcpy(snd + 0x494, &sid, 4);
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)snd; g_gate(r, P(K_SOUND, 9, 19, 0, 0)); assert(r[9] == (with_table ? 16u : 124u));
+    sid = 40; memcpy(snd + 0x494, &sid, 4); g_gate(r, P(K_SOUND, 9, 19, 0, 0)); assert(r[9] == 40);
+    // its sound object: stored as the game does; a null one on an extra track drops the row at +0x1d8 too
+    uint64_t row = 0x1234, so;
+    memcpy(snd + 0x1d8, &row, 8); r[0] = 0x5678; g_gate(r, P(K_SNDOBJ, 0, 0, 0, 0));
+    memcpy(&so, snd + 0x1e0, 8); assert(so == 0x5678); memcpy(&so, snd + 0x1d8, 8); assert(so == row);
+    r[0] = 0; g_gate(r, P(K_SNDOBJ, 0, 0, 0, 0)); memcpy(&so, snd + 0x1d8, 8); assert(so == row);   // ID 40: the game's own track keeps its row
+    sid = 124; memcpy(snd + 0x494, &sid, 4); g_gate(r, P(K_SNDOBJ, 0, 0, 0, 0));
+    memcpy(&so, snd + 0x1d8, 8); assert(so == (with_table ? 0 : row)); memcpy(&so, snd + 0x1e0, 8); assert(so == 0);
 }
 
 // The records file: an entry the game changed is written at UserSave's commit and comes back, found by its table's place and its track's folder,
