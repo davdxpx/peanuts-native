@@ -341,14 +341,14 @@ public final class ModPortJvmTest {
                 paneHead("prt1", "L_Single_00", 0x60, 0, 170).array(), PAE, PAE, sec("grp1", new byte[4]));
         byte[] btn = flyt(fnl1("turbo.bffnt"), mat1("W_Base", "T_BtnText_00"), pan1("RootPane"), PAS, txt1("T_BtnText_00", 1, 0, "Single Player"), PAE);
         Bflyt t = Bflyt.read(top), s = Bflyt.read(btn);
-        byte[] out = t.addText(s, "T_BtnText_00", "T_PortBy_00", 616, -346, 26, "Port by @davdxpx");
+        byte[] out = t.addText(s, "T_BtnText_00", "T_PortBy_00", 616, -346, 26, "Port by davdxpx");
         check(out != null, "a text pane joins the layout");
         ByteBuffer x = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
         check(x.getInt(0xC) == out.length && x.getShort(0x10) == 12, "the file's size and section count are new");
         Bflyt o = Bflyt.read(out);
         int[] p = o.pane("T_PortBy_00");
         check(p != null && out[p[0]] == 't', "the new pane is a text pane");
-        byte[] u = "Port by @davdxpx\0".getBytes(StandardCharsets.UTF_16LE);
+        byte[] u = "Port by davdxpx\0".getBytes(StandardCharsets.UTF_16LE);
         check(Arrays.equals(Arrays.copyOfRange(out, p[0] + 0xA8, p[0] + 0xA8 + u.length), u) && p[2] == 0xA8 + ((u.length + 3) & ~3)
                 && x.getShort(p[0] + 0x56) == u.length && x.getShort(p[0] + 0x54) == 62, "its text, its length and its buffer");
         check(x.getShort(p[0] + 0x58) == 2 && x.getShort(p[0] + 0x5A) == 1, "its material is the new one, its font this layout's index of the same font");
@@ -372,7 +372,7 @@ public final class ModPortJvmTest {
         File mod = new File(dir, "flytmod"), game = new File(dir, "flytgame");
         write(new File(mod, "romfs/UI/cmn/menu.sarc"), sarc(Map.of("x.szs", new byte[] {1})));
         write(new File(game, "UI/cmn/menu.sarc"), sarc(Map.of("mn_Top.szs", Sarc.yaz0Stored(sarc(Map.of("blyt/top.bflyt", top))), "mn_Btn.szs", sarc(Map.of("blyt/btn.bflyt", btn)))));
-        ModPort port = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\ntextpane\tromfs/UI/cmn/menu.sarc\tmn_Top.szs\tT_PortBy_00\tmn_Btn.szs\tT_BtnText_00\t616\t-346\t26\tPort by @davdxpx\n");
+        ModPort port = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\ntextpane\tromfs/UI/cmn/menu.sarc\tmn_Top.szs\tT_PortBy_00\tmn_Btn.szs\tT_BtnText_00\t616\t-346\t26\tPort by davdxpx\n");
         Map<String, byte[]> edits = port.edits(mod, path -> { File f = new File(game, path); return f.isFile() ? Files.readAllBytes(f.toPath()) : null; });
         Sarc menu = Sarc.read(edits.get("romfs/UI/cmn/menu.sarc"));
         check(Arrays.equals(Sarc.yaz0(Sarc.read(menu.get("mn_Top.szs").data).get("blyt/top.bflyt").data), out), "the recipe row adds the same pane");
