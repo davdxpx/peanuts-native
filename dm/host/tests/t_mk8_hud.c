@@ -10,6 +10,24 @@ static void (*g_gate)(uint64_t *, int);
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_MK8_HUD) g_gate = fn; }
 
 static void reg_frame(uint64_t *r) { memset(r, 0, 100 * sizeof *r); }
+int mk8_cups_sound_row(int id) { return id >= 123 ? 40 : id; }   // hle_mk8_cups.c: an extra track reads its bank track's row (here 40)
+
+// The music rows' reads: an extra track's index becomes its bank track's, in the register and in the stack slot it is read from again
+static void test_bgm_row(void) {
+    uint64_t r[100]; uint8_t stack[0x200] __attribute__((aligned(16))) = {0}, frame[0x80] __attribute__((aligned(16))) = {0};
+    int32_t v = 124; memcpy(stack + 0x18c, &v, 4);
+    int p = H_BGMROW | (0x18c & 0x3ff) << 4 | 10 << 14 | 1 << 19;   // the slot at [sp + 0x18c], index w10
+    reg_frame(r); r[10] = 124; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, p);
+    memcpy(&v, stack + 0x18c, 4); assert(r[10] == 40 && v == 40);
+    v = 124; memcpy(frame + 0x80 - 0x44, &v, 4);
+    p = H_BGMROW | (-0x44 & 0x3ff) << 4 | 11 << 14;   // [x29 - 0x44], index w11
+    reg_frame(r); r[11] = 124; r[29] = (uint64_t)(uintptr_t)(frame + 0x80); g_gate(r, p);
+    memcpy(&v, frame + 0x80 - 0x44, 4); assert(r[11] == 40 && v == 40);
+    v = 30; memcpy(frame + 0x80 - 0x44, &v, 4);
+    reg_frame(r); r[11] = 30; r[29] = (uint64_t)(uintptr_t)(frame + 0x80); g_gate(r, p);   // a track of the game's: as it is
+    memcpy(&v, frame + 0x80 - 0x44, 4); assert(r[11] == 30 && v == 30);
+}
+
 static int g_menu_on;   // the cups table's menutext row (hle_mk8_cups.c's answer)
 int mk8_cups_menu_text(const char **pane, uint32_t *label) { if (!g_menu_on) return 0; *pane = "T_PortBy_00"; *label = 12600; return 1; }
 
@@ -88,6 +106,7 @@ int main(void) {
     reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "60"));
     part[PART_PLAYER] = 12; reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));   // no such racer
     test_menu();
+    test_bgm_row();
     puts("t_mk8_hud: ok");
     return 0;
 }

@@ -205,11 +205,26 @@ static void test_records_file(void) {
     remove(path); rmdir(dir); forget_run(); g_save_object = save_object;
 }
 
+// An extra track's music: while it is raced, a course stream (_N, _F) is its own; another track's race, other streams and other files keep their path
+static void test_music(void) {
+    assert(mk8_cups_parse(TABLE, LIST, &g) == 0);
+    uint64_t r[100]; uint8_t snd[0x500] = {0}; int32_t id = 124; memcpy(snd + 0x494, &id, 4);
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)snd; g_gate(r, P(K_SOUND, 9, 19, 0, 0));   // the course sound's set-up of CT_31's race
+    const char *a = dm_rom_redirect("/Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_N.bfstm");
+    assert(a && !strcmp(a, "/Audio/Resource/Stream/pBGM_CT_31_N.bfstm"));
+    a = dm_rom_redirect("Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_F.bfstm"); assert(a && !strcmp(a, "Audio/Resource/Stream/pBGM_CT_31_F.bfstm"));
+    assert(!dm_rom_redirect("/Audio/Resource/Stream/BGM_MENU_SINGLE_MULTI.bfstm") && !dm_rom_redirect("/Audio/Resource/Stream/pBGM_WU_OCEAN_REPLAY.bfstm")
+           && !dm_rom_redirect("/Audio/Resource/Stream/pBGM_WU_SNOW_MOUNTAIN_LAP2.bfstm") && !dm_rom_redirect("/Course/CT_31/Course.bars"));
+    id = 40; memcpy(snd + 0x494, &id, 4); g_gate(r, P(K_SOUND, 9, 19, 0, 0));   // a track of the game's own
+    assert(!dm_rom_redirect("/Audio/Resource/Stream/pBGM_WU_FIRST_CIRCUIT_N.bfstm"));
+}
+
 int main(void) {
     assert(g_gate);
     test_parse();
     test_gates(0);
     test_gates(1);
+    test_music();
     test_records_file();
     puts("t_mk8_cups: ok");
     return 0;

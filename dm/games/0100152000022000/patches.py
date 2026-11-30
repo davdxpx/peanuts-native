@@ -25,6 +25,10 @@
 # The same gate shows the port's line in the main menu (who made it) in the game's language: the menu's set-up (main+0x4d7ba4) fills each small button's
 # text with find (main+0x8ad8e8), the text of a label (main+0x8adb88) and set (main+0x8adc54); its last such block runs a second time for the cups table's
 # menutext pane and label, in the menu's own layout (its handle, x20 after main+0x8bbf04, kept by the host).
+# The race music: the sound parameters' music rows (+0x78, 32 bytes a track, read by track ID from a stack slot and checked against their count) have none
+# for an extra track, and its default row has no music: the race was silent. A gate at each race read's cmp gives an extra track its sound bank track's
+# row (register and slot), and the host serves the extra track's own stream (pBGM_<folder>_N / _F) in that row's stream's place (hle_fs.c asks
+# dm_rom_redirect, hle_mk8_cups.c).
 # The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
 # track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
@@ -266,10 +270,15 @@ OBS = {
   # 4.0.1 main: extra cups (above). Gate 35 = OBS_MK8_CUPS (dm/host/dm.h); bits 8-11 of the number are the site's kind, then 5 bits per register (hle_mk8_cups.c); gate 36 = OBS_MK8_HUD (hle_mk8_hud.c), its kind in bits 8-11
   '158c0c7399aabd7bf83795c2ef3484c7': [
     (0x1b4d0, 0x423, 'd503201f', "mov x0, xzr: track name for enum index w19 above 123: an extra track's folder"),
+    (0x7f5c0, 0x2bbc524, '6b0b015f', "cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)"),
+    (0x7fd10, 0x2bac524, '6b0b015f', "cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)"),
+    (0x857cc, 0xa98c524, '6b0b015f', "cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)"),
+    (0x86344, 0xac0c524, '6b0c017f', "cmp w11, w12: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)"),
     (0x8ecd8, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8ee08, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8fa14, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8fa88, 0xe23, 'd503201f', "str x0, [x19, #0x1e0]: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks"),
+    (0x9d0a4, 0xa804524, '6b0b015f', "cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)"),
     (0x388e68, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x390a64, 0x1423, 'd503201f', "mov x0, xzr: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
     (0x3f96b0, 0x23, 'a9ba6ffc', "stp x28, x27, [sp, #-0x60]!: the course object's constructor: x0 = the object (the host fills its extra cups)"),

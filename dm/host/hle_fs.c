@@ -567,10 +567,21 @@ static int root_path(const char *root, const char *rest, char *out, size_t n) {
     }
     return 1;
 }
+const char *dm_rom_redirect(const char *rest) __attribute__((weak));   // PEANUTS: a game's host can ask for another file of the overlay first (hle_mk8_cups.c: an extra track's music)
 static int rom_overlay_path(const mount_t *m, const char *rest, char *out, size_t n) {
     char *roots = strdup(m->overlay);
     if (!roots) die("rom overlay path allocation failed");
     char *save = NULL;
+    const char *alt = dm_rom_redirect ? dm_rom_redirect(rest) : NULL;   // PEANUTS: served only when an overlay folder has it, else the path as asked
+    if (alt) {   // PEANUTS begin
+        char *alt_roots = strdup(m->overlay), *alt_save = NULL;
+        if (!alt_roots) die("rom overlay path allocation failed");
+        for (char *root = strtok_r(alt_roots, ":", &alt_save); root; root = strtok_r(NULL, ":", &alt_save)) {
+            char candidate[1024];
+            if (root_path(root, alt, candidate, sizeof candidate) && !access(candidate, F_OK)) { strlcpy(out, candidate, n); free(alt_roots); free(roots); return 1; }
+        }
+        free(alt_roots);
+    }   // PEANUTS end
     for (char *root = strtok_r(roots, ":", &save); root; root = strtok_r(NULL, ":", &save)) {
         char candidate[1024];
         if (root_path(root, rest, candidate, sizeof candidate) && !access(candidate, F_OK)) {

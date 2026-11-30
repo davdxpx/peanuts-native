@@ -14,13 +14,17 @@
 //   H_MENU_LABEL  the label the block asks the text of (mov w0, #0x894): the port's on the second pass
 //   H_MENU_NEXT   after the block (add x1, x19, #0x3f0, then b.ne back to the find): the second pass's find (the port's pane in the menu's own
 //                 layout), or the replaced instructions and on
+// The race music: the sound parameters' music rows (+0x78 of [[main+0x12f9d98]] + 0xa0, 32 bytes a track) are read by the track ID kept in a stack slot
+// and checked against their count (cmp wI, wC): H_BGMROW gives an extra track its sound bank track's row (mk8_cups_sound_row), in the register and the slot;
+// its own music is then served in that row's stream's place (dm_rom_redirect, hle_mk8_cups.c)
 #include "hle.h"
 #include <stdio.h>
 #include <string.h>
 
-enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT };
+enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW };
 enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
 int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
+int mk8_cups_sound_row(int id);                                // hle_mk8_cups.c
 enum { NZCV = 768 / 8, GATE_SP = 792 / 8, Z = 1u << 30 };
 enum { PART_PANE_MOLEC = 0xc8, PART_ANIMS = 0x70, PART_LAYOUT = 0x30, PART_PLAYER = 0xd3, MAX_PARTS = 8, MAX_RACERS = 12 };
 // The race manager (main+0x7e7434): [[[main+0x12fb388]] + 0x20] + 8, when bit 2 of its byte +0x180 is set; its racers (main+0x508310, the minimap):
@@ -95,6 +99,14 @@ static void hud_gate(uint64_t *regs, int param) {
         g_part[i].shown = v;
         digits(g_part[i].text, v);
         regs[0] = g_part[i].pane; regs[1] = (uint64_t)(uintptr_t)g_part[i].text;
+        return;
+    }
+    case H_BGMROW: {   // cmp wI, wC of a music row read: the index wI, also in the slot at [base + offset]. Bits 4-13 the offset (signed), 14-18 I, 19 base sp (else x29)
+        int ri = param >> 14 & 31, rb = param >> 19 & 1 ? 31 : 29; int32_t off = (int32_t)((uint32_t)(param >> 4 & 0x3ff) << 22) >> 22;
+        int32_t id = (int32_t)regs[ri], row = mk8_cups_sound_row(id);
+        if (row == id) return;
+        regs[ri] = (uint32_t)row;
+        memcpy((uint8_t *)(uintptr_t)((rb == 31 ? regs[GATE_SP] + 16 : regs[rb]) + (uint64_t)(int64_t)off), &row, 4);
         return;
     }
     case H_MENU_MAIN:   // the menu's own layout handle, in x20 after its registration

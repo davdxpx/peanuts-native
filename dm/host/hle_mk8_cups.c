@@ -33,6 +33,7 @@ typedef struct {
 static mk8_cups_t g;
 static uint64_t g_obj;            // the game's course object (cup table at +0, maps at +0xC80 and +0x1058)
 static int g_has_pass, g_page_extra;
+static _Atomic int g_race_id = -1;   // the track of the race being loaded or run (the course sound's set-up, K_SOUND): its music (dm_rom_redirect)
 static pthread_once_t g_table_once = PTHREAD_ONCE_INIT;   // the cups table loads once, at the first course object or main menu
 
 static int extra_cup(int64_t c) { return c >= BASE_CUPS && c < BASE_CUPS + g.ncups; }
@@ -283,6 +284,29 @@ static void set_cmp(uint64_t *regs, uint32_t a, uint32_t b) {   // the flags of 
     regs[NZCV] = (uint64_t)((r >> 31) << 31 | (uint32_t)(r == 0) << 30 | (uint32_t)(a >= b) << 29 | (((a ^ b) & (a ^ r)) >> 31) << 28);
 }
 
+// The sound parameters' row of a track (hle_mk8_hud.c, the music's rows): an extra track's is its sound bank track's (the game has none for it, and its default
+// row has no music: the race was silent); any other track's is its own
+int mk8_cups_sound_row(int id) { return extra_id(id) ? g.track[id - BASE_IDS].standin : id; }
+
+// An extra track's music (hle_fs.c asks before it looks a RomFS path up in the mods' folders). The game picks a track's music by the track's row of its sound
+// parameters (Audio/Bin/slink2.bslnk, main+0x7f560), which has no row for an extra track (its default row has none: the race was silent; mk8_cups_sound_row gives it its bank track's). While an extra
+// track is raced, a course stream (Audio/Resource/Stream/pBGM_<name>_N.bfstm, or _F for the last lap) is the extra track's own of the same kind,
+// pBGM_<folder>_N / _F (the port keeps CTGP's under the track's folder name); hle_fs.c serves it only when a mod folder has it. NULL: the path as asked
+const char *dm_rom_redirect(const char *rest) {
+    static __thread char alt[256];
+    int id = g_race_id;
+    if (!extra_id(id)) return NULL;
+    const char *dir = "Audio/Resource/Stream/pBGM_", *p = rest;
+    while (*p == '/') p++;
+    size_t dl = strlen(dir), n = strlen(p);
+    if (strncmp(p, dir, dl) || n < dl + 8 || strcmp(p + n - 6, ".bfstm") || p[n - 8] != '_' || (p[n - 7] != 'N' && p[n - 7] != 'F')) return NULL;
+    snprintf(alt, sizeof alt, "%.*s%s_%c.bfstm", (int)(p - rest + dl), rest, g.track[id - BASE_IDS].folder, p[n - 7]);
+    static _Atomic uint32_t logged;   // once a stream of a race: the hash of the last one logged
+    uint32_t h = 2166136261u; for (const char *q = alt; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    if (logged != h) { logged = h; LOG("mk8 cups: %s of %s's race is %s (when a mod has it)", p, g.track[id - BASE_IDS].folder, alt); }
+    return alt;
+}
+
 // The main menu's text pane and its label (hle_mk8_hud.c): 1 when the cups table has one. The menu can come before the first course object, so the table loads here too
 int mk8_cups_menu_text(const char **pane, uint32_t *label) {
     pthread_once(&g_table_once, load_table);
@@ -377,6 +401,7 @@ static void cups_gate(uint64_t *regs, int param) {
     case K_SOUND: {   // ldr wD, [xB, #0x494]: the course sound's track ID, read for its per-track sound rows; an extra track reads its sound bank track's (its bank is a copy of that track's)
         int32_t id = *(const int32_t *)(uintptr_t)(regs[r1] + SOUND_ID);
         regs[r0] = (uint32_t)(extra_id(id) ? g.track[id - BASE_IDS].standin : id);
+        g_race_id = id;
         return;
     }
     case K_SNDOBJ: {   // str x0, [x19, #0x1e0]: the sound object of the row at +0x1d8. An extra track whose bank lacks the row's sound gets none: drop the row too, as main+0x93114 checks it
