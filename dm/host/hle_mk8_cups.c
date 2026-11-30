@@ -17,13 +17,14 @@ int dm_aoc_usable(int index);   // hle_fs.c
 enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96, SOUND_ID = 0x494,
        TRACK_ENUM = 0xed765d, NZCV = 768 / 8, GATE_SP = 792 / 8 };
 // The site kinds (bits 0-3 of a gate's parameter, then 5 bits per register); the generator of the rows numbers them the same way
-enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON, K_SOUND, K_SNDOBJ, K_CUPNAME };   // 16 at most (4 bits)
+enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON, K_SOUND, K_SNDOBJ, K_PRELOAD };   // 16 at most (4 bits)
 
 typedef struct { char folder[32], pict[40]; uint32_t label; int32_t prefix; int standin; } mk8_track_t;
 typedef struct {
     int ncups, ntracks;
     uint32_t cup_label[MAX_CUPS];
     char cup_icon[MAX_CUPS][32];
+    char icon_file[2 * MAX_CUPS][64];                            // the race HUD's icon files of the extra cups: UI/cmn/race/ym_CupIcon<icon>_130x130^h.bntx, then _Line^s.bntx
     mk8_track_t track[MAX_TRACKS];
     uint8_t cup[MAX_CUPS][0x80];                                 // the game's cup entry layout: up to 8 tracks of {ID, platform prefix label or -1, name label, flag}
     int32_t race_map[MAX_TRACKS][2], arena_map[MAX_TRACKS][2];   // the game's track -> {cup, place} entries
@@ -73,6 +74,8 @@ int mk8_cups_parse(const char *text, const char *track_list, mk8_cups_t *c) {
         if (!strcmp(f[0], "cup") && nf == 7) {
             if (c->ncups == MAX_CUPS || !number(f[1], &c->cup_label[c->ncups]) || !name_ok(f[2], sizeof c->cup_icon[0])) return line;
             strcpy(c->cup_icon[c->ncups], f[2]);
+            snprintf(c->icon_file[2 * c->ncups], sizeof c->icon_file[0], "UI/cmn/race/ym_CupIcon%s_130x130^h.bntx", f[2]);
+            snprintf(c->icon_file[2 * c->ncups + 1], sizeof c->icon_file[0], "UI/cmn/race/ym_CupIcon%s_Line^s.bntx", f[2]);
             for (int k = 0; k < 4; k++) { if (!name_ok(f[3 + k], 32)) return line; strcpy(folders[c->ncups][k], f[3 + k]); }
             c->ncups++;
         } else if (!strcmp(f[0], "track") && nf == 5) {
@@ -296,9 +299,10 @@ static void cups_gate(uint64_t *regs, int param) {
         regs[r0] = regs[r1] + (uint64_t)(i < BASE_IDS ? i : 0) * 8;
         return;
     }
-    case K_NAME: {   // the track enum's name for index w19 (ID + 1) above 123: the game's answer is null
-        int64_t idx = (int32_t)regs[19];
-        regs[0] = extra_id(idx - 1) ? (uint64_t)(uintptr_t)g.track[idx - 1 - BASE_IDS].folder : 0;
+    case K_NAME: {   // an enum's name for index w19 above the game's last, where the game's answer is null. r0 0: the track enum (ID + 1 above 123), an extra track's folder;
+        // r0 1: the cup enum (cup + 1 above 24, read for the Grand Prix's play report, "Cup"), an extra cup's icon name
+        int64_t i = (int32_t)regs[19] - 1;
+        regs[0] = r0 == 0 ? (extra_id(i) ? (uint64_t)(uintptr_t)g.track[i - BASE_IDS].folder : 0) : (extra_cup(i) ? (uint64_t)(uintptr_t)g.cup_icon[i - BASE_CUPS] : 0);
         return;
     }
     case K_PASS: {   // the pass check's "none" (3) for cups beyond 23: an extra cup is there (0)
@@ -337,14 +341,23 @@ static void cups_gate(uint64_t *regs, int param) {
     case K_LOOP:   // cmp wN, #123 closing a loop over track IDs: the extra tracks too
         set_cmp(regs, (uint32_t)regs[r0], BASE_IDS + g.ntracks);
         return;
-    case K_ICON: {   // ldr x2, [x8, x9, lsl #3]: the in-race cup icon's name for the cup at [sp + 0x2c] (the game capped it at 23)
-        int32_t cup = *(const int32_t *)(uintptr_t)(regs[GATE_SP] + 16 + 0x2c);
+    case K_ICON: {   // ldr x2, [x8, x9, lsl #3]: the cup icon's name (race intro, Mario Kart TV) for the cup the game capped at 23, kept at [base + offset]:
+        // base register r0 (31: the game's sp), offset r1 | r2 << 5 (signed, 10 bits)
+        int32_t off = (int32_t)((uint32_t)(r1 | r2 << 5) << 22) >> 22;
+        int32_t cup = *(const int32_t *)(uintptr_t)((r0 == 31 ? regs[GATE_SP] + 16 : regs[r0]) + (uint64_t)(int64_t)off);
         regs[2] = extra_cup(cup) ? (uint64_t)(uintptr_t)g.cup_icon[cup - BASE_CUPS] : *(const uint64_t *)(uintptr_t)(regs[8] + regs[9] * 8);
         return;
     }
-    case K_CUPNAME: {   // the cup enum's name for index w19 (cup + 1) above 24, read for the Grand Prix's play report ("Cup"): the game's answer is null; an extra cup's is its icon name
-        int64_t idx = (int32_t)regs[19];
-        regs[0] = extra_cup(idx - 1) ? (uint64_t)(uintptr_t)g.cup_icon[idx - 1 - BASE_CUPS] : 0;
+    case K_PRELOAD: {   // a nop in the loop the cuts made of the last call of the race HUD's icon preload (main+0x50c6a8, also Mario Kart TV's): each pass loads the next
+        // file, first the game's own last one (x8 as the game set it), then the extra cups' icons, which the race intro and Mario Kart TV only find when loaded here. The
+        // arguments go where the game's call had them: x0 = x19, x1 = sp holding {x20, path} (a sead::SafeString). Z set: none left, the loop ends
+        static int next;
+        const char *p = next == 0 ? (const char *)(uintptr_t)regs[8] : next - 1 < 2 * g.ncups ? g.icon_file[next - 1] : NULL;
+        if (!p) { next = 0; regs[NZCV] = 1u << 30; return; }
+        next++;
+        uint8_t *sp = (uint8_t *)(uintptr_t)(regs[GATE_SP] + 16);
+        uint64_t s = (uint64_t)(uintptr_t)p; memcpy(sp, &regs[20], 8); memcpy(sp + 8, &s, 8);
+        regs[0] = regs[19]; regs[1] = (uint64_t)(uintptr_t)sp; regs[NZCV] = 0;
         return;
     }
     case K_SOUND: {   // ldr wD, [xB, #0x494]: the course sound's track ID, read for its per-track sound rows; an extra track reads its sound bank track's (its bank is a copy of that track's)

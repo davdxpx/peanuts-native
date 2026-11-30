@@ -8,13 +8,15 @@
 # in its place: the host computes the game's own address, or for an extra cup (index 25 to 31) or track (ID 123 up) the address of its own entry. The extra cups and tracks come
 # from a mod's cups table (romfs/Peanuts/cups.tsv, written by dev.peanuts.mods.ModPort); without one there are none and every gate gives the game's own value.
 # The same gates give an extra track its folder (the track enum's name, main+0x1b4ac answers 123 names), its course picture (main+0x418ed0, and the menu's picture loop takes the
-# extra tracks too), an extra cup its name label (main+0x41fd6c, a table of 24), its in-race icon (main+0x50ccc0 caps the cup at 23) and "available" at the Booster Course Pass
+# extra tracks too), an extra cup its name label (main+0x41fd6c, a table of 24), its icon in the race intro and in Mario Kart TV (main+0x50ccc0 and main+0x50e100 cap the cup at 23) and "available" at the Booster Course Pass
 # check (main+0x863428 answers "none" from cup 24 up; the pass's own cups keep the pass's answer), and the cup select's second page the extra cups when the player turns to them
 # (main+0x4966c8 stores the page, main+0x495564 fills page 2's buttons with cups 12 to 23). Time trial records are 96 entries of 0x1a0 bytes per class in each user's block of the
 # save (position ID - 16 below ID 75, ID - 27 up to 122; an ID from 123 takes ID - 16, past the table): each record address (madd position, stride, base) gets a gate that gives an
 # extra track an entry in a table of the host's, so the player's own records are never touched. Five race-track checks (ID 16-66 or 75-122) take the extra IDs as race tracks.
 # Two ghost file checks take a ghost's track ID (two hex digits of its file name) as valid for the extra tracks too (main+0x8a9864, main+0x8dc290).
 # The Grand Prix's play report names the cup (main+0x390a40 answers null from cup 24 up): an extra cup gives its icon name.
+# The race HUD loads its cup icons once, by a list of the game's cups (main+0x50c6a8, Mario Kart TV's too); the race intro and Mario Kart TV only find an icon loaded
+# there. The list's last call becomes a loop whose gate gives the game's last file and then each extra cup's two icon files.
 # The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
 # track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
@@ -212,6 +214,10 @@ CUTS = {
     (0x501a1c, '081d0a8b', '1f2003d5', "add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's"),
     (0x502268, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x502270, '080d098b', '1f2003d5', "add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
+    (0x50cca0, 'e1030091', '1f2003d5', "mov x1, sp → nop: race HUD icon preload's last call made a loop: each pass's file (the game's last, then the extra cups' icons) and its arguments, Z when none is left"),
+    (0x50cca4, 'e00313aa', '60000054', "mov x0, x19 → b.eq to the return: the icon preload loop ends when its gate finds no file left"),
+    (0x50cca8, 'f42300a9', '5a830e94', "stp x20, x8, [sp] → bl main+0x8ada10: the icon preload loop loads the file its gate gave (the gate stored {x20, path} at sp)"),
+    (0x50ccac, '59830e94', 'fdffff17', "bl main+0x8ada10 → b back to the gate: the icon preload loop takes the next file"),
     (0x50d2ec, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x50d2f4, '180d098b', '1f2003d5', "add x24, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
     (0x50d32c, '027969f8', '1f2003d5', "ldr x2, [x8, x9, lsl #3] → nop: in-race cup icon name for cup [sp+0x2c]: an extra cup's is the host's"),
@@ -223,6 +229,7 @@ CUTS = {
     (0x50ddf8, '090d098b', '1f2003d5', "add x9, x8, x9, lsl #3 → nop: track → cup map entry (arena); an extra track's is the host's"),
     (0x50e5f4, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x50e5fc, '090d098b', '1f2003d5', "add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
+    (0x50e64c, '027969f8', '1f2003d5', "ldr x2, [x8, x9, lsl #3] → nop: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's"),
     (0x5340bc, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x5340c4, '080d098b', '1f2003d5', "add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
     (0x5473a8, '2a2d0a9b', '1f2003d5', "madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
@@ -250,7 +257,7 @@ OBS = {
     (0x8fa14, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
     (0x8fa88, 0xe23, 'd503201f', "str x0, [x19, #0x1e0]: course sound object of the track's sound row: an extra track without one (its bank lacks the row's sound) also drops the row, which main+0x93114 checks"),
     (0x388e68, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
-    (0x390a64, 0xf23, 'd503201f', "mov x0, xzr: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
+    (0x390a64, 0x1423, 'd503201f', "mov x0, xzr: cup enum name for index w19 (cup + 1) above 24, the Grand Prix report's \"Cup\": the game's answer is null; an extra cup's is its icon name"),
     (0x3f96b0, 0x23, 'a9ba6ffc', "stp x28, x27, [sp, #-0x60]!: the course object's constructor: x0 = the object (the host fills its extra cups)"),
     (0x3fb1c8, 0x36ad123, 'd503201f', "add x13, x21, x13, lsl #7: cup entry address; an extra cup's is the host's"),
     (0x3fb320, 0x26a9123, 'd503201f', "add x9, x21, x9, lsl #7: cup entry address; an extra cup's is the host's"),
@@ -359,12 +366,14 @@ OBS = {
     (0x5019fc, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x501a1c, 0x2908123, 'd503201f', "add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's"),
     (0x502270, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
+    (0x50cca0, 0xf23, 'd503201f', "mov x1, sp: race HUD icon preload's last call made a loop: each pass's file (the game's last, then the extra cups' icons) and its arguments, Z when none is left"),
     (0x50d2f4, 0x2518223, 'd503201f', "add x24, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
-    (0x50d32c, 0xc23, 'd503201f', "ldr x2, [x8, x9, lsl #3]: in-race cup icon name for cup [sp+0x2c]: an extra cup's is the host's"),
+    (0x50d32c, 0x59fc23, 'd503201f', "ldr x2, [x8, x9, lsl #3]: in-race cup icon name for cup [sp+0x2c]: an extra cup's is the host's"),
     (0x50dd20, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x50dd48, 0x2908123, 'd503201f', "add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's"),
     (0x50ddf8, 0x2509323, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's"),
     (0x50e5fc, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
+    (0x50e64c, 0x759dc23, 'd503201f', "ldr x2, [x8, x9, lsl #3]: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's"),
     (0x5340c4, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x5473a8, 0x5a92aa23, 'd503201f', "madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x552e04, 0x42928a23, 'd503201f', "madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's"),

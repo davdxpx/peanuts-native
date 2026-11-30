@@ -127,12 +127,34 @@ static void test_gates(int with_table) {
     // the in-race cup icon: the cup at [sp + 0x2c] (the gate block's sp + 16)
     uint8_t stack[0x100] = {0}; int32_t c26 = 26; memcpy(stack + 16 + 0x2c, &c26, 4);
     const char *names[24] = {"Kinoko"}; names[23] = "Togezo";
-    reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)stack; r[8] = (uint64_t)(uintptr_t)names; r[9] = 23; g_gate(r, P(K_ICON, 0, 0, 0, 0));
+    reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)stack; r[8] = (uint64_t)(uintptr_t)names; r[9] = 23; g_gate(r, P(K_ICON, 31, 0x2c & 31, 0x2c >> 5, 0));
     assert(with_table ? !strcmp((const char *)(uintptr_t)r[2], "Coin") : !strcmp((const char *)(uintptr_t)r[2], "Togezo"));
+    // Mario Kart TV's: the cup at [x29 - 0x54] (offset -84: 10 bits two's complement)
+    int32_t c25 = 25; memcpy(stack + 0x80 - 0x54, &c25, 4); int off = -0x54 & 0x3ff;
+    reg_frame(r); r[29] = (uint64_t)(uintptr_t)(stack + 0x80); r[8] = (uint64_t)(uintptr_t)names; r[9] = 0; g_gate(r, P(K_ICON, 29, off & 31, off >> 5, 0));
+    assert(with_table ? !strcmp((const char *)(uintptr_t)r[2], "Boo") : !strcmp((const char *)(uintptr_t)r[2], "Kinoko"));
     // the cup enum's name for cup + 1: null past 24 (the game's), an extra cup's icon name
-    reg_frame(r); r[19] = 27; g_gate(r, P(K_CUPNAME, 0, 0, 0, 0)); assert(with_table ? !strcmp((const char *)(uintptr_t)r[0], "Coin") : r[0] == 0);
-    r[19] = 25; r[0] = 1; g_gate(r, P(K_CUPNAME, 0, 0, 0, 0)); assert(r[0] == 0);   // the battle cup (24) has no name either
-    r[19] = 34; r[0] = 1; g_gate(r, P(K_CUPNAME, 0, 0, 0, 0)); assert(r[0] == 0);
+    reg_frame(r); r[19] = 27; g_gate(r, P(K_NAME, 1, 0, 0, 0)); assert(with_table ? !strcmp((const char *)(uintptr_t)r[0], "Coin") : r[0] == 0);
+    r[19] = 25; r[0] = 1; g_gate(r, P(K_NAME, 1, 0, 0, 0)); assert(r[0] == 0);   // the battle cup (24) has no name either
+    r[19] = 34; r[0] = 1; g_gate(r, P(K_NAME, 1, 0, 0, 0)); assert(r[0] == 0);
+    // the icon preload loop: the game's last file (x8), then each extra cup's two icon files, then Z (and the next pass starts again)
+    uint8_t psp[0x40] = {0}; const char *last = "UI/cmn/race/ym_CupIconCharger11_Line^s.bntx";
+    for (int pass = 0; pass < 2; pass++) {
+        int n = 0;
+        for (;;) {
+            reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)psp - 16; r[8] = (uint64_t)(uintptr_t)last; r[19] = 0x1900; r[20] = 0x2000;
+            g_gate(r, P(K_PRELOAD, 0, 0, 0, 0));
+            if ((r[NZCV] >> 30) & 1) break;
+            uint64_t vt, str; memcpy(&vt, psp, 8); memcpy(&str, psp + 8, 8);
+            assert(r[0] == 0x1900 && r[1] == (uint64_t)(uintptr_t)psp && vt == 0x2000);
+            const char *f = (const char *)(uintptr_t)str;
+            if (n == 0) assert(f == last);
+            if (n == 1) assert(!strcmp(f, "UI/cmn/race/ym_CupIconBoo_130x130^h.bntx"));
+            if (n == 4) assert(!strcmp(f, "UI/cmn/race/ym_CupIconCoin_Line^s.bntx"));
+            n++;
+        }
+        assert(n == (with_table ? 5 : 1));
+    }
     // the course sound's track ID for its sound rows: an extra track's is its bank track's (CT_31: Gu_MarioCircuit, 16), any other its own
     uint8_t snd[0x500] = {0}; int32_t sid = 124; memcpy(snd + 0x494, &sid, 4);
     reg_frame(r); r[19] = (uint64_t)(uintptr_t)snd; g_gate(r, P(K_SOUND, 9, 19, 0, 0)); assert(r[9] == (with_table ? 16u : 124u));
