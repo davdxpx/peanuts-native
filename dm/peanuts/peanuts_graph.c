@@ -61,7 +61,8 @@ void pn_graph_draw(uint8_t *px, int stride, int x, int y, int w, int h, const fl
         if (target > 0 && f > 0) { bucket = (int)(f / (target * 2.0f) * 8); if (bucket > 7) bucket = 7; }
         int bh = h * (bucket + 1) / 8;
         if (bh < 1) bh = 1;
-        uint32_t rgb = f <= target * 1.15f ? (atomic_load(&gr_plain) ? 0xBDBDBD : 0x4CAF50) : f >= target * 2.0f ? 0xF44336 : 0xFFC107;   // on pace green (the pill: light grey, pn_graph_plain), slow yellow, very slow red
+        int plain = atomic_load(&gr_plain);
+        uint32_t rgb = f <= target * 1.15f ? (plain ? 0xBDBDBD : 0x4CAF50) : f >= target * 2.0f ? 0xF44336 : plain ? 0xFF9670 : 0xFFC107;   // on pace green, slow yellow, very slow red; the pill (pn_graph_plain): light grey, and slow orange (Look.BAD), as its yellow means on pace
         for (int r = h - bh; r < h; r++) {
             uint8_t *row = px + (size_t)(y + r) * stride + (size_t)x * 4;
             for (int c = x0; c < x1; c++) put(row + c * 4, rgb, 217);

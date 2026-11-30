@@ -265,14 +265,12 @@ public final class Hud {
     /** The pill's histogram: 6 chars wide, the newest 20 frames (HistogramSpan tells the host, Bridge.graphBars; the table: MIN_VALUE chars, 48) */
     private static final int PILL_BARS = 6, PILL_FRAMES = 20;
     /**
-     * The pill is plain: white values, warm grey units, light warm icons (toned to PillBg's peanut brown); yellow and red only mark a problem, and the throttle
-     * dot's green is its one other colour.
-     * Everything is one size (a larger fps number stood out too much on the phone); the order comes from weight and colour instead: the fps number bold, the
-     * units grey, the phone's values a dimmer white, and a thin line (IconSpan.SEP) between the frames' group (the graph, 1%L) and the phone's (the temperature,
-     * the battery, RAM)
+     * The pill is plain, in the in-game menu's colours (dev.peanuts.ingame.Look): the frame rate first, in its own segment (ChipSpan: yellow while the game keeps
+     * its pace, orange and red when it is slow), then TEXT values with TEXT icons and QUIET labels; orange and red (alert) only mark a problem.
+     * Everything is one size (a larger fps number stood out too much on the phone); the items are set apart by room (en spaces), not by lines.
      */
-    private static final int GREY = 0xFFA89A8A, ICON = 0xFFE6DCCF, SECONDARY = 0xFFD6CDC2, SEP = 0x73D9A066;
-    private static final float FPS_SIZE = 1f, UNIT_SIZE = 1f, SECONDARY_SIZE = 1f, GRAPH_SIZE = 1f;
+    private static final int GREY = dev.peanuts.ingame.Look.QUIET, ICON = dev.peanuts.ingame.Look.TEXT, SECONDARY = dev.peanuts.ingame.Look.TEXT;
+    private static final float SECONDARY_SIZE = 1f, GRAPH_SIZE = 1f;
 
     /**
      * The pill: one line. Its items are the preset's pill items (HudSettings.pillItems; Custom: the item switches); TEMP, BAT and RAM also show when they are yellow
@@ -286,19 +284,22 @@ public final class Hud {
         boolean fps = has.test("fps"), graph = has.test("graph"), low1 = on != null ? on.contains("low") : graph;   // 1%L: Full's (a word few players know), Custom's with the graph
         int n = graph || (fps && fresh) ? readFrames() : 0;
         float target = n >= 10 ? FrameStats.median(frames, n) : Float.NaN;
-        // the frames' group: the dot, the fps number, the graph, 1%L
+        // the frames' group: the fps number first, the graph, 1% low
         SpannableStringBuilder s = new SpannableStringBuilder();
-        if (has.test("throttle")) put(s, "●", level >= 0 && level <= 2 ? LEVEL[level] : 0xFF888888, SECONDARY_SIZE, false);
+        int chipEnd = 0;   // the frame rate segment (ChipSpan) ends here
         if (fps) {
             String v = !fresh ? "--" : rate[3] == 1 || rate[3] == 2 ? String.format(Locale.ROOT, "%.0f→%.0f", rate[0], rate[1]) : String.format(Locale.ROOT, "%.0f", rate[0]);
-            int col = fresh && !Float.isNaN(target) && !Float.isNaN(rate[2]) ? warn(FrameStats.level(rate[2], target)) : WHITE;
-            put(s, v, col, FPS_SIZE, true);
-            put(s, "fps", GREY, UNIT_SIZE, false);
+            int lv = fresh && !Float.isNaN(target) && !Float.isNaN(rate[2]) ? FrameStats.level(rate[2], target) : 0;
+            int col = lv == 2 ? RED : lv == 1 ? dev.peanuts.ingame.Look.BAD : dev.peanuts.ingame.Look.YELLOW;
+            s.append(v).append(" FPS");
+            s.setSpan(new ChipSpan(col), 0, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new ForegroundColorSpan(col), 0, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);   // Overlay.key sees a change of state
+            chipEnd = s.length();
         }
         boolean bars = false;
         if (graph && n >= 10) {
             int shown = Math.min(PILL_FRAMES, n);
-            if (s.length() > 0) s.append(' ');
+            if (s.length() > 0) s.append('\u2002');   // an en space between the pill's items
             int hs = s.length();
             s.append(FrameStats.placeholder(frames, n - shown, shown, target));
             s.setSpan(new HistogramSpan(PILL_BARS, true), hs, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -306,11 +307,12 @@ public final class Hud {
             bars = true;
             float low = FrameStats.onePercentLowFps(frames, n);
             if (low1 && !Float.isNaN(low)) {
-                put(s, "1%L", GREY, SECONDARY_SIZE, false);
+                s.append('\u2002');
+                put(s, "1% low", GREY, SECONDARY_SIZE, false);
                 put(s, String.format(Locale.ROOT, "%.0f", low), secondary(FrameStats.level(1000f / low, target)), SECONDARY_SIZE, false);
             }
         }
-        // the phone's group: the temperature, the battery, RAM
+        // the phone's group: the temperature, the battery, RAM (the throttle is the bottom screen stats page's: its level reads red on a capped clock, not heat)
         SpannableStringBuilder d = new SpannableStringBuilder();
         int t = SocTemp.celsius();
         if (t != SocZones.NONE) {
@@ -321,38 +323,36 @@ public final class Hud {
             int lv = FrameStats.batteryLevel(batTemp);
             if (has.test("battery") || lv > 0) {
                 icon(d, IconSpan.BATTERY, lv);
-                put(d, (lv > 0 && !Float.isNaN(batTemp) ? String.format(Locale.ROOT, "%.0f° ", batTemp) : "") + batLevel + "%" + (charging ? "⚡︎" : ""), secondary(lv), SECONDARY_SIZE, false);
+                put(d, (lv > 0 && !Float.isNaN(batTemp) ? String.format(Locale.ROOT, "%.0f° ", batTemp) : "") + batLevel + "%", secondary(lv), SECONDARY_SIZE, false);
             }
         }
         if (memTotal > 0) {
             int lv = FrameStats.ramLevel(memTotal - memAvail, memTotal, memLow);
             if (has.test("memory") || lv > 0) {
                 icon(d, IconSpan.RAM, lv);
-                put(d, String.format(Locale.ROOT, "%.1fG", (memTotal - memAvail) / GIB) + (memLow ? " low" : ""), secondary(lv), SECONDARY_SIZE, false);
+                put(d, String.format(Locale.ROOT, "%.1f GB", (memTotal - memAvail) / GIB) + (memLow ? " low" : ""), secondary(lv), SECONDARY_SIZE, false);
             }
         }
-        if (s.length() > 0 && d.length() > 0) {   // both groups: the line between them
-            s.append(' ');
-            int a = s.length();
-            s.append('|');
-            s.setSpan(new IconSpan(IconSpan.SEP, SEP), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            s.append(' ');
-        }
+        if (s.length() > 0 && d.length() > 0) s.append(s.length() > chipEnd ? '\u2003' : '\u2002');   // both groups: an em space, twice the room between items, so they read without a line (after the frame rate segment alone, its own tint sets it apart)
         s.append(d);
         if (!bars) graphOff();
         if (s.length() == 0) return null;
-        s.insert(0, " ").append(' ');   // room for the round ends (Hud.margins)
-        s.setSpan(new TypefaceSpan("monospace"), 0, s.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+        boolean only = fps && s.length() == chipEnd;   // the segment alone (Minimal): its own ring is the room
+        if (!fps) s.insert(0, "\u2002");
+        if (!only) s.append('\u2002');   // room for the round ends (Hud.margins)
         return s;
     }
 
     /** A value of the second rank: the dimmer white, or the status's yellow or red at full strength */
-    private static int secondary(int level) { return level > 0 ? warn(level) : SECONDARY; }
+    private static int secondary(int level) { return level > 0 ? alert(level) : SECONDARY; }
+
+    /** The pill's warning colours: Look.BAD (orange), then red; yellow is the frame rate segment's colour when all is well */
+    private static int alert(int level) { return level == 2 ? RED : dev.peanuts.ingame.Look.BAD; }
 
     /** An icon of the pill (IconSpan) over one placeholder char at the second rank's size, a space before it: light grey, or the status's yellow or red (the colour span keys Overlay.key) */
     private static void icon(SpannableStringBuilder s, int kind, int level) {
-        int color = level > 0 ? warn(level) : ICON;
-        if (s.length() > 0) s.append(' ');
+        int color = level > 0 ? alert(level) : ICON;
+        if (s.length() > 0) s.append('\u2002');
         int a = s.length();
         s.append('o');
         s.setSpan(new IconSpan(kind, color), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -367,7 +367,7 @@ public final class Hud {
         s.append(t);
         s.setSpan(new ForegroundColorSpan(color), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (size != 1f) s.setSpan(new RelativeSizeSpan(size), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        if (bold) s.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (bold) s.setSpan(new TypefaceSpan("sans-serif-medium"), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);   // medium, as the in-game panel and the stats page
     }
 
     private static void graph(List<Row> rows, int n, float target) {

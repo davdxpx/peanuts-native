@@ -12,8 +12,7 @@ import android.text.style.ReplacementSpan;
  * memory stick in the same style. It replaces one placeholder char; its colour is in the pill's value colours, so Overlay.key still sees a change of state.
  */
 final class IconSpan extends ReplacementSpan {
-    /** SEP: the thin line between the pill's two groups, half a char wide */
-    static final int TEMP = 0, BATTERY = 1, RAM = 2, SEP = 3;
+    static final int TEMP = 0, BATTERY = 1, RAM = 2;
     private final int kind, color;
 
     IconSpan(int kind, int color) { this.kind = kind; this.color = color; }
@@ -23,20 +22,12 @@ final class IconSpan extends ReplacementSpan {
 
     @Override public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
         if (fm != null) { Paint.FontMetricsInt f = paint.getFontMetricsInt(); fm.ascent = f.ascent; fm.descent = f.descent; fm.top = f.top; fm.bottom = f.bottom; }
-        return Math.round(kind == SEP ? paint.getTextSize() * 0.5f : side(paint));
+        return Math.round(side(paint));
     }
 
     @Override public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
         float s = side(paint), k = s / 24f;
         float cy = y + (paint.descent() + paint.ascent()) / 2f;   // the middle of the text's height
-        if (kind == SEP) {
-            Paint l = new Paint(Paint.ANTI_ALIAS_FLAG);
-            l.setColor(color);
-            l.setStrokeWidth(Math.max(1f, paint.getTextSize() * 0.07f));
-            float mx = x + paint.getTextSize() * 0.25f, half = paint.getTextSize() * 0.45f;
-            canvas.drawLine(mx, cy - half, mx, cy + half, l);
-            return;
-        }
         canvas.save();
         canvas.translate(x, cy - s / 2f);
         canvas.scale(k, k);
@@ -47,7 +38,7 @@ final class IconSpan extends ReplacementSpan {
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fill.setColor(color);
+        fill.setColor(color == dev.peanuts.ingame.Look.TEXT ? dev.peanuts.ingame.Look.YELLOW : color);   // the kernel in the menu's yellow (PeanutsIconMenu); a warning colours the whole icon
         fill.setStyle(Paint.Style.FILL);
         switch (kind) {
             case TEMP: {

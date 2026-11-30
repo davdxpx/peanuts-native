@@ -7,7 +7,7 @@ import android.text.style.ReplacementSpan;
 
 /** PEANUTS: draws the frame-time histogram over its placeholder text (FrameStats.placeholder): one bar a char, as wide as {@code chars} monospace chars. */
 final class HistogramSpan extends ReplacementSpan {
-    /** A bar on pace is green (the pill: light grey, as it stays plain), a slow one yellow, a very slow one red: as peanuts_graph.c paints them */
+    /** A bar on pace is green, a slow one yellow, a very slow one red (the pill, plain: light grey and orange, as its yellow means on pace): as peanuts_graph.c paints them */
     private static final int[] COLORS = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
     private static final int PLAIN = 0xFFBDBDBD;
     private final int chars;
@@ -38,7 +38,7 @@ final class HistogramSpan extends ReplacementSpan {
         for (int i = 0; i < n; i++) {
             char c = text.charAt(start + i);
             int lv = FrameStats.levelOf(c);
-            p.setColor(lv == 0 && plain ? PLAIN : COLORS[lv]);
+            p.setColor(plain && lv < 2 ? (lv == 0 ? PLAIN : dev.peanuts.ingame.Look.BAD) : COLORS[lv]);   // the pill: slow bars orange, as its yellow means on pace (peanuts_graph.c)
             float bar = h * (FrameStats.bucketOf(c) + 1) / FrameStats.BUCKETS;
             canvas.drawRect(x + i * step, base - bar, x + (i + 1) * step - gap, base, p);
         }

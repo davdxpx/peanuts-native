@@ -47,8 +47,8 @@ public final class HudSettings {
      * (the frame rate and the temperature, with the graph); the throttle dot and "low" (1%L, no switch of its own) are Full's, words and marks few players read
      */
     static final String[] PILL_MINIMAL = {"fps"};
-    static final String[] PILL_NORMAL = {"fps", "graph", "soc"};
-    static final String[] PILL_FULL = {"fps", "throttle", "graph", "low", "soc", "battery", "memory"};
+    static final String[] PILL_NORMAL = {"fps", "soc"};
+    static final String[] PILL_FULL = {"fps", "graph", "low", "soc", "battery", "memory"};
 
     /** The pill's items for a preset (null: "custom", the item switches) */
     static Set<String> pillItems(String preset) {
