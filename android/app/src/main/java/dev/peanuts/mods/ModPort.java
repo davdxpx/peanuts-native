@@ -41,6 +41,10 @@ import java.util.zip.ZipInputStream;
  *     ({@link Bntx#addTexture})</li>
  * <li>{@code frame <archive> <inner archive> <pane> <frame> <texture>}: the layout animations of an archive inside the game's own archive that pick
  *     the pane's texture by frame show that texture at that frame ({@link Bflan}), as a layout shows a cup's icon at the frame of its cup</li>
+ * <li>{@code textpane <archive> <inner archive> <name> <source inner archive> <source pane> <x> <y> <height> <text>}: the layout of an archive inside
+ *     the game's own archive gets a text pane called name, a copy of the text pane of another archive's layout there in the game's font, its right
+ *     bottom corner at x, y from the layout's centre, its font height, white, showing text ({@link Bflyt#addText}): a line the game's code knows nothing
+ *     of, such as who made the port</li>
  * <li>{@code cup <name label> <icon name> <folder 1> <folder 2> <folder 3> <folder 4>} and {@code track <folder> <name label> <prefix label or ->
  *     <sound bank track>}: the mod's extra cups for a game this app adds cups to (Mario Kart 8 Deluxe), in page order, each with the name its icon
  *     files go by in the race and its four tracks (files and folders the port keeps), written as {@code romfs/Peanuts/cups.tsv} (the cup rows, then
@@ -56,7 +60,7 @@ public final class ModPort {
     private final List<String> match = new ArrayList<>();
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
-    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture and frame rows: {kind, archive, ...}
+    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame and textpane rows: {kind, archive, ...}
     private final List<String[]> gamefile = new ArrayList<>();
     private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>();
     /** Where a port's extra cups go (read by the game's host) */
@@ -79,10 +83,12 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6 : c[0].equals("cup") ? 7 : 2;
+            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6 : c[0].equals("cup") ? 7
+                    : c[0].equals("textpane") ? 10 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile") || c.length != want || c[1].isEmpty()
-                    || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}")))
+            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane") || c.length != want || c[1].isEmpty()
+                    || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}"))
+                    || (c[0].equals("textpane") && !(c[6] + " " + c[7] + " " + c[8]).matches("-?\\d{1,4}(\\.\\d+)? -?\\d{1,4}(\\.\\d+)? \\d{1,3}(\\.\\d+)?")))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
             if (c[0].equals("name")) name = c[1]; else rows.add(c);
         }
@@ -198,6 +204,10 @@ public final class ModPort {
                 }
                 if (row[0].equals("newtexture")) {
                     if (newTexture(inner(mine, row[2], inner), modTexture(root, row[4], row[2], row[5]), row[3], row[5])) innerEdited.add(row[2]);
+                    continue;
+                }
+                if (row[0].equals("textpane")) {
+                    if (textPane(inner(mine, row[2], inner), inner(mine, row[4], inner), row)) innerEdited.add(row[2]);
                     continue;
                 }
                 if (row[0].equals("frame")) {
@@ -332,6 +342,28 @@ public final class ModPort {
             any = true;
         }
         return any;
+    }
+
+    /** The layout in mine gets a text pane, a copy of one of the layout in source (row: textpane, archive, inner archive, name, source inner archive,
+     *  source pane, x, y, height, text); false when either has no layout or the pane cannot be added */
+    private static boolean textPane(Sarc mine, Sarc source, String[] row) throws IOException {
+        Sarc.Entry target = layout(mine), from = layout(source);
+        if (target == null || from == null) return false;
+        byte[] out = Bflyt.read(Sarc.yaz0(target.data)).addText(Bflyt.read(Sarc.yaz0(from.data)), row[5], row[3],
+                Float.parseFloat(row[6]), Float.parseFloat(row[7]), Float.parseFloat(row[8]), row[9]);
+        if (out == null) return false;
+        target.data = yaz0Like(target.data, out);
+        return true;
+    }
+
+    /** An archive's (first) layout file; null: none */
+    private static Sarc.Entry layout(Sarc s) throws IOException {
+        if (s == null) return null;
+        for (Sarc.Entry e : s.files) {
+            byte[] b = Sarc.yaz0(e.data);
+            if (b.length > 4 && b[0] == 'F' && b[1] == 'L' && b[2] == 'Y' && b[3] == 'T') return e;
+        }
+        return null;
     }
 
     /** An archive's message file, read once per cache; null when the archive has no such file */

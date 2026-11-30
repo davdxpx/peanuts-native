@@ -486,6 +486,9 @@ frame	romfs/UI/cmn/menu.sarc	mn_L_CupSlctBtn_00.szs	P_CupIcon_00	28	ym_CupIconCo
 newtexture	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	ym_CupIconCoin_Line^s	romfs/UI/cmn/race/ym_CupIconCoin_Line^s.bntx	ym_CupIconCoin_Line^s
 frame	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	P_CupIcon_Line_00	28	ym_CupIconCoin_Line^s
 frame	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	P_CupIcon_Line_01	28	ym_CupIconCoin_Line^s
+# who made the port, at the right bottom of the main menu (after L+R at the title): a text pane in the game's font, a copy of the main menu
+# buttons' text (mn_TopMenuNX_00 shows the buttons, mn_L_TopMenuBtn_00 is a button)
+textpane	romfs/UI/cmn/menu.sarc	mn_TopMenuNX_00.szs	T_PortBy_00	mn_L_TopMenuBtn_00.szs	T_BtnText_00	616	-346	26	Port by @davdxpx
 # names: the cups, the tracks (each also in its larger form, label + 100), and no platform prefix of a slot (the prefix is part of each name)
 text	romfs/UI/*/message.sarc	Common.msbt	1301	{mod CTGPText.msbt 700000}
 text	romfs/UI/*/message.sarc	Common.msbt	1401	{mod CTGPText.msbt 500002} {mod CTGPText.msbt 500100}

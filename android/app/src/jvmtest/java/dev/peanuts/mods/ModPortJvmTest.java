@@ -1,4 +1,4 @@
-package dev.peanuts.mods;   // PEANUTS: a mod port's file formats and extra cups (ModPort, Msbt, Bntx, Bflan)
+package dev.peanuts.mods;   // PEANUTS: a mod port's file formats and extra cups (ModPort, Msbt, Bntx, Bflan, Bflyt)
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -282,6 +282,108 @@ public final class ModPortJvmTest {
         check(Arrays.equals(w, expect), "the texture joins the list, the keys stay in frame order, the animation is long enough");
     }
 
+    // ---- BFLYT ----
+
+    static byte[] sec(String magic, byte[] body) {
+        return le(8 + body.length).put(magic.getBytes(StandardCharsets.US_ASCII)).putInt(8 + body.length).put(body).array();
+    }
+
+    /** A pane's common part (0x54 bytes from its magic): visible, its name, at x, y, its size */
+    static ByteBuffer paneHead(String magic, String name, int size, float x, float y) {
+        ByteBuffer b = le(size).put(magic.getBytes(StandardCharsets.US_ASCII)).putInt(size).put((byte) 1).put((byte) 0).put((byte) 0xff).put((byte) 0);
+        b.put(Arrays.copyOf(name.getBytes(StandardCharsets.UTF_8), 24)).put(new byte[8]).putFloat(x).putFloat(y).putFloat(0).put(new byte[12]).putFloat(1).putFloat(1).putFloat(100).putFloat(20);
+        return b;
+    }
+
+    static byte[] pan1(String name) { return paneHead("pan1", name, 0x54, 0, 0).array(); }
+
+    /** A text pane as the game's are: its text (UTF-16, 0-terminated, padded to 4) at 0xA8, the end of the section */
+    static byte[] txt1(String name, int mat, int font, String text) {
+        byte[] u = (text + "\0").getBytes(StandardCharsets.UTF_16LE);
+        ByteBuffer b = paneHead("txt1", name, 0xA8 + ((u.length + 3) & ~3), -270, 0);
+        b.putShort(0x54, (short) 62).putShort(0x56, (short) u.length).putShort(0x58, (short) mat).putShort(0x5A, (short) font).put(0x5C, (byte) 1);
+        b.putInt(0x64, 0xA8).putInt(0x68, 0x191919ff).putFloat(0x70, 44.53f).putFloat(0x74, 55.48f).putFloat(0x88, -4);
+        b.position(0xA8);
+        b.put(u);
+        return b.array();
+    }
+
+    static byte[] fnl1(String... fonts) {
+        ByteArrayOutputStream names = new ByteArrayOutputStream();
+        ByteBuffer offs = le(4 + 4 * fonts.length).putShort((short) fonts.length).putShort((short) 0);
+        for (String f : fonts) { offs.putInt(4 * fonts.length + names.size()); byte[] b = f.getBytes(StandardCharsets.UTF_8); names.write(b, 0, b.length); names.write(0); }
+        while (names.size() % 4 != 0) names.write(0);
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(offs.array(), 0, offs.capacity()); body.write(names.toByteArray(), 0, names.size());
+        return sec("fnl1", body.toByteArray());
+    }
+
+    /** Materials of 44 bytes (name, no texture, black and white colours), the last one marked by its bytes */
+    static byte[] mat1(String... names) {
+        ByteBuffer b = le(4 + 4 * names.length + 44 * names.length).putShort((short) names.length).putShort((short) 0);
+        for (int i = 0; i < names.length; i++) b.putInt(12 + 4 * names.length + 44 * i);
+        for (int i = 0; i < names.length; i++) b.put(Arrays.copyOf(names[i].getBytes(StandardCharsets.UTF_8), 28)).putInt(0).putInt(0x08040200).putInt(i).putInt(-1);
+        return sec("mat1", b.array());
+    }
+
+    static byte[] flyt(byte[]... sections) {
+        int size = 0x14;
+        for (byte[] s : sections) size += s.length;
+        ByteBuffer b = le(size).putInt(0x54594C46).putShort((short) 0xFEFF).putShort((short) 0x14).putInt(0x08000000).putInt(size).putShort((short) sections.length).putShort((short) 0);
+        for (byte[] s : sections) b.put(s);
+        return b.array();
+    }
+
+    static final byte[] PAS = sec("pas1", new byte[0]), PAE = sec("pae1", new byte[0]);
+
+    static void testBflyt(File dir) throws IOException {
+        byte[] top = flyt(sec("lyt1", new byte[12]), fnl1("other.bffnt", "turbo.bffnt"), mat1("W_A", "W_B"), pan1("RootPane"), PAS, pan1("N_Btn_00"), PAS,
+                paneHead("prt1", "L_Single_00", 0x60, 0, 170).array(), PAE, PAE, sec("grp1", new byte[4]));
+        byte[] btn = flyt(fnl1("turbo.bffnt"), mat1("W_Base", "T_BtnText_00"), pan1("RootPane"), PAS, txt1("T_BtnText_00", 1, 0, "Single Player"), PAE);
+        Bflyt t = Bflyt.read(top), s = Bflyt.read(btn);
+        byte[] out = t.addText(s, "T_BtnText_00", "T_PortBy_00", 616, -346, 26, "Port by @davdxpx");
+        check(out != null, "a text pane joins the layout");
+        ByteBuffer x = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
+        check(x.getInt(0xC) == out.length && x.getShort(0x10) == 12, "the file's size and section count are new");
+        Bflyt o = Bflyt.read(out);
+        int[] p = o.pane("T_PortBy_00");
+        check(p != null && out[p[0]] == 't', "the new pane is a text pane");
+        byte[] u = "Port by @davdxpx\0".getBytes(StandardCharsets.UTF_16LE);
+        check(Arrays.equals(Arrays.copyOfRange(out, p[0] + 0xA8, p[0] + 0xA8 + u.length), u) && p[2] == 0xA8 + ((u.length + 3) & ~3)
+                && x.getShort(p[0] + 0x56) == u.length && x.getShort(p[0] + 0x54) == 62, "its text, its length and its buffer");
+        check(x.getShort(p[0] + 0x58) == 2 && x.getShort(p[0] + 0x5A) == 1, "its material is the new one, its font this layout's index of the same font");
+        check(x.getFloat(p[0] + 0x2C) == 616 && x.getFloat(p[0] + 0x30) == -346 && out[p[0] + 9] == 0x0A && out[p[0] + 0x5C] == 2
+                && x.getFloat(p[0] + 0x74) == 26 && x.getInt(p[0] + 0x68) == -1 && x.getInt(p[0] + 0x6C) == -1 && x.getFloat(p[0] + 0x88) == -4,
+                "placed by its right bottom corner, text to the right, its height, white, the source's other fields kept");
+        byte[] tail = Arrays.copyOfRange(top, top.length - 8 - 12, top.length);   // the root's pae1, then grp1
+        check(Arrays.equals(Arrays.copyOfRange(out, p[0] + p[2], out.length), tail) && Arrays.equals(Arrays.copyOfRange(out, p[0] - 8, p[0]), PAE),
+                "drawn last: after the root's last child, before the root's end");
+        int mat = 0x14 + 20 + fnl1("other.bffnt", "turbo.bffnt").length;   // after lyt1 and fnl1
+        check(Arrays.equals(Arrays.copyOfRange(out, 0x14, mat), Arrays.copyOfRange(top, 0x14, mat)), "the sections before the materials stay");
+        check(x.getShort(mat + 8) == 3 && x.getInt(mat + 4) == 8 + 4 + 12 + 3 * 44 && x.getInt(mat + 12 + 8) == 24 + 2 * 44,
+                "three materials, the table one longer");
+        int last = mat + x.getInt(mat + 12 + 8);
+        check(new String(out, last, 11, StandardCharsets.UTF_8).equals("T_PortBy_00") && x.getInt(last + 36) == 1, "the new material is source's under the pane's name");
+        check(t.addText(s, "T_None", "T_X", 0, 0, 26, "x") == null && o.addText(s, "T_BtnText_00", "T_PortBy_00", 0, 0, 26, "x") == null
+                && Bflyt.read(flyt(fnl1("other.bffnt"), mat1("W_A"), pan1("RootPane"), PAS, PAE)).addText(s, "T_BtnText_00", "T", 0, 0, 26, "x") == null,
+                "refused: no such source pane, a name the layout has, a font the layout does not have");
+
+        // the recipe row: the game's menu archive with both layouts, a mod that ships one
+        File mod = new File(dir, "flytmod"), game = new File(dir, "flytgame");
+        write(new File(mod, "romfs/UI/cmn/menu.sarc"), sarc(Map.of("x.szs", new byte[] {1})));
+        write(new File(game, "UI/cmn/menu.sarc"), sarc(Map.of("mn_Top.szs", Sarc.yaz0Stored(sarc(Map.of("blyt/top.bflyt", top))), "mn_Btn.szs", sarc(Map.of("blyt/btn.bflyt", btn)))));
+        ModPort port = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\ntextpane\tromfs/UI/cmn/menu.sarc\tmn_Top.szs\tT_PortBy_00\tmn_Btn.szs\tT_BtnText_00\t616\t-346\t26\tPort by @davdxpx\n");
+        Map<String, byte[]> edits = port.edits(mod, path -> { File f = new File(game, path); return f.isFile() ? Files.readAllBytes(f.toPath()) : null; });
+        Sarc menu = Sarc.read(edits.get("romfs/UI/cmn/menu.sarc"));
+        check(Arrays.equals(Sarc.yaz0(Sarc.read(menu.get("mn_Top.szs").data).get("blyt/top.bflyt").data), out), "the recipe row adds the same pane");
+        check(Arrays.equals(Sarc.read(menu.get("mn_Btn.szs").data).get("blyt/btn.bflyt").data, btn), "the source layout stays");
+        for (String bad : new String[] {"textpane\ta\tb\tT\tc\tP\t1\t2\t26\n", "textpane\ta\tb\tT\tc\tP\tx\t2\t26\tt\n", "textpane\ta\tb\tT\tc\tP\t1\t2\t-26\tt\n"}) {
+            boolean refused = false;
+            try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\n" + bad); } catch (IOException e) { refused = true; }
+            check(refused, "not a recipe: " + bad);
+        }
+    }
+
     // ---- recipe, cups table, the install's edits ----
 
     static byte[] sarc(Map<String, byte[]> files) {
@@ -384,6 +486,7 @@ public final class ModPortJvmTest {
         testMsbt();
         testBntx();
         testBflan();
+        testBflyt(new File(args[0]));
         testRecipe(new File(args[0]));
         System.out.println("ok");
     }
