@@ -459,6 +459,11 @@ cup	12301	ExtraMushroom	CT_30	CT_31	CT_32	CT_33
 cup	12302	IceFlower	CT_34	CT_35	CT_36	CT_37
 cup	12303	PranksterComet	CT_38	CT_39	CT_3A	CT_3B
 cup	12304	Coin	CT_3C	CT_3D	CT_3E	CT_3F
+# CT_30 and CT_33 keep their own list, which names its bank by another track's name: the bank under both names
+move	romfs/Course/CT_30/Course_CT_30.bars	romfs/Course/CT_30/Course_CT_30.bars
+move	romfs/Course/CT_30/Course_CT_30.bars	romfs/Course/CT_30/Course_Gwii_MooMooMeadows.bars
+move	romfs/Course/CT_33/Course_CT_33.bars	romfs/Course/CT_33/Course_CT_33.bars
+move	romfs/Course/CT_33/Course_CT_33.bars	romfs/Course/CT_33/Course_Gu_BowserCastle.bars
 track	CT_30	12401	-	Gu_MarioCircuit
 track	CT_31	12402	-	Gu_WaterPark
 track	CT_32	12403	-	G64_PeachCircuit
