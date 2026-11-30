@@ -17,6 +17,11 @@
 # The Grand Prix's play report names the cup (main+0x390a40 answers null from cup 24 up): an extra cup gives its icon name.
 # The race HUD loads its cup icons once, by a list of the game's cups (main+0x50c6a8, Mario Kart TV's too); the race intro and Mario Kart TV only find an icon loaded
 # there. The list's last call becomes a loop whose gate gives the game's last file and then each extra cup's two icon files.
+# PEANUTS: the race HUD's speedometer (CTGP Deluxe's, dm/host/hle_mk8_hud.c, gate OBS_MK8_HUD = 36): CTGP's plugin wrote the player's speed into the text pane
+# T_SOM_00 of its lap and coin layout, which its port brings. The lap and coin part's set-up (main+0x5128e0) looks its panes up by name (main+0x8ad8e8): its
+# lookup of T_Molec_00 runs a second time for T_SOM_00, which the host keeps. The part's update (main+0x512e0c, every frame) returns through the game's text
+# setter (main+0x8adc54) as a tail call: the host gives it the pane and the speed in the game's full-width digits, or no pane (it then returns at once).
+# Without a layout that has T_SOM_00 nothing shows.
 # The course sound (main+0x8ebd0) reads its per-track sound rows by the track ID at +0x494: an extra track reads its sound bank track's rows (its bank files are a copy of that
 # track's), and where its bank lacks a row's sound object (main+0x8fb18 answers null) the row goes too, which main+0x93114 checks (it would read the null object under water).
 # The rows were found in main's code: every sead SafeArray access of 25 x 0x80 and 123 x 8 outside the constructor (cmp #0x19 / #0x7b, csel lo, add lsl #7 / #3), and every
@@ -230,6 +235,9 @@ CUTS = {
     (0x50e5f4, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x50e5fc, '090d098b', '1f2003d5', "add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
     (0x50e64c, '027969f8', '1f2003d5', "ldr x2, [x8, x9, lsl #3] → nop: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's"),
+    (0x5129c8, '683a40f9', '1f2003d5', "ldr x8, [x19, #0x70] → nop: lap and coin part's set-up after its lookup of T_Molec_00: a second pass looks T_SOM_00 up (CTGP's speedometer), then the game's value and its ldr x8 / str x0"),
+    (0x5129d0, '606600f9', 'a1ffff54', "str x0, [x19, #0xc8] → b.ne to the lookup: the lookup runs once more for T_SOM_00 (the gate stores T_Molec_00 as the game did)"),
+    (0x512f98, 'c0035fd6', '2f6b0e14', "ret → b main+0x8adc54: the update returns through the game's text setter (x0 null: it returns at once)"),
     (0x5340bc, '3fed0171', '3f5d0271', "cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through"),
     (0x5340c4, '080d098b', '1f2003d5', "add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's"),
     (0x5473a8, '2a2d0a9b', '1f2003d5', "madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's"),
@@ -249,7 +257,7 @@ CUTS = {
 }
 
 OBS = {
-  # 4.0.1 main: extra cups (above). Gate 35 = OBS_MK8_CUPS (dm/host/dm.h); bits 8-11 of the number are the site's kind, then 5 bits per register (hle_mk8_cups.c)
+  # 4.0.1 main: extra cups (above). Gate 35 = OBS_MK8_CUPS (dm/host/dm.h); bits 8-11 of the number are the site's kind, then 5 bits per register (hle_mk8_cups.c); gate 36 = OBS_MK8_HUD (hle_mk8_hud.c), its kind in bits 8-11
   '158c0c7399aabd7bf83795c2ef3484c7': [
     (0x1b4d0, 0x423, 'd503201f', "mov x0, xzr: track name for enum index w19 above 123: an extra track's folder"),
     (0x8ecd8, 0x269d23, 'd503201f', "ldr w9, [x19, #0x494]: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's"),
@@ -374,6 +382,8 @@ OBS = {
     (0x50ddf8, 0x2509323, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's"),
     (0x50e5fc, 0x2509223, 'd503201f', "add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x50e64c, 0x759dc23, 'd503201f', "ldr x2, [x8, x9, lsl #3]: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's"),
+    (0x5129c8, 0x24, 'd503201f', "ldr x8, [x19, #0x70]: lap and coin part's set-up after its lookup of T_Molec_00: a second pass looks T_SOM_00 up (CTGP's speedometer), then the game's value and its ldr x8 / str x0"),
+    (0x512f8c, 0x124, 'a9477bfd', "ldp x29, x30, [sp, #0x70]: lap and coin part's update (every frame), its epilogue: the speedometer's pane and text for the text setter it returns through (none: no pane, or the number shown is right)"),
     (0x5340c4, 0x2508223, 'd503201f', "add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's"),
     (0x5473a8, 0x5a92aa23, 'd503201f', "madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's"),
     (0x552e04, 0x42928a23, 'd503201f', "madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's"),

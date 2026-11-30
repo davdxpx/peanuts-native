@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 220 | 135 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 223 | 137 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -471,7 +471,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **`build` → `game`**, runtime, gap, judgement: extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records. The game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0
 
-- **4.0.1 `main`** `158c0c73…` ([patches.py:27](../../dm/games/0100152000022000/patches.py#L27))
+- **4.0.1 `main`** `158c0c73…` ([patches.py:32](../../dm/games/0100152000022000/patches.py#L32))
   - cut `+0x1b4d0`: mov x0, xzr → nop: track name for enum index w19 above 123: an extra track's folder
   - cut `+0x8ecd8`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
   - cut `+0x8ee08`: ldr w9, [x19, #0x494] → nop: course sound's track ID for its per-track sound rows: an extra track reads its sound bank track's
@@ -677,6 +677,9 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x50e5f4`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x50e5fc`: add x9, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
   - cut `+0x50e64c`: ldr x2, [x8, x9, lsl #3] → nop: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's
+  - cut `+0x5129c8`: ldr x8, [x19, #0x70] → nop: lap and coin part's set-up after its lookup of T_Molec_00: a second pass looks T_SOM_00 up (CTGP's speedometer), then the game's value and its ldr x8 / str x0
+  - cut `+0x5129d0`: str x0, [x19, #0xc8] → b.ne to the lookup: the lookup runs once more for T_SOM_00 (the gate stores T_Molec_00 as the game did)
+  - cut `+0x512f98`: ret → b main+0x8adc54: the update returns through the game's text setter (x0 null: it returns at once)
   - cut `+0x5340bc`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x5340c4`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
   - cut `+0x5473a8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
@@ -815,6 +818,8 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 38834979 at `+0x50ddf8`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
   - gate 38834723 at `+0x50e5fc`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 123329571 at `+0x50e64c`: ldr x2, [x8, x9, lsl #3]: Mario Kart TV's cup icon name for cup [x29-0x54]: an extra cup's is the host's
+  - gate 36 at `+0x5129c8`: ldr x8, [x19, #0x70]: lap and coin part's set-up after its lookup of T_Molec_00: a second pass looks T_SOM_00 up (CTGP's speedometer), then the game's value and its ldr x8 / str x0
+  - gate 292 at `+0x512f8c`: ldp x29, x30, [sp, #0x70]: lap and coin part's update (every frame), its epilogue: the speedometer's pane and text for the text setter it returns through (none: no pane, or the number shown is right)
   - gate 38830627 at `+0x5340c4`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 1519561251 at `+0x5473a8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1116899875 at `+0x552e04`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's

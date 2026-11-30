@@ -384,6 +384,24 @@ public final class ModPortJvmTest {
         }
     }
 
+    /** member: the game's inner archive is the mod's of that name, whole; the game's others stay; the same bytes: no edit */
+    static void testMember(File dir) throws IOException {
+        File mod = new File(dir, "membermod"), game = new File(dir, "membergame");
+        byte[] theirs = Sarc.yaz0Stored(sarc(Map.of("blyt/l.bflyt", new byte[] {9, 9}))), ours = Sarc.yaz0Stored(sarc(Map.of("blyt/l.bflyt", new byte[] {1})));
+        write(new File(mod, "romfs/UI/cmn/race.sarc"), sarc(Map.of("rc_L.szs", theirs, "x.szs", new byte[] {5})));
+        write(new File(game, "UI/cmn/race.sarc"), sarc(Map.of("rc_L.szs", ours, "other.szs", new byte[] {8})));
+        ModPort.GameFiles files = path -> { File f = new File(game, path); return f.isFile() ? Files.readAllBytes(f.toPath()) : null; };
+        ModPort p = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\nmember\tromfs/UI/cmn/race.sarc\trc_L.szs\nmember\tromfs/UI/cmn/race.sarc\tnone.szs\n");
+        Sarc race = Sarc.read(p.edits(mod, files).get("romfs/UI/cmn/race.sarc"));
+        check(Arrays.equals(race.get("rc_L.szs").data, theirs) && Arrays.equals(race.get("other.szs").data, new byte[] {8}) && race.get("x.szs") == null && race.get("none.szs") == null,
+                "the mod's inner archive, whole; the game's others stay; none of the mod's others comes along");
+        write(new File(game, "UI/cmn/race.sarc"), sarc(Map.of("rc_L.szs", theirs)));
+        check(p.edits(mod, files).get("romfs/UI/cmn/race.sarc") == null, "the same bytes: no edit");
+        boolean refused = false;
+        try { ModPort.parse("t.tsv", "name\tX\nmatch\ty\nmember\ta\n"); } catch (IOException e) { refused = true; }
+        check(refused, "not a recipe: a member row without its inner archive");
+    }
+
     // ---- recipe, cups table, the install's edits ----
 
     static byte[] sarc(Map<String, byte[]> files) {
@@ -487,6 +505,7 @@ public final class ModPortJvmTest {
         testBntx();
         testBflan();
         testBflyt(new File(args[0]));
+        testMember(new File(args[0]));
         testRecipe(new File(args[0]));
         System.out.println("ok");
     }

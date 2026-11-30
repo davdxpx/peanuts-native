@@ -1,0 +1,70 @@
+// PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer (hle_mk8_hud.c): the second pane lookup of the lap and coin part's set-up and the text its
+// update hands the game's text setter, against a synthetic part, stack and race manager chain.
+#include "../hle_mk8_hud.c"
+#include <assert.h>
+
+static module_t test_modules[1];
+module_t *g_mod = test_modules;
+int g_nmod;
+static void (*g_gate)(uint64_t *, int);
+void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_MK8_HUD) g_gate = fn; }
+
+static void reg_frame(uint64_t *r) { memset(r, 0, 100 * sizeof *r); }
+
+// The race manager chain: [[[main + 0x12fb388]] + 0x20] + 8 -> manager (bit 2 of +0x180), [[manager + 0x1b0] + 0x238] + 0x50 + i * 8 -> racer, [racer + 0x50] -> kart
+static uint64_t root_slot, p2[1], p3[8], mgr[0x200 / 8], obj[0x240 / 8], list[(0x50 + 12 * 8) / 8], racer[0x60 / 8];
+static uint8_t kart[0x580] __attribute__((aligned(8)));
+static uint64_t test_main(void) { return (uint64_t)(uintptr_t)&root_slot - RACE_ROOT; }
+static void race(int on, float speed) {
+    root_slot = (uint64_t)(uintptr_t)p2; p2[0] = (uint64_t)(uintptr_t)p3; p3[4] = 0; p3[0x20 / 8] = 0;
+    uint64_t q[2] = {0, (uint64_t)(uintptr_t)mgr}; static uint64_t holder[2]; memcpy(holder, q, sizeof q);
+    p3[0x20 / 8] = (uint64_t)(uintptr_t)holder;   // [p3 + 0x20] -> holder; [holder + 8] -> manager
+    ((uint8_t *)mgr)[0x180] = on ? 4 : 0;
+    mgr[0x1b0 / 8] = (uint64_t)(uintptr_t)obj; obj[RACER_LIST / 8] = (uint64_t)(uintptr_t)list;
+    list[(0x50 + 8 * 2) / 8] = (uint64_t)(uintptr_t)racer;   // the player is racer 2
+    racer[KART / 8] = (uint64_t)(uintptr_t)kart;
+    memcpy(kart + KART_SPEED, &speed, 4);
+}
+
+static int text_is(uint64_t p, const char *ascii) {   // full-width digits
+    const uint16_t *t = (const uint16_t *)(uintptr_t)p;
+    for (int i = 0; ; i++) { uint16_t want = ascii[i] ? (uint16_t)(0xFF10 + ascii[i] - '0') : 0; if (t[i] != want) return 0; if (!want) return 1; }
+}
+
+int main(void) {
+    uint64_t r[100];
+    g_main = test_main;
+    static uint8_t part[0x100] __attribute__((aligned(8))), part2[0x100] __attribute__((aligned(8)));
+    uint64_t anims = 0xA11A; memcpy(part + PART_ANIMS, &anims, 8); part[PART_PLAYER] = 2;
+    uint8_t stack[0x40] __attribute__((aligned(16))) = {0};
+
+    // the set-up's lookup: the first pass asks for T_SOM_00 (x0 the layout at +0x30, x1 a SafeString {x21, name} at sp), b.ne once more
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; r[0] = 0x1111; r[21] = 0x2222; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16;
+    g_gate(r, H_FIND);
+    uint64_t vt, name; memcpy(&vt, stack, 8); memcpy(&name, stack + 8, 8);
+    assert(r[0] == (uint64_t)(uintptr_t)part + PART_LAYOUT && r[1] == (uint64_t)(uintptr_t)stack && vt == 0x2222 && !strcmp((const char *)(uintptr_t)name, "T_SOM_00"));
+    assert(!(r[NZCV] & Z));
+    // the second pass: the pane is kept, the game gets T_Molec_00 at +0xc8 and x8 = [x19 + 0x70], and goes on (Z)
+    r[0] = 0x3333; g_gate(r, H_FIND);
+    uint64_t molec; memcpy(&molec, part + PART_PANE_MOLEC, 8);
+    assert(r[0] == 0x1111 && molec == 0x1111 && r[8] == anims && (r[NZCV] & Z) && g_part[slot((uint64_t)(uintptr_t)part, 0)].pane == 0x3333);
+    // a layout without T_SOM_00 (the game's own): no pane, the game's values as before
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)part2; r[0] = 0x4444; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, H_FIND);
+    r[0] = 0; g_gate(r, H_FIND);
+    memcpy(&molec, part2 + PART_PANE_MOLEC, 8); assert(r[0] == 0x4444 && molec == 0x4444 && g_part[slot((uint64_t)(uintptr_t)part2, 0)].pane == 0);
+
+    // the update: the speed of the part's player (racer 2) times 10, in full-width digits, only when the number changes
+    race(1, 5.33f);
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED);
+    assert(r[0] == 0x3333 && text_is(r[1], "53"));
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0);   // the same number: nothing to set
+    race(1, 0.0f); reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));
+    race(1, 250.0f); reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "999"));
+    race(0, 6.0f); reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));   // no race: 0
+    race(1, 6.0f); reg_frame(r); r[19] = (uint64_t)(uintptr_t)part2; g_gate(r, H_SPEED); assert(r[0] == 0);   // no pane: the setter returns at once
+    reg_frame(r); r[19] = 0x12345678; g_gate(r, H_SPEED); assert(r[0] == 0);   // a part the set-up never saw
+    reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "60"));
+    part[PART_PLAYER] = 12; reg_frame(r); r[19] = (uint64_t)(uintptr_t)part; g_gate(r, H_SPEED); assert(r[0] == 0x3333 && text_is(r[1], "0"));   // no such racer
+    puts("t_mk8_hud: ok");
+    return 0;
+}

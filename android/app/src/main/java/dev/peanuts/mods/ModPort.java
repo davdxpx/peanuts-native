@@ -41,6 +41,9 @@ import java.util.zip.ZipInputStream;
  *     ({@link Bntx#addTexture})</li>
  * <li>{@code frame <archive> <inner archive> <pane> <frame> <texture>}: the layout animations of an archive inside the game's own archive that pick
  *     the pane's texture by frame show that texture at that frame ({@link Bflan}), as a layout shows a cup's icon at the frame of its cup</li>
+ * <li>{@code member <archive> <inner archive>}: an archive inside the game's own archive is the mod's archive of that name in the mod's archive at the same
+ *     path, whole: a layout of the mod that adds panes the game's code fills (CTGP Deluxe's lap counter with its speedometer). The game's other inner
+ *     archives stay its own</li>
  * <li>{@code textpane <archive> <inner archive> <name> <source inner archive> <source pane> <x> <y> <height> <text>}: the layout of an archive inside
  *     the game's own archive gets a text pane called name, a copy of the text pane of another archive's layout there in the game's font, its right
  *     bottom corner at x, y from the layout's centre, its font height, white, showing text ({@link Bflyt#addText}): a line the game's code knows nothing
@@ -60,7 +63,7 @@ public final class ModPort {
     private final List<String> match = new ArrayList<>();
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
-    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame and textpane rows: {kind, archive, ...}
+    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame, textpane and member rows: {kind, archive, ...}
     private final List<String[]> gamefile = new ArrayList<>();
     private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>();
     /** Where a port's extra cups go (read by the game's host) */
@@ -83,10 +86,10 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6 : c[0].equals("cup") ? 7
+            int want = c[0].matches("move|gamefile|member") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame") ? 6 : c[0].equals("cup") ? 7
                     : c[0].equals("textpane") ? 10 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane") || c.length != want || c[1].isEmpty()
+            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane|member") || c.length != want || c[1].isEmpty()
                     || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}"))
                     || (c[0].equals("textpane") && !(c[6] + " " + c[7] + " " + c[8]).matches("-?\\d{1,4}(\\.\\d+)? -?\\d{1,4}(\\.\\d+)? \\d{1,3}(\\.\\d+)?")))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
@@ -197,6 +200,7 @@ public final class ModPort {
             Map<String, Msbt> edited = new LinkedHashMap<>(), before = new java.util.HashMap<>(), mod = new java.util.HashMap<>();
             Map<String, Sarc> inner = new LinkedHashMap<>(), innerMod = new java.util.HashMap<>();
             java.util.Set<String> innerEdited = new java.util.LinkedHashSet<>();
+            boolean replaced = false;   // a member row took the mod's inner archive
             for (String[] row : rows) {
                 if (row[0].equals("texture")) {
                     if (texture(inner(mine, row[2], inner), inner(theirs, row[2], innerMod), row[3], row[4])) innerEdited.add(row[2]);
@@ -204,6 +208,11 @@ public final class ModPort {
                 }
                 if (row[0].equals("newtexture")) {
                     if (newTexture(inner(mine, row[2], inner), modTexture(root, row[4], row[2], row[5]), row[3], row[5])) innerEdited.add(row[2]);
+                    continue;
+                }
+                if (row[0].equals("member")) {
+                    Sarc.Entry to = mine.get(row[2]), from = theirs.get(row[2]);
+                    if (to != null && from != null && !java.util.Arrays.equals(to.data, from.data)) { to.data = from.data; inner.remove(row[2]); innerEdited.remove(row[2]); replaced = true; }
                     continue;
                 }
                 if (row[0].equals("textpane")) {
@@ -237,7 +246,7 @@ public final class ModPort {
                 v.write(lit, 0, lit.length);
                 target.add(r[2], v.toByteArray());
             }
-            if (edited.isEmpty() && innerEdited.isEmpty()) continue;
+            if (edited.isEmpty() && innerEdited.isEmpty() && !replaced) continue;
             for (Map.Entry<String, Msbt> e : edited.entrySet()) mine.get(e.getKey()).data = e.getValue().write();
             for (String n : innerEdited) { Sarc.Entry e = mine.get(n); e.data = yaz0Like(e.data, inner.get(n).write()); }
             out.put(path, yaz0Like(own, mine.write()));

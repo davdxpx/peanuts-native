@@ -486,6 +486,9 @@ frame	romfs/UI/cmn/menu.sarc	mn_L_CupSlctBtn_00.szs	P_CupIcon_00	28	ym_CupIconCo
 newtexture	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	ym_CupIconCoin_Line^s	romfs/UI/cmn/race/ym_CupIconCoin_Line^s.bntx	ym_CupIconCoin_Line^s
 frame	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	P_CupIcon_Line_00	28	ym_CupIconCoin_Line^s
 frame	romfs/UI/cmn/menu.sarc	mn_GrprCupSlct_00.szs	P_CupIcon_Line_01	28	ym_CupIconCoin_Line^s
+# CTGP's speedometer: its lap and coin layout is the game's with a box right of the lap counter (W_SOMBase_00, its text T_SOM_00), which the game's
+# host fills with the player's speed (dm/host/hle_mk8_hud.c); the rest of CTGP's race.sarc stays out (3.0.3's layouts)
+member	romfs/UI/cmn/race.sarc	rc_L_LapCoin_00.szs
 # who made the port, at the right bottom of the main menu (after L+R at the title): a text pane in the game's font, a copy of the main menu
 # buttons' text (mn_TopMenuNX_00 shows the buttons, mn_L_TopMenuBtn_00 is a button)
 textpane	romfs/UI/cmn/menu.sarc	mn_TopMenuNX_00.szs	T_PortBy_00	mn_L_TopMenuBtn_00.szs	T_BtnText_00	616	-346	26	Port by davdxpx
