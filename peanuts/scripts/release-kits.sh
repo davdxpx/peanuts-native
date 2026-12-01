@@ -108,6 +108,7 @@ mod_check() {
     if grep -qx modkits.tsv "$tmp/there"; then fetch modkits.tsv "$tmp/online"; online=$tmp/online/modkits.tsv; fi
     kits mods merge "$online" "$moddir/modkits.tsv" > "$tmp/modkits.tsv"
     if [ "$online" != - ] && cmp -s "$online" "$tmp/modkits.tsv"; then echo "mod kits on $repo: nothing new"; return 0; fi
+    if ! grep -q "^kit" "$tmp/modkits.tsv"; then echo "mod kits: no port has its 1.0.0 yet, nothing to publish"; return 0; fi
     if [ -n "$key" ]; then kits sign "$key" "$tmp/modkits.tsv"; else echo "would sign with PN_KITS_KEY: modkits.tsv"; fi
     mod_list=$tmp/modkits.tsv
 }
@@ -115,7 +116,7 @@ mod_publish() {
     [ -n "$mod_list" ] || return 0
     make_release
     n=0
-    for f in $(awk -F'\t' '$1 == "kit" { print $7 }' "$moddir/modkits.tsv"); do
+    for f in $(awk -F'\t' 'NR == FNR { if ($1 == "kit") here[$7] = 1; next } $1 == "kit" && ($7 in here) { print $7 }' "$moddir/modkits.tsv" "$mod_list"); do
         if grep -qx "$f" "$tmp/there"; then continue; fi
         run gh release upload kits "$moddir/$f" --repo "$repo"
         n=$((n + 1))

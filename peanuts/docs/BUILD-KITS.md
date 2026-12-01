@@ -213,7 +213,9 @@ Without a kit the mod is not installed, and nothing is left of the try.
 the mod is here, whose it is, who converted it), `new`, `fixed` and `not` (what of the mod is not there), each one sentence a player understands. Say
 only what the version does in an app of its level.
 
-A published version never changes. A change of a recipe is a new version with its own text, and `kits.py mods merge` refuses the old number.
+A published version never changes. A change of a recipe is a new version with its own text, and `kits.py mods merge` refuses the old number. A port is
+published from 1.0.0 on: an earlier version, which a branch carries until its 1.0.0 is ready (CTGP Deluxe's 0.9.0 until #1256 lands), stays out of the
+published list, and a port without any other with it.
 
 ### The port level
 
@@ -238,8 +240,10 @@ when an app update no longer brings it.
 
 ### What is refused
 
-- A list that is not well formed as a whole, or not signed with the releases' key (`Kits.fetchSigned`). A row of a kind the app does not know is a later
-  app's and is passed over.
+- A list that is not well formed as a whole, or not signed with the releases' key (`Kits.fetchSigned`). A later app's rows do not stop an
+  earlier one: a row of a kind it does not know is passed over, a note of a kind it does not know shows without a heading, and further columns of a note
+  are left out.
+- A list that lacks a version the app has in hand. The releases only ever add, so such a list is an older one, however well it is signed.
 - A kit whose bytes are not the ones its list names, or that holds anything but its `kit.tsv` and its recipe.
 - A recipe that writes anywhere but into the game's RomFS, or any code (`ModPort.data`: `exefs`, Skyline's folder, `.nro` and the like, a path
   with `..`). The same rule keeps a mod's own code out, whatever the recipe says.

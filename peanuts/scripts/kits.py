@@ -862,7 +862,7 @@ def mod_list_text(kits, mods, notes):
     for r in sorted(kits, key=lambda r: (r['title'], r['port'], [-x for x in mod_key(r['version'])])):
         out.append('\t'.join(['kit', r['title'], r['port'], r['version'], r['date'], str(r['needs']), r['file'], str(r['size']), r['sha256']]))
     out += ['\t'.join(r) for r in mods]
-    out += ['\t'.join(['note', *n]) for n in notes]
+    out += ['\t'.join(['note', *n] if len(n) > 1 else n) for n in notes]
     return '\n'.join(out) + '\n'
 
 
@@ -872,7 +872,7 @@ def mod_read_list(path):
     lines = path.read_text(encoding='utf-8').split('\n')
     if lines[0] != MOD_HEAD or lines[-1]:
         raise Problem(f'{path}: not a format 1 mod kit list')
-    kits, mods, notes = [], [], []
+    kits, mods, notes, later = [], [], [], []
     for n, line in enumerate(lines[1:-1], 2):
         c = line.split('\t')
         ok = len(c) > 3 and ID.fullmatch(c[1]) and MOD_PORT.fullmatch(c[2])
@@ -883,11 +883,13 @@ def mod_read_list(path):
             kits.append(dict(title=c[1], port=c[2], version=c[3], date=c[4], needs=int(c[5]), file=c[6], size=int(c[7]), sha256=c[8]))
         elif ok and c[0] in ('mod', 'match') and len(c) == 4 and c[3]:
             mods.append(tuple(c))
-        elif ok and c[0] == 'note' and len(c) == 6 and MOD_VERSION.fullmatch(c[3]) and c[4] in MOD_KINDS and c[5]:
-            notes.append(tuple(c[1:]))
+        elif ok and c[0] == 'note' and len(c) >= 6 and MOD_VERSION.fullmatch(c[3]) and re.fullmatch('[a-z]{1,16}', c[4]) and c[5]:
+            notes.append(tuple(c[1:]))   # a later kind or column is kept as it is
+        elif ok and re.fullmatch('[a-z]{1,16}', c[0]) and c[0] not in ('kit', 'mod', 'match', 'note'):
+            later.append(line)   # a later kind of row, kept as it is
         else:
             raise Problem(f'{path}:{n}: not a kit, mod, match or note row')
-    return kits, mods, notes
+    return kits, mods, notes + [(x,) for x in later]
 
 
 # ----- mod kits: the commands
@@ -949,8 +951,12 @@ def mod_verify(repo, d):
 
 
 def mod_merge(published, new):
-    """The published list with the new one's versions, mods and notes. A published version whose recipe changed is refused: a change is a new version"""
+    """The published list with the new one's versions, mods and notes. A published version whose recipe changed is refused: a change is a new version. A port is
+    published from 1.0.0 on: an earlier version (what a branch carries until its 1.0.0 is ready) stays out, and a port that has no other with it"""
     kits, mods, notes = mod_read_list(new)
+    kits = [r for r in kits if mod_key(r['version']) >= (1, 0, 0)]
+    ports = {(r['title'], r['port']) for r in kits}
+    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if n[:2] in ports and mod_key(n[2]) >= (1, 0, 0)]
     if not published:
         return mod_list_text(kits, mods, notes)
     old, old_mods, old_notes = mod_read_list(published)
@@ -962,7 +968,7 @@ def mod_merge(published, new):
         if k not in have:
             kits.append(r)
     mods += [r for r in old_mods if not any(x[1:3] == r[1:3] for x in mods)]
-    notes += [n for n in old_notes if not any(x[:3] == n[:3] for x in notes)]
+    notes += [n for n in old_notes if len(n) == 1 or not any(x[:3] == n[:3] for x in notes)]
     return mod_list_text(kits, mods, notes)
 
 

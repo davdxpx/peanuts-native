@@ -206,6 +206,22 @@ class Tools(unittest.TestCase):
                          'every row kind is in ROWS, and the class comment explains each')
 
 
+    def test_published_from_one(self):
+        """A port is published from 1.0.0 on; a later app's rows in a published list stay"""
+        with tempfile.TemporaryDirectory() as t:
+            d = self.tree(t, notes='version\t0.9.0\t2026-12-01\t1\nabout\tA pack.\n')
+            new = d / 'new.tsv'
+            new.write_text(kits.mod_make(d)[1], encoding='utf-8', newline='\n')
+            self.assertEqual(kits.mod_merge(None, new), kits.MOD_HEAD + '\n', 'nothing to publish yet')
+            self.notes.write_text(kits.MOD_NOTES_HEAD + '\nversion\t1.0.0\t2026-12-24\t1\nnew\tAll of it.\nversion\t0.9.0\t2026-12-01\t1\nabout\tA pack.\n', encoding='utf-8', newline='\n')
+            new.write_text(kits.mod_make(d)[1], encoding='utf-8', newline='\n')
+            text = kits.mod_merge(None, new)
+            self.assertNotIn('0.9.0', text)
+            later = f'note\t{TITLE}\tpack\t1.0.0\tgame\tRuns on 4.0.2.\tdavdxpx\t1256\ncolour\t{TITLE}\tpack\tblue\n'
+            both = d / 'both.tsv'
+            both.write_text(text + later, encoding='utf-8', newline='\n')
+            self.assertEqual(kits.mod_list_text(*kits.mod_read_list(both)), text + later, 'kept as they are')
+
     def test_list_only(self):
         with tempfile.TemporaryDirectory() as t:
             kits.mod_build(REPO, t, list_only=True)

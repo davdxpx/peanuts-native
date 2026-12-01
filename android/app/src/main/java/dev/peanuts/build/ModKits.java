@@ -91,8 +91,9 @@ public final class ModKits {
         final List<Note> notes = new ArrayList<>();
     }
 
-    /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A row of a
-     *  kind this app does not know is a later app's and is passed over: one list serves all app versions */
+    /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A later
+     *  app's rows do not stop an earlier one, as one list serves all app versions: a row of a kind this app does not know is passed over, a note of a kind it does not know
+     *  is kept (What's new shows it without a heading), and a note's further columns are left out */
     static Book parse(String text) {
         if (text == null || !text.startsWith(HEAD + "\n")) return null;
         Book b = new Book();
@@ -113,7 +114,7 @@ public final class ModKits {
                         || !c[6].equals("modkit-" + c[1] + "-" + c[2] + "-" + c[8].substring(0, 12) + ".zip")) return null;   // another port's kit, or a download without end
                 for (Kit k : b.kits) if (k.titleId.equals(c[1]) && k.port.equals(c[2]) && k.version.equals(c[3])) return null;
                 b.kits.add(new Kit(c[1], c[2], c[3], c[4], Integer.parseInt(c[5]), c[6], Integer.parseInt(c[7]), c[8]));
-            } else if (c[0].equals("note") && c.length == 6 && Arrays.asList(ABOUT, NEW, FIXED, NOT).contains(c[4]) && !c[5].trim().isEmpty()) {
+            } else if (c[0].equals("note") && c.length >= 6 && c[4].matches("[a-z]{1,16}") && !c[5].trim().isEmpty()) {
                 b.notes.add(new Note(c[1], c[2], c[3], c[4], c[5].trim()));
             } else return null;
         }
@@ -139,9 +140,7 @@ public final class ModKits {
 
     /** The APK's list and the fetched one together: what either has, the APK's own where both have a version (its kit is here) */
     static Book book(Context c) {
-        Book baked = parse(asset(c, LIST)), fetched = null;
-        File f = new File(Kits.dir(c), LIST);
-        if (f.isFile()) { try { fetched = parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { fetched = null; } }
+        Book baked = parse(asset(c, LIST)), fetched = fetched(c);
         if (baked == null) return fetched != null ? fetched : new Book();
         if (fetched == null) return baked;
         Book out = new Book();
@@ -156,6 +155,19 @@ public final class ModKits {
         for (Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
         for (Note n : baked.notes) if (!of.contains(n.titleId + n.port + n.version)) out.notes.add(n);
         return out;
+    }
+
+    /** Whether a list has every version of another (null: none): the releases only ever add, so one that lacks a version is an older one, however well it is signed */
+    static boolean covers(Book now, Book had) {
+        if (had != null) for (Kit k : had.kits) if (find(now, k.titleId, k.port, k.version) == null) return false;
+        return true;
+    }
+
+    /** The list that was fetched last; null: none, or a damaged one */
+    private static Book fetched(Context c) {
+        File f = new File(Kits.dir(c), LIST);
+        if (!f.isFile()) return null;
+        try { return parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { return null; }
     }
 
     private static Kit find(Book b, String titleId, String port, String version) {
@@ -283,7 +295,9 @@ public final class ModKits {
         if (!Kits.allowed(c) || !fetches()) { log.line("mod kits: downloads are not allowed: nothing fetched"); return false; }
         try {
             byte[] b = Kits.fetchSigned(LIST, MAX_LIST);
-            if (parse(new String(b, StandardCharsets.UTF_8)) == null) log.line("mod kits: the releases' list is not one: kept the one in hand");
+            Book now = parse(new String(b, StandardCharsets.UTF_8));
+            if (now == null) log.line("mod kits: the releases' list is not one: kept the one in hand");
+            else if (!covers(now, fetched(c))) log.line("mod kits: the releases' list is older than the one in hand, which is kept");
             else { Kits.replace(new File(Kits.dir(c), LIST), b); changes++; }
         } catch (IOException e) {
             log.line("mod kits: list not fetched (" + e.getMessage() + "): the one in hand");
