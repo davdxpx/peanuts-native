@@ -1,0 +1,293 @@
+package dev.peanuts.build;
+
+import android.content.Context;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+import dev.nxnative.android.BuildConfig;
+import dev.peanuts.mods.ModPort;
+
+/**
+ * Mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
+ * one recipe ({@link ModPort}), data only: no code, and nothing of the game or the mod. The APK brings each port's newest kit (assets/kits/mods/) and the list
+ * (modkits.tsv: every version with its notes); the kits release can bring newer ones, so a fix of a conversion needs no app release. Fetching, the releases'
+ * key, the player's yes and the cache's writes are the build kits' ({@link Kits}); unlike a build kit, a mod kit belongs to no app version but names the port
+ * level it needs ({@link ModPort#LEVEL}): an older app keeps the newest one it can run and says that a newer one needs an app update.
+ */
+public final class ModKits {
+    private ModKits() {}
+
+    static final String LIST = "modkits.tsv", BAKED = "kits/mods/", HEAD = "# mod kits\tformat 1";
+    static final int MAX_KIT = 1 << 20, MAX_LIST = 1 << 20;
+    /** The note kinds of a version: what the mod is here, what is new, what is fixed, what is not in it */
+    public static final String ABOUT = "about", NEW = "new", FIXED = "fixed", NOT = "not";
+
+    /** Whether this APK may fetch mod kits: it carries the releases' key (build.gradle nxModKits, and every remote APK) */
+    public static boolean fetches() { return BuildConfig.NX_MOD_KITS && !BuildConfig.NX_KITS_KEY.isEmpty(); }
+
+    /** A version of a port's kit */
+    public static final class Kit {
+        public final String titleId, port, version, date, file, sha256;
+        public final int needs;
+        final int size;
+        Kit(String titleId, String port, String version, String date, int needs, String file, int size, String sha256) {
+            this.titleId = titleId; this.port = port; this.version = version; this.date = date; this.needs = needs; this.file = file; this.size = size; this.sha256 = sha256;
+        }
+        /** Whether this app can run it; a newer app can */
+        public boolean runs() { return needs <= ModPort.LEVEL; }
+        @Override public String toString() { return port + " " + version; }
+    }
+
+    /** A line of a version's notes */
+    public static final class Note {
+        public final String titleId, port, version, kind, text;
+        Note(String titleId, String port, String version, String kind, String text) { this.titleId = titleId; this.port = port; this.version = version; this.kind = kind; this.text = text; }
+    }
+
+    /** A list: every kit and every note, in its order */
+    static final class Book {
+        final List<Kit> kits = new ArrayList<>();
+        final List<Note> notes = new ArrayList<>();
+    }
+
+    /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used */
+    static Book parse(String text) {
+        if (text == null || !text.startsWith(HEAD + "\n")) return null;
+        Book b = new Book();
+        for (String l : text.substring(HEAD.length() + 1).split("\n")) {
+            String[] c = l.split("\t", -1);
+            if (c.length < 4 || !c[1].matches("[0-9A-F]{16}") || !c[2].matches("[a-z0-9-]{1,32}") || !VERSION.matcher(c[3]).matches()) return null;
+            if (c[0].equals("kit") && c.length == 9) {
+                if (!c[4].matches("\\d{4}-\\d{2}-\\d{2}") || !c[5].matches("[1-9]\\d?") || !c[8].matches("[0-9a-f]{64}") || !c[7].matches("[1-9]\\d{0,6}") || Integer.parseInt(c[7]) > MAX_KIT
+                        || !c[6].equals("modkit-" + c[1] + "-" + c[2] + "-" + c[8].substring(0, 12) + ".zip")) return null;   // another port's kit, or a download without end
+                for (Kit k : b.kits) if (k.titleId.equals(c[1]) && k.port.equals(c[2]) && k.version.equals(c[3])) return null;
+                b.kits.add(new Kit(c[1], c[2], c[3], c[4], Integer.parseInt(c[5]), c[6], Integer.parseInt(c[7]), c[8]));
+            } else if (c[0].equals("note") && c.length == 6 && Arrays.asList(ABOUT, NEW, FIXED, NOT).contains(c[4]) && !c[5].trim().isEmpty()) {
+                b.notes.add(new Note(c[1], c[2], c[3], c[4], c[5].trim()));
+            } else return null;
+        }
+        return b;
+    }
+
+    private static final java.util.regex.Pattern VERSION = java.util.regex.Pattern.compile("(0|[1-9]\\d{0,2})\\.(0|[1-9]\\d{0,2})\\.(0|[1-9]\\d{0,2})");
+
+    /** Versions by their three numbers; a text that is no version is the oldest */
+    public static int compare(String a, String b) {
+        int[] x = numbers(a), y = numbers(b);
+        for (int i = 0; i < 3; i++) if (x[i] != y[i]) return Integer.compare(x[i], y[i]);
+        return 0;
+    }
+
+    private static int[] numbers(String v) {
+        int[] out = {-1, -1, -1};
+        if (v == null || !VERSION.matcher(v).matches()) return out;
+        String[] c = v.split("\\.");
+        for (int i = 0; i < 3; i++) out[i] = Integer.parseInt(c[i]);
+        return out;
+    }
+
+    /** The APK's list and the fetched one together: what either has, the APK's own where both have a version (its kit is here) */
+    static Book book(Context c) {
+        Book baked = parse(asset(c, LIST)), fetched = null;
+        File f = new File(Kits.dir(c), LIST);
+        if (f.isFile()) { try { fetched = parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { fetched = null; } }
+        if (baked == null) return fetched != null ? fetched : new Book();
+        if (fetched == null) return baked;
+        Book out = new Book();
+        out.kits.addAll(baked.kits);
+        for (Kit k : fetched.kits) if (find(baked, k.titleId, k.port, k.version) == null) out.kits.add(k);
+        // a version's notes from one of the two, the fetched list's first: a published text may have been put right
+        java.util.Set<String> of = new java.util.HashSet<>();
+        for (Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
+        for (Note n : baked.notes) if (!of.contains(n.titleId + n.port + n.version)) out.notes.add(n);
+        return out;
+    }
+
+    private static Kit find(Book b, String titleId, String port, String version) {
+        for (Kit k : b.kits) if (k.titleId.equals(titleId) && k.port.equals(port) && k.version.equals(version)) return k;
+        return null;
+    }
+
+    /** A version of a port; null when no list has it */
+    public static Kit find(Context c, String titleId, String port, String version) { return find(book(c), titleId, port, version); }
+
+    /** A port's newest version this app can run (here: only among those whose kit is on this device); null when it has none */
+    public static Kit newest(Context c, String titleId, String port, boolean here) {
+        Kit out = null;
+        for (Kit k : book(c).kits)
+            if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs() && (out == null || compare(k.version, out.version) > 0) && (!here || bytes(c, k) != null)) out = k;
+        return out;
+    }
+
+    /** A port's newest version when it needs a newer app than this one; null when this app can run the newest */
+    public static Kit needsApp(Context c, String titleId, String port) {
+        Kit out = null;
+        for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && (out == null || compare(k.version, out.version) > 0)) out = k;
+        return out == null || out.runs() ? null : out;
+    }
+
+    /** A port's notes, newest version first, each version's in the list's order */
+    public static List<Note> notes(Context c, String titleId, String port) {
+        List<Note> out = new ArrayList<>();
+        for (Note n : book(c).notes) if (n.titleId.equals(titleId) && n.port.equals(port)) out.add(n);
+        out.sort((x, y) -> compare(y.version, x.version));   // stable: a version's lines keep their order
+        return out;
+    }
+
+    /** The date of a version, or null */
+    public static String date(Context c, String titleId, String port, String version) { Kit k = find(c, titleId, port, version); return k == null ? null : k.date; }
+
+    /** Every port the lists name of a game */
+    public static java.util.Set<String> portsOf(Context c, String titleId) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        for (Kit k : book(c).kits) if (k.titleId.equals(titleId)) out.add(k.port);
+        return out;
+    }
+
+    /**
+     * The game's ports for a mod's install: of each the newest version this app can run whose kit is here and right, read from it. A kit that cannot be read
+     * (damaged, or not what its list says) is passed over for the version before it
+     */
+    public static List<ModPort> ports(Context c, String titleId, Kits.Log log) {
+        List<ModPort> out = new ArrayList<>();
+        for (String port : portsOf(c, titleId)) {
+            List<Kit> l = new ArrayList<>();
+            for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs()) l.add(k);
+            l.sort((x, y) -> compare(y.version, x.version));
+            for (Kit k : l) {
+                try { out.add(port(c, k)); break; }
+                catch (IOException e) { log.line("mod kit " + k + ": " + e.getMessage()); }
+            }
+        }
+        return out;
+    }
+
+    /** A kit's recipe, checked again: the bytes are the ones its list names, and it holds that port's recipe and nothing else */
+    public static ModPort port(Context c, Kit k) throws IOException {
+        if (!k.runs()) throw new IOException("it needs a newer app");
+        byte[] b = bytes(c, k);
+        if (b == null) throw new IOException("it is not on this device");
+        return recipe(b, k);
+    }
+
+    /** The recipe in a kit's bytes, or an IOException that says what is wrong with the kit */
+    static ModPort recipe(byte[] zip, Kit k) throws IOException {
+        String entry = "dm/games/" + k.titleId + "/mod_ports/" + k.port + ".tsv";
+        Map<String, byte[]> files = new HashMap<>();
+        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                String n = e.getName();
+                if (!n.equals("kit.tsv") && !n.equals(entry)) throw new IOException("it holds more than its recipe (" + n + ")");
+                byte[] b = read(z, MAX_KIT);
+                if (b == null) throw new IOException("its " + n + " is too large");
+                if (files.put(n, b) != null) throw new IOException("it holds " + n + " twice");
+            }
+        } catch (IllegalArgumentException e) { throw new IOException("it is not a zip this app reads", e); }
+        byte[] tsv = files.get("kit.tsv"), recipe = files.get(entry);
+        if (tsv == null || recipe == null) throw new IOException("it is not a mod kit");
+        String want = "format\t1\nkind\tmod\ntitle_id\t" + k.titleId + "\nport\t" + k.port + "\nversion\t" + k.version + "\nneeds\t" + k.needs + "\nfile\t" + entry + "\t" + sha(recipe) + "\n";
+        if (!want.equals(new String(tsv, StandardCharsets.UTF_8))) throw new IOException("its kit.tsv is not of " + k);
+        ModPort p = ModPort.parse(k.port + ".tsv", new String(recipe, StandardCharsets.UTF_8));
+        p.version = k.version;
+        p.sha256 = k.sha256;
+        return p;
+    }
+
+    /** A kit's bytes when they are here, in the APK or in the cache, and the ones its list names; null otherwise */
+    static byte[] bytes(Context c, Kit k) {
+        byte[] b = null;
+        try (InputStream in = c.getAssets().open(BAKED + k.file)) { b = read(in, MAX_KIT); } catch (IOException e) { b = null; }
+        if (b != null && sha(b).equals(k.sha256)) return b;
+        File f = cached(c, k);
+        if (!f.isFile()) return null;
+        try (InputStream in = new FileInputStream(f)) { b = read(in, MAX_KIT); } catch (IOException e) { return null; }
+        return b != null && sha(b).equals(k.sha256) ? b : null;
+    }
+
+    /** Whether a kit is on this device and right */
+    public static boolean here(Context c, Kit k) { return bytes(c, k) != null; }
+
+    static File cached(Context c, Kit k) { return new File(new File(Kits.dir(c), "mods"), k.sha256 + ".zip"); }
+
+    /**
+     * Fetches the releases' list and each port's newest kit this app can run that is not here yet, when the player allowed downloads; the list in hand stays when
+     * nothing can be reached, or when the new one is not well formed or not signed. Whether the releases answered
+     */
+    public static boolean refresh(Context c, Kits.Log log) {
+        if (!Kits.allowed(c) || !fetches()) { log.line("mod kits: downloads are not allowed: nothing fetched"); return false; }
+        try {
+            byte[] b = Kits.fetchSigned(LIST, MAX_LIST);
+            if (parse(new String(b, StandardCharsets.UTF_8)) == null) log.line("mod kits: the releases' list is not one: kept the one in hand");
+            else Kits.replace(new File(Kits.dir(c), LIST), b);
+        } catch (IOException e) {
+            log.line("mod kits: list not fetched (" + e.getMessage() + "): the one in hand");
+            return false;
+        }
+        for (Kit k : book(c).kits) {
+            Kit newest = newest(c, k.titleId, k.port, false);
+            if (newest == null || !newest.sha256.equals(k.sha256) || bytes(c, k) != null) continue;
+            try { download(c, k); log.line("mod kits: " + k + " downloaded"); }
+            catch (IOException e) { log.line("mod kits: " + k + ": " + e.getMessage()); }
+        }
+        return true;
+    }
+
+    /** A kit's bytes from the releases into the cache, when they are the ones its list names */
+    static void download(Context c, Kit k) throws IOException {
+        if (!Kits.allowed(c) || !fetches()) throw new IOException("downloads of kits are not allowed");
+        take(c, k, Kits.fetch(k.file, k.size));
+    }
+
+    /** Bytes that came from somewhere into the cache, when they are kit k's and hold what it says */
+    static void take(Context c, Kit k, byte[] b) throws IOException {
+        if (b.length != k.size || !sha(b).equals(k.sha256)) throw new IOException(k.file + " does not match its checksum");
+        recipe(b, k);
+        Kits.replace(cached(c, k), b);
+    }
+
+    /** Use a kit file…: a mod kit downloaded on another device, taken only when a list this app trusts names its SHA-256. null: no mod kit of a list */
+    static Kit importBytes(Context c, byte[] b) throws IOException {
+        String s = sha(b);
+        for (Kit k : book(c).kits) if (k.sha256.equals(s)) { take(c, k, b); return k; }
+        return null;
+    }
+
+    private static String asset(Context c, String name) {
+        try (InputStream in = c.getAssets().open(BAKED + name)) { byte[] b = read(in, MAX_LIST); return b == null ? null : new String(b, StandardCharsets.UTF_8); }
+        catch (IOException e) { return null; }
+    }
+
+    /** The stream's bytes, or null when there are more than max */
+    private static byte[] read(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] b = new byte[1 << 14];
+        for (int n; (n = in.read(b)) > 0; ) {
+            if (out.size() + n > max) return null;
+            out.write(b, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    static String sha(byte[] b) {
+        try {
+            StringBuilder h = new StringBuilder();
+            for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) h.append(String.format(Locale.ROOT, "%02x", x));
+            return h.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+}

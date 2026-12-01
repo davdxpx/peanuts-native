@@ -132,7 +132,7 @@ public final class KitsAhead extends JobService {
 
     @Override public boolean onStartJob(JobParameters p) {
         worker = new Thread(() -> {
-            try { Kits.ahead(this, wanted(this), s -> Log.i(TAG, s)); }
+            try { ModKits.refresh(this, s -> Log.i(TAG, s)); Kits.ahead(this, wanted(this), s -> Log.i(TAG, s)); }
             catch (RuntimeException e) { Log.w(TAG, "build kits ahead: " + e); }
             jobFinished(p, false);
         }, "kits-ahead");

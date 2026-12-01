@@ -40,8 +40,17 @@ public final class ModRuntime {
         return b != null ? b : plannedHome;
     }
 
-    /** The mods currently installed for this title, highest priority (wins first) first */
-    public static List<ModStore.Mod> mods(File gameHome, String titleId) { return gameHome == null ? new java.util.ArrayList<>() : ModStore.list(modsRoot(gameHome), titleId); }
+    /** The mods currently installed for this title, highest priority (wins first) first. A port between two versions of its mod kit is finished before anything reads
+     *  it, and is no mod while it cannot be ({@link PortInstall#settle}) */
+    public static List<ModStore.Mod> mods(File gameHome, String titleId) {
+        if (gameHome == null) return new java.util.ArrayList<>();
+        List<ModStore.Mod> l = ModStore.list(modsRoot(gameHome), titleId);
+        boolean changed = false;
+        for (ModStore.Mod m : l) changed |= PortInstall.settle(m.dir);
+        if (changed) l = ModStore.list(modsRoot(gameHome), titleId);
+        l.removeIf(m -> PortInstall.pending(m.dir));
+        return l;
+    }
 
     /**
      * The {@code DM_ROMFS_OVERLAY} line to add to the launch env, or null when there is nothing for this method to add (no enabled mod ships a romfs

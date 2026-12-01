@@ -71,11 +71,14 @@ if (!(nxKits in ['bundled', 'remote'])) throw new GradleException("nxKits must b
 if (nxKits == 'remote' && !(nxGenericHost && nxPackEngine == 'native')) throw new GradleException('-PnxKits=remote needs the generic host and the native pack engine')
 // PEANUTS: the releases' signing key (BUILD-KITS.md, Signing): a remote app takes a fetched manifest, history or index only with its signature (Kits.signed).
 // peanuts/kits/signing-key.pub (kits.py keygen), or -PnxKitsKey=<file> for a test key
+// PEANUTS: mod kits (BUILD-KITS.md, "Mod kits"): every APK brings each port's newest kit; -PnxModKits=true (the default) also lets it take newer ones from the
+// releases once the player allows downloads, which needs the key in a bundled APK too. -PnxModKits=false: a bundled APK keeps the kits it came with
+def nxModKits = providers.gradleProperty('nxModKits').getOrElse('true').toBoolean()
 def nxKitsKey = ''
-if (nxKits == 'remote') {
+if (nxKits == 'remote' || nxModKits) {
     def keyFile = file(providers.gradleProperty('nxKitsKey').getOrElse('../../peanuts/kits/signing-key.pub'))
-    if (!keyFile.isFile()) throw new GradleException("-PnxKits=remote needs the releases' signing key, $keyFile (peanuts/docs/BUILD-KITS.md, Signing)")
-    nxKitsKey = keyFile.getText('US-ASCII').replaceAll(/-----[A-Z ]+-----/, '').replaceAll(/\s/, '')
+    if (nxKits == 'remote' && !keyFile.isFile()) throw new GradleException("-PnxKits=remote needs the releases' signing key, $keyFile (peanuts/docs/BUILD-KITS.md, Signing)")
+    if (keyFile.isFile()) nxKitsKey = keyFile.getText('US-ASCII').replaceAll(/-----[A-Z ]+-----/, '').replaceAll(/\s/, '')
 }
 // What the on-device job checks a dump against and stamps its outputs with: the profile's builds (game.tsv build rows: version, then module=NSO build ID) and the
 // shader chain versions (a job translated with other versions starts its translation over, ONDEVICE.md "Versions")
@@ -422,7 +425,8 @@ android {
         buildConfigField 'String', 'NX_REWRITER', "\"$nxRewriter\""
         buildConfigField 'boolean', 'NX_GENERIC_HOST', "$nxGenericHost"   // PEANUTS: Native.java/PackService.java branch on this instead of the per-title libnxhost_<id>.so name
         buildConfigField 'String', 'NX_KITS', "\"$nxKits\""   // PEANUTS: bundled or remote (dev.peanuts.build.Kits)
-        buildConfigField 'String', 'NX_KITS_KEY', "\"$nxKitsKey\""   // PEANUTS: the releases' public key (Kits.signed), empty in a bundled APK
+        buildConfigField 'String', 'NX_KITS_KEY', "\"$nxKitsKey\""   // PEANUTS: the releases' public key (Kits.signed); empty: a bundled APK that fetches no kits
+        buildConfigField 'boolean', 'NX_MOD_KITS', "$nxModKits"   // PEANUTS: whether a newer mod kit may come from the releases (dev.peanuts.build.ModKits)
         externalNativeBuild {
             cmake {
                 // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so that loads any of nxGames' profiles at
@@ -652,7 +656,7 @@ if (nxPackEngine == 'native') {
             // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
             exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin'   // PEANUTS: vk_programs.bin (the .programs asset, below)
             include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
-            include 'dm/games/*/mod_ports/*.tsv'   // PEANUTS: every profile's mod ports, read at a mod's install (ModImportUi.ports), also with remote kits
+            exclude 'dm/games/*/mod_ports/**'   // PEANUTS: a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools
             include 'dm/gfx/tools/*.py', 'dm/gfx/tools/*.lock', 'dm/gfx/tools/*.metal', 'dm/gfx/tools/*.tsv', 'dm/gfx/tools/dmsh_xlate/Program.cs', 'dm/gfx/tools/dmsh_xlate/*.csproj'
             // the other files DMSH_CHAIN hashes (dmsh_chain.py FILES): vk_android_build.py recomputes the version on the phone
             include 'dm/ios/tools/ios_metal.py', 'dm/third_party/ryujinx/src/**/*.cs', 'dm/third_party/ryujinx/src/**/*.csproj'
@@ -691,6 +695,28 @@ if (nxPackEngine == 'native') {
     android.androidResources.noCompress.add('zip')   // the zips are deflated already; stored, they are read from the APK as they are
     tasks.named('preBuild') { dependsOn jni, assets }
 }
+
+// PEANUTS begin: mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): assets/kits/mods/ holds each port's newest kit and the list, made by
+// peanuts/scripts/modkits.py (the same bytes release-modkits.sh publishes). Every APK has them: a mod's install reads its recipe there (ModKits.ports)
+def modKitsAssets = layout.buildDirectory.dir('generated/nxmodkits/assets')
+def modKits = tasks.register('nxModKitsAssets') {
+    def script = new File(repo, 'peanuts/scripts/modkits.py')
+    def out = modKitsAssets.get().dir('kits/mods').asFile
+    def cmd = ['python3', script.path, 'build', out.path] + nxGames.collectMany { ['--only', it] }
+    inputs.files(script, new File(repo, 'peanuts/scripts/kits.py'), new File(repo, 'peanuts/kits/mods'), new File(repo, 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'))
+    inputs.files(nxGames.collect { new File(repo, "dm/games/$it/mod_ports") })
+    inputs.property('games', nxGames)
+    outputs.dir(modKitsAssets)
+    doLast {
+        project.delete(modKitsAssets.get().asFile)
+        def p = new ProcessBuilder(cmd).redirectErrorStream(true).start()
+        def said = p.inputStream.text
+        if (p.waitFor() != 0) throw new GradleException("mod kits: $said")
+    }
+}
+android.sourceSets.main.assets.srcDir(modKitsAssets)
+tasks.named('preBuild') { dependsOn modKits }
+// PEANUTS end
 
 // PEANUTS: -PnxGenericHost=true: each nxGames title's runtime profile (dm/peanuts/profile/gen_runtime_profile.py) and prewarm
 // seed, generated at build time (never compiled into libnxhost.so) into assets/profiles/<title ID>.profile.bin and .seed. dev.peanuts.build.GenericProfile copies
@@ -802,7 +828,7 @@ if (nxGenericHost) {
                 }
             }
             def sha = { byte[] b -> java.security.MessageDigest.getInstance('SHA-256').digest(b).encodeHex().toString() }
-            def skip = { String rel -> rel in ['README.md', 'vk_prewarm.bin', 'vk_programs.bin'] || rel.split('/').any { it in ['__pycache__', '.DS_Store', 'bin', 'obj'] } || rel.endsWith('.py') }   // tools.zip's excludes, and code: patches.py comes only with the APK's tools.zip (Kits.place keeps it)
+            def skip = { String rel -> rel.startsWith('mod_ports/') || rel in ['README.md', 'vk_prewarm.bin', 'vk_programs.bin'] || rel.split('/').any { it in ['__pycache__', '.DS_Store', 'bin', 'obj'] } || rel.endsWith('.py') }   // tools.zip's excludes, and code: patches.py comes only with the APK's tools.zip (Kits.place keeps it)
             def time = new GregorianCalendar(1980, 1, 1).timeInMillis
             def rows = []
             nxGames.each { g ->

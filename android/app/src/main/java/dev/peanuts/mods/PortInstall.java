@@ -1,0 +1,296 @@
+package dev.peanuts.mods;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * A port's installed mod, changed to another version of its mod kit in place (peanuts/docs/BUILD-KITS.md, "Mod kits"), without the mod's own download. The install
+ * ({@link ModImporter}) keeps beside the mod's files, in {@code .port/}, what that needs: {@code port.tsv}, which version the files are and where each came from, and
+ * {@code src/}, the mod's files the port does not install (its own archives, whose texts and pictures go into the game's). Its code is never kept.
+ * <p>
+ * {@link #update} makes everything new beside the mod first ({@code .port/next/}); until that is done and written down ({@code journal.tsv}) nothing of the
+ * installed mod changed, and a stop or an error leaves the version before. What is left then are renames on one storage: {@link #finish} does them, and does
+ * them again from the start when it was stopped (ModRuntime.mods settles such a mod before anything reads it), so a mod is never between two versions.
+ * Going back is the same with the version before. Plain Java, like {@link ModImporter}.
+ */
+public final class PortInstall {
+    private PortInstall() {}
+
+    static final String DIR = ".port", RECEIPT = "port.tsv", SRC = "src", NEXT = "next", HOLD = "hold", JOURNAL = "journal.tsv", JOURNAL2 = "journal2.tsv", HEAD = "# port\tformat 1";
+
+    /** What an installed port's port.tsv says */
+    public static final class Receipt {
+        public String titleId = "", port = "", version = "", sha256 = "";
+        /** The version it was before the last change, "" when there is none (Go back) */
+        public String before = "";
+        /** An installed file's path → the mod's path it came from */
+        final Map<String, String> files = new LinkedHashMap<>();
+        /** Installed files made from the game's */
+        final Set<String> made = new TreeSet<>();
+        /** Every file the mod's download had, so a later version still knows the mod */
+        final Set<String> has = new TreeSet<>();
+
+        String text() {
+            StringBuilder b = new StringBuilder(HEAD).append('\n');
+            b.append("title_id\t").append(titleId).append("\nport\t").append(port).append("\nversion\t").append(version).append("\nsha256\t").append(sha256).append("\nbefore\t").append(before).append('\n');
+            for (Map.Entry<String, String> e : files.entrySet()) b.append("file\t").append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+            for (String m : made) b.append("made\t").append(m).append('\n');
+            for (String h : has) b.append("has\t").append(h).append('\n');
+            return b.toString();
+        }
+
+        static Receipt parse(String text) throws IOException {
+            if (!text.startsWith(HEAD + "\n")) throw new IOException("not a port's record");
+            Receipt r = new Receipt();
+            for (String l : text.substring(HEAD.length() + 1).split("\n")) {
+                String[] c = l.split("\t", -1);
+                if (c.length == 3 && c[0].equals("file")) r.files.put(c[1], c[2]);
+                else if (c.length == 2 && c[0].equals("made")) r.made.add(c[1]);
+                else if (c.length == 2 && c[0].equals("has")) r.has.add(c[1]);
+                else if (c.length == 2 && c[0].equals("title_id")) r.titleId = c[1];
+                else if (c.length == 2 && c[0].equals("port")) r.port = c[1];
+                else if (c.length == 2 && c[0].equals("version")) r.version = c[1];
+                else if (c.length == 2 && c[0].equals("sha256")) r.sha256 = c[1];
+                else if (c.length == 2 && c[0].equals("before")) r.before = c[1];
+                else throw new IOException("a port's record has a line it cannot have");
+            }
+            return r;
+        }
+    }
+
+    private static File dir(File mod) { return new File(mod, DIR); }
+
+    /** The record of an installed port; null when the mod is none, or was installed before ports kept one (it then updates when it is added again) */
+    public static Receipt receipt(File mod) {
+        File f = new File(dir(mod), RECEIPT);
+        if (!f.isFile()) return null;
+        try { return Receipt.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { return null; }
+    }
+
+    /** What of a mod's files a port keeps besides those it installs: data, as ModPort.data, with the mod's own root */
+    private static boolean keeps(String rel) { return ModPort.data(rel); }
+
+    /**
+     * After an install: the record and the mod's files the port left out. root: the mod's download; plan: what was installed from it; made: the paths the port
+     * wrote from the game's files (over what the plan put there)
+     */
+    static void installed(File mod, String titleId, ModPort port, File root, Map<String, String> plan, Set<String> made) throws IOException {
+        Receipt r = new Receipt();
+        r.titleId = titleId; r.port = port.id(); r.version = port.version; r.sha256 = port.sha256;
+        Map<String, File> files = ModPort.files(root);
+        r.has.addAll(files.keySet());
+        r.made.addAll(made);
+        for (Map.Entry<String, String> e : plan.entrySet()) if (!made.contains(e.getKey())) r.files.put(e.getKey(), e.getValue());
+        Set<String> there = new HashSet<>(r.files.values());
+        for (Map.Entry<String, File> e : files.entrySet()) {
+            if (there.contains(e.getKey()) || !keeps(e.getKey())) continue;
+            File t = new File(new File(dir(mod), SRC), e.getKey());
+            Files.createDirectories(t.getParentFile().toPath());
+            Files.copy(e.getValue().toPath(), t.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.createDirectories(dir(mod).toPath());
+        write(new File(dir(mod), RECEIPT), r.text());
+    }
+
+    private static void put(File f, byte[] b) throws IOException {
+        Files.createDirectories(f.getParentFile().toPath());
+        Files.write(f.toPath(), b);
+    }
+
+    /**
+     * Changes the mod to port's version. game: the game's own files, which a port's texts and pictures go into. An IOException with player words when it cannot;
+     * the mod is then as it was. No game may run (the caller's to ask)
+     */
+    public static void update(File mod, ModPort port, ModPort.GameFiles game) throws IOException {
+        if (game == null) throw new IOException("Build the game first. The conversion needs the game's own files.");
+        if (pending(mod)) finish(mod);
+        try { prepare(mod, port, game); }
+        finally { if (!pending(mod)) clean(dir(mod)); }   // it did not get as far as a decision: the mod is as it was
+        finish(mod);
+    }
+
+    /** Everything of the new version beside the mod, and the journal last */
+    static void prepare(File mod, ModPort port, ModPort.GameFiles game) throws IOException {
+        Receipt r = receipt(mod);
+        if (r == null || !r.port.equals(port.id())) throw new IOException("This mod was added before its conversion could be updated. Add it once more.");
+        if (!port.matches(r.has)) throw new IOException("This version is for another release of the mod.");
+        File d = dir(mod), next = new File(d, NEXT), src = new File(d, SRC);
+        clean(d);
+
+        // where each of the mod's files is now
+        Map<String, List<String>> at = new HashMap<>();   // the mod's path → its installed copies
+        Map<String, File> here = new TreeMap<>();
+        for (Map.Entry<String, String> e : r.files.entrySet()) {
+            if (!new File(mod, e.getKey()).isFile()) throw new IOException("A file of the mod is missing (" + e.getKey() + "). Add it once more.");
+            at.computeIfAbsent(e.getValue(), k -> new ArrayList<>()).add(e.getKey());
+            here.putIfAbsent(e.getValue(), new File(mod, e.getKey()));
+        }
+        for (Map.Entry<String, File> e : ModPort.files(src).entrySet()) here.putIfAbsent(e.getKey(), e.getValue());
+
+        // the new version's own files first: made from the game's, beside the mod
+        Set<String> made = new LinkedHashSet<>(port.gamefiles(game, next, port.plan(here.keySet()).keySet()));
+        for (Map.Entry<String, byte[]> e : port.edits(here, game).entrySet()) { put(new File(next, e.getKey()), e.getValue()); made.add(e.getKey()); }
+        Map<String, String> plan = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : port.plan(here.keySet()).entrySet()) if (!made.contains(e.getKey())) plan.put(e.getKey(), e.getValue());
+        if (plan.isEmpty() && made.isEmpty()) throw new IOException("This version would leave nothing of the mod.");
+
+        // then which file goes where: kept, moved from a place nothing needs any more, or copied when the mod's file is wanted more often than before
+        List<String[]> first = new ArrayList<>(), second = new ArrayList<>();   // renames: out of the way (mod → hold), into place (hold or next → mod)
+        Map<String, List<String>> free = new HashMap<>();
+        Set<String> kept = new HashSet<>();
+        for (Map.Entry<String, String> e : r.files.entrySet()) {
+            if (e.getValue().equals(plan.get(e.getKey()))) kept.add(e.getKey());
+            else free.computeIfAbsent(e.getValue(), k -> new ArrayList<>()).add(e.getKey());
+        }
+        int[] n = {0};
+        Set<String> placed = new HashSet<>();   // the mod's files that stay installed
+        for (Map.Entry<String, String> e : plan.entrySet()) if (kept.contains(e.getKey())) placed.add(e.getValue());
+        for (Map.Entry<String, String> e : plan.entrySet()) {
+            String to = e.getKey(), from = e.getValue();
+            if (kept.contains(to)) continue;
+            List<String> pool = free.get(from);
+            File kept1 = new File(src, from);
+            if (pool != null && !pool.isEmpty()) hold(first, second, pool.remove(pool.size() - 1), to, n);
+            else if (kept1.isFile() && placed.add(from)) hold(first, second, DIR + "/" + SRC + "/" + from, to, n);
+            else {
+                File copy = new File(next, to);
+                Files.createDirectories(copy.getParentFile().toPath());
+                Files.copy(here.get(from).toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            placed.add(from);
+        }
+        // a copy nothing needs any more: kept with the mod's other files when it is the last one (going back needs it), else gone
+        for (Map.Entry<String, List<String>> e : free.entrySet())
+            for (String p : e.getValue()) {
+                boolean last = placed.add(e.getKey());
+                hold(first, second, p, last && keeps(e.getKey()) ? DIR + "/" + SRC + "/" + e.getKey() : null, n);
+            }
+        for (String m : r.made) if (!made.contains(m) && !plan.containsKey(m)) hold(first, second, m, null, n);
+        for (String f : ModPort.files(next).keySet()) second.add(new String[] {DIR + "/" + NEXT + "/" + f, f});
+
+        Receipt now = new Receipt();
+        now.titleId = r.titleId; now.port = r.port; now.version = port.version; now.sha256 = port.sha256; now.before = r.version;
+        now.files.putAll(plan);
+        now.made.addAll(made);
+        now.has.addAll(r.has);
+        write(new File(d, RECEIPT + ".next"), now.text());
+        second.add(new String[] {DIR + "/" + RECEIPT + ".next", DIR + "/" + RECEIPT});
+        StringBuilder j = new StringBuilder();
+        for (String[] m : first) j.append("1\t").append(m[0]).append('\t').append(m[1]).append('\n');
+        for (String[] m : second) j.append("2\t").append(m[0]).append('\t').append(m[1]).append('\n');
+        j.append("end\n");
+        write(new File(d, JOURNAL), j.toString());   // from here the new version is what the mod becomes
+    }
+
+    /** A file that leaves its place: to hold, and from there to its new place (null: deleted) */
+    private static void hold(List<String[]> first, List<String[]> second, String from, String to, int[] n) {
+        String h = DIR + "/" + HOLD + "/" + n[0]++;
+        first.add(new String[] {from, h});
+        second.add(new String[] {h, to == null ? "" : to});
+    }
+
+    /** Whether a change to another version was decided but not finished */
+    static boolean pending(File mod) { return new File(dir(mod), JOURNAL).isFile() || new File(dir(mod), JOURNAL2).isFile(); }
+
+    /** Finishes what a stop left of a change that was decided; whether there was something. What cannot be finished now stays pending */
+    static boolean settle(File mod) {
+        if (!pending(mod)) return false;
+        try { finish(mod); } catch (IOException | RuntimeException e) { return true; }
+        return true;
+    }
+
+    /** Finishes a change that was decided ({@link #update}); every step can be done again after a stop */
+    static synchronized void finish(File mod) throws IOException {
+        File d = dir(mod), j1 = new File(d, JOURNAL), j2 = new File(d, JOURNAL2);
+        try (RandomAccessFile l = new RandomAccessFile(new File(d, "lock"), "rw")) {
+            lock(l);   // the launcher and a game that starts both look: one of them finishes it (held until l closes)
+            if (j1.isFile()) {
+                List<String[]> all = read(j1);
+                if (all == null) { Files.deleteIfExists(j1.toPath()); return; }   // cut while it was written: nothing was decided
+                // out of the way; done again after a stop: a file that is in hold already stays there (its old place is still empty in this step)
+                for (String[] m : all) if (m[0].equals("1")) {
+                    File from = new File(mod, m[1]), to = new File(mod, m[2]);
+                    if (to.isFile()) continue;
+                    move(from, to);
+                }
+                Files.move(j1.toPath(), j2.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            }
+            if (!j2.isFile()) return;   // another process finished it
+            List<String[]> all = read(j2);
+            if (all == null) throw new IOException("a port's change cannot be finished: " + j2);
+            for (String[] m : all) if (m[0].equals("2")) {
+                File from = new File(mod, m[1]);
+                if (!from.isFile()) continue;   // done before a stop
+                if (m[2].isEmpty()) Files.deleteIfExists(from.toPath()); else move(from, new File(mod, m[2]));
+            }
+            Receipt r = receipt(mod);
+            if (r != null) setVersion(mod, r.version);
+            Files.deleteIfExists(j2.toPath());
+            clean(d);
+            empty(new File(mod, "romfs"));
+        }
+    }
+
+    private static void lock(RandomAccessFile f) {
+        try { f.getChannel().lock(); } catch (IOException | java.nio.channels.OverlappingFileLockException e) { return; }   // a storage without locks
+    }
+
+    private static void move(File from, File to) throws IOException {
+        Files.createDirectories(to.getParentFile().toPath());
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static List<String[]> read(File j) throws IOException {
+        List<String[]> out = new ArrayList<>();
+        String text = new String(Files.readAllBytes(j.toPath()), StandardCharsets.UTF_8);
+        if (!text.endsWith("end\n")) return null;
+        for (String l : text.substring(0, text.length() - 4).split("\n")) {
+            if (l.isEmpty()) continue;
+            String[] c = l.split("\t", -1);
+            if (c.length != 3 || !c[0].matches("[12]") || c[1].contains("..") || c[2].contains("..")) return null;
+            out.add(c);
+        }
+        return out;
+    }
+
+    private static void setVersion(File mod, String version) throws IOException {
+        ModStore.Mod m = ModStore.read(mod);
+        if (m == null || version.equals(m.version)) return;
+        m.version = version;
+        ModStore.save(m);
+    }
+
+    /** What a change that was not decided left beside the mod */
+    private static void clean(File d) {
+        ModStore.deleteQuietly(new File(d, NEXT));
+        ModStore.deleteQuietly(new File(d, HOLD));
+        ModStore.deleteQuietly(new File(d, RECEIPT + ".next"));
+    }
+
+    private static void empty(File dir) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) if (k.isDirectory()) { empty(k); String[] left = k.list(); if (left != null && left.length == 0) k.delete(); }
+    }
+
+    /** A text file's new bytes at once, on the storage before its name is */
+    private static void write(File f, String text) throws IOException {
+        File tmp = new File(f.getPath() + ".tmp");
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) { o.write(text.getBytes(StandardCharsets.UTF_8)); o.getFD().sync(); }
+        Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+}

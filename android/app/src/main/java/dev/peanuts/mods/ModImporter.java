@@ -109,13 +109,14 @@ public final class ModImporter {
                 // the port's files only: the mod's code and the files the port leaves out never reach the mods folder
                 Map<String, File> plan = port.plan(layout.root);
                 copyPlan(plan, dest, progress);
-                port.gamefiles(game, dest);
+                java.util.Set<String> wrote = port.gamefiles(game, dest);
                 for (Map.Entry<String, byte[]> e : port.edits(layout.root, game).entrySet()) {
                     File t = new File(dest, e.getKey());
                     Files.createDirectories(t.getParentFile().toPath());
                     Files.write(t.toPath(), e.getValue());
+                    wrote.add(e.getKey());
                 }
-                for (String rel : plan.keySet()) anyCode |= rel.startsWith("exefs/") || rel.startsWith("exefs_patches/");
+                PortInstall.installed(dest, titleId.toUpperCase(Locale.ROOT), port, layout.root, port.plan(ModPort.files(layout.root).keySet()), wrote);   // what a later version of the kit changes it with
             } else {
                 if (layout.romfs != null && layout.romfs.isDirectory()) copyTree(layout.romfs, new File(dest, "romfs"), progress);
                 if (layout.exefs != null && layout.exefs.isDirectory() && hasFiles(layout.exefs)) { copyTree(layout.exefs, new File(dest, "exefs"), progress); anyCode = true; }
@@ -134,7 +135,7 @@ public final class ModImporter {
             ModStore.Mod m = new ModStore.Mod(dest);
             if (m.hasNros()) anyCode = true;   // PEANUTS: plugins its code loads at run time: they need the build with mods (ModStore.Mod.nros)
             m.name = name;
-            m.version = "";
+            m.version = port != null ? port.version : "";   // the mod kit's
             m.enabled = true;   // installed on: it applies from the game's next start, and a code mod's build starts by itself (dev.peanuts.settings.ModsSection); a running game reads its mods at its start only
             List<ModStore.Mod> before = ModStore.list(modsRoot, titleId);
             ModStore.saveOrder(before);

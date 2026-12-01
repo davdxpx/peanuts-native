@@ -13,6 +13,7 @@ SRCS = [
     REPO / 'android/app/src/main/java/dev/peanuts/mods/ModStore.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/ModImporter.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/ModPort.java',
+    REPO / 'android/app/src/main/java/dev/peanuts/mods/PortInstall.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Sarc.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Msbt.java',
     REPO / 'android/app/src/main/java/dev/peanuts/mods/Bntx.java',
@@ -409,6 +410,9 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
         self.assertEqual(out, 'ok: Track Pack files')
         m = self.mod_dir('Track Pack')
         files = sorted(str(p.relative_to(m)).replace('\\', '/') for p in m.rglob('*') if p.is_file())
+        # beside the mod: what a later version of its kit needs (PortInstall), its record and the mod's files the port leaves out, never its code
+        self.assertEqual([f for f in files if f.startswith('.port/')], ['.port/port.tsv', '.port/src/romfs/Course/CT_3F/course_model.szs', '.port/src/romfs/UI/cmn/menu.sarc'])
+        files = [f for f in files if not f.startswith('.port/')]
         self.assertEqual(files, ['mod.json', 'romfs/Audio/pBGM_SlotA_N.bfstm', 'romfs/Course/Slot_A/Course_CT_00.bars', 'romfs/Course/Slot_A/MapObj/obj.bfres',
                                  'romfs/Course/Slot_A/course_model.szs',
                                  'romfs/Course/Slot_B_Summer/course_model.szs', 'romfs/Course/Slot_B_Winter/course_model.szs', 'romfs/UI/cmn/menu/ym_Extra.bntx'])
