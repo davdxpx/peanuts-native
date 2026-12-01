@@ -1,5 +1,9 @@
 // PEANUTS: Mario Kart 8 Deluxe 4.0.1's extra cups (hle_mk8_cups.c): the cups table a mod port writes, and every gate kind against a synthetic course object, record table
 // and register frame. Without a table every gate must give the game's own value.
+#include "../hle.h"
+static void *t_x18;
+#undef dm_slot_get
+#define dm_slot_get(s) ((s) == 18 ? t_x18 : (void *)0)
 #include "../hle_mk8_cups.c"
 #include <assert.h>
 #include <unistd.h>
@@ -230,17 +234,21 @@ static void test_records_file(void) {
     uint64_t r[100]; reg_frame(r); r[9] = 107 + 2; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11));
     uint8_t *e = (uint8_t *)(uintptr_t)r[12]; int32_t pos = 109, none = -1; memcpy(e, &pos, 4); e[0x24] = 2; e[0x25] = 45;   // a ghost of CT_32's
     dm_save_commit_extra("CommonSave", dir);
-    assert(dm_save_hidden(REC_FILE) && !dm_save_hidden("userdata.dat"));   // the game's directory lists leave it out
+    assert(dm_save_hidden(REC_FILE) && !dm_save_hidden("userdata.dat") && !dm_save_hidden("sg109.dat"));   // the game's directory lists leave it out
+    test_modules[0] = (module_t){.name = "main", .build_id = MK8_BUILD}; g_nmod = 1;   // and in this game the extra tracks' ghosts, of whose three digits the game reads two
+    assert(dm_save_hidden("sg109.dat") && dm_save_hidden("fg170.dat") && !dm_save_hidden("sg15.dat") && !dm_save_hidden("dg109.dat") && !dm_save_hidden("sg1a9.dat")); g_nmod = 0;
     char path[600]; snprintf(path, sizeof path, "%s/%s", dir, REC_FILE); assert(access(path, F_OK) != 0);   // only UserSave carries it
     dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0);
     forget_run(); setenv("DM_SAVE", dir, 1);
+    reg_frame(r); r[9] = 107 + 2; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(*(int32_t *)(uintptr_t)r[12] == -1);   // the ghost's file is gone: no entry
+    char ghost[600]; snprintf(ghost, sizeof ghost, "%s/sg109.dat", dir); FILE *gf = fopen(ghost, "wb"); assert(gf); fclose(gf); forget_run();
     // after a restart: the fill of the records goes on over the extra tracks that have a ghost, here one; the game's own 96 passes keep their registers
-    reg_frame(r); r[24] = 3; r[25] = base + 0x198 + 93 * 0x1a0; r[26] = list + 0x2c + 92 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 3 && r[25] == base + 0x198 + 93 * 0x1a0 && r[26] == list + 0x2c + 93 * 0x5c);
+    reg_frame(r); r[24] = 3; r[25] = base + 0x198 + 93 * 0x1a0; r[26] = list + 0x2c + 92 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 3 && r[25] == base + 0x198 + 93 * 0x1a0 && r[26] == list + 0x2c + 92 * 0x5c);   // the gate runs before the add
     r[24] = 0; r[25] = base + 0x198 + 96 * 0x1a0; r[26] = list + 0x2c + 95 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0));
-    uint8_t *l = (uint8_t *)(uintptr_t)(r[26] - 0x2c), *e2 = (uint8_t *)(uintptr_t)(r[25] - 0x198); int32_t v;
+    uint8_t *l = (uint8_t *)(uintptr_t)(r[26] + 0x5c - 0x2c), *e2 = (uint8_t *)(uintptr_t)(r[25] - 0x198); int32_t v;
     assert(r[24] == 1 && !memcmp(l, &pos, 4) && l[0x24] == 2 && l[0x25] == 45);
     memcpy(&v, e2 + 0xc, 4); assert(v == -1); v = 5; memcpy(e2 + 0xc, &v, 4); v = 3; memcpy(e2 + 0x14, &v, 4); strcpy((char *)e2 + 0x94, "sg109.dat");   // what the game's pass writes
-    r[24] = 0; r[25] += 0x1a0; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 0);   // no further one
+    r[24] = 0; r[25] += 0x1a0; r[26] += 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 0);   // no further one
     uint64_t list2 = list + 96 * 0x5c;   // the other class has no ghost
     r[24] = 0; r[25] = base + 0x9c00 + 0x198 + 96 * 0x1a0; r[26] = list2 + 0x2c + 95 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 0);
     uint64_t p; memcpy(&p, e2 + 0x88, 8); assert(p == (uint64_t)(uintptr_t)(e2 + 0x94));
@@ -253,10 +261,11 @@ static void test_records_file(void) {
     uint64_t staff = r[12]; memcpy(&v, (uint8_t *)(uintptr_t)staff + 0xc, 4); assert((uint8_t *)(uintptr_t)staff != e2 && v == -1); free(copy);
     reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base - 0x530 + 0xb6530; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(r[12] == staff);
     reg_frame(r); r[9] = 5; r[10] = 0x1a0; r[11] = base - 0x530; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(r[12] == base - 0x530 + 5 * 0x1a0);   // the game's own track keeps its place
+    t_x18 = (void *)0x1a0; reg_frame(r); r[18] = 7; r[9] = 5; r[11] = base; g_gate(r, P(K_REC, 12, 9, 18, 11)); assert(r[12] == base + 5 * 0x1a0);   // the guest's x18 is the thread slot's
     reg_frame(r); r[8] = (uint32_t)-1; g_gate(r, P(K_PAGE2, 4, 0, 0, 0)); assert(r[8] == 0);   // no ghost at all: the first place
     r[8] = 3; g_gate(r, P(K_PAGE2, 4, 0, 0, 0)); assert(r[8] == 3);
     reg_frame(r); r[19] = base; g_gate(r, P(K_PAGE2, 5, 0, 0, 0));   // the tables are emptied before the next fill
-    int32_t w[7]; memcpy(w, e2, sizeof w); assert(r[8] == 0x10000 && w[0] == -1 && w[3] == -1 && w[4] == 0 && w[5] == 4 && w[6] == 2);
+    int32_t w[7]; memcpy(w, e2, sizeof w); assert(w[0] == -1 && w[3] == -1 && w[4] == 0 && w[5] == 4 && w[6] == 2);
     reg_frame(r); r[9] = 107; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11));   // another track: an empty entry, not CT_32's, and nothing to keep
     memcpy(&v, (uint8_t *)(uintptr_t)r[12], 4); assert(v == -1);
     dm_save_commit_extra("UserSave", dir); forget_run();
@@ -275,7 +284,7 @@ static void test_records_file(void) {
     dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0); forget_run();
     for (int u = 0; u < 2; u++) user[u][0x188 / 8] = (uint64_t)(uintptr_t)block2[u];   // another run: the blocks elsewhere
     x = (uint8_t *)(uintptr_t)mk8_cups_trophy_block((uint64_t)(uintptr_t)block2[1], 26); assert(x[0x688 + 2 * 32 + 26] == 2 && x[0x588 + 4 * 32 + 26] == 3 && x[0x688 + 26] == 0);
-    remove(path); rmdir(dir); forget_run(); g_save_object = save_object;
+    remove(path); remove(ghost); assert(!rmdir(dir)); forget_run(); g_save_object = save_object;
 }
 
 // An extra track's music: while it is raced, a course stream (_N, _F) is its own; another track's race, other streams and other files keep their path

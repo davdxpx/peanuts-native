@@ -167,6 +167,7 @@ static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
 // [[save+0x160]+0x188]) and by its track's folder. Pointers in an entry are kept relative to the entry (its string's buffer) or to main (vtables); tag 0 keeps a word as it is
 #define REC_FILE "peanuts_extra_cups.bin"
 #define REC_MAGIC "PNXCUPS1"
+#define MK8_BUILD "158c0c7399aabd7bf83795c2ef3484c7"   // 4.0.1's main
 // An extra cup's Grand Prix stars (a byte at class * 0x20) and trophies (+0x100) are such an entry too, of the cup's first track (kind 2, its offset the user: the save's
 // eight user objects at +0xf8, each with its block at +0x188)
 enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 4096, REC_MAX_STRIDE = 0x200, SAVE_STARS = 0x588, SAVE_USERS = 0xf8, USER_BLOCK = 0x188 };
@@ -247,6 +248,13 @@ static rec_saved_t *rec_find(int64_t stride, int kind, uint64_t off, const char 
     for (int i = 0; i < g_nsaved; i++) if (g_saved[i].stride == stride && g_saved[i].origin == kind && g_saved[i].off == off && !strcmp(g_saved[i].folder, folder)) return &g_saved[i];
     return NULL;
 }
+// Whether a saved ghost's file (sg or fg, the position's number) is there; the game drops its own entries without one at boot (main+0x8a3fd0)
+static int ghost_there(const rec_saved_t *s) {
+    const char *d = getenv("DM_SAVE"); char path[1100]; int32_t n; memcpy(&n, s->data, 4);
+    if (!d || n < 0) return 1;
+    snprintf(path, sizeof path, "%s/%cg%02d.dat", d, s->off ? 'f' : 's', n);
+    return !access(path, F_OK);
+}
 static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
     pthread_mutex_lock(&g_rec_lock);
     int b = 0; while (b < 32 && g_rec[b].mem && !(g_rec[b].base == base && g_rec[b].stride == stride)) b++;
@@ -262,7 +270,7 @@ static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
                 int kind = -1; uint64_t o = rec_origin(stride, g_save_object(), base, &kind);
                 rec_read_saved();
                 const rec_saved_t *s = o && base >= o ? rec_find(stride, kind, base - o, g.track[k].folder) : NULL;
-                if (s) rec_unpack(e, s, stride); else rec_make(e, base, stride, k);
+                if (s && (stride != 0x5c || ghost_there(s))) rec_unpack(e, s, stride); else rec_make(e, base, stride, k);
                 g_rec[b].made[k] = 1;
             }
             out = (uint64_t)(uintptr_t)e;
@@ -282,17 +290,18 @@ static void rec_reset(uint64_t table) {
         }
     pthread_mutex_unlock(&g_rec_lock);
 }
-// The end of the fill's loop (x25 the next record + 0x198, x26 the next list entry + 0x2c, x24 the entries left): after the game's last, a pass for each extra track with a ghost
+// The end of the fill's loop, before its add x26, x26, #0x5c (x25 the next record + 0x198, x26 this list entry + 0x2c, x24 the entries left): after the game's last, a pass for each
+// extra track with a ghost
 static void rec_rebuild(uint64_t *regs) {
     static __thread int next; static __thread uint64_t table, list;
-    regs[26] += 0x5c;
     if (regs[24]) return;
-    if (!next) { table = regs[25] - 0x198 - CLASS_SIZE; list = regs[26] - 0x2c - REC_TABLE * 0x5c; }
+    pthread_once(&g_table_once, load_table);   // the first fill comes before the first course object
+    if (!next) { table = regs[25] - 0x198 - CLASS_SIZE; list = regs[26] - 0x2c - (REC_TABLE - 1) * 0x5c; }
     while (next < g.ntracks) {
         int k = next++;
         uint64_t l = rec_entry(list, 0x5c, k), e;
         if (!l || *(const int32_t *)(uintptr_t)l < 0 || !(e = rec_entry(table, 0x1a0, k))) continue;
-        regs[24] = 1; regs[25] = e + 0x198; regs[26] = l + 0x2c;
+        regs[24] = 1; regs[25] = e + 0x198; regs[26] = l + 0x2c - 0x5c;
         return;
     }
     next = 0;
@@ -305,8 +314,14 @@ uint64_t mk8_cups_trophy_block(uint64_t block, int cup) {
     if (!e) { memset(none, 0, sizeof none); e = (uint64_t)(uintptr_t)none; }
     return e - SAVE_STARS - (uint64_t)cup;
 }
-// The records file is hidden from the game (hle_fs.c's directory lists): at boot it deletes the files of its save it does not know and commits that
-int dm_save_hidden(const char *file) { return !strcmp(file, REC_FILE); }
+// Hidden from the game (hle_fs.c's directory lists): at boot it deletes the files of its save it does not know (main+0x8a3fd0) and commits that. The records file, and the extra tracks'
+// ghosts: sg or fg and their position's three digits, of which the game reads two
+int dm_save_hidden(const char *f) {
+    if (!strcmp(f, REC_FILE)) return 1;
+    if (strlen(f) != 9 || (f[0] != 's' && f[0] != 'f') || f[1] != 'g' || strcmp(f + 5, ".dat") || strcmp(dm_main_build(), MK8_BUILD)) return 0;
+    for (int i = 2; i < 5; i++) if (f[i] < '0' || f[i] > '9') return 0;
+    return 1;
+}
 // Before UserSave's commit: the save's records file again, the entries made in this run in their saved form and the others as read
 void dm_save_commit_extra(const char *name, const char *work_dir) {
     if (!g.ntracks || strcmp(name, "UserSave")) return;
@@ -515,6 +530,9 @@ static void page_cursor(uint64_t *regs, int after) {
     regs[0] = mgr; regs[1] = 0; regs[2] = (int)(at % 6) < n ? at % 6 : (uint32_t)n - 1; regs[3] = 0; regs[4] = 1; regs[5] = 0;
 }
 
+// A register of the guest's at a gate: the rewriter keeps its x18 in the thread's slot (the frame's is the host's)
+static uint64_t greg(const uint64_t *regs, int n) { return n == 18 ? (uint64_t)(uintptr_t)dm_slot_get(18) : regs[n]; }
+
 static void cups_gate(uint64_t *regs, int param) {
     int kind = param & 15, r0 = param >> 4 & 31, r1 = param >> 9 & 31, r2 = param >> 14 & 31, r3 = param >> 19 & 31;
     switch (kind) {
@@ -585,18 +603,18 @@ static void cups_gate(uint64_t *regs, int param) {
         if (r0 == 2) { regs[8] = (uint64_t)(uintptr_t)"N_Btn_00"; return; }
         if (r0 == 3) { regs[1] = *(const int32_t *)(uintptr_t)regs[20] != -1; return; }
         if (r0 == 4) { if ((int32_t)regs[8] < 0) regs[8] = 0; return; }   // 4 to 6 are the records': no kind is left
-        if (r0 == 5) { rec_reset(regs[19]); regs[8] = 0x10000; return; }
+        if (r0 == 5) { rec_reset(regs[19]); return; }
         if (r0 == 6) { rec_rebuild(regs); return; }
         if (pages() && g_page >= 2) { int k = (g_page - 2) * 12 + (int32_t)regs[25] - 12; regs[25] = (uint32_t)(k < g.ncups ? BASE_CUPS + k : -1); }
         return;
     case K_REC: {   // madd xA, xP, xS, xB (a record's address: position, stride, table): position 96 and up is an extra track's (ID 123 + k takes position 107 + k)
-        int64_t pos = (int32_t)regs[r1], stride = (int32_t)regs[r2];
+        int64_t pos = (int32_t)greg(regs, r1), stride = (int32_t)greg(regs, r2); uint64_t at = greg(regs, r3);
         if (pos >= REC_TABLE && extra_id(pos + 16) && stride > 0 && stride <= 0x10000) {
-            uint64_t shift = 0, base = stride == 0x1a0 ? tt_base(regs[r3], regs[GATE_SP] + 16, &shift) : regs[r3];
+            uint64_t shift = 0, base = stride == 0x1a0 ? tt_base(at, regs[GATE_SP] + 16, &shift) : at;
             uint64_t e = rec_entry(base, stride, (int)(pos + 16 - BASE_IDS));
             if (e) { regs[r0] = e - shift; return; }
         }
-        regs[r0] = regs[r3] + (uint64_t)(pos * stride);
+        regs[r0] = at + (uint64_t)(pos * stride);
         return;
     }
     case K_LOOP:   // cmp wN, #123 closing a loop over track IDs: the extra tracks too
