@@ -235,10 +235,10 @@ static void test_records_file(void) {
     uint8_t *e = (uint8_t *)(uintptr_t)r[12]; int32_t pos = 109, none = -1; memcpy(e, &pos, 4); e[0x24] = 2; e[0x25] = 45;   // a ghost of CT_32's
     dm_save_commit_extra("CommonSave", dir);
     assert(dm_save_hidden(REC_FILE) && !dm_save_hidden("userdata.dat") && !dm_save_hidden("sg109.dat"));   // the game's directory lists leave it out
-    test_modules[0] = (module_t){.name = "main", .build_id = MK8_BUILD}; g_nmod = 1;   // and in this game the extra tracks' ghosts, of whose three digits the game reads two
-    assert(dm_save_hidden("sg109.dat") && dm_save_hidden("fg170.dat") && !dm_save_hidden("sg15.dat") && !dm_save_hidden("dg109.dat") && !dm_save_hidden("sg1a9.dat")); g_nmod = 0;
     char path[600]; snprintf(path, sizeof path, "%s/%s", dir, REC_FILE); assert(access(path, F_OK) != 0);   // only UserSave carries it
     dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0);
+    // with it the extra tracks' ghosts, of whose three digits the game reads two
+    assert(dm_save_hidden("sg109.dat") && dm_save_hidden("fg170.dat") && !dm_save_hidden("sg15.dat") && !dm_save_hidden("dg109.dat") && !dm_save_hidden("sg1a9.dat"));
     forget_run(); setenv("DM_SAVE", dir, 1);
     reg_frame(r); r[9] = 107 + 2; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(*(int32_t *)(uintptr_t)r[12] == -1);   // the ghost's file is gone: no entry
     char ghost[600]; snprintf(ghost, sizeof ghost, "%s/sg109.dat", dir); FILE *gf = fopen(ghost, "wb"); assert(gf); fclose(gf); forget_run();

@@ -167,7 +167,6 @@ static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
 // [[save+0x160]+0x188]) and by its track's folder. Pointers in an entry are kept relative to the entry (its string's buffer) or to main (vtables); tag 0 keeps a word as it is
 #define REC_FILE "peanuts_extra_cups.bin"
 #define REC_MAGIC "PNXCUPS1"
-#define MK8_BUILD "158c0c7399aabd7bf83795c2ef3484c7"   // 4.0.1's main
 // An extra cup's Grand Prix stars (a byte at class * 0x20) and trophies (+0x100) are such an entry too, of the cup's first track (kind 2, its offset the user: the save's
 // eight user objects at +0xf8, each with its block at +0x188)
 enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 4096, REC_MAX_STRIDE = 0x200, SAVE_STARS = 0x588, SAVE_USERS = 0xf8, USER_BLOCK = 0x188 };
@@ -315,12 +314,14 @@ uint64_t mk8_cups_trophy_block(uint64_t block, int cup) {
     return e - SAVE_STARS - (uint64_t)cup;
 }
 // Hidden from the game (hle_fs.c's directory lists): at boot it deletes the files of its save it does not know (main+0x8a3fd0) and commits that. The records file, and the extra tracks'
-// ghosts: sg or fg and their position's three digits, of which the game reads two
+// ghosts: sg or fg and their position's three digits, of which the game reads two. They are committed with the records file, which no other game's save has
 int dm_save_hidden(const char *f) {
     if (!strcmp(f, REC_FILE)) return 1;
-    if (strlen(f) != 9 || (f[0] != 's' && f[0] != 'f') || f[1] != 'g' || strcmp(f + 5, ".dat") || strcmp(dm_main_build(), MK8_BUILD)) return 0;
+    if (strlen(f) != 9 || (f[0] != 's' && f[0] != 'f') || f[1] != 'g' || strcmp(f + 5, ".dat")) return 0;
     for (int i = 2; i < 5; i++) if (f[i] < '0' || f[i] > '9') return 0;
-    return 1;
+    const char *d = getenv("DM_SAVE"); char path[1100];
+    snprintf(path, sizeof path, "%s/%s", d ? d : "", REC_FILE);
+    return d && !access(path, F_OK);
 }
 // Before UserSave's commit: the save's records file again, the entries made in this run in their saved form and the others as read
 void dm_save_commit_extra(const char *name, const char *work_dir) {
