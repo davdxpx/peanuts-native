@@ -44,7 +44,8 @@ public final class HudSettings {
 
     /**
      * The pill's items for each preset: one line, so GPU, CPU, the driver and the game's memory stay in the table (Hud.pill). Normal is what players ask about
-     * (the frame rate and the temperature, with the graph); the throttle dot and "low" (1%L, no switch of its own) are Full's, words and marks few players read
+     * (the frame rate and the temperature); the graph, "low" (1%L, no switch of its own), the battery and RAM are Full's. The pill has no throttle dot (a capped
+     * clock is not heat): its temperature turns orange at 70 °C and red when hot, and the table and the bottom stats page keep the clock caps
      */
     static final String[] PILL_MINIMAL = {"fps"};
     static final String[] PILL_NORMAL = {"fps", "soc"};
@@ -79,7 +80,7 @@ public final class HudSettings {
         choice(c, box, "Preset", new String[] {"Minimal", "Normal", "Full", "Custom"}, new String[] {"minimal", "normal", "full", "custom"}, () -> Hud.preset(p),
                 v -> { p.edit().putString(Hud.PRESET, v).apply(); apply(p, box, v, "pill".equals(Hud.style(p))); sync[0].run(); });
         choice(c, box, "Style", new String[] {"Pill", "Table", "Classic"}, new String[] {"pill", "table", "classic"}, () -> Hud.style(p),
-                v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); });
+                v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); sync[0].run(); });
         choice(c, box, "Position", new String[] {"Top center", "Top right", "Top left", "Bottom center", "Bottom right", "Bottom left"},
                 new String[] {"tc", "tr", "tl", "bc", "br", "bl"}, () -> Hud.corner(p),
                 v -> p.edit().putString(Hud.CORNER, v).apply());
@@ -87,12 +88,14 @@ public final class HudSettings {
                 v -> p.edit().putInt(Hud.SCALE, Integer.parseInt(v)).apply());
         choice(c, box, "With bottom stats", new String[] {"Hide", "Show"}, new String[] {"hide", "show"}, () -> p.getBoolean(Hud.HIDE_FOR_STATS, true) ? "hide" : "show",
                 v -> p.edit().putBoolean(Hud.HIDE_FOR_STATS, v.equals("hide")).apply());
-        // the item switches stay in the box (their listeners write the preferences) but are shown only for Custom
+        // the item switches stay in the box (their listeners write the preferences) but are shown only for Custom; the throttle dot's only under the table
+        // and classic, as the pill has no dot (Hud.pill)
         sync[0] = () -> {
-            boolean custom = "custom".equals(Hud.preset(p));
+            boolean custom = "custom".equals(Hud.preset(p)), pill = "pill".equals(Hud.style(p));
             for (int i = 0; i < box.getChildCount(); i++) {
                 View v = box.getChildAt(i);
-                if (v instanceof CheckBox && !String.valueOf(((CheckBox) v).getText()).startsWith(MASTER)) v.setVisibility(custom ? View.VISIBLE : View.GONE);
+                String t = v instanceof CheckBox ? String.valueOf(((CheckBox) v).getText()) : null;
+                if (t != null && !t.startsWith(MASTER)) v.setVisibility(custom && !(pill && LABELS[1][1].equals(t)) ? View.VISIBLE : View.GONE);
             }
         };
         sync[0].run();

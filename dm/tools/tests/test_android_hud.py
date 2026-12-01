@@ -89,7 +89,7 @@ class Wiring(unittest.TestCase):
         s = (OV / 'HudSettings.java').read_text()
         self.assertIn('if (pill && !on) p.edit().remove("overlay_tag").commit();', s)
         self.assertIn('if ("tag".equals(l[0])) tagBox(p, b, want, pill); else b.setChecked(want);', s)
-        self.assertIn('v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); }', s)
+        self.assertIn('v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); sync[0].run(); }', s)   # PEANUTS: the pill hides the throttle switch (#1201)
         self.assertNotIn('((CheckBox) v).setChecked(Hud.tagOn(c))', s)
 
     def test_pill(self):
