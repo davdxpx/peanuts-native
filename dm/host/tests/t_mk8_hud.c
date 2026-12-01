@@ -10,6 +10,8 @@ static void (*g_gate)(uint64_t *, int);
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_MK8_HUD) g_gate = fn; }
 
 static void reg_frame(uint64_t *r) { memset(r, 0, 100 * sizeof *r); }
+uint64_t mk8_cups_trophy_block(uint64_t block, int cup) { return cup >= 25 ? 0x7000 + (uint64_t)cup : block; }
+int mk8_cups_trophy_cup(int cup) { return cup >= 25 ? cup - 25 : cup; }   // hle_mk8_cups.c
 int mk8_cups_sound_row(int id) { return id >= 123 ? 40 : id; }   // hle_mk8_cups.c: an extra track reads its bank track's row (here 40)
 
 // The music and map rows' reads: an extra track's index becomes its bank track's (the map's: the usual row's), in the register and in the stack slot it is read from again
@@ -33,6 +35,18 @@ static void test_bgm_row(void) {
     v = 30; memcpy(stack + 0x24, &v, 4);
     reg_frame(r); r[10] = 30; r[GATE_SP] = (uint64_t)(uintptr_t)stack - 16; g_gate(r, p);
     memcpy(&v, stack + 0x24, 4); assert(r[10] == 30 && v == 30);
+}
+
+// The cup select's trophy: an extra cup shows a cup of the game's pictures
+static void test_trophy(void) {
+    uint64_t r[100];
+    reg_frame(r); r[9] = 28; g_gate(r, H_TROPHY); assert(r[9] == 3);
+    reg_frame(r); r[9] = 23; g_gate(r, H_TROPHY); assert(r[9] == 23);
+    // the block it is kept in: the user object's own, an extra cup's the host's
+    uint64_t user[0x200 / 8] = {0}; user[0x188 / 8] = 0x4000; int32_t state[2] = {0, 28}, cup = 27;
+    reg_frame(r); r[0] = (uint64_t)(uintptr_t)user; r[19] = (uint64_t)(uintptr_t)state; g_gate(r, H_TROPHY_BLOCK | 26 << 4 | 1 << 9); assert(r[26] == 0x7000 + 28);
+    reg_frame(r); r[0] = (uint64_t)(uintptr_t)user; r[20] = (uint64_t)(uintptr_t)&cup; g_gate(r, H_TROPHY_BLOCK | 8 << 4); assert(r[8] == 0x7000 + 27);
+    cup = 23; reg_frame(r); r[0] = (uint64_t)(uintptr_t)user; r[20] = (uint64_t)(uintptr_t)&cup; g_gate(r, H_TROPHY_BLOCK | 8 << 4); assert(r[8] == 0x4000);
 }
 
 static uint64_t g_btn; static int g_switch_ok;   // player 1's buttons (hle_hid.c); whether the race's music has a second version (hle_mk8_cups.c)
@@ -201,6 +215,7 @@ int main(void) {
     part[PART_PLAYER] = 2; test_song(part);
     test_menu();
     test_bgm_row();
+    test_trophy();
     test_bgm_switch();
     test_rename();
     puts("t_mk8_hud: ok");

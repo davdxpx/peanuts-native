@@ -83,6 +83,7 @@ static void test_gates(int with_table) {
     // the pass check: an extra cup is there, the pass's own cups and beyond keep "none"
     int32_t cup = 26; reg_frame(r); r[1] = (uint64_t)(uintptr_t)&cup; g_gate(r, P(K_PASS, 0, 0, 0, 0)); assert(r[9] == (with_table ? 0u : 3u));
     cup = 24; g_gate(r, P(K_PASS, 0, 0, 0, 0)); assert(r[9] == 3);
+    assert(mk8_cups_trophy_cup(26) == (with_table ? 1 : 26) && mk8_cups_trophy_cup(23) == 23 && mk8_cups_trophy_cup(24) == 24);   // the trophy pictures an extra cup shows
     // cup name labels
     uint32_t labels[26] = {1301}; labels[3] = 1304;
     reg_frame(r); r[8] = (uint64_t)(uintptr_t)labels; r[9] = 3; g_gate(r, P(K_CUPLABEL, 0, 0, 0, 0)); assert(r[0] == 1304);
@@ -193,6 +194,7 @@ static void test_records_file(void) {
     uint64_t r[100]; reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));
     uint8_t *e = (uint8_t *)(uintptr_t)r[12]; int32_t t = 98765; memcpy(e + 0xc, &t, 4); strcpy((char *)e + 0x94, "05.dat");   // a record and a ghost name
     dm_save_commit_extra("CommonSave", dir);
+    assert(dm_save_hidden(REC_FILE) && !dm_save_hidden("userdata.dat"));   // the game's directory lists leave it out
     char path[600]; snprintf(path, sizeof path, "%s/%s", dir, REC_FILE); assert(access(path, F_OK) != 0);   // only UserSave carries it
     dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0);
     forget_run(); setenv("DM_SAVE", dir, 1);
@@ -203,6 +205,17 @@ static void test_records_file(void) {
     int32_t t3; memcpy(&t3, (uint8_t *)(uintptr_t)r[12] + 0xc, 4); assert(t3 == -1);
     dm_save_commit_extra("UserSave", dir); forget_run();
     rec_read_saved(); assert(g_nsaved == 2);   // CT_32's, kept although not touched again, and CT_30's
+    remove(path); forget_run();
+    // an extra cup's trophies: the host's entry, not the save's block; each user's own, kept in the file and read back; a cup of the game's keeps the save's block
+    static uint8_t block[2][0x800] __attribute__((aligned(16))), block2[2][0x800] __attribute__((aligned(16))); static uint64_t user[2][0x200 / 8];
+    for (int u = 0; u < 2; u++) { uint64_t o = (uint64_t)(uintptr_t)user[u]; user[u][0x188 / 8] = (uint64_t)(uintptr_t)block[u]; memcpy(g_savebuf + 0xf8 + 8 * u, &o, 8); }
+    uint64_t b1 = (uint64_t)(uintptr_t)block[1]; assert(mk8_cups_trophy_block(b1, 23) == b1 && mk8_cups_trophy_block(b1, 24) == b1);
+    uint8_t *x = (uint8_t *)(uintptr_t)mk8_cups_trophy_block(b1, 26); x[0x688 + 2 * 32 + 26] = 2; x[0x588 + 4 * 32 + 26] = 3;
+    assert(((uint8_t *)(uintptr_t)mk8_cups_trophy_block(b1, 25))[0x688 + 2 * 32 + 25] == 0 && ((uint8_t *)(uintptr_t)mk8_cups_trophy_block((uint64_t)(uintptr_t)block[0], 26))[0x688 + 2 * 32 + 26] == 0);
+    for (int i = 0; i < 0x800; i++) assert(!block[0][i] && !block[1][i]);
+    dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0); forget_run();
+    for (int u = 0; u < 2; u++) user[u][0x188 / 8] = (uint64_t)(uintptr_t)block2[u];   // another run: the blocks elsewhere
+    x = (uint8_t *)(uintptr_t)mk8_cups_trophy_block((uint64_t)(uintptr_t)block2[1], 26); assert(x[0x688 + 2 * 32 + 26] == 2 && x[0x588 + 4 * 32 + 26] == 3 && x[0x688 + 26] == 0);
     remove(path); rmdir(dir); forget_run(); g_save_object = save_object;
 }
 

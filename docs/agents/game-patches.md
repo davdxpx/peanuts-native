@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 227 | 153 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 232 | 157 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -686,10 +686,15 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x512f98`: ret → b main+0x8adc54: the update returns through the game's text setter (x0 null: it returns at once)
   - cut `+0x5340bc`: cmp w9, #0x7b → #0x97: the track ID check lets the extra tracks through
   - cut `+0x5340c4`: add x8, x8, x9, lsl #3 → nop: track → cup map entry (race); an extra track's is the host's
+  - cut `+0x5340d0`: cmp w8, #0x17 → #0x1f: the cup a Grand Prix's trophy is saved for goes up to the extra cups (it was held at 23: their trophies went to the last Booster cup)
+  - cut `+0x5340d4`: mov w9, #0x17 → #0x1f: the same limit
   - cut `+0x5473a8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x552e04`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x552ef4`: madd x8, x8, x9, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x553018`: ldr x26, [x0, #0x188] → nop: the save's block of the trophy a Grand Prix won: an extra cup's is the host's, not the game's save
   - cut `+0x8636ac`: mov w9, #3 → nop: pass check of cup [x1] for cups beyond 23: an extra cup is available
+  - cut `+0x8670e4`: ldr x8, [x0, #0x188] → nop: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
+  - cut `+0x8671c8`: ldr x8, [x0, #0x188] → nop: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
   - cut `+0x870150`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a17e8`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a5024`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
@@ -753,6 +758,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 38834723 at `+0x471638`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 38834979 at `+0x471770`: add x9, x8, x9, lsl #3: track → cup map entry (arena); an extra track's is the host's
   - gate 43024675 at `+0x471790`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
+  - gate 2596 at `+0x479e38`: add w9, w9, w9, lsl #1: cup select's trophy picture of cup w9: the pictures are the 24 cups', an extra cup's is one of theirs
   - gate 38801699 at `+0x489718`: add x1, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
   - gate 38830371 at `+0x4897a8`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
   - gate 38830371 at `+0x489840`: add x8, x8, x9, lsl #7: cup entry address; an extra cup's is the host's
@@ -844,7 +850,10 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 444744996 at `+0x54cb08`: cmp w10, w11: the race HUD's map: its place and size row (UI parameters, by track ID and view): an extra track reads the usual row (without one it was big, in the middle)
   - gate 1116899875 at `+0x552e04`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 38832675 at `+0x552ef4`: madd x8, x8, x9, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 240420 at `+0x553018`: ldr x26, [x0, #0x188]: the save's block of the trophy a Grand Prix won: an extra cup's is the host's, not the game's save
   - gate 1315 at `+0x8636ac`: mov w9, #3: pass check of cup [x1] for cups beyond 23: an extra cup is available
+  - gate 35620 at `+0x8670e4`: ldr x8, [x0, #0x188]: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
+  - gate 35620 at `+0x8671c8`: ldr x8, [x0, #0x188]: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
   - gate 1519561251 at `+0x870150`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1112836643 at `+0x8a17e8`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1112836643 at `+0x8a5024`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's

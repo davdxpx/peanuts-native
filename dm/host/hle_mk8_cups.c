@@ -14,8 +14,8 @@
 int dm_aoc_usable(int index);   // hle_fs.c
 
 // At most 7 extra cups (25-31): the save keeps a cup's Grand Prix rank and trophy as a byte in rows of 32 a class (main+0x8670b4 reads +0x588 + class * 0x20 +
-// cup), so cups up to 31 keep their results in the game's own save, in bytes no other cup uses
-enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96, SOUND_ID = 0x494,
+// cup). The extra cups' are the host's all the same (TROPHY_STRIDE): the game took a save with a byte in one of their places as damaged and started a new one
+enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96, TROPHY_STRIDE = 0x188, SOUND_ID = 0x494,
        TRACK_ENUM = 0xed765d, NZCV = 768 / 8, GATE_SP = 792 / 8 };
 // The site kinds (bits 0-3 of a gate's parameter, then 5 bits per register); the generator of the rows numbers them the same way
 enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON, K_SOUND, K_SNDOBJ, K_PRELOAD };   // 16 at most (4 bits)
@@ -140,6 +140,7 @@ static void load_table(void) {
 static pthread_mutex_t g_rec_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { uint64_t base; int64_t stride; uint8_t *mem; uint8_t made[MAX_TRACKS]; } g_rec[32];
 static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
+    if (stride == TROPHY_STRIDE) { memset(e, 0, (size_t)stride); return; }   // nothing won yet
     int mark = stride == 0x1a0 ? 0xc : stride == 0x5c ? 0 : -1, sid = g.track[k].standin;
     const uint8_t *t = NULL;
     for (int p = 0; mark >= 0 && p < REC_TABLE && !t; p++) {
@@ -166,7 +167,9 @@ static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
 // string's buffer) or to main (vtables); tag 0 keeps a word as it is
 #define REC_FILE "peanuts_extra_cups.bin"
 #define REC_MAGIC "PNXCUPS1"
-enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 512, REC_MAX_STRIDE = 0x200 };
+// An extra cup's Grand Prix stars (a byte at class * 0x20) and trophies (+0x100) are such an entry too, of the cup's first track (kind 2, its offset the user: the save's
+// eight user objects at +0xf8, each with its block at +0x188)
+enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 512, REC_MAX_STRIDE = 0x200, SAVE_STARS = 0x588, SAVE_USERS = 0xf8, USER_BLOCK = 0x188 };
 typedef struct { uint16_t stride; uint8_t origin; uint8_t pad; uint32_t off; char folder[32]; uint8_t data[REC_MAX_STRIDE]; uint8_t tag[REC_MAX_STRIDE / 8]; } rec_saved_t;
 static rec_saved_t *g_saved; static int g_nsaved, g_saved_read;
 static uint64_t rd64(uint64_t a) { return a && !(a & 7) ? *(const uint64_t *)(uintptr_t)a : 0; }
@@ -175,8 +178,9 @@ static uint64_t save_object(void) {
     uint64_t p = rd64(rd64((uint64_t)(uintptr_t)(m + SAVE_CHAIN))); p = rd64(p ? p + 0x28 : 0); p = rd64(p ? p + 0x190 : 0); return rd64(p ? p + 0x810 : 0);
 }
 static uint64_t (*g_save_object)(void) = save_object;   // the tests give their own
-static uint64_t rec_origin(int64_t stride, uint64_t save, int *kind) {
+static uint64_t rec_origin(int64_t stride, uint64_t save, uint64_t base, int *kind) {
     if (!save) return 0;
+    for (int u = 0; stride == TROPHY_STRIDE && u < 8; u++) { uint64_t o = rd64(save + SAVE_USERS + 8 * (uint64_t)u); if (o && rd64(o + USER_BLOCK) == base) { *kind = 2; return base - (uint64_t)u; } }
     if (stride == 0x1a0) { *kind = 0; return save; }
     if (stride == 0x5c) { uint64_t l = rd64(save + 0x160); *kind = 1; return rd64(l ? l + 0x188 : 0); }
     return 0;
@@ -237,7 +241,7 @@ static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
         if (g_rec[b].mem) {
             uint8_t *e = g_rec[b].mem + (size_t)k * stride;
             if (!g_rec[b].made[k]) {
-                int kind = -1; uint64_t o = rec_origin(stride, g_save_object(), &kind);
+                int kind = -1; uint64_t o = rec_origin(stride, g_save_object(), base, &kind);
                 rec_read_saved();
                 const rec_saved_t *s = o && base >= o ? rec_find(stride, kind, base - o, g.track[k].folder) : NULL;
                 if (s) rec_unpack(e, s, stride); else rec_make(e, base, stride, k);
@@ -249,6 +253,16 @@ static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
     pthread_mutex_unlock(&g_rec_lock);
     return out;
 }
+// The save block a cup's trophies are read from and written to (at + 0x588 and + 0x688 + class * 0x20 + cup): an extra cup's are the host's entry, placed so that this hits it
+uint64_t mk8_cups_trophy_block(uint64_t block, int cup) {
+    static uint8_t none[TROPHY_STRIDE];   // no room for an entry: what is won is not kept
+    if (!extra_cup(cup)) return block;
+    uint64_t e = rec_entry(block, TROPHY_STRIDE, 4 * (cup - BASE_CUPS));
+    if (!e) { memset(none, 0, sizeof none); e = (uint64_t)(uintptr_t)none; }
+    return e - SAVE_STARS - (uint64_t)cup;
+}
+// The records file is hidden from the game (hle_fs.c's directory lists): at boot it deletes the files of its save it does not know and commits that
+int dm_save_hidden(const char *file) { return !strcmp(file, REC_FILE); }
 // Before UserSave's commit: the save's records file again, the entries made in this run in their saved form and the others as read
 void dm_save_commit_extra(const char *name, const char *work_dir) {
     if (!g.ntracks || strcmp(name, "UserSave")) return;
@@ -257,7 +271,7 @@ void dm_save_commit_extra(const char *name, const char *work_dir) {
     rec_read_saved();
     int changed = 0;
     for (int b = 0; b < 32 && g_rec[b].mem && g_saved; b++) {
-        int kind = -1; uint64_t o = rec_origin(g_rec[b].stride, save, &kind);
+        int kind = -1; uint64_t o = rec_origin(g_rec[b].stride, save, g_rec[b].base, &kind);
         if (!o || g_rec[b].base < o || g_rec[b].stride > REC_MAX_STRIDE) continue;
         for (int k = 0; k < g.ntracks; k++) {
             if (!g_rec[b].made[k]) continue;
@@ -287,6 +301,7 @@ static void set_cmp(uint64_t *regs, uint32_t a, uint32_t b) {   // the flags of 
 
 // The sound parameters' row of a track (hle_mk8_hud.c, the music's rows): an extra track's is its sound bank track's (the game has none for it, and its default
 // row has no music: the race was silent); any other track's is its own
+int mk8_cups_trophy_cup(int cup) { return extra_cup(cup) ? cup - BASE_CUPS : cup; }   // the cup whose trophy pictures a cup's shows: an extra cup has none of its own
 int mk8_cups_sound_row(int id) { return extra_id(id) ? g.track[id - BASE_IDS].standin : id; }
 
 // The race music's second version (CTGP Deluxe's B: some of its tracks have pBGM_<name>_B_N / _B_F beside their own), switched live in a race (hle_mk8_hud.c

@@ -32,6 +32,9 @@
 // and with or without a mod (LAN Play, 2109, stays the game's). The texts are set where a label's text (main+0x8adb88) goes to the text setter (mov x1, x0):
 //   H_RENAME_LABEL  the big buttons' set-up (main+0x4383c4) loads the label of its button (mov w0, #label) before its shared text tail: the host keeps it
 //   H_RENAME        mov x1, x0 after the text of a label: the label kept (the shared tail) or in w19 (the Wireless button's update, main+0x4d8ae4); a renamed one's text
+// The cup select's trophy (main+0x479d98): its picture is 3 a cup, for the game's 24 cups (mn_L_Trophy_00's TrophyChange): H_TROPHY gives an extra cup (cup in w9)
+// the pictures of one of them (mk8_cups_trophy_cup). H_TROPHY_BLOCK: the save's block (ldr xD, [x0, #0x188]) the won trophy is written to and the shown one read from, an
+// extra cup's is the host's (mk8_cups_trophy_block)
 #include "hle.h"
 #include "dm_input.h"
 #include <pthread.h>
@@ -39,10 +42,12 @@
 #include <string.h>
 #include <time.h>
 
-enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMCTRL, H_BGMSWITCH, H_RENAME_LABEL, H_RENAME };
+enum { H_FIND, H_SPEED, H_MENU_MAIN, H_MENU_LABEL, H_MENU_NEXT, H_BGMROW, H_BGMCTRL, H_BGMSWITCH, H_RENAME_LABEL, H_RENAME, H_TROPHY, H_TROPHY_BLOCK };
 enum { MENU_LABEL = 0x894, MENU_X1 = 0x3f0 };   // the last button's text label; the instruction H_MENU_NEXT stands for: add x1, x19, #0x3f0
 int mk8_cups_menu_text(const char **pane, uint32_t *label);   // hle_mk8_cups.c
 int mk8_cups_sound_row(int id);                                // hle_mk8_cups.c
+int mk8_cups_trophy_cup(int cup);                              // hle_mk8_cups.c, as the next
+uint64_t mk8_cups_trophy_block(uint64_t block, int cup);
 enum { MAP_TRACK = 75 };   // the first Booster track: the map row 43 of the game's 99 race tracks have
 int mk8_cups_music_switch(const char *playing);   // hle_mk8_cups.c
 enum { SONG_LEN = 64 };
@@ -184,6 +189,14 @@ static void hud_gate(uint64_t *regs, int param) {
         if (param >> 20 & 1) row = MAP_TRACK;
         regs[ri] = (uint32_t)row;
         memcpy((uint8_t *)(uintptr_t)((rb == 31 ? regs[GATE_SP] + 16 : regs[rb]) + (uint64_t)(int64_t)off), &row, 4);
+        return;
+    }
+    case H_TROPHY:   // add w9, w9, w9, lsl #1: the cup whose trophy pictures show
+        regs[9] = (uint32_t)mk8_cups_trophy_cup((int)(uint32_t)regs[9]);
+        return;
+    case H_TROPHY_BLOCK: {   // ldr xD, [x0, #0x188]. Bits 4-8 D, 9: the cup at [x19 + 4] (else [x20])
+        int32_t cup; memcpy(&cup, (const void *)(uintptr_t)(param >> 9 & 1 ? regs[19] + 4 : regs[20]), 4);
+        regs[param >> 4 & 31] = mk8_cups_trophy_block(rd(regs[0] + 0x188), cup);
         return;
     }
     case H_BGMCTRL:   // mov x19, x0: the controller
