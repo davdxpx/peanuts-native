@@ -226,7 +226,7 @@ class Wiring(unittest.TestCase):
     def test_player_words(self):
         for f in (JAVA / 'build/ModKits.java', JAVA / 'mods/PortInstall.java', JAVA / 'ui/ModKitUi.java', JAVA / 'ui/KitsUi.java'):
             for text in re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', read(f)):
-                self.assertNotRegex(text, '[·•–—!]', f.name + ': ' + text)
+                self.assertNotRegex(text, '[\u00b7\u2022\u2013\u2014!]', f.name + ': ' + text)
 
     def test_screens(self):
         s = read(JAVA / 'settings/ModsSection.java')
