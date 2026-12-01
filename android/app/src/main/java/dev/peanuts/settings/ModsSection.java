@@ -334,7 +334,7 @@ public final class ModsSection {
         if (ModStore.needsBuild(mods)) { try { Variant v = variant(mods); built = v.stopTitle == null && v.problem == null; } catch (RuntimeException e) { built = false; } }
         for (ModStore.Mod m : mods) {
             body.addView(modRow(m, !importing, !m.hasCode() ? "Next start" : built && m.enabled ? "Built" : "Needs a build"), SectionUi.lp(0, 0));
-            View kit = dev.peanuts.ui.ModKitUi.row(a, titleId, m, !importing, k -> changeKit(m, k));   // a converted mod: its mod kit, and What's new
+            View kit = dev.peanuts.ui.ModKitUi.row(a, (value, tap) -> icon(ui.setting("", "Mod kit", value, tap), "kit"), titleId, m, !importing, k -> changeKit(m, k));   // a converted mod: its mod kit, and What's new
             if (kit != null) body.addView(kit, SectionUi.lp(0, 0));
         }
         if (titleId.equals(importTitle)) body.addView(changeName == null ? ui.setting("📥", "Installing a mod", importText, null)

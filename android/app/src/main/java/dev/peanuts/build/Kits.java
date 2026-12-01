@@ -581,7 +581,7 @@ public final class Kits {
         File part = partOf(dir(c), "import");
         String sha;
         try (OutputStream out = new FileOutputStream(part)) { sha = copy(in, out, MAX_KIT, null); }
-        catch (IOException e) { part.delete(); throw new IOException("This file is not a build kit this app knows, so it was not used.", e); }
+        catch (IOException e) { part.delete(); throw new IOException("This file is not a kit this app knows, so it was not used.", e); }
         ModKits.Kit mod;
         try { mod = part.length() > ModKits.MAX_KIT ? null : ModKits.importBytes(c, Files.readAllBytes(part.toPath())); }
         catch (IOException e) { part.delete(); throw e; }
