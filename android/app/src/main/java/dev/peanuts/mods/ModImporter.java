@@ -153,6 +153,12 @@ public final class ModImporter {
         }
     }
 
+    /** The folder in a pick that holds the mod's romfs/ and exefs/, as the install finds it; null: none (patches only, another game's, no mod) */
+    public static File root(File staging, String titleId) {
+        Layout l = detect(staging, titleId);
+        return l == null || l.mismatchedTitleId != null ? null : l.root;
+    }
+
     private static final class Layout {
         File romfs, exefs, exefsPatches, cheats;
         File root;   // the folder that holds romfs/ and exefs/, which a ModPort's paths are relative to (null: patches only)

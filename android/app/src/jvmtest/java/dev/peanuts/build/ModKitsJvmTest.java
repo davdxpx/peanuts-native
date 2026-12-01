@@ -71,9 +71,21 @@ public final class ModKitsJvmTest {
         check(own != null && own.kits.size() == 1 && own.kits.get(0).port.equals(PORT) && own.kits.get(0).runs(), "this tree's list");
         ModKits.Kit base = own.kits.get(0);
         check(base.version.equals("1.0.0") && ModKits.here(c, base) && ModKits.needsApp(c, ID, PORT) == null, "CTGP Deluxe 1.0.0 is here");
-        List<ModPort> ports = ModKits.ports(c, ID, log);
-        check(ports.size() == 1 && ports.get(0).name.equals("CTGP Deluxe") && ports.get(0).version.equals("1.0.0") && ports.get(0).sha256.equals(base.sha256) && ports.get(0).id().equals(PORT), "its port");
-        check(ModKits.ports(c, "0100000000010000", log).isEmpty() && LOG.isEmpty(), "a game without ports");
+        ModPort port = ModKits.here(c, ID, PORT, log);
+        check(port.name.equals("CTGP Deluxe") && port.version.equals("1.0.0") && port.sha256.equals(base.sha256) && port.id().equals(PORT), "its port");
+        check(ModKits.here(c, "0100000000010000", PORT, log) == null && ModKits.mods(c, "0100000000010000").isEmpty() && LOG.isEmpty(), "a game without ports");
+
+        // the mod is known by its list, before any kit is here: in a zip wherever its root is, and in a folder by its files
+        String nro = "romfs/skyline/plugins/CTGPDX.nro", model = "romfs/Course/CT_00/course_model.szs", music = "romfs/Audio/Resource/Stream/pBGM_CT_00_N.bfstm", top = "atmosphere/contents/" + ID + "/";
+        List<String> names = java.util.Arrays.asList("readme.txt", top + nro, top + model, top + music);
+        check(ModKits.of(c, ID.toLowerCase(), names).name.equals("CTGP Deluxe") && ModKits.of(c, ID, names.subList(0, 3)) == null && ModKits.of(c, "0100000000010000", names) == null, "a zip");
+        check(ModKits.of(c, ID, java.util.Arrays.asList(nro, model, music)) != null && ModKits.of(c, ID, java.util.Arrays.asList("x" + nro, model, music)) == null, "a zip with the mod at its top");
+        File root = new File(files, "rawmod");
+        for (String f : new String[] {nro, model}) { new File(root, f).getParentFile().mkdirs(); Files.write(new File(root, f).toPath(), new byte[0]); }
+        check(ModKits.of(c, ID, root) == null, "not all of its files");
+        new File(root, music).getParentFile().mkdirs();
+        Files.write(new File(root, music).toPath(), new byte[0]);
+        check(ModKits.of(c, ID, root).port.equals(PORT), "a folder");
         List<ModKits.Note> notes = ModKits.notes(c, ID, PORT);
         check(notes.get(0).kind.equals(ModKits.ABOUT) && notes.stream().anyMatch(x -> x.kind.equals(ModKits.NEW)) && notes.stream().anyMatch(x -> x.kind.equals(ModKits.NOT)), "its notes");
 
@@ -81,6 +93,10 @@ public final class ModKitsJvmTest {
         byte[] z = kit("1.1.0", 1, RECIPE);
         String good = ModKits.HEAD + "\n" + row("1.1.0", 1, z) + "note\t" + ID + "\t" + PORT + "\t1.1.0\tnew\tBetter.\n";
         check(ModKits.parse(good).kits.size() == 1 && ModKits.parse(good).notes.size() == 1, "a list");
+        check(ModKits.parse(good + "colour\t" + ID + "\t" + PORT + "\tblue\n").kits.size() == 1, "a later app's row is passed over: one list serves all app versions");
+        String known = good + "mod\t" + ID + "\t" + PORT + "\tPack\nmatch\t" + ID + "\t" + PORT + "\tromfs/Course\n";
+        check(ModKits.parse(known).mods.get(0).name.equals("Pack") && ModKits.parse(known).mods.get(0).in(java.util.Arrays.asList("x/romfs/Course/a.bin")), "a list's mod");
+        for (String bad : new String[] {known.replace("mod\t" + ID + "\t" + PORT + "\tPack\n", ""), known.replace("romfs/Course", "../romfs"), known.replace("\tPack", "\t")}) check(ModKits.parse(bad) == null, "not a list: " + bad);
         for (String bad : new String[] {"", "# mod kits\tformat 2\n" + row("1.1.0", 1, z), good.replace("1.1.0", "1.1"), good.replace("\tnew\t", "\tcode\t"), good.replace("2026-12-24", "24.12."), good + "x\n",
                 good.replace(PORT + "-", "other-"), good.replaceFirst("\tmodkit-" + ID, "\tmodkit-0100000000010000"), good + row("1.1.0", 1, z), good.replace("\t" + z.length + "\t", "\t9999999\t"),
                 good.replaceFirst("\t1\tmodkit", "\t0\tmodkit"), good.replace("Better.", " ")})
@@ -108,14 +124,14 @@ public final class ModKitsJvmTest {
         Files.createDirectories(cache.toPath());
         Files.write(new File(Kits.dir(c), "modkits.tsv").toPath(), good.getBytes(StandardCharsets.UTF_8));
         check(ModKits.newest(c, ID, PORT, false).version.equals("1.1.0") && ModKits.newest(c, ID, PORT, true).version.equals("1.0.0"), "a newer version that is not here yet");
-        check(ModKits.ports(c, ID, log).get(0).version.equals("1.0.0"), "a mod installs with the newest that is here");
+        check(ModKits.here(c, ID, PORT, log).version.equals("1.0.0"), "a mod installs with the newest that is here");
         byte[] cut = z.clone();
         cut[cut.length / 2] ^= 1;
         Files.write(new File(cache, k.sha256 + ".zip").toPath(), cut);
-        check(!ModKits.here(c, k) && ModKits.ports(c, ID, log).get(0).version.equals("1.0.0"), "a damaged kit in the cache");
+        check(!ModKits.here(c, k) && ModKits.here(c, ID, PORT, log).version.equals("1.0.0"), "a damaged kit in the cache");
         try { ModKits.take(c, k, cut); throw new AssertionError("taken"); } catch (IOException e) { check(e.getMessage().contains("checksum"), "a changed download: " + e.getMessage()); }
         ModKits.take(c, k, z);
-        check(ModKits.here(c, k) && ModKits.ports(c, ID, log).get(0).version.equals("1.1.0") && ModKits.port(c, base).version.equals("1.0.0"), "the new one, and the old one to go back to");
+        check(ModKits.here(c, k) && ModKits.here(c, ID, PORT, log).version.equals("1.1.0") && ModKits.port(c, base).version.equals("1.0.0"), "the new one, and the old one to go back to");
         check(ModKits.notes(c, ID, PORT).get(0).text.equals("Better."), "the newest version's notes first");
 
         // a version that needs a newer app: the newest this app can run stays, and the app can say so
@@ -124,7 +140,7 @@ public final class ModKitsJvmTest {
         ModKits.Kit two = ModKits.find(c, ID, PORT, "2.0.0");
         check(two != null && !two.runs() && ModKits.newest(c, ID, PORT, false).version.equals("1.1.0") && ModKits.needsApp(c, ID, PORT).version.equals("2.0.0"), "a level too high");
         Files.write(new File(cache, two.sha256 + ".zip").toPath(), z2);
-        check(ModKits.ports(c, ID, log).get(0).version.equals("1.1.0"), "also when its kit is here");
+        check(ModKits.here(c, ID, PORT, log).version.equals("1.1.0"), "also when its kit is here");
         try { ModKits.port(c, two); throw new AssertionError("run"); } catch (IOException e) { check(e.getMessage().contains("newer app"), "never run"); }
 
         // a list of the releases that is damaged counts for nothing: the APK's
@@ -163,7 +179,7 @@ public final class ModKitsJvmTest {
 
         // an update of the app brings the newest kit only: the one a mod was installed with stays, to go back to
         File baked = new File(assets, "kits/mods/" + base.file);
-        ModKits.ports(c, ID, log);
+        ModKits.here(c, ID, PORT, log);
         ModKits.keep(c, base, log);
         check(baked.delete() && ModKits.here(c, base) && ModKits.port(c, base).version.equals("1.0.0"), "the kit of before an app update");
         // a version that is nowhere is not applied

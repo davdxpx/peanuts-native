@@ -160,6 +160,28 @@ public final class ModStore {
         saveOrder(mods);
     }
 
+    /** A mod that was just added takes an older install's place: that one's folder goes, its place in the order and its switch are the new one's, and the new one has the
+     *  name it would have had alone. Off the UI thread (the old one's files can be GBs). Its folder's name in the end */
+    public static String takePlace(File modsRoot, String titleId, String newFolder, String oldFolder, String name, DeleteProgress progress) throws IOException {
+        Mod old = read(new File(gameDir(modsRoot, titleId), oldFolder));
+        remove(modsRoot, titleId, oldFolder, progress);
+        File dir = new File(gameDir(modsRoot, titleId), newFolder), to = new File(gameDir(modsRoot, titleId), freeName(modsRoot, titleId, name));
+        if (!sanitizeName(name).equals(newFolder) && to.getName().equals(sanitizeName(name)) && dir.renameTo(to)) dir = to;
+        Mod m = read(dir);
+        if (m == null) throw new IOException("the mod's folder has no manifest");
+        m.name = dir.getName();
+        if (old != null) m.enabled = old.enabled;
+        save(m);
+        if (old != null) {
+            List<Mod> l = list(modsRoot, titleId);
+            List<String> order = new ArrayList<>();
+            for (Mod x : l) if (!x.dir.getName().equals(dir.getName())) order.add(x.dir.getName());
+            order.add(Math.min(old.order, order.size()), dir.getName());
+            setOrder(modsRoot, titleId, order);
+        }
+        return dir.getName();
+    }
+
     /** Enables/disables a mod by folder name and persists it; does not reorder */
     public static void setEnabled(File modsRoot, String titleId, String modFolderName, boolean enabled) throws IOException {
         List<Mod> mods = list(modsRoot, titleId);

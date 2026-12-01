@@ -1552,11 +1552,13 @@ public final class MainActivity extends Activity {
 
     private void modsNotReady(Game card, Game g, boolean stale) {
         dev.peanuts.settings.ModsSection.due(this, g.titleId, g.name, g.gameDir, g.packDir);
+        Runnable plain = () -> Ui.confirmDanger(this, "Play without mods?", dev.peanuts.build.ModdedBuild.withoutModsWarning(g.name),
+                "Play without mods", () -> { withoutMods.add(g.gameDir); launch(card); withoutMods.remove(g.gameDir); });   // removed again: a launch that stopped earlier (an access question) leaves no plain start for later
+        if (dev.peanuts.settings.ModsSection.convertAsk(this, g.titleId, g.name, g.gameDir, g.packDir, plain)) return;   // a mod made for another version, which its mod kit converts
         new PadFocus.Builder(this).setTitle("The build with mods is not ready")
                 .setMessage(dev.peanuts.settings.ModsSection.waitText(g.titleId, g.name, stale))
                 .setPositiveButton("OK", null)
-                .setNeutralButton("Play without mods", (d, w) -> Ui.confirmDanger(this, "Play without mods?", dev.peanuts.build.ModdedBuild.withoutModsWarning(g.name),
-                        "Play without mods", () -> { withoutMods.add(g.gameDir); launch(card); withoutMods.remove(g.gameDir); }))   // removed again: a launch that stopped earlier (an access question) leaves no plain start for later
+                .setNeutralButton("Play without mods", (d, w) -> plain.run())
                 .show();
     }
     // PEANUTS end

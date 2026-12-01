@@ -33,7 +33,7 @@ public final class CheatImportUi {
     private static boolean waiting;   // a pick of this page is open (the rows' sheet uses the same codes)
 
     /** Add: a file or a folder */
-    static void add(Activity a, String titleId) {
+    public static void add(Activity a, String titleId) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         AlertDialog[] d = new AlertDialog[1];

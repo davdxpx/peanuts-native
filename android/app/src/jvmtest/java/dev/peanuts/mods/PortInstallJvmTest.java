@@ -34,6 +34,16 @@ public final class PortInstallJvmTest {
         return new File(root, r.modName);
     }
 
+    /** The download as an app without ports added it: its folders as they are, a code mod, turned off */
+    static File raw(String name) throws IOException {
+        File m = new File(work, name);
+        copy(download, m);
+        ModStore.Mod mod = new ModStore.Mod(m);
+        mod.name = "Pack as it is"; mod.version = ""; mod.enabled = false; mod.kind = ModStore.KIND_CODE;
+        ModStore.save(mod);
+        return m;
+    }
+
     static ModPort port0(String v) { try { return port(v); } catch (IOException e) { throw new AssertionError(e); } }
 
     /** What the game sees of the mod: every file but .port/ and the manifest, by path */
@@ -105,7 +115,7 @@ public final class PortInstallJvmTest {
 
         // a stop at any step after the decision ends in the new version: each step's state is made by hand and settled
         File ready = install("d", "1.0.0");
-        PortInstall.prepare(ready, port("2.0.0"), files, null);
+        PortInstall.prepare(ready, PortInstall.receipt(ready), new ArrayList<>(), port("2.0.0"), files, null);
         check(PortInstall.pending(ready) && seen(ready).equals(one), "decided, nothing moved yet");
         List<String[]> ops = new ArrayList<>();
         for (String l : new String(Files.readAllBytes(new File(ready, ".port/journal.tsv").toPath()), StandardCharsets.UTF_8).split("\n")) if (!l.equals("end")) ops.add(l.split("\t", -1));
@@ -153,6 +163,57 @@ public final class PortInstallJvmTest {
         check(lib.isFile() && version(run).equals("1.0.1"), "the same files: the mod's shaders stay");
         PortInstall.update(run, port("2.0.0"), files, null);
         check(!lib.exists() && seen(run).equals(two), "new files: the mod's shaders are made again");
+
+        // a mod that was added as it is (by an app without ports): converted where it lies it is what an install with the port is, kept files and all, and updates from there
+        TreeMap<String, String> kept = new TreeMap<>(all(install("fresh", "1.0.0")));
+        File raw = raw("raw");
+        check(ModStore.read(raw).hasCode() && PortInstall.receipt(raw) == null, "a code mod");
+        TreeMap<String, String> asAdded = all(raw);
+        try { PortInstall.convert(raw, ID, port("1.0.0"), path -> { throw new IOException("the storage is full"); }, null); throw new AssertionError("stopped"); }
+        catch (IOException x) { check(all(raw).equals(asAdded) && ModStore.read(raw).hasCode(), "a conversion that stopped midway left the mod as it was: " + x.getMessage()); }
+        try { PortInstall.convert(raw, ID, ModPort.parse("pack.tsv", "name\tX\nmatch\tromfs/Course/Nine\n"), files, null); throw new AssertionError("another mod"); }
+        catch (IOException x) { check(all(raw).equals(asAdded), "another release of the mod: " + x.getMessage()); }
+        PortInstall.convert(raw, ID, port("1.0.0"), files, () -> false);
+        check(seen(raw).equals(one) && !new File(raw, "exefs").exists(), "converted: " + seen(raw).keySet() + " vs " + one.keySet());
+        check(!ModStore.read(raw).hasCode() && version(raw).equals("1.0.0") && ModStore.read(raw).name.equals("Pack as it is") && !ModStore.read(raw).enabled, "a files mod, with its name and switch");
+        TreeMap<String, String> now = all(raw);
+        for (String f : new String[] {"mod.json", ".port/lock"}) { now.remove(f); kept.remove(f); }
+        check(now.equals(kept), "with the record and the kept files of an install: " + now.keySet() + " vs " + kept.keySet());
+        check(PortInstall.receipt(raw).before.isEmpty(), "there is no way back to a mod whose code cannot run");
+        PortInstall.update(raw, port("2.0.0"), files, null);
+        check(seen(raw).equals(two), "and it updates");
+        try { PortInstall.convert(raw, ID, port("1.0.0"), files, null); throw new AssertionError("twice"); } catch (IOException x) { check(x.getMessage().startsWith("This mod is converted already"), x.getMessage()); }
+        for (int stop = 0; stop < 40; stop += 3) {   // stopped on the way after the decision: whole all the same
+            File s = raw("rawstop" + stop);
+            List<String[]> moves = new ArrayList<>();
+            PortInstall.Receipt r = new PortInstall.Receipt();
+            r.titleId = ID; r.port = "pack";
+            List<String> code = new ArrayList<>();
+            for (String f : ModPort.files(s).keySet()) if (f.startsWith("romfs/") || f.startsWith("exefs/")) { r.has.add(f); if (ModPort.data(f)) r.files.put(f, f); else code.add(f); }
+            Files.createDirectories(new File(s, ".port").toPath());
+            PortInstall.prepare(s, r, code, port("1.0.0"), files, null);
+            for (String l : new String(Files.readAllBytes(new File(s, ".port/journal.tsv").toPath()), StandardCharsets.UTF_8).split("\n")) if (l.startsWith("1\t")) moves.add(l.split("\t", -1));
+            for (int i = 0; i < Math.min(stop, moves.size()); i++) {
+                Files.createDirectories(new File(s, moves.get(i)[2]).getParentFile().toPath());
+                Files.move(new File(s, moves.get(i)[1]).toPath(), new File(s, moves.get(i)[2]).toPath());
+            }
+            check(PortInstall.settle(s) && seen(s).equals(one) && !ModStore.read(s).hasCode(), "a conversion stopped at step " + stop);
+        }
+
+        // added again, the new one takes the old one's place: its switch, its place in the order, its name
+        File list = new File(work, "list");
+        ModImporter.Result x1 = ModImporter.importFrom(download, list, ID, null, null, java.util.Collections.singletonList(port("1.0.0")), files, null);
+        File games = ModStore.gameDir(list, ID), old = new File(games, x1.modName), beside = new File(games, "Other");
+        copy(raw("other"), beside);
+        ModStore.deleteQuietly(new File(old, ".port"));   // as a port before mod kits left it
+        ModStore.setOrder(list, ID, java.util.Arrays.asList(x1.modName, "Other"));
+        ModStore.setEnabled(list, ID, x1.modName, false);
+        ModImporter.Result x2 = ModImporter.importFrom(download, list, ID, null, null, java.util.Collections.singletonList(port("2.0.0")), files, null);
+        check(!x2.modName.equals(x1.modName), "beside it: " + x2.modName);
+        check(ModStore.takePlace(list, ID, x2.modName, x1.modName, "Pack", null).equals("Pack"), "its name");
+        List<ModStore.Mod> l = ModStore.list(list, ID);
+        check(l.size() == 2 && l.get(0).name.equals("Pack") && !l.get(0).enabled && l.get(0).version.equals("2.0.0") && l.get(1).dir.getName().equals("Other") && seen(l.get(0).dir).equals(two), "its place and its switch");
+        check(games.list().length == 2, "nothing of the old one is left");
 
         // what cannot be updated says why and stays as it is
         File e = install("e", "1.0.0");

@@ -15,7 +15,6 @@ import java.util.function.Consumer;
 
 import dev.nxnative.android.R;
 import dev.peanuts.build.ModKits;
-import dev.peanuts.mods.ModPort;
 import dev.peanuts.mods.ModStore;
 import dev.peanuts.mods.PortInstall;
 
@@ -28,8 +27,9 @@ public final class ModKitUi {
 
     /** What the row and What's new say of one mod */
     private static final class State {
-        String port, version, old;      // old: the version adding it once more would give, of a mod that was added before mod kits; null: it has a record
-        ModKits.Kit update, back, newer;   // a newer version this app runs; the version it had before; a newer one that needs a newer app. null: none
+        String port, version;           // port null: no mod kit of it
+        ModKits.Mod raw, old;           // the mod it is, added as it is (it can be converted here) or by a port before mod kits (adding it once more); null: it has a record
+        ModKits.Kit update, back, newer;   // a newer version this app runs (raw, old: the one it would get); the version it had before; a newer one that needs a newer app. null: none
         long stamp; int changes;
     }
 
@@ -51,40 +51,67 @@ public final class ModKitUi {
             if (n != null && ModKits.compare(n.version, r.version) > 0) s.update = n;
             if (ModKits.compare(r.before, r.version) < 0) s.back = ModKits.find(c, id, r.port, r.before);
             s.newer = ModKits.needsApp(c, id, r.port);
-        } else if (r == null && !m.hasCode()) {
-            for (ModPort p : ModKits.ports(c, id, x -> android.util.Log.w("peanuts", x))) if (p.name.equals(m.name)) { s.port = p.id(); s.old = p.version; }
+        } else if (r == null) {
+            for (ModKits.Mod k : ModKits.mods(c, id)) {
+                boolean raw = k.is(m.dir);
+                if (!raw && (m.hasCode() || !k.name.equals(m.name))) continue;
+                s.port = k.port;
+                if (raw) s.raw = k; else s.old = k;
+                s.update = ModKits.newest(c, id, k.port, false);
+                s.newer = ModKits.needsApp(c, id, k.port);
+            }
         }
         STATES.put(m.dir.getPath(), s);
         return s;
     }
 
-    /** The section's own row, titled Mod kit: its value, and what a tap does (null: nothing) */
+    /** The section's own row, titled Mod kit: its value, and what a tap does */
     public interface Row { View make(CharSequence value, View.OnClickListener tap); }
 
-    /** The row under a converted mod; null: the mod has no mod kit. enabled: nothing is installed or deleted now; change: the player picked another version */
-    public static View row(Activity a, Row row, String titleId, ModStore.Mod m, boolean enabled, Consumer<ModKits.Kit> change) {
+    /** What the section does for a row: the mod changes to another version, is converted where it lies, or is to be added once more */
+    public interface Actions { void change(ModKits.Kit k); void convert(ModKits.Mod of); void again(ModKits.Mod of); }
+
+    /** The mod m is, when it was added as it is and its port converts it (ModsSection asks before a build or a start of it); null: not so, or this app cannot */
+    public static ModKits.Mod convertible(Context c, String titleId, ModStore.Mod m) { State s = state(c, titleId, m); return s.raw != null && s.update != null ? s.raw : null; }
+
+    /** The row under a mod that has a mod kit; null: it has none. enabled: nothing is installed or deleted now */
+    public static View row(Activity a, Row row, String titleId, ModStore.Mod m, boolean enabled, Actions act) {
         State s = state(a, titleId, m);
         if (s.port == null) return null;
         String id = titleId.toUpperCase(Locale.ROOT);
-        if (s.old != null) return row.make("Added before mod kits. Add the mod once more to get version " + s.old + " and its updates.", null);
-        View.OnClickListener tap = Haptics.on(Haptics.Word.TICK, v -> whatsNew(a, id, m.name, s, change));
+        if (s.raw != null || s.old != null) {
+            if (s.update == null) return row.make("Its mod kit needs a newer Peanuts Native.", null);
+            return shut(chip(a, row.make(s.raw != null ? "Made for another version of the game. Version " + s.update.version + " converts it, without adding it again."
+                    : "Added before mod kits. Add its download once more to get version " + s.update.version + " and its updates.",
+                    Haptics.on(Haptics.Word.TICK, v -> { if (s.raw != null) act.convert(s.raw); else act.again(s.old); })), s.raw != null ? "Convert" : "Add again"), enabled);
+        }
+        View.OnClickListener tap = Haptics.on(Haptics.Word.TICK, v -> whatsNew(a, id, m.name, s, act::change));
         String date = KitsUi.day(ModKits.date(a, id, s.port, s.version)), now = s.version + (date == null ? "" : ", " + date);
         View r;
         if (s.update != null) {
             String line = "";
             for (ModKits.Note n : ModKits.notes(a, id, s.port)) if (n.version.equals(s.update.version) && !n.kind.equals(ModKits.ABOUT)) { line = " " + n.text; break; }
-            r = row.make(s.update.version + " is ready." + line, tap);
-            TextView chip = PUi.chip(a, "Update");
-            chip.setSingleLine(true);
-            chip.setBackground(PUi.round(PUi.col(a, R.color.bn_banana), PUi.dp(a, 999), 0, 0));
-            chip.setTextColor(PUi.col(a, R.color.bn_on_banana));
-            LinearLayout.LayoutParams p = PUi.wrap();
-            p.rightMargin = PUi.dp(a, 6);
-            if (r instanceof LinearLayout) ((LinearLayout) r).addView(chip, Math.max(0, ((LinearLayout) r).getChildCount() - 1), p);   // before the chevron
+            r = chip(a, row.make(s.update.version + " is ready." + line, tap), "Update");
         } else r = row.make(now + (s.newer != null ? ". Version " + s.newer.version + " needs a newer Peanuts Native." : ". What's new"), tap);
-        r.setEnabled(enabled);
-        r.setAlpha(enabled ? 1f : 0.4f);
-        return r;
+        return shut(r, enabled);
+    }
+
+    private static View shut(View row, boolean enabled) {
+        row.setEnabled(enabled);
+        row.setAlpha(enabled ? 1f : 0.4f);
+        return row;
+    }
+
+    /** The yellow chip before a row's chevron: what a tap offers */
+    private static View chip(Activity a, View row, String text) {
+        TextView chip = PUi.chip(a, text);
+        chip.setSingleLine(true);
+        chip.setBackground(PUi.round(PUi.col(a, R.color.bn_banana), PUi.dp(a, 999), 0, 0));
+        chip.setTextColor(PUi.col(a, R.color.bn_on_banana));
+        LinearLayout.LayoutParams p = PUi.wrap();
+        p.rightMargin = PUi.dp(a, 6);
+        if (row instanceof LinearLayout) ((LinearLayout) row).addView(chip, Math.max(0, ((LinearLayout) row).getChildCount() - 1), p);
+        return row;
     }
 
     /** What's new: every version's notes, newest first, the one in use marked, and the way to another version */

@@ -4,6 +4,11 @@
 #
 #   PN_PREWARM_SEEDS=<the release seeds> python3 peanuts/scripts/kits.py build --version <version>   (writes android/app/build/nxkits)
 #   peanuts/scripts/release-kits.sh <version> [--only <title ID>]... [--allow] [--dry-run]
+#   peanuts/scripts/release-kits.sh --mods [--dry-run]
+#
+# --mods publishes the mod kits alone (BUILD-KITS.md, "Mod kits"): they belong to no app version, so a fix of a mod's conversion is this from a tree that has it
+# committed. A version's publish without --only brings them along: its APK names them. Their list (modkits.tsv) is signed like the rest, and no mod kit is ever deleted:
+# a player can go back to every version.
 #
 # In this order, and nothing is uploaded before every check passed:
 # - kits.py verify: every kit and the manifest are right (with every release game's kit, or each --only game's);
@@ -29,18 +34,19 @@
 
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-usage='usage: release-kits.sh <version> [--only <title ID>]... [--allow] [--dry-run]'
-version='' only='' allow='' dry=''
+usage='usage: release-kits.sh <version> [--only <title ID>]... [--allow] [--dry-run], or release-kits.sh --mods [--dry-run]'
+version='' only='' allow='' dry='' mods=''
 while [ $# -gt 0 ]; do
     case $1 in
         --only) [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }; only="$only $2"; shift 2 ;;
         --allow) allow=1; shift ;;
         --dry-run) dry=1; shift ;;
+        --mods) mods=1; shift ;;
         -*) echo "$usage" >&2; exit 2 ;;
         *) [ -z "$version" ] || { echo "$usage" >&2; exit 2; }; version=$1; shift ;;
     esac
 done
-[ -n "$version" ] || { echo "$usage" >&2; exit 2; }
+[ -n "$version$mods" ] && [ -z "$version" -o -z "$mods" ] && [ -z "$only$allow" -o -z "$mods" ] || { echo "$usage" >&2; exit 2; }
 key=${PN_KITS_KEY:-}
 [ -n "$key" ] || [ -n "$dry" ] || { echo "PN_KITS_KEY=<the releases' private key file> is not set: the app takes no manifest, index or history unsigned" >&2; exit 1; }
 repo=${PN_KITS_REPO:-igawa6/peanuts-native}
@@ -53,6 +59,7 @@ run() { if [ -n "$dry" ]; then echo "would run: $*"; else "$@"; fi; }
 only_args=''
 for id in $only; do only_args="$only_args --only $id"; done
 
+if [ -z "$mods" ]; then
 [ -f "$manifest" ] || { echo "no $manifest: run python3 peanuts/scripts/kits.py build --version $version first" >&2; exit 1; }
 head -1 "$manifest" | grep -q "	app $version	" || { echo "$manifest is not for $version" >&2; exit 1; }
 
@@ -66,6 +73,7 @@ if [ -n "$dirty" ]; then
     echo "$dirty" | sed 's/^/  /' >&2
     [ -n "$allow" ] || { echo "(--allow publishes anyway)" >&2; exit 1; }
 fi
+fi   # not --mods
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -78,6 +86,48 @@ else
     : > "$tmp/there"
 fi
 fetch() { gh release download kits --repo "$repo" --pattern "$1" --dir "$2" >/dev/null; }
+made=$release   # the release is there, or was made by this run
+make_release() {
+    [ -n "$made" ] || run gh release create kits --repo "$repo" --prerelease --title "Build kits" \
+        --notes "Each game's build kit for the app's builds, one manifest per app version and the kits' history, and the mod kits with their list. The app downloads them itself; nothing to do here. Developed by @davdxpx."
+    made=1
+}
+
+# the mod kits: checked and their list signed (mod_list: the list to publish, '' when there is nothing new) before anything is uploaded
+moddir=android/app/build/nxmodkits mod_list=''
+mod_check() {
+    dirty=$(git status --porcelain --ignored --untracked-files=all -- 'dm/games/*/mod_ports' peanuts/kits/mods)
+    if [ -n "$dirty" ]; then
+        echo "the mod kits' recipes or notes are not as committed, so they could not be made again from the tree:" >&2
+        echo "$dirty" | sed 's/^/  /' >&2
+        exit 1
+    fi
+    kits mods build "$moddir"
+    kits mods verify "$moddir"
+    online=-
+    if grep -qx modkits.tsv "$tmp/there"; then fetch modkits.tsv "$tmp/online"; online=$tmp/online/modkits.tsv; fi
+    kits mods merge "$online" "$moddir/modkits.tsv" > "$tmp/modkits.tsv"
+    if [ "$online" != - ] && cmp -s "$online" "$tmp/modkits.tsv"; then echo "mod kits on $repo: nothing new"; return 0; fi
+    if [ -n "$key" ]; then kits sign "$key" "$tmp/modkits.tsv"; else echo "would sign with PN_KITS_KEY: modkits.tsv"; fi
+    mod_list=$tmp/modkits.tsv
+}
+mod_publish() {
+    [ -n "$mod_list" ] || return 0
+    make_release
+    n=0
+    for f in $(awk -F'\t' '$1 == "kit" { print $7 }' "$moddir/modkits.tsv"); do
+        if grep -qx "$f" "$tmp/there"; then continue; fi
+        run gh release upload kits "$moddir/$f" --repo "$repo"
+        n=$((n + 1))
+    done
+    run gh release upload kits "$mod_list" "$mod_list.sig" --repo "$repo" --clobber
+    echo "mod kits on $repo: $n uploaded, and the list${dry:+ (dry run: nothing changed)}"
+}
+if [ -n "$mods" ]; then
+    mod_check
+    mod_publish
+    exit 0
+fi
 
 # a fix changes only the profiles
 if grep -qx "kits-$version.tsv" "$tmp/there"; then
@@ -137,10 +187,10 @@ kits history "$version" --manifest "$tmp/kits-$version.tsv" --dir "$dir" --previ
 if [ -f "$history" ]; then cp "$history" "$tmp/kits-history.tsv"; else : > "$tmp/kits-history.tsv"; fi   # no history only on a dry run's first publish
 signed="$tmp/kits-$version.tsv $tmp/kits-index-$version.tsv $tmp/kits-history.tsv"
 if [ -n "$key" ]; then kits sign "$key" $signed; else echo "would sign with PN_KITS_KEY: kits-$version.tsv, kits-index-$version.tsv, kits-history.tsv"; fi
+if [ -z "$only" ] && [ -d peanuts/kits/mods ]; then mod_check; fi
 
 # publish
-[ -n "$release" ] || run gh release create kits --repo "$repo" --prerelease --title "Build kits" \
-    --notes "Each game's build kit for the app's builds, one manifest per app version and the kits' history. The app downloads them itself; nothing to do here. Developed by @davdxpx."
+make_release
 new=0 kept=0 bytes=0
 for f in $(awk -F'\t' '!/^#/ { print $3 }' "$tmp/kits-$version.tsv"); do
     if grep -qx "$f" "$tmp/there"; then kept=$((kept + 1)); continue; fi
@@ -163,5 +213,6 @@ for f in $(grep -x 'kit-[0-9A-F]*-[0-9a-f]*\.zip' "$tmp/there" || true); do
     gone=$((gone + 1))
 done
 
+mod_publish
 echo "build kits for $version on $repo: $new uploaded ($((bytes / 1024)) KB), $kept already there, $gone old ones deleted${dry:+ (dry run: nothing changed)}"
 if [ -z "$dry" ] && [ -n "$(git status --short -- peanuts/kits)" ]; then echo "commit peanuts/kits/ (the history rows, the emptied notes)"; fi
