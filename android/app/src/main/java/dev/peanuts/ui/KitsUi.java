@@ -125,7 +125,7 @@ final class KitsUi {
                 int before = ModKits.count(app);
                 boolean ok = ModKits.refresh(app, s -> android.util.Log.i("peanuts", s));
                 boolean more = ModKits.count(app) > before;
-                a.runOnUiThread(() -> state.setText(!ok ? "The releases could not be reached. The mod kits on this device stay as they are."
+                a.runOnUiThread(() -> state.setText(!ok ? "The list of mod kits could not be downloaded. The mod kits on this device stay as they are."
                         : more ? "Checked. There is a newer mod kit. The game's Mods & Cheats shows it." : "Checked. There is no newer mod kit."));
             }, "mod-kits").start();
         };
