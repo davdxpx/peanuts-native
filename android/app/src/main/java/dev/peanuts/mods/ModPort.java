@@ -39,9 +39,21 @@ import java.util.zip.ZipInputStream;
  *     one of the game's files by its own code (a track that plays another track's music)</li>
  * </ul>
  * Paths are relative to the mod's root, the folder that holds its {@code romfs/} and {@code exefs/}. Every other file of the mod keeps its path.
+ * <p>
+ * A recipe comes as a mod kit ({@code dev.peanuts.build.ModKits}, peanuts/docs/BUILD-KITS.md "Mod kits"): the APK brings each port's newest, and a newer one can
+ * come from the kits release. So a recipe never decides what is code: a port writes files of the game's RomFS only ({@link #data}), whatever its rows say.
  */
 public final class ModPort {
+    /**
+     * What a recipe can ask of this app (a kit names the level it needs; an older app keeps its earlier kit). ROWS are the row kinds each level brought, the
+     * first level's first; a new row kind, or a row that needs something new of the game's host, is one level more (peanuts/scripts/modkits.py reads ROWS)
+     */
+    static final String[] ROWS = {"name match drop move text texture gamefile"};
+    public static final int LEVEL = ROWS.length;
+
     public final String file, name;
+    /** The kit it comes from (ModKits): its version and the kit's SHA-256; empty for a recipe read by itself */
+    public String version = "", sha256 = "";
     private final List<String> match = new ArrayList<>();
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
@@ -67,8 +79,10 @@ public final class ModPort {
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
             int want = c[0].matches("move|gamefile") ? 3 : c[0].matches("text|texture") ? 5 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|gamefile") || c.length != want || c[1].isEmpty() || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains(".."))
+            if (!(" " + String.join(" ", ROWS) + " ").contains(" " + c[0] + " ") || c.length != want || c[1].isEmpty() || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains(".."))
                 throw new IOException(file + ":" + n + ": not a recipe row: " + line.trim());
+            String to = c[0].matches("move|gamefile") ? c[2] : c[0].matches("text|texture") ? c[1] : null;
+            if (to != null && !data(to)) throw new IOException(file + ":" + n + ": " + to + ": a port writes files of the game's RomFS only, never code");
             if (c[0].equals("name")) name = c[1]; else rows.add(c);
         }
         if (name == null) throw new IOException(file + ": no name row");
@@ -84,7 +98,21 @@ public final class ModPort {
         return p;
     }
 
-    /** The recipes of a game in the app's tools archive (assets/pack/tools.zip holds every profile the app plays, dm/games/&lt;title ID&gt;/**) */
+    /**
+     * Whether a path may be one a port writes: a file of the game's RomFS, never code (Skyline's plugins are in romfs/, and a .nro is one wherever it is).
+     * A mod's own files are held to it too ({@link #plan}), so a recipe that forgets to drop the mod's code does not bring it along
+     */
+    static boolean data(String rel) {
+        if (!rel.startsWith("romfs/") || rel.indexOf('\\') >= 0) return false;
+        for (String part : (rel.endsWith("/") ? rel.substring(0, rel.length() - 1) : rel).split("/", -1)) if (part.isEmpty() || part.equals(".") || part.equals("..")) return false;
+        String low = rel.toLowerCase(Locale.ROOT);
+        return !low.startsWith("romfs/skyline/") && !low.matches(".*\\.(nro|nso|npdm|nsp|so|py|ips|elf|dll)");
+    }
+
+    /** The port's name in its game's profile and its kits: its recipe's file name without .tsv */
+    public String id() { return file.endsWith(".tsv") ? file.substring(0, file.length() - 4) : file; }
+
+    /** The recipes of a game in a zip that has them at dm/games/&lt;title ID&gt;/mod_ports/ (a mod kit) */
     public static List<ModPort> load(InputStream toolsZip, String titleId) throws IOException {
         String dir = "dm/games/" + titleId.toUpperCase(Locale.ROOT) + "/mod_ports/";
         List<ModPort> out = new ArrayList<>();
@@ -104,32 +132,50 @@ public final class ModPort {
     /** The first recipe whose every match row the mod has; null: none is this mod's */
     public static ModPort find(List<ModPort> ports, File root) {
         if (ports == null || root == null) return null;
-        for (ModPort p : ports) {
-            boolean all = true;
-            for (String m : p.match) all &= new File(root, m).exists();
-            if (all) return p;
-        }
+        java.util.Set<String> has = files(root).keySet();
+        for (ModPort p : ports) if (p.matches(has)) return p;
         return null;
+    }
+
+    /** Whether a mod with these files (paths relative to its root) is this port's: it has every match row's file or folder */
+    boolean matches(java.util.Set<String> has) {
+        for (String m : match) {
+            String dir = m.endsWith("/") ? m : m + "/";
+            boolean found = has.contains(m);
+            for (java.util.Iterator<String> i = has.iterator(); !found && i.hasNext(); ) found = i.next().startsWith(dir);
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    /** A mod's files by their paths relative to its root */
+    static java.util.TreeMap<String, File> files(File root) {
+        java.util.TreeMap<String, File> files = new java.util.TreeMap<>();
+        list(root, "", files);
+        return files;
     }
 
     /** What the ported mod holds: its path → the mod's file it comes from, in a stable order. The mod's own folder is only read */
     public Map<String, File> plan(File root) {
-        Map<String, File> files = new java.util.TreeMap<>();
-        list(root, "", files);
-        Map<String, File> out = new LinkedHashMap<>();
+        Map<String, File> files = files(root), out = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : plan(files.keySet()).entrySet()) out.put(e.getKey(), files.get(e.getValue()));
+        return out;
+    }
+
+    /** The same by names alone: the ported mod's path → the mod's path it comes from. Code is never among them ({@link #data}) */
+    Map<String, String> plan(java.util.Collection<String> files) {
+        Map<String, String> out = new LinkedHashMap<>();
         java.util.Set<String> moved = new java.util.HashSet<>();
         for (String[] m : move) {
             boolean folder = m[0].endsWith("/");
-            for (Map.Entry<String, File> e : files.entrySet()) {
-                String rel = e.getKey();
+            for (String rel : files) {
                 if (folder ? !rel.startsWith(m[0]) : !rel.equals(m[0])) continue;
                 String to = folder ? m[1] + rel.substring(m[0].length()) : m[1];
                 moved.add(rel);
-                out.put(to, e.getValue());
+                if (data(to)) out.put(to, rel);
             }
         }
-        for (Map.Entry<String, File> e : files.entrySet())
-            if (!moved.contains(e.getKey()) && !dropped(e.getKey())) out.putIfAbsent(e.getKey(), e.getValue());
+        for (String rel : files) if (!moved.contains(rel) && !dropped(rel) && data(rel)) out.putIfAbsent(rel, rel);
         return out;
     }
 
@@ -139,11 +185,12 @@ public final class ModPort {
      * The game's own archives the text and texture rows change, changed: their path in the mod → their bytes, which the install writes over whatever
      * the plan put there. Empty without such rows or the game's files (game null): the port's other files still install, the game's archives stay its own.
      */
-    public Map<String, byte[]> edits(File root, GameFiles game) throws IOException {
+    public Map<String, byte[]> edits(File root, GameFiles game) throws IOException { return edits(files(root), game); }
+
+    /** The same with the mod's files where they are now (an installed port keeps some beside its own, {@link PortInstall}) */
+    Map<String, byte[]> edits(Map<String, File> files, GameFiles game) throws IOException {
         Map<String, byte[]> out = new LinkedHashMap<>();
         if (game == null || edit.isEmpty()) return out;
-        Map<String, File> files = new java.util.TreeMap<>();
-        list(root, "", files);
         for (String path : files.keySet()) {
             List<String[]> rows = new ArrayList<>();
             for (String[] r : edit) if (glob(r[1]).matcher(path).matches()) rows.add(r);
@@ -187,16 +234,20 @@ public final class ModPort {
         return out;
     }
 
-    /** The gamefile rows' files, written under dest one at a time (music: MBs each); a file the game does not have is skipped. Nothing without game files */
-    public void gamefiles(GameFiles game, File dest) throws IOException {
-        if (game == null) return;
+    /** The gamefile rows' files, written under dest one at a time (music: MBs each); a file the game does not have is skipped. Nothing without game files.
+     *  Their paths */
+    public java.util.Set<String> gamefiles(GameFiles game, File dest) throws IOException {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (game == null) return out;
         for (String[] g : gamefile) {
             byte[] b = game.read(g[0]);
             if (b == null) continue;
             File t = new File(dest, g[1]);
             java.nio.file.Files.createDirectories(t.getParentFile().toPath());
             java.nio.file.Files.write(t.toPath(), b);
+            out.add(g[1]);
         }
+        return out;
     }
 
     /** b, Yaz0-wrapped (stored) when like was a Yaz0 stream */

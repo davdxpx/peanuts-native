@@ -95,11 +95,11 @@ def rules(repo):
         tools, kits = block(g, "tasks.register('nxPackTools', Zip)"), block(g, "tasks.register('nxKits')")
     except ValueError as e:
         raise Problem(f'android/app/build.gradle: {e}')
-    for want in ('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', "include 'dm/games/*/patches.py'", "include 'dm/games/*/mod_ports/*.tsv'"):
+    for want in ('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', "include 'dm/games/*/patches.py'", "exclude 'dm/games/*/mod_ports/**'"):
         if want not in tools:
             raise Problem(f"build.gradle's nxPackTools no longer has {want}: kits.py's tools_files models a game's includes after it")
     excludes = [p for line in tools.splitlines() if line.strip().startswith('exclude ') for p in re.findall(r"'([^']+)'", line.split('//')[0])]
-    m = re.search(r"def skip = \{ String rel -> rel in \[([^\]]*)\] \|\| rel\.split\('/'\)\.any \{ it in \[([^\]]*)\] \}", kits)
+    m = re.search(r"def skip = \{ String rel -> rel\.startsWith\('mod_ports/'\) \|\| rel in \[([^\]]*)\] \|\| rel\.split\('/'\)\.any \{ it in \[([^\]]*)\] \}", kits)
     if not excludes or not m:
         raise Problem("build.gradle: nxPackTools' excludes or nxKits' skip rule are not where kits.py reads them")
     if "|| rel.endsWith('.py') }" not in kits:
@@ -114,12 +114,12 @@ def walk(repo, g):
 
 
 def tools_files(repo, g, mode, r, files=None):
-    """What tools.zip takes of dm/games/<g>/ (nxPackTools), by its path in the zip: every file in a bundled APK, game.tsv in a remote one, patches.py and mod_ports/*.tsv in both"""
+    """What tools.zip takes of dm/games/<g>/ (nxPackTools), by its path in the zip: every file in a bundled APK, game.tsv in a remote one, patches.py in both, a mod port in none
+    (it comes as a mod kit, modkits.py)"""
     out = {}
     for sub, f in (files if files is not None else walk(repo, g)).items():
         path = f'dm/games/{g}/{sub}'
-        port = sub.startswith('mod_ports/') and sub.count('/') == 1 and sub.endswith('.tsv')
-        if (mode == 'bundled' or sub in ('game.tsv', 'patches.py') or port) and not any(x.match(path) for x in r['exclude']):
+        if (mode == 'bundled' or sub in ('game.tsv', 'patches.py')) and not any(x.match(path) for x in r['exclude']):
             out[path] = f
     return out
 
@@ -127,7 +127,7 @@ def tools_files(repo, g, mode, r, files=None):
 def kit_files(repo, g, r, files=None):
     """What nxKits puts of dm/games/<g>/ into the game's kit: no code (patches.py comes with the APK's tools.zip)"""
     return {f'dm/games/{g}/{sub}': f for sub, f in (files if files is not None else walk(repo, g)).items()
-            if sub not in r['skip_top'] and not set(sub.split('/')) & r['skip_part'] and not sub.endswith('.py')}
+            if sub not in r['skip_top'] and not set(sub.split('/')) & r['skip_part'] and not sub.endswith('.py') and not sub.startswith('mod_ports/')}
 
 
 def compare(a, b, an, bn):

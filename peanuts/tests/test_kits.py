@@ -30,7 +30,7 @@ public class Context {
     }
 }''',
     'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; }''',
+public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; public static final boolean NX_MOD_KITS = true; }''',
 }
 
 
@@ -46,7 +46,8 @@ class KitsJvm(unittest.TestCase):
             for name, code in STUBS.items():
                 (d / 'src' / name).parent.mkdir(parents=True, exist_ok=True)
                 (d / 'src' / name).write_text(code)
-            src = [d / 'src' / n for n in STUBS] + [BUILD / n for n in ('Kits.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java', 'ProfilePairs.java')]
+            src = [d / 'src' / n for n in STUBS] + [BUILD / n for n in ('Kits.java', 'ModKits.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java', 'ProfilePairs.java')]
+            src += [BUILD.parent / 'mods' / n for n in ('ModPort.java', 'PortInstall.java', 'ModStore.java', 'Bntx.java', 'Msbt.java', 'Sarc.java')]
             src.append(APP / 'src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java')
             c = subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(d / 'classes')] + [str(s) for s in src], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)

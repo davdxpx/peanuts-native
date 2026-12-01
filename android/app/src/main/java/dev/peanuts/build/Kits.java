@@ -60,10 +60,11 @@ public final class Kits {
     static final String ALLOWED = "allowed";
 
     /**
-     * Whether the player allowed downloads of build kits (the build card's Allow downloads, Settings › App › Build kits). Until then a remote app fetches
-     * nothing: no manifest, no kit, no check in the background. A kit already on the phone, or a kit file the player picks, needs neither.
+     * Whether the player allowed downloads of kits (the build card's Allow downloads, Settings › App › Build kits or Mod kits). Until then the app fetches
+     * nothing: no manifest, no list, no kit, no check in the background. A kit already on the phone, or a kit file the player picks, needs neither. One answer
+     * for build kits and mod kits (ModKits); an APK without the releases' key fetches neither.
      */
-    public static boolean allowed(Context c) { return remote() && new File(dir(c), ALLOWED).isFile(); }
+    public static boolean allowed(Context c) { return (remote() || ModKits.fetches()) && new File(dir(c), ALLOWED).isFile(); }
 
     /** Allows or stops downloads of build kits; whether they are allowed now */
     public static boolean allow(Context c, boolean on) {
@@ -370,7 +371,7 @@ public final class Kits {
 
     /** Kits ready ahead (KitsAhead): this version's newest manifest, then each listed game's kit the cache lacks; one that fails waits for the next check */
     static void ahead(Context c, java.util.Collection<String> titleIds, Log log) {
-        if (!allowed(c)) return;
+        if (!allowed(c) || !remote()) return;
         if (!refresh(c, log)) { log.line("build kits ahead: no internet: the next check"); return; }
         Map<String, Kit> m = manifest(c);
         int got = 0, failed = 0;
@@ -410,6 +411,7 @@ public final class Kits {
      * (allowed), or there is no internet (no address, no connection, a timeout), so a download would fail too
      */
     static boolean refresh(Context c, Log log) {
+        if (!remote()) return false;
         if (!allowed(c)) { log.line("build kits: downloads are not allowed (Settings › App › Build kits): nothing fetched"); return false; }
         try {
             byte[] b = fetchSigned("kits-" + BuildConfig.VERSION_NAME + ".tsv", 1 << 20);
@@ -441,10 +443,20 @@ public final class Kits {
     }
 
     /** A file of the kits release and its signature beside it (name.sig): its bytes when the releases' key signed them, an IOException otherwise */
-    private static byte[] fetchSigned(String name, int max) throws IOException {
+    static byte[] fetchSigned(String name, int max) throws IOException {
         byte[] b = get(name, max), sig = get(name + ".sig", 1 << 10);
         if (!signed(b, sig, BuildConfig.NX_KITS_KEY)) throw new IOException(name + " is not signed with the releases' key");
         return b;
+    }
+
+    /** A file of the kits release of this many bytes; its checksum is the caller's to check (ModKits.take) */
+    static byte[] fetch(String name, int size) throws IOException {
+        HttpsURLConnection conn = open(BASE + name, CONNECT_MS, READ_MS, false);
+        try (InputStream in = conn.getInputStream()) {
+            byte[] b = readAll(in, size);
+            if (b == null) throw new IOException(name + " is larger than its list says");
+            return b;
+        } finally { conn.disconnect(); }
     }
 
     private static byte[] get(String name, int max) throws IOException {
@@ -550,7 +562,9 @@ public final class Kits {
     /** What importFile took: the game, and whether a trusted manifest named the file */
     public static final class Taken {
         public final String titleId; public final boolean checked;
-        Taken(String titleId, boolean checked) { this.titleId = titleId; this.checked = checked; }
+        public final ModKits.Kit mod;   // the mod kit it is; null: a build kit
+        Taken(String titleId, boolean checked) { this(titleId, checked, null); }
+        Taken(String titleId, boolean checked, ModKits.Kit mod) { this.titleId = titleId; this.checked = checked; this.mod = mod; }
     }
 
     /**
@@ -568,6 +582,9 @@ public final class Kits {
         String sha;
         try (OutputStream out = new FileOutputStream(part)) { sha = copy(in, out, MAX_KIT, null); }
         catch (IOException e) { part.delete(); throw new IOException("This file is not a build kit this app knows, so it was not used.", e); }
+        ModKits.Kit mod = part.length() > ModKits.MAX_KIT ? null : modKit(c, part);
+        if (mod != null) { part.delete(); return new Taken(mod.titleId, true, mod); }
+        if (!remote()) { part.delete(); throw new IOException("This file is not a mod kit this app knows, so it was not used. Download it from the Peanuts Native releases page, or connect once so the app can check newer kits."); }
         Kit match = null;
         for (Map<String, Kit> m : Arrays.asList(manifest(c), baked(c)))
             for (Kit k : m.values()) if (k.sha256.equals(sha) && match == null) match = k;
@@ -587,6 +604,11 @@ public final class Kits {
         }
         Files.move(part.toPath(), unchecked(c, id[0]).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         return new Taken(id[0], false);
+    }
+
+    /** The mod kit a picked file is, taken into its cache; null: it is none */
+    private static ModKits.Kit modKit(Context c, File part) {
+        try { return ModKits.importBytes(c, Files.readAllBytes(part.toPath())); } catch (IOException e) { return null; }
     }
 
     /**

@@ -1,0 +1,14 @@
+# mod kit notes	format 1
+version	1.0.0	2026-12-01	1
+about	CTGP Deluxe 1.1.1 by the CTGP Deluxe Team, made for version 3.0.3 of Mario Kart 8 Deluxe and converted for version 4.0.1 on your device. You add the mod as you download it from ctgpdx.com, the kit holds none of its files. CTGP Deluxe support in Peanuts Native: davdxpx.
+new	CTGP's 64 tracks in 16 cups, with their pictures and maps.
+new	Cups 1 to 12 are in the places of the game's 12 cups.
+new	Cups 13 to 16 are in the places of the first four Booster Course Pass cups, so they need the pass.
+new	The tracks' music, or the game's own music where CTGP plays one of its tracks.
+new	Cup and track names in all 15 languages of the game, and CTGP's cup pictures.
+new	The sounds each track needs, from CTGP or from the game's track CTGP names for it.
+new	CTGP's title screen and loading screen pictures.
+not	The game's own tracks in those cups, as long as the mod is on.
+not	Records and trophies of their own, they count for the place a track is in.
+not	The speedometer, the song titles, the second music of 13 tracks and CTGP's menus, which are code of the 32-bit version.
+not	CTGP's logo on the title screen, where its pictures are also stretched.

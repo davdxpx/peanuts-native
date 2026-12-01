@@ -143,6 +143,7 @@ public final class ModImportUi {
     /** Already off the UI thread (called from {@code importFolder}'s or {@code extractAndImport}'s own worker thread): the import itself, plus the
      *  staging cleanup and the result callback, so every import path reports the same "Installed <name>" / "<error>" wording */
     private static void doImport(Activity a, File staging, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, boolean deleteStagingAfter, ProgressUi progress, Callback done) {
+        dev.peanuts.build.ModKits.refresh(a, s -> android.util.Log.i("peanuts", s));   // a mod with a mod kit installs with the newest one (when the player allowed downloads)
         ModImporter.Result r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, gameBuilds, ports(a, titleId), gameFiles, throttled(progress));
         if (deleteStagingAfter) ModImporter.deleteTree(staging);
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
@@ -150,10 +151,9 @@ public final class ModImportUi {
                 + (ModStore.KIND_CODE.equals(r.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : r.error));
     }
 
-    /** The game's mod ports, from the profile in the app's tools archive; none when it cannot be read (the mod then installs as it is, or is refused as before) */
+    /** The game's mod ports, from its mod kits; none when there are none (the mod then installs as it is, or is refused as before) */
     private static java.util.List<ModPort> ports(Activity a, String titleId) {
-        try (InputStream in = a.getAssets().open("pack/tools.zip")) { return ModPort.load(in, titleId); }
-        catch (IOException e) { android.util.Log.w("peanuts", "mod ports of " + titleId + " not read: " + e.getMessage()); return null; }
+        return dev.peanuts.build.ModKits.ports(a, titleId.toUpperCase(java.util.Locale.ROOT), s -> android.util.Log.w("peanuts", s));
     }
 
     public interface ProgressUi { void onProgress(long bytesDone, long total, String currentFile); }
