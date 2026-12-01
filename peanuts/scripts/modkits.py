@@ -98,7 +98,7 @@ def player_text(s):
     """What is wrong with a note as player words (UI-RULES: calm sentences, no separator glyphs, no dashes), or ''"""
     if not s or '\t' in s or '\n' in s:
         return 'empty, or holds a tab or a line break'
-    if re.search('[·•–—]| - ', s):
+    if re.search('[\u00b7\u2022\u2013\u2014]| - ', s):
         return 'a separator glyph or a dash'
     if '!' in s or not s.endswith('.'):
         return 'not sentences ending in a full stop'
