@@ -58,36 +58,33 @@ public final class ModKitUi {
         return s;
     }
 
+    /** The section's own row, titled Mod kit: its value, and what a tap does (null: nothing) */
+    public interface Row { View make(CharSequence value, View.OnClickListener tap); }
+
     /** The row under a converted mod; null: the mod has no mod kit. enabled: nothing is installed or deleted now; change: the player picked another version */
-    public static View row(Activity a, String titleId, ModStore.Mod m, boolean enabled, Consumer<ModKits.Kit> change) {
+    public static View row(Activity a, Row row, String titleId, ModStore.Mod m, boolean enabled, Consumer<ModKits.Kit> change) {
         State s = state(a, titleId, m);
         if (s.port == null) return null;
         String id = titleId.toUpperCase(Locale.ROOT);
-        PUi.Setting r = new PUi.Setting(a, "", "Mod kit", null);
-        Icons.tile((TextView) r.view.getChildAt(0), "kit");
-        if (s.old != null) {
-            r.value("Added before mod kits. Add the mod once more to get version " + s.old + " and its updates.");
-            r.view.setClickable(false);
-            return r.view;
-        }
+        if (s.old != null) return row.make("Added before mod kits. Add the mod once more to get version " + s.old + " and its updates.", null);
+        View.OnClickListener tap = Haptics.on(Haptics.Word.TICK, v -> whatsNew(a, id, m.name, s, change));
         String date = KitsUi.day(ModKits.date(a, id, s.port, s.version)), now = s.version + (date == null ? "" : ", " + date);
+        View r;
         if (s.update != null) {
             String line = "";
             for (ModKits.Note n : ModKits.notes(a, id, s.port)) if (n.version.equals(s.update.version) && !n.kind.equals(ModKits.ABOUT)) { line = " " + n.text; break; }
-            r.value(s.update.version + " is ready." + line);
+            r = row.make(s.update.version + " is ready." + line, tap);
             TextView chip = PUi.chip(a, "Update");
             chip.setSingleLine(true);
             chip.setBackground(PUi.round(PUi.col(a, R.color.bn_banana), PUi.dp(a, 999), 0, 0));
             chip.setTextColor(PUi.col(a, R.color.bn_on_banana));
             LinearLayout.LayoutParams p = PUi.wrap();
             p.rightMargin = PUi.dp(a, 6);
-            r.view.addView(chip, p);
-        } else r.value(now + (s.newer != null ? ". Version " + s.newer.version + " needs a newer Peanuts Native." : ". What's new"));
-        r.chevron(a);
-        r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> whatsNew(a, id, m.name, s, change)));
-        r.view.setEnabled(enabled);
-        r.view.setAlpha(enabled ? 1f : 0.4f);
-        return r.view;
+            if (r instanceof LinearLayout) ((LinearLayout) r).addView(chip, Math.max(0, ((LinearLayout) r).getChildCount() - 1), p);   // before the chevron
+        } else r = row.make(now + (s.newer != null ? ". Version " + s.newer.version + " needs a newer Peanuts Native." : ". What's new"), tap);
+        r.setEnabled(enabled);
+        r.setAlpha(enabled ? 1f : 0.4f);
+        return r;
     }
 
     /** What's new: every version's notes, newest first, the one in use marked, and the way to another version */
