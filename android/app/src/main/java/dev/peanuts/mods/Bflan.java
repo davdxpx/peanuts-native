@@ -12,8 +12,8 @@ import java.util.List;
 /**
  * A layout animation (BFLAN, little endian as on the Switch), for {@link ModPort}: a texture pattern curve (FLTP) of a pane gets a key that shows a
  * texture at a frame, the way a layout picks a picture by frame (a cup's icon is the frame of its cup). The texture joins the animation's list when it
- * is not there yet, the curve keeps its keys in frame order, and the animation is made long enough for the frame. Every other part of the file is written
- * back as it was. Plain Java.
+ * is not there yet, the curve keeps its keys in frame order, and the animation is made long enough for the frame. Or a pane moves as it does in another
+ * layout's animation ({@link #movePane}). Every other part of the file is written back as it was. Plain Java.
  */
 final class Bflan {
     private static final int STEP_KEY = 8;   // a stepped key: f32 frame, u16 value, u16 padding
@@ -90,6 +90,23 @@ final class Bflan {
                 }
             }
         }
+        return any;
+    }
+
+    /** The pane's own curves (place, size, visibility, colour; none that picks a texture) are source's of that pane; false when either animation has none */
+    boolean movePane(Bflan source, String pane) {
+        boolean any = false;
+        for (Entry from : source.entries)
+            for (Entry to : entries) {
+                if (from.head[29] != 0 || to.head[29] != 0 || !cstr(Arrays.copyOf(from.head, 28), 0).equals(pane) || !cstr(Arrays.copyOf(to.head, 28), 0).equals(pane)) continue;   // 0: a pane's
+                boolean texture = false;
+                for (Tag t : from.tags) texture |= new String(t.head, 0, 4, StandardCharsets.US_ASCII).equals("FLTP");
+                if (texture) continue;
+                to.head = from.head.clone();
+                to.tags.clear();
+                to.tags.addAll(from.tags);
+                any = true;
+            }
         return any;
     }
 

@@ -231,6 +231,15 @@ public final class ModPortJvmTest {
         for (int b : new int[] {t, u}) for (int f : new int[] {0x60, 0x68, 0x70, 0x80, 0x88, 0x2A0}) expect.add(b + f);
         check(relocated(two).equals(expect), "the relocation table names every pointer: " + relocated(two) + " vs " + expect);
         for (int p : expect) check(x.getLong(p) > 0 && x.getLong(p) < two.length, "pointer at " + p + " points into the file");
+        // a texture of another size in the place of one of the file's: copied in place it does not fit, replaced it is under the old name
+        check(!Bntx.copyTexture(one.clone(), "T^h", source, "Big^h") && Bntx.replaceTexture(one, "Missing", source, "Big^h") == null && Bntx.replaceTexture(one, "T^h", source, "Missing") == null,
+                "another size does not fit in place; no such texture: not replaced");
+        byte[] rep = Bntx.replaceTexture(one, "T^h", source, "Big^h");
+        ByteBuffer r = ByteBuffer.wrap(rep).order(ByteOrder.LITTLE_ENDIAN);
+        int rt = Bntx.find(rep, "T^h"), rData = (int) r.getLong((int) r.getLong(rt + 0x70));
+        check(r.getInt(rt + 0x24) == 32 && lookup(rep, "T^h") == 1 && Arrays.equals(Arrays.copyOfRange(rep, rData, rData + 0x300), image(0x300, 9)) && Bntx.find(rep, "-^h") > 0,
+                "the new texture has the old one's name, by list and dictionary");
+        check(Arrays.equals(Bntx.write(rep, null, null, 0, null), rep), "a file with a replaced texture is laid out the same way");
     }
 
     // ---- BFLAN ----
@@ -280,6 +289,13 @@ public final class ModPortJvmTest {
         byte[] expect = bflan(List.of("ym_A^h", "ym_B^h", "ym_C^h"), new float[][] {{0, 1}, {1, 2}, {25, 2}, {26, 0}});
         ByteBuffer.wrap(expect).order(ByteOrder.LITTLE_ENDIAN).putShort(0x14 + 0x24 + 8, (short) 26);   // the animation runs to the last frame
         check(Arrays.equals(w, expect), "the texture joins the list, the keys stay in frame order, the animation is long enough");
+        // a pane moves as in another animation: its curves are that one's, the rest stays; not a pane that picks a texture, not one only one of them has
+        byte[] other = b.clone();
+        int key = new String(b, StandardCharsets.ISO_8859_1).indexOf("  @A");   // P_Glow_00's key at frame 12 (a float)
+        ByteBuffer.wrap(other).order(ByteOrder.LITTLE_ENDIAN).putFloat(key, 20);
+        Bflan m = Bflan.read(b);
+        check(m.movePane(Bflan.read(other), "P_Glow_00") && Arrays.equals(m.write(), other), "the pane's curves are the other animation's");
+        check(!m.movePane(Bflan.read(other), "P_CupIcon_00") && !m.movePane(Bflan.read(other), "P_None") && Arrays.equals(m.write(), other), "no other pane's");
     }
 
     // ---- BFLYT ----
@@ -377,8 +393,24 @@ public final class ModPortJvmTest {
         check(lp != null && y.getShort(lp[0] + 0x5A) == 1 && two[lp[0] + 9] == 0x09 && two[lp[0] + 0x5C] == 1 && y.getShort(lp[0] + 0x56) == 2
                 && y.getFloat(lp[0] + 0x4C) == 40 * y.getFloat(lp[0] + 0x70), "the new font's index, left bottom, text to the left, empty, room for 40 characters");
 
-        // the recipe row: the game's menu archive with both layouts, a mod that ships one
+        // a pane takes its place, rotation, scale and size from the other layout's pane of its name; nothing else changes
+        byte[] small = flyt(pan1("RootPane"), PAS, paneHead("pic1", "P_A", 0x60, 5, 6).array(), paneHead("pic1", "P_B", 0x60, 1, 2).array(), PAE);
+        byte[] big = flyt(pan1("RootPane"), PAS, paneHead("pic1", "P_A", 0x68, -955, -125).putFloat(0x44, 0.6f).putFloat(0x4C, 720).array(), PAE);
+        byte[] placed = Bflyt.read(small).placePane(Bflyt.read(big), "P_A");
+        int[] pa = Bflyt.read(placed).pane("P_A"), was = Bflyt.read(big).pane("P_A");
+        check(Arrays.equals(Arrays.copyOfRange(placed, pa[0] + 0x2C, pa[0] + 0x54), Arrays.copyOfRange(big, was[0] + 0x2C, was[0] + 0x54)), "the pane's new place and size");
+        System.arraycopy(small, pa[0] + 0x2C, placed, pa[0] + 0x2C, 0x28);
+        check(Arrays.equals(placed, small), "the rest stays");
+        check(Bflyt.read(small).placePane(Bflyt.read(big), "P_B") == null && Bflyt.read(big).placePane(Bflyt.read(small), "P_B") == null, "a pane only one of them has: no change");
+
+        // the recipe rows: the game's menu archive with both layouts, a mod that ships one
         File mod = new File(dir, "flytmod"), game = new File(dir, "flytgame");
+        File pmod = new File(dir, "panemod"), pgame = new File(dir, "panegame");
+        write(new File(pmod, "romfs/UI/cmn/menu.sarc"), sarc(Map.of("mn_Bg.szs", Sarc.yaz0Stored(sarc(Map.of("blyt/bg.bflyt", big))))));
+        write(new File(pgame, "UI/cmn/menu.sarc"), sarc(Map.of("mn_Bg.szs", Sarc.yaz0Stored(sarc(Map.of("blyt/bg.bflyt", small))))));
+        ModPort panes = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\npane\tromfs/UI/cmn/menu.sarc\tmn_Bg.szs\tP_A\npane\tromfs/UI/cmn/menu.sarc\tmn_Bg.szs\tP_B\n");
+        Sarc bg = Sarc.read(panes.edits(pmod, path -> Files.readAllBytes(new File(pgame, path).toPath())).get("romfs/UI/cmn/menu.sarc"));
+        check(Arrays.equals(Sarc.yaz0(Sarc.read(bg.get("mn_Bg.szs").data).get("blyt/bg.bflyt").data), Bflyt.read(small).placePane(Bflyt.read(big), "P_A")), "the pane rows");
         write(new File(mod, "romfs/UI/cmn/menu.sarc"), sarc(Map.of("x.szs", new byte[] {1})));
         write(new File(game, "UI/cmn/menu.sarc"), sarc(Map.of("mn_Top.szs", Sarc.yaz0Stored(sarc(Map.of("blyt/top.bflyt", top))), "mn_Btn.szs", sarc(Map.of("blyt/btn.bflyt", btn)))));
         ModPort port = ModPort.parse("t.tsv", "name\tX\nmatch\tromfs\ntextpane\tromfs/UI/cmn/menu.sarc\tmn_Top.szs\tT_PortBy_00\tmn_Btn.szs\tT_BtnText_00\t616\t-346\t26\tPort by davdxpx\n");

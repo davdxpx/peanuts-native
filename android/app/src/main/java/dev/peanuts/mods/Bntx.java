@@ -54,6 +54,18 @@ public final class Bntx {
         return write(target, name, source, s, java.util.Arrays.copyOfRange(source, (int) from, (int) (from + size)));
     }
 
+    /**
+     * target with source's texture sourceName, of any size, in the place of its texture name; null when either has no such texture or target is not laid out
+     * as {@link #addTexture} expects. The old texture stays in the file under a name nothing asks for
+     */
+    public static byte[] replaceTexture(byte[] target, String name, byte[] source, String sourceName) {
+        int t = find(target, name);
+        if (t < 0 || name.isEmpty()) return null;
+        byte[] renamed = target.clone();
+        renamed[(int) le(target).getLong(t + NAME) + 2] = '-';
+        return addTexture(renamed, name, source, sourceName);
+    }
+
     /** target laid out anew, with source's BRTI at s (image img) added as name when name is not null; null when target is not laid out as expected */
     static byte[] write(byte[] target, String name, byte[] source, int s, byte[] img) {
         if (target.length < 0x198 || target[0] != 'B' || target[1] != 'N' || target[2] != 'T' || target[3] != 'X') return null;

@@ -35,7 +35,10 @@ import java.util.zip.ZipInputStream;
  *     the game's own font size tags). A label the game's file does not have is added ({@link Msbt#add}). A row whose text names something neither has is skipped. The mod's own archive does not replace the game's: a mod for
  *     another version ships that version's archives, and the game's own carry this version's texts</li>
  * <li>{@code texture <archive> <inner archive> <texture> <mod texture>}: a texture in a BNTX file of an archive inside the game's own archive takes
- *     the texture of the mod's archive at the same path ({@link Bntx#copyTexture}: same size, its own format, in the game's texture's space)</li>
+ *     the texture of the mod's archive at the same path ({@link Bntx#copyTexture} in the game's texture's space, else {@link Bntx#replaceTexture}: any size)</li>
+ * <li>{@code pane <archive> <inner archive> <pane>}: the pane of that name in the layout of an archive inside the game's own archive takes the place, size
+ *     and scale it has in the mod's archive at the same path ({@link Bflyt#placePane}), and moves as it does there ({@link Bflan#movePane}, the animation of
+ *     the same file name): a picture of the mod that has another size than the game's</li>
  * <li>{@code newtexture <archive> <inner archive> <texture> <mod file> <mod texture>}: the BNTX file of an archive inside the game's own archive gets a
  *     new texture, a copy of the mod's texture from a file of the mod: a BNTX file, or an archive that holds an archive of the inner archive's name
  *     ({@link Bntx#addTexture})</li>
@@ -68,7 +71,7 @@ public final class ModPort {
     private final List<String> match = new ArrayList<>();
     private final List<Pattern> drop = new ArrayList<>();
     private final List<String[]> move = new ArrayList<>();
-    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame, textpane and member rows: {kind, archive, ...}
+    private final List<String[]> edit = new ArrayList<>();   // text, texture, newtexture, frame, pane, textpane and member rows: {kind, archive, ...}
     private final List<String[]> gamefile = new ArrayList<>();
     private final List<String[]> cups = new ArrayList<>(), tracks = new ArrayList<>(), menutext = new ArrayList<>(), songs = new ArrayList<>();
     /** Where a port's extra cups go (read by the game's host) */
@@ -93,10 +96,10 @@ public final class ModPort {
             if (l.trim().isEmpty()) continue;
             String[] c = l.split("\t", -1);
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim();
-            int want = c[0].matches("move|gamefile|member|menutext") ? 3 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame|song") ? 6
+            int want = c[0].matches("move|gamefile|member|menutext") ? 3 : c[0].equals("pane") ? 4 : c[0].matches("text|texture|track") ? 5 : c[0].matches("newtexture|frame|song") ? 6
                     : c[0].equals("cup") ? 7 : c[0].equals("textpane") ? c.length == 11 && c[10].equals("left") ? 11 : 10 : 2;
             // a text row's text may be empty: the label then shows nothing
-            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|textpane|member|menutext|song") || c.length != want || c[1].isEmpty()
+            if (!c[0].matches("name|match|drop|move|text|texture|newtexture|frame|cup|track|gamefile|pane|textpane|member|menutext|song") || c.length != want || c[1].isEmpty()
                     || (c[0].equals("song") && !(c[1].matches("[A-Za-z0-9_]{1,31}") && c[2].matches("[AB]") && c[3].matches("[NF]") && !c[4].isEmpty()))
                     || (!c[0].equals("text") && c[want - 1].isEmpty()) || c[1].contains("..") || (c[0].equals("frame") && !c[4].matches("\\d{1,4}"))
                     || (c[0].equals("menutext") && !(c[1].matches("[A-Za-z0-9_]{1,23}") && c[2].matches("\\d{1,9}")))
@@ -229,6 +232,10 @@ public final class ModPort {
                     if (to != null && from != null && !java.util.Arrays.equals(to.data, from.data)) { to.data = from.data; inner.remove(row[2]); innerEdited.remove(row[2]); replaced = true; }
                     continue;
                 }
+                if (row[0].equals("pane")) {
+                    if (pane(inner(mine, row[2], inner), inner(theirs, row[2], innerMod), row[3])) innerEdited.add(row[2]);
+                    continue;
+                }
                 if (row[0].equals("textpane")) {
                     if (textPane(inner(mine, row[2], inner), inner(mine, row[4], inner), row)) innerEdited.add(row[2]);
                     continue;
@@ -333,7 +340,8 @@ public final class ModPort {
                 byte[] src = Sarc.yaz0(f.data);
                 if (Bntx.find(src, from) < 0) continue;
                 byte[] dst = Sarc.yaz0(t.data).clone();
-                if (!Bntx.copyTexture(dst, name, src, from)) return false;
+                if (!Bntx.copyTexture(dst, name, src, from)) dst = Bntx.replaceTexture(dst, name, src, from);
+                if (dst == null) return false;
                 t.data = yaz0Like(t.data, dst);
                 return true;
             }
@@ -372,15 +380,35 @@ public final class ModPort {
         if (mine == null) return false;
         boolean any = false;
         for (Sarc.Entry t : mine.files) {
-            byte[] b = Sarc.yaz0(t.data);
-            if (b.length < 4 || b[0] != 'F' || b[1] != 'L' || b[2] != 'A' || b[3] != 'N') continue;
-            Bflan f;
-            try { f = Bflan.read(b); } catch (IOException x) { continue; }   // an animation without a pattern section
-            if (!f.patternKey(pane, frame, texture)) continue;
+            Bflan f = animation(t.data);
+            if (f == null || !f.patternKey(pane, frame, texture)) continue;
             t.data = yaz0Like(t.data, f.write());
             any = true;
         }
         return any;
+    }
+
+    /** The layout's pane called name in mine takes its place, size and scale in theirs, and its curves there; false when either layout has no such pane */
+    private static boolean pane(Sarc mine, Sarc theirs, String name) throws IOException {
+        Sarc.Entry target = layout(mine), from = layout(theirs);
+        if (target == null || from == null) return false;
+        byte[] out = Bflyt.read(Sarc.yaz0(target.data)).placePane(Bflyt.read(Sarc.yaz0(from.data)), name);
+        if (out == null) return false;
+        target.data = yaz0Like(target.data, out);
+        for (Sarc.Entry t : mine.files)
+            for (Sarc.Entry f : theirs.files) {
+                if (f.hash != t.hash) continue;
+                Bflan a = animation(t.data), b = animation(f.data);
+                if (a != null && b != null && a.movePane(b, name)) t.data = yaz0Like(t.data, a.write());
+            }
+        return true;
+    }
+
+    /** A layout animation with a content section; null: data is none */
+    private static Bflan animation(byte[] data) throws IOException {
+        byte[] b = Sarc.yaz0(data);
+        if (b.length < 4 || b[0] != 'F' || b[1] != 'L' || b[2] != 'A' || b[3] != 'N') return null;
+        try { return Bflan.read(b); } catch (IOException x) { return null; }
     }
 
     /** The layout in mine gets a text pane, a copy of one of the layout in source (row: textpane, archive, inner archive, name, source inner archive,

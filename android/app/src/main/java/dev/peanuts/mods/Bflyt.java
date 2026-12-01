@@ -12,7 +12,8 @@ import java.util.List;
 /**
  * A layout (BFLYT, little endian as on the Switch), for {@link ModPort}: a text pane joins a layout as a copy of another layout's text pane and its
  * material, with its own name, place, font height and text, in white, drawn last under the root pane. A font the layout does not list yet joins its
- * font list. The layout's other sections are written back as they were; the game's code knows nothing of the pane, so the layout shows it as it is. Plain Java.
+ * font list. The layout's other sections are written back as they were; the game's code knows nothing of the pane, so the layout shows it as it is. Or a pane
+ * takes its place and size from another layout ({@link #placePane}). Plain Java.
  */
 final class Bflyt {
     private static final int TXT1 = 0x31747874, PAN1 = 0x316E6170, PAS1 = 0x31736170, PAE1 = 0x31656170, MAT1 = 0x3174616D, FNL1 = 0x316C6E66;
@@ -109,6 +110,15 @@ final class Bflyt {
         o.write(file, last[0] + last[2], file.length - last[0] - last[2]);
         byte[] out = o.toByteArray();
         le(out).putInt(0xC, out.length).putShort(0x10, (short) (sections.size() + 1));
+        return out;
+    }
+
+    /** The layout with its pane called name at the place, rotation, scale and size source's pane of that name has; null when either has none */
+    byte[] placePane(Bflyt source, String name) {
+        int[] to = pane(name), from = source.pane(name);
+        if (to == null || from == null || to[2] < 0x54 || from[2] < 0x54) return null;
+        byte[] out = file.clone();
+        System.arraycopy(source.file, from[0] + 0x2C, out, to[0] + 0x2C, 0x28);   // translation, rotation (3 floats each), scale, size (2 each)
         return out;
     }
 
