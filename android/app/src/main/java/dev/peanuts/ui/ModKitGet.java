@@ -35,6 +35,7 @@ public final class ModKitGet {
     public static ModPort port(Activity a, ModKits.Mod mod, Consumer<String> say) throws NoKit {
         Context app = a.getApplicationContext();
         Kits.Log log = s -> android.util.Log.i("peanuts", s);
+        boolean picked = false;   // the player gave a kit file: that is the kit then
         while (true) {
             String failed = null;
             boolean may = ModKits.fetches() && Kits.allowed(app);
@@ -49,12 +50,12 @@ public final class ModKitGet {
             ModKits.Kit newest = ModKits.newest(app, mod.titleId, mod.port, false);
             if (newest == null) throw new NoKit("The mod kit of " + mod.name + " needs a newer Peanuts Native. Nothing was changed.");
             ModPort here = ModKits.here(app, mod.titleId, mod.port, log);
-            boolean ask = here == null || !may && ModKits.fetches() && !offered;
+            boolean ask = here == null || !may && ModKits.fetches() && !offered && !picked;
             if (!ask) { say.accept("Mod kit " + here.version + "."); return here; }
             switch (ask(a, mod, newest, here, may, failed)) {
                 case ALLOW: Kits.allow(app, true); KitsAhead.schedule(app); break;
                 case HERE: offered = true; break;
-                case FILE: file(a); break;
+                case FILE: file(a); picked = true; break;
                 case AGAIN: break;
                 default: throw new NoKit(mod.name + " was made for another version of the game, and its mod kit converts it. Without the kit nothing was changed.");
             }
@@ -69,7 +70,7 @@ public final class ModKitGet {
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             String size = BuildLogBundle.size(k.size);
-            PUi.add(box, PUi.body(a, here != null ? mod.name + " installs with its mod kit. Version " + here.version + " comes with the app. Allow downloads to install with the newest one."
+            PUi.add(box, PUi.body(a, here != null ? mod.name + " installs with its mod kit. Version " + here.version + " is on this device. Allow downloads to install with the newest one."
                     : !ModKits.fetches() ? mod.name + " was made for another version of the game. Its mod kit converts it, and this app does not download kits. Pick the kit's file."
                     : !may ? mod.name + " was made for another version of the game. Its mod kit converts it for yours and is downloaded once, " + size + "."
                     : "Version " + k.version + " of " + mod.name + "'s mod kit could not be downloaded" + (failed == null ? "." : " (" + failed + ").")), 0);

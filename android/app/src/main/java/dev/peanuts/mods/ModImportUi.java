@@ -36,7 +36,7 @@ public final class ModImportUi {
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         android.app.AlertDialog[] d = new android.app.AlertDialog[1];
         box.addView(textBody(a, "Pick the mod's folder (with romfs/exefs inside, or an Atmosphère-layout folder), or its zip. "
-                + "Nothing is downloaded or checked against a catalog, only files already on this device."));
+                + "No mod is downloaded or checked against a catalog, only files already on this device are added."));
         box.addView(row(a, "📁", "Folder", v -> { d[0].dismiss(); onFolder.run(); }));
         box.addView(row(a, "🗜️", "Zip file", v -> { d[0].dismiss(); onZip.run(); }));
         d[0] = sheet(a, "Install mod", box);
@@ -172,9 +172,11 @@ public final class ModImportUi {
         }
         ModImporter.Result end = r;
         String installed = name, took = replaced;
+        ModStore.Mod now = end.ok ? ModStore.read(new File(ModStore.gameDir(modsRoot, titleId), name)) : null;
+        boolean off = now != null && !now.enabled;   // as the one it took the place of was
         String with = port == null || port.version.isEmpty() ? "" : " with mod kit " + port.version;
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
-        UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + ". It is on from the game's next start."
+        UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
                 + (took != null ? " It took the place of " + (took.equals(installed) ? "the one added before." : took + ".") : "")
                 + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error));
     }

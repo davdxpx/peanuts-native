@@ -753,8 +753,7 @@ public final class ModsSection {
         if (profileModules == null) { v.stopTitle = "Cannot build with mods"; v.stopText = "The game's build cannot be read: " + new File(pack, "pack.tsv") + " is missing or has no modules row. Leave this page and open it again; if it still says so, build the game again (its mods are then built by themselves)."; return v; }
         List<ModStore.Mod> codeMods = ModStore.enabledCodeMods(mods);
         for (ModStore.Mod m : codeMods) if (dev.peanuts.ui.ModKitUi.convertible(a, titleId, m) != null) {
-            v.stopTitle = m.name + " is not converted";
-            v.stopText = "It was made for another version of the game, and its code cannot run. Convert it with its mod kit, or turn it off.";
+            v.stopTitle = "";   // nothing to build, and its Mod kit row says why
             return v;
         }
         v.plan = ModBuild.compose(profileModules, codeMods, dev.nxnative.android.BuildConfig.NX_GENERIC_HOST);
@@ -778,7 +777,7 @@ public final class ModsSection {
     private void buildRows(List<ModStore.Mod> mods) {
         Variant v = variant(mods);
         if (v.warning != null) explain("⚠️", "A module's hooks will not run", v.warning);
-        if (v.stopTitle != null) { explain("⚠️", v.stopTitle, v.stopText); return; }
+        if (v.stopTitle != null) { if (!v.stopTitle.isEmpty()) explain("⚠️", v.stopTitle, v.stopText); return; }
         String variantId = v.id;
         boolean ready = v.problem == null, built = !ModdedBuild.NOT_BUILT.equals(v.problem), building = buildTitle != null, mine = titleId.equals(buildTitle) && variantId.equals(buildVariant);
         boolean waits = waiting != null && titleId.equals(waiting.titleId) && variantId.equals(waitingVariant);
