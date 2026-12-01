@@ -21,20 +21,26 @@ public final class KitImportUi {
 
     static final int REQ_KIT = 91;
     private static Runnable after;   // what a kit that was taken goes on with (the build card's: build the game)
+    private static Runnable ended;   // the end of the pick, taken or not (an install that waits for it: ModKitGet)
 
-    public static void pick(Activity a, Runnable afterTaken) {
+    public static void pick(Activity a, Runnable afterTaken) { pick(a, afterTaken, null); }
+
+    static void pick(Activity a, Runnable afterTaken, Runnable atEnd) {
+        ended = atEnd;
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/zip", "application/x-zip-compressed", "application/octet-stream"});
         try { after = afterTaken; a.startActivityForResult(i, REQ_KIT); }
-        catch (android.content.ActivityNotFoundException e) { after = null; Toast.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); }
+        catch (android.content.ActivityNotFoundException e) { after = null; Toast.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); end(); }
     }
+
+    private static void end() { Runnable r = ended; ended = null; if (r != null) r.run(); }
 
     /** LibrarySettings.result: true when the request was this picker's */
     static boolean result(Activity a, int request, int result, Intent data) {
         if (request != REQ_KIT) return false;
         Runnable then = after;
         after = null;
-        if (result != Activity.RESULT_OK || data == null || data.getData() == null) return true;
+        if (result != Activity.RESULT_OK || data == null || data.getData() == null) { end(); return true; }
         Uri u = data.getData();
         new Thread(() -> {
             String error = null;
@@ -49,8 +55,8 @@ public final class KitImportUi {
             boolean checked = taken != null && taken.checked;
             dev.peanuts.build.ModKits.Kit mod = taken == null ? null : taken.mod;
             a.runOnUiThread(() -> {
-                if (a.isFinishing() || a.isDestroyed()) return;
-                if (why != null) { Feel.refused(a); new AlertDialog.Builder(a).setTitle("Kit file not used").setMessage(why).setPositiveButton("OK", null).show(); return; }
+                if (a.isFinishing() || a.isDestroyed()) { end(); return; }
+                if (why != null) { Feel.refused(a); new AlertDialog.Builder(a).setTitle("Kit file not used").setMessage(why).setPositiveButton("OK", null).setOnDismissListener(d -> end()).show(); return; }
                 if (mod != null) Toast.makeText(a, "Mod kit " + mod.version + " checked. The game's Mods & Cheats offers it for the mod.", Toast.LENGTH_LONG).show();
                 else if (checked) Toast.makeText(a, "Build kit checked. Builds of this game use it.", Toast.LENGTH_LONG).show();
                 else new AlertDialog.Builder(a).setTitle("Not checked")
@@ -58,6 +64,7 @@ public final class KitImportUi {
                                 + "tables, so builds of the game use it, and their card and log say so. Settings › App › Build kits stops using it.")
                         .setPositiveButton("OK", null).show();
                 if (then != null) then.run();
+                end();
             });
         }, "kit-import").start();
         return true;

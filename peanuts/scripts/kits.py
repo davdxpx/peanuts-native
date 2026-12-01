@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build kits for developers (peanuts/docs/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
+"""Build kits and mod kits for developers (peanuts/docs/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
 on a phone. Python 3 and its standard library only; every command exits non-zero on any problem.
 
   kits.py build [--only <title ID>...] [--version V]
@@ -18,6 +18,17 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
   kits.py history <version> --manifest <m> [--dir <d>] [--previous <d>...] [--only <title ID>...] [--need] [--first-publish] [--dry-run] [--date D]
   kits.py merge <published manifest or index, or -> <new manifest or index> --only <title ID>...
       both for release-kits.sh: the history rows of the changed kits, and a fix's manifest and game index.
+  kits.py mods build [<dir>] [--only <title ID>...] [--list-only]
+      the mod kits (BUILD-KITS.md, "Mod kits"): each port's kit, modkit-<title ID>-<port>-<first 12 hex digits of its SHA-256>.zip, made from
+      dm/games/<title ID>/mod_ports/<port>.tsv and its versions and notes in peanuts/kits/mods/, and their list, modkits.tsv, into <dir> (default
+      android/app/build/nxmodkits). The APK build runs it (build.gradle nxModKitsAssets); --list-only: the list alone, what a remote APK carries.
+  kits.py mods verify [<dir>]
+      each mod kit and the list in <dir> are what this tree makes, a kit holds one recipe and no code, the recipe writes nowhere but into romfs/, its version needs
+      at least the port level its rows ask for (dev.peanuts.mods.ModPort), and the notes are words for players.
+  kits.py mods merge <published list, or -> <new list>
+      for release-kits.sh: the published list with this tree's versions. A published version whose recipe changed is refused: a change is a new version.
+  kits.py mods install --serial <serial> [<dir>]
+      the list and the mod kits into the test app's cache over adb, for a test without GitHub.
   kits.py keygen <private key file>
       a new signing key: the private half to that file, outside the repository (whoever publishes the kits keeps it), the public half to
       peanuts/kits/signing-key.pub, which every remote APK carries.
@@ -29,6 +40,7 @@ Developed by @davdxpx.
 import argparse
 import datetime
 import hashlib
+import io
 import os
 import re
 import shutil
@@ -56,6 +68,16 @@ PLAY = ('profile.bin', 'seed', 'programs')
 KINDS = ('first', 'build', 'play')
 SHADER_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 ID = re.compile('[0-9A-F]{16}')
+MOD_DIR = 'android/app/build/nxmodkits'
+MOD_NOTES = 'peanuts/kits/mods'
+MOD_LIST = 'modkits.tsv'
+MOD_HEAD = '# mod kits\tformat 1'
+MOD_NOTES_HEAD = '# mod kit notes\tformat 1'
+MOD_PORT_JAVA = 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'
+MOD_KINDS = ('about', 'new', 'fixed', 'not')   # ModKits.Note: what the mod is here, what is new, what is fixed, what is not in it
+MOD_MAX_KIT = 1 << 20   # ModKits.MAX_KIT
+MOD_PORT = re.compile('[a-z0-9-]{1,32}')
+MOD_VERSION = re.compile(r'(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})')
 # Gradle's default excludes (Ant's DirectoryScanner list): a Zip task such as nxPackTools leaves these out, nxKits' own walk of a folder does not
 DEFAULT_EXCLUDES = ('**/*~', '**/#*#', '**/.#*', '**/%*%', '**/._*', '**/CVS', '**/CVS/**', '**/.cvsignore', '**/SCCS', '**/SCCS/**', '**/vssver.scc',
                     '**/.svn', '**/.svn/**', '**/.DS_Store', '**/.git', '**/.git/**', '**/.gitattributes', '**/.gitignore', '**/.gitmodules',
@@ -115,7 +137,7 @@ def walk(repo, g):
 
 def tools_files(repo, g, mode, r, files=None):
     """What tools.zip takes of dm/games/<g>/ (nxPackTools), by its path in the zip: every file in a bundled APK, game.tsv in a remote one, patches.py in both, a mod port in none
-    (it comes as a mod kit, modkits.py)"""
+    (it comes as a mod kit, mod_make)"""
     out = {}
     for sub, f in (files if files is not None else walk(repo, g)).items():
         path = f'dm/games/{g}/{sub}'
@@ -441,15 +463,20 @@ def diff(repo, old, new, kit_dirs=()):
 
 # ----- history
 
-def player_line(s):
-    """What is wrong with a history line as player words (UI-RULES: one calm sentence, no separator glyphs, no dashes), or ''"""
+def player_text(s):
+    """What is wrong with a text as player words (UI-RULES: calm sentences, no separator glyphs, no dashes), or ''"""
     if not s or '\t' in s or '\n' in s:
         return 'empty, or holds a tab or a line break'
     if re.search('[·•–—]| - ', s):
         return 'a separator glyph or a dash'
-    if '!' in s or not s.endswith('.') or re.search(r'[.?]\s', s):
-        return 'not one sentence ending in a full stop'
+    if '!' in s or not s.endswith('.'):
+        return 'not sentences ending in a full stop'
     return ''
+
+
+def player_line(s):
+    """The same for a history line, which is one sentence"""
+    return player_text(s) or ('not one sentence ending in a full stop' if re.search(r'[.?]\s', s) else '')
 
 
 def read_history(repo):
@@ -726,6 +753,252 @@ def install(repo, d, serial, only=()):
     return f'{len(games)} kits and {m.name} in {TEST_APP} on {serial}'
 
 
+# ----- mod kits (BUILD-KITS.md, "Mod kits"): the tree
+
+def mod_key(version):
+    return tuple(int(x) for x in version.split('.'))
+
+
+def mod_recipes(repo, only=()):
+    """Every port of the tree: (title ID, port, its recipe's path)"""
+    return [(p.parts[-3], p.stem, p) for p in sorted((Path(repo) / 'dm/games').glob('*/mod_ports/*.tsv')) if not only or p.parts[-3] in only]
+
+
+def mod_rows(text):
+    """A recipe's rows as ModPort.parse reads them: '#' starts a comment, tab-separated"""
+    out = []
+    for line in text.split('\n'):
+        line = line.split('#', 1)[0].replace('\r', '')
+        if line.strip():
+            out.append([c.strip() for c in line.split('\t')])
+    return out
+
+
+def mod_levels(repo):
+    """ModPort.ROWS: the row kinds each port level brought, the first level's first"""
+    m = re.search(r'ROWS = \{([^}]*)\};', (Path(repo) / MOD_PORT_JAVA).read_text(encoding='utf-8'))
+    if not m:
+        raise Problem(f'{MOD_PORT_JAVA}: no ROWS = {{...}}: the row kinds of each port level')
+    return [set(x.split()) for x in re.findall(r'"([^"]*)"', m[1])]
+
+
+def mod_level_of(repo, text):
+    """The lowest port level whose app can run the recipe's rows"""
+    need = 1
+    kinds = mod_levels(repo)
+    for c in mod_rows(text):
+        at = next((n for n, k in enumerate(kinds, 1) if c[0] in k), None)
+        if at is None:
+            raise Problem(f'no port level has the row kind {c[0]} ({MOD_PORT_JAVA} ROWS)')
+        need = max(need, at)
+    return need
+
+
+def mod_unsafe(path):
+    """Why a path is none a port may write (ModPort.data), or '': a port brings files of the game's RomFS, never code"""
+    if not path.startswith('romfs/') or '\\' in path or any(x in ('', '.', '..') for x in path.rstrip('/').split('/')):
+        return 'outside romfs/'
+    low = path.lower()
+    if low.startswith('romfs/skyline/') or re.search(r'\.(nro|nso|npdm|nsp|so|py|ips|elf|dll)$', low):
+        return 'code'
+    return ''
+
+
+def mod_notes(repo, title, port):
+    """A port's versions, newest first: {version, date, needs, notes: [(kind, text)]}"""
+    p = Path(repo) / MOD_NOTES / f'{title}-{port}.tsv'
+    if not p.is_file():
+        raise Problem(f'{MOD_NOTES}/{p.name}: every port needs its versions and their notes')
+    lines = p.read_text(encoding='utf-8').split('\n')
+    if lines[0] != MOD_NOTES_HEAD:
+        raise Problem(f'{p.name}: the first line is not "{MOD_NOTES_HEAD}"')
+    out = []
+    for n, line in enumerate(lines[1:], 2):
+        if not line or line.startswith('#'):
+            continue
+        c = line.split('\t')
+        if c[0] == 'version' and len(c) == 4 and MOD_VERSION.fullmatch(c[1]) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[2]) and re.fullmatch(r'[1-9]\d?', c[3]):
+            if out and mod_key(c[1]) >= mod_key(out[-1]['version']):
+                raise Problem(f'{p.name}:{n}: {c[1]} is not older than {out[-1]["version"]} above it (newest first)')
+            out.append(dict(version=c[1], date=c[2], needs=int(c[3]), notes=[]))
+        elif c[0] in MOD_KINDS and len(c) == 2 and out:
+            why = player_text(c[1])
+            if why:
+                raise Problem(f'{p.name}:{n}: {why}')
+            out[-1]['notes'].append((c[0], c[1]))
+        else:
+            raise Problem(f'{p.name}:{n}: not a row ("version <1.0.0> <YYYY-MM-DD> <port level>", or {", ".join(MOD_KINDS)} and a text)')
+    if not out or any(not v['notes'] for v in out):
+        raise Problem(f'{p.name}: no version, or one without a note')
+    return out
+
+
+# ----- mod kits: a kit and the list
+
+def mod_entry(title, port):
+    return f'dm/games/{title}/mod_ports/{port}.tsv'
+
+
+def mod_kit_tsv(title, port, version, needs, recipe):
+    return (f'format\t1\nkind\tmod\ntitle_id\t{title}\nport\t{port}\nversion\t{version}\nneeds\t{needs}\nfile\t{mod_entry(title, port)}\t{sha(recipe)}\n').encode()
+
+
+def mod_zip(title, port, version, needs, recipe):
+    """A kit's bytes: kit.tsv and the recipe, stored, with fixed times, so the same recipe makes the same bytes on every computer"""
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w', zipfile.ZIP_STORED) as z:
+        z.comment = KIT_COMMENT
+        for name, data in (('kit.tsv', mod_kit_tsv(title, port, version, needs, recipe)), (mod_entry(title, port), recipe)):
+            i = zipfile.ZipInfo(name, KIT_TIME)
+            i.create_system = 3
+            i.external_attr = 0o644 << 16
+            z.writestr(i, data)
+    return b.getvalue()
+
+
+def mod_list_text(kits, mods, notes):
+    """The list: each port's kits, newest first; its mod's name and how the app knows it (so a mod is known before its kit is here); the notes"""
+    out = [MOD_HEAD]
+    for r in sorted(kits, key=lambda r: (r['title'], r['port'], [-x for x in mod_key(r['version'])])):
+        out.append('\t'.join(['kit', r['title'], r['port'], r['version'], r['date'], str(r['needs']), r['file'], str(r['size']), r['sha256']]))
+    out += ['\t'.join(r) for r in mods]
+    out += ['\t'.join(['note', *n]) for n in notes]
+    return '\n'.join(out) + '\n'
+
+
+def mod_read_list(path):
+    """A list's kit rows, its mod and match rows and its note rows, as ModKits.parse reads it; Problem when it is not well formed"""
+    path = Path(path)
+    lines = path.read_text(encoding='utf-8').split('\n')
+    if lines[0] != MOD_HEAD or lines[-1]:
+        raise Problem(f'{path}: not a format 1 mod kit list')
+    kits, mods, notes = [], [], []
+    for n, line in enumerate(lines[1:-1], 2):
+        c = line.split('\t')
+        ok = len(c) > 3 and ID.fullmatch(c[1]) and MOD_PORT.fullmatch(c[2])
+        if ok and c[0] == 'kit' and len(c) == 9 and MOD_VERSION.fullmatch(c[3]) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[4]) and re.fullmatch(r'[1-9]\d?', c[5]) \
+                and re.fullmatch('[0-9a-f]{64}', c[8]) and c[6] == f'modkit-{c[1]}-{c[2]}-{c[8][:12]}.zip' and re.fullmatch(r'[1-9]\d{0,6}', c[7]) and int(c[7]) <= MOD_MAX_KIT:
+            if any((r['title'], r['port'], r['version']) == (c[1], c[2], c[3]) for r in kits):
+                raise Problem(f'{path}:{n}: {c[2]} {c[3]} has a row already')
+            kits.append(dict(title=c[1], port=c[2], version=c[3], date=c[4], needs=int(c[5]), file=c[6], size=int(c[7]), sha256=c[8]))
+        elif ok and c[0] in ('mod', 'match') and len(c) == 4 and c[3]:
+            mods.append(tuple(c))
+        elif ok and c[0] == 'note' and len(c) == 6 and MOD_VERSION.fullmatch(c[3]) and c[4] in MOD_KINDS and c[5]:
+            notes.append(tuple(c[1:]))
+        else:
+            raise Problem(f'{path}:{n}: not a kit, mod, match or note row')
+    return kits, mods, notes
+
+
+# ----- mod kits: the commands
+
+def mod_make(repo, only=()):
+    """The tree's kits by file name, and its list"""
+    out, kits, mods, notes = {}, [], [], []
+    for title, port, p in mod_recipes(repo, only):
+        if not ID.fullmatch(title) or not MOD_PORT.fullmatch(port):
+            raise Problem(f'{p}: not dm/games/<title ID>/mod_ports/<port>.tsv with a port of a-z, 0-9 and -')
+        recipe = p.read_bytes().replace(b'\r\n', b'\n')
+        text = recipe.decode('utf-8')
+        v, *older = mod_notes(repo, title, port)
+        need = mod_level_of(repo, text)
+        if v['needs'] < need:
+            raise Problem(f'{MOD_NOTES}/{title}-{port}.tsv: {v["version"]} says port level {v["needs"]}, the recipe\'s rows need {need}')
+        for c in mod_rows(text):
+            for to in {'move': c[2:3], 'gamefile': c[2:3], 'text': c[1:2], 'texture': c[1:2]}.get(c[0], []):
+                if mod_unsafe(to):
+                    raise Problem(f'{p}: {to}: {mod_unsafe(to)}: a port writes into romfs/ only and never code')
+        data = mod_zip(title, port, v['version'], v['needs'], recipe)
+        if len(data) > MOD_MAX_KIT:
+            raise Problem(f'{p}: the kit is larger than the app takes')
+        name = f'modkit-{title}-{port}-{sha(data)[:12]}.zip'
+        kits.append(dict(title=title, port=port, version=v['version'], date=v['date'], needs=v['needs'], file=name, size=len(data), sha256=sha(data)))
+        out[name] = data
+        mods += [({'name': 'mod'}.get(c[0], c[0]), title, port, c[1]) for c in sorted((c for c in mod_rows(text) if c[0] in ('name', 'match')), key=lambda c: c[0] != 'name')]
+        notes += [(title, port, x['version'], k, s) for x in (v, *older) for k, s in x['notes']]
+    return out, mod_list_text(kits, mods, notes)
+
+
+def mod_build(repo, d, only=(), list_only=False):
+    """The kits and the list into d; list_only: the list alone, what a remote APK carries (it gets a kit when a mod is added)"""
+    out, text = mod_make(repo, only)
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.glob('modkit-*.zip'):
+        f.unlink()
+    for name, data in {} if list_only else out.items():
+        (d / name).write_bytes(data)
+    (d / MOD_LIST).write_bytes(text.encode())
+    return out
+
+
+def mod_verify(repo, d):
+    """What is wrong with the kits and the list in d"""
+    out, text = mod_make(repo)
+    d, problems = Path(d), []
+    mod_read_list(d / MOD_LIST)
+    if (d / MOD_LIST).read_bytes() != text.encode():
+        problems.append(f'{MOD_LIST} is not what this tree makes')
+    for name, data in out.items():
+        f = d / name
+        if not f.is_file():
+            problems.append(f'{name}: missing')
+        elif f.read_bytes() != data:
+            problems.append(f'{name}: not the bytes this tree makes')
+    return problems + [f'{f.name}: no row names it' for f in sorted(d.glob('modkit-*.zip')) if f.name not in out]
+
+
+def mod_merge(published, new):
+    """The published list with the new one's versions, mods and notes. A published version whose recipe changed is refused: a change is a new version"""
+    kits, mods, notes = mod_read_list(new)
+    if not published:
+        return mod_list_text(kits, mods, notes)
+    old, old_mods, old_notes = mod_read_list(published)
+    have = {(r['title'], r['port'], r['version']): r for r in kits}
+    for r in old:
+        k = (r['title'], r['port'], r['version'])
+        if k in have and have[k]['sha256'] != r['sha256']:
+            raise Problem(f'{r["port"]} {r["version"]} is published and its recipe changed: a change is a new version ({MOD_NOTES}/{r["title"]}-{r["port"]}.tsv)')
+        if k not in have:
+            kits.append(r)
+    mods += [r for r in old_mods if not any(x[1:3] == r[1:3] for x in mods)]
+    notes += [n for n in old_notes if not any(x[:3] == n[:3] for x in notes)]
+    return mod_list_text(kits, mods, notes)
+
+
+def mod_install(d, serial):
+    """The list and the kits of d into the test app's cache, as ModKits leaves them"""
+    d = Path(d)
+    kits = mod_read_list(d / MOD_LIST)[0]
+    adb(serial, 'shell', 'run-as', TEST_APP, 'mkdir', '-p', 'files/peanuts/kits/mods')
+    for src, name in [(d / r['file'], 'mods/' + r['sha256'] + '.zip') for r in kits if (d / r['file']).is_file()] + [(d / MOD_LIST, MOD_LIST)]:
+        tmp = '/data/local/tmp/pn-' + name.replace('/', '-')
+        adb(serial, 'push', str(src), tmp)
+        try:
+            adb(serial, 'shell', 'run-as', TEST_APP, 'cp', tmp, f'files/peanuts/kits/{name}')
+        finally:
+            adb(serial, 'shell', 'rm', '-f', tmp)
+    return f'{len(kits)} mod kits and {MOD_LIST} in {TEST_APP} on {serial}'
+
+
+def mods(repo, a):
+    """kits.py mods <command>"""
+    d = Path(getattr(a, 'dir', None) or repo / MOD_DIR)
+    if a.mods == 'build':
+        print(f'mod kits: {len(mod_build(repo, d, a.only, a.list_only))} in {d}')
+    elif a.mods == 'verify':
+        problems = mod_verify(repo, d)
+        for x in problems:
+            print(x, file=sys.stderr)
+        if problems:
+            raise Problem(f'{len(problems)} problems in {d}')
+        print(f'verify: {len(list(d.glob("modkit-*.zip")))} mod kits and {MOD_LIST} are right')
+    elif a.mods == 'merge':
+        sys.stdout.write(mod_merge(None if a.published == '-' else a.published, a.new))
+    else:
+        print(mod_install(d, a.serial))
+
+
 # ----- the command line
 
 def main(argv=None):
@@ -743,10 +1016,15 @@ def main(argv=None):
     p.add_argument('--previous', action='append', default=[]); p.add_argument('--only', **only); p.add_argument('--need', action='store_true')
     p.add_argument('--first-publish', action='store_true'); p.add_argument('--dry-run', action='store_true'); p.add_argument('--date')
     p = sub.add_parser('merge'); p.add_argument('published'); p.add_argument('new'); p.add_argument('--only', action='append', required=True)
+    m = sub.add_parser('mods').add_subparsers(dest='mods', required=True)
+    p = m.add_parser('build'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--list-only', action='store_true')
+    p = m.add_parser('verify'); p.add_argument('dir', nargs='?')
+    p = m.add_parser('merge'); p.add_argument('published'); p.add_argument('new')
+    p = m.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True)
     p = sub.add_parser('keygen'); p.add_argument('private')
     p = sub.add_parser('sign'); p.add_argument('private'); p.add_argument('files', nargs='+')
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(newline='\n')   # release-kits.sh reads the output (a manifest, kit names): no CR LF on Windows
+    sys.stdout.reconfigure(newline='\n', encoding='utf-8')   # release-kits.sh reads the output (a manifest, kit names): no CR LF on Windows
     repo = REPO
     for g in getattr(a, 'only', None) or []:
         if not ID.fullmatch(g):
@@ -786,6 +1064,8 @@ def main(argv=None):
             print('\n'.join(history(repo, a.version, a.manifest, a.dir or repo / DIR, a.previous, a.only, a.need, a.first_publish, a.dry_run, a.date)))
         elif a.cmd == 'merge':
             sys.stdout.write(merge(None if a.published == '-' else a.published, a.new, a.only))
+        elif a.cmd == 'mods':
+            mods(repo, a)
         elif a.cmd == 'keygen':
             print(f'kits.py: the public key is in {keygen(repo, a.private)}: commit it. Keep {a.private} with whoever publishes the kits, never in git.')
         elif a.cmd == 'sign':

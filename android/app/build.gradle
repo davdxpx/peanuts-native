@@ -71,8 +71,8 @@ if (!(nxKits in ['bundled', 'remote'])) throw new GradleException("nxKits must b
 if (nxKits == 'remote' && !(nxGenericHost && nxPackEngine == 'native')) throw new GradleException('-PnxKits=remote needs the generic host and the native pack engine')
 // PEANUTS: the releases' signing key (BUILD-KITS.md, Signing): a remote app takes a fetched manifest, history or index only with its signature (Kits.signed).
 // peanuts/kits/signing-key.pub (kits.py keygen), or -PnxKitsKey=<file> for a test key
-// PEANUTS: mod kits (BUILD-KITS.md, "Mod kits"): every APK brings each port's newest kit; -PnxModKits=true (the default) also lets it take newer ones from the
-// releases once the player allows downloads, which needs the key in a bundled APK too. -PnxModKits=false: a bundled APK keeps the kits it came with
+// PEANUTS: mod kits (BUILD-KITS.md, "Mod kits"): a bundled APK brings each port's newest kit, a remote one gets it when the mod is added; -PnxModKits=true (the default)
+// also lets a bundled APK take newer ones once the player allows downloads, which needs the key in it too. -PnxModKits=false: it keeps the kits it came with
 def nxModKits = providers.gradleProperty('nxModKits').getOrElse('true').toBoolean()
 def nxKitsKey = ''
 if (nxKits == 'remote' || nxModKits) {
@@ -697,15 +697,16 @@ if (nxPackEngine == 'native') {
 }
 
 // PEANUTS begin: mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): assets/kits/mods/ holds each port's newest kit and the list, made by
-// peanuts/scripts/modkits.py (the same bytes release-modkits.sh publishes). Every APK has them: a mod's install reads its recipe there (ModKits.ports)
+// kits.py mods build (the same bytes release-kits.sh publishes). A remote APK carries the list alone and gets a mod's kit when the mod is added, like a game's build kit
 def modKitsAssets = layout.buildDirectory.dir('generated/nxmodkits/assets')
 def modKits = tasks.register('nxModKitsAssets') {
-    def script = new File(repo, 'peanuts/scripts/modkits.py')
+    def script = new File(repo, 'peanuts/scripts/kits.py')
     def out = modKitsAssets.get().dir('kits/mods').asFile
-    def cmd = ['python3', script.path, 'build', out.path] + nxGames.collectMany { ['--only', it] }
-    inputs.files(script, new File(repo, 'peanuts/scripts/kits.py'), new File(repo, 'peanuts/kits/mods'), new File(repo, 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'))
+    def cmd = ['python3', script.path, 'mods', 'build', out.path] + (nxKits == 'remote' ? ['--list-only'] : []) + nxGames.collectMany { ['--only', it] }
+    inputs.files(script, new File(repo, 'peanuts/kits/mods'), new File(repo, 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'))
     inputs.files(nxGames.collect { new File(repo, "dm/games/$it/mod_ports") })
     inputs.property('games', nxGames)
+    inputs.property('kits', nxKits)
     outputs.dir(modKitsAssets)
     doLast {
         project.delete(modKitsAssets.get().asFile)

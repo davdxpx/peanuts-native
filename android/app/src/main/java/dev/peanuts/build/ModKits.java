@@ -25,8 +25,9 @@ import dev.peanuts.mods.PortInstall;
 
 /**
  * Mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
- * one recipe ({@link ModPort}), data only: no code, and nothing of the game or the mod. The APK brings each port's newest kit (assets/kits/mods/) and the list
- * (modkits.tsv: every version with its notes); the kits release can bring newer ones, so a fix of a conversion needs no app release. Fetching, the releases'
+ * one recipe ({@link ModPort}), data only: no code, and nothing of the game or the mod. The APK brings the list (modkits.tsv: every version with its notes, and how
+ * a mod is known) and, a bundled one, each port's newest kit (assets/kits/mods/); the kits release has the kits and newer lists, so a fix of a conversion needs no app
+ * release. A mod that is added gets its kit then (dev.peanuts.ui.ModKitGet). Fetching, the releases'
  * key, the player's yes and the cache's writes are the build kits' ({@link Kits}); unlike a build kit, a mod kit belongs to no app version but names the port
  * level it needs ({@link ModPort#LEVEL}): an older app keeps the newest one it can run and says that a newer one needs an app update.
  */
@@ -47,8 +48,7 @@ public final class ModKits {
     /** A version of a port's kit */
     public static final class Kit {
         public final String titleId, port, version, date, file, sha256;
-        public final int needs;
-        final int size;
+        public final int needs, size;
         Kit(String titleId, String port, String version, String date, int needs, String file, int size, String sha256) {
             this.titleId = titleId; this.port = port; this.version = version; this.date = date; this.needs = needs; this.file = file; this.size = size; this.sha256 = sha256;
         }
@@ -63,19 +63,51 @@ public final class ModKits {
         Note(String titleId, String port, String version, String kind, String text) { this.titleId = titleId; this.port = port; this.version = version; this.kind = kind; this.text = text; }
     }
 
-    /** A list: every kit and every note, in its order */
+    /** A mod a port is for: its name, and the files it is known by ({@link #in}, {@link #is}), so that it is known before its kit is here */
+    public static final class Mod {
+        public final String titleId, port, name;
+        final List<String> match = new ArrayList<>();
+        Mod(String titleId, String port, String name) { this.titleId = titleId; this.port = port; this.name = name; }
+        /** Whether a folder that holds a mod's romfs/ and exefs/ is this mod's */
+        public boolean is(File root) {
+            for (String m : match) if (!new File(root, m).exists()) return false;
+            return !match.isEmpty();
+        }
+        /** The same by the names of a zip's entries, wherever in it the mod's root is */
+        public boolean in(java.util.Collection<String> names) {
+            for (String m : match) {
+                boolean found = false;
+                for (String n : names) { String p = "/" + n; if (p.endsWith("/" + m) || p.contains("/" + m + "/")) { found = true; break; } }
+                if (!found) return false;
+            }
+            return !match.isEmpty();
+        }
+    }
+
+    /** A list: every kit, every mod and every note, in its order */
     static final class Book {
         final List<Kit> kits = new ArrayList<>();
+        final List<Mod> mods = new ArrayList<>();
         final List<Note> notes = new ArrayList<>();
     }
 
-    /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used */
+    /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A row of a
+     *  kind this app does not know is a later app's and is passed over: one list serves all app versions */
     static Book parse(String text) {
         if (text == null || !text.startsWith(HEAD + "\n")) return null;
         Book b = new Book();
         for (String l : text.substring(HEAD.length() + 1).split("\n")) {
             String[] c = l.split("\t", -1);
-            if (c.length < 4 || !c[1].matches("[0-9A-F]{16}") || !c[2].matches("[a-z0-9-]{1,32}") || !VERSION.matcher(c[3]).matches()) return null;
+            if (c.length < 4 || !c[0].matches("[a-z]{1,16}") || !c[1].matches("[0-9A-F]{16}") || !c[2].matches("[a-z0-9-]{1,32}") || c[3].isEmpty()) return null;
+            if (c[0].equals("mod") && c.length == 4) { b.mods.add(new Mod(c[1], c[2], c[3])); continue; }
+            if (c[0].equals("match") && c.length == 4) {
+                Mod m = b.mods.isEmpty() ? null : b.mods.get(b.mods.size() - 1);
+                if (m == null || !m.titleId.equals(c[1]) || !m.port.equals(c[2]) || c[3].startsWith("/") || c[3].contains("..")) return null;   // a match row belongs to the mod row above it
+                m.match.add(c[3]);
+                continue;
+            }
+            if (!Arrays.asList("kit", "note", "mod", "match").contains(c[0])) continue;
+            if (!VERSION.matcher(c[3]).matches()) return null;
             if (c[0].equals("kit") && c.length == 9) {
                 if (!c[4].matches("\\d{4}-\\d{2}-\\d{2}") || !c[5].matches("[1-9]\\d?") || !c[8].matches("[0-9a-f]{64}") || !c[7].matches("[1-9]\\d{0,6}") || Integer.parseInt(c[7]) > MAX_KIT
                         || !c[6].equals("modkit-" + c[1] + "-" + c[2] + "-" + c[8].substring(0, 12) + ".zip")) return null;   // another port's kit, or a download without end
@@ -115,6 +147,10 @@ public final class ModKits {
         Book out = new Book();
         out.kits.addAll(baked.kits);
         for (Kit k : fetched.kits) if (find(baked, k.titleId, k.port, k.version) == null) out.kits.add(k);
+        // a mod as the newer list knows it: the fetched one's
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (Mod m : fetched.mods) { out.mods.add(m); known.add(m.titleId + m.port); }
+        for (Mod m : baked.mods) if (!known.contains(m.titleId + m.port)) out.mods.add(m);
         // a version's notes from one of the two, the fetched list's first: a published text may have been put right
         java.util.Set<String> of = new java.util.HashSet<>();
         for (Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
@@ -129,6 +165,25 @@ public final class ModKits {
 
     /** A version of a port; null when no list has it */
     public static Kit find(Context c, String titleId, String port, String version) { return find(book(c), titleId, port, version); }
+
+    /** The mods of a game that have a kit */
+    public static List<Mod> mods(Context c, String titleId) {
+        List<Mod> out = new ArrayList<>();
+        for (Mod m : book(c).mods) if (m.titleId.equals(titleId.toUpperCase(Locale.ROOT))) out.add(m);
+        return out;
+    }
+
+    /** The mod a folder with a mod's romfs/ and exefs/ holds; null: none that has a kit */
+    public static Mod of(Context c, String titleId, File root) {
+        for (Mod m : mods(c, titleId)) if (m.is(root)) return m;
+        return null;
+    }
+
+    /** The mod a zip holds, by its entries' names; null: none that has a kit */
+    public static Mod of(Context c, String titleId, java.util.Collection<String> names) {
+        for (Mod m : mods(c, titleId)) if (m.in(names)) return m;
+        return null;
+    }
 
     /** How many kits the lists name */
     public static int count(Context c) { return book(c).kits.size(); }
@@ -159,29 +214,18 @@ public final class ModKits {
     /** The date of a version, or null */
     public static String date(Context c, String titleId, String port, String version) { Kit k = find(c, titleId, port, version); return k == null ? null : k.date; }
 
-    /** Every port the lists name of a game */
-    public static java.util.Set<String> portsOf(Context c, String titleId) {
-        java.util.Set<String> out = new java.util.TreeSet<>();
-        for (Kit k : book(c).kits) if (k.titleId.equals(titleId)) out.add(k.port);
-        return out;
-    }
-
-    /**
-     * The game's ports for a mod's install: of each the newest version this app can run whose kit is here and right, read from it. A kit that cannot be read
-     * (damaged, or not what its list says) is passed over for the version before it
-     */
-    public static List<ModPort> ports(Context c, String titleId, Kits.Log log) {
-        List<ModPort> out = new ArrayList<>();
-        for (String port : portsOf(c, titleId)) {
-            List<Kit> l = new ArrayList<>();
-            for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs()) l.add(k);
-            l.sort((x, y) -> compare(y.version, x.version));
-            for (Kit k : l) {
-                try { out.add(port(c, k)); keep(c, k, log); break; }
-                catch (IOException e) { log.line("mod kit " + k + ": " + e.getMessage()); }
-            }
+    /** A port for a mod's install: the newest version this app can run whose kit is here and right, read from it; null: none is. A kit that cannot be read (damaged,
+     *  or not what its list says) is passed over for the version before it */
+    public static ModPort here(Context c, String titleId, String port, Kits.Log log) {
+        List<Kit> l = new ArrayList<>();
+        for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs()) l.add(k);
+        l.sort((x, y) -> compare(y.version, x.version));
+        for (Kit k : l) {
+            if (bytes(c, k) == null) continue;
+            try { ModPort p = port(c, k); keep(c, k, log); return p; }
+            catch (IOException e) { log.line("mod kit " + k + ": " + e.getMessage()); }
         }
-        return out;
+        return null;
     }
 
     /** A kit's recipe, checked again: the bytes are the ones its list names, and it holds that port's recipe and nothing else */
@@ -255,7 +299,7 @@ public final class ModKits {
     }
 
     /** A kit's bytes from the releases into the cache, when they are the ones its list names */
-    static void download(Context c, Kit k) throws IOException {
+    public static void download(Context c, Kit k) throws IOException {
         if (!Kits.allowed(c) || !fetches()) throw new IOException("downloads of kits are not allowed");
         take(c, k, Kits.fetch(k.file, k.size));
     }

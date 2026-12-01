@@ -5368,14 +5368,15 @@ The owner put five more games on the release list (2026-12-01), on Tier A eviden
 | `dm/games/<title ID>/README.md` (five) | 1 each | on the release list | `<!-- PEANUTS: ... -->` |
 ### Mod kits: a mod port as a signed, versioned kit (2026-12-01, davdxpx)
 
-A mod port's recipe came only with an app release. It is a mod kit now (`peanuts/docs/BUILD-KITS.md`, "Mod kits"): the APK brings each port's newest one, and a newer one can come from the `kits` release, signed, after the player's yes. The recipe is no longer in `tools.zip` or the game's build kit, where a change of it asked for a rebuild.
+A mod port's recipe came only with an app release. It is a mod kit now (`peanuts/docs/BUILD-KITS.md`, "Mod kits"): it comes when the mod is added, from the `kits` release, signed, after the player's yes, or with a bundled APK. A mod an earlier app added as it is can be converted where it lies, and Play offers it. The recipe is no longer in `tools.zip` or the game's build kit, where a change of it asked for a rebuild.
 
 | File | Hunks | Change | Marker |
 |---|---|---|---|
-| `android/app/build.gradle` | 7 | `nxModKits` (default true) and the key in a bundled APK too; `NX_MOD_KITS`; `mod_ports` out of `tools.zip` and the build kits; `nxModKitsAssets` (`assets/kits/mods/`) | `// PEANUTS` |
+| `android/app/build.gradle` | 7 | `nxModKits` (default true) and the key in a bundled APK too; `NX_MOD_KITS`; `mod_ports` out of `tools.zip` and the build kits; `nxModKitsAssets` (`assets/kits/mods/`, a remote APK the list alone) | `// PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 | `modsNotReady`: a mod its mod kit converts is offered that (`ModsSection.convertAsk`) in place of the wait for a build that cannot be made | inside its `// PEANUTS begin`/`end` |
 | `android/app/src/jvmtest/java/dev/peanuts/build/ModKitsJvmTest.java`, `mods/PortInstallJvmTest.java` (new) | whole files | tests | `// PEANUTS begin`/`end` |
 
-Peanuts-owned, no marker needed: `dev.peanuts.build.ModKits`, `Kits`, `KitsAhead`, `dev.peanuts.mods.PortInstall`, `ModPort`, `ModImporter`, `ModImportUi`, `ModRuntime`, `ModStore`, `dev.peanuts.settings.ModsSection`, `dev.peanuts.ui.ModKitUi`, `KitsUi`, `KitImportUi`, `LibrarySettings`, `SettingsSections`, `peanuts/scripts/modkits.py`, `release-modkits.sh`, `kits.py`, `peanuts/kits/mods/`, `peanuts/tests/test_mod_kits.py`, `test_settings_sections.py`.
+Peanuts-owned, no marker needed: `dev.peanuts.build.ModKits`, `Kits`, `KitsAhead`, `dev.peanuts.mods.PortInstall`, `ModPort`, `ModImporter`, `ModImportUi`, `ModRuntime`, `ModStore`, `dev.peanuts.settings.ModsSection`, `dev.peanuts.ui.ModKitUi`, `ModKitGet`, `KitsUi`, `KitImportUi`, `LibrarySettings`, `SettingsSections`, `SettingsHelp`, `dev.peanuts.mods.CheatImportUi`, `peanuts/scripts/kits.py`, `release-kits.sh`, `peanuts/kits/mods/`, `peanuts/tests/test_mod_kits.py`, `test_settings_sections.py`.
 
 ### Frame generation: generated frames wait for their game frame's fence at the present (2026-11-25, AYN Thor test build)
 

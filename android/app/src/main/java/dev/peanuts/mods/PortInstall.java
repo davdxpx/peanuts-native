@@ -116,17 +116,42 @@ public final class PortInstall {
      * itself changes (null: not asked). An IOException with player words when it cannot; the mod is then as it was, unless it is {@link #pending}
      */
     public static void update(File mod, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
-        if (game == null) throw new IOException("Build the game first. The conversion needs the game's own files.");
         if (pending(mod)) finish(mod);
-        try { prepare(mod, port, game, gameRuns); }
+        Receipt r = receipt(mod);
+        if (r == null || !r.port.equals(port.id())) throw new IOException("This mod was added before its conversion could be updated. Add it once more.");
+        change(mod, r, new ArrayList<>(), port, game, gameRuns);
+    }
+
+    /**
+     * Converts a mod that was added as it is, before its port was there: its files lie in the mod's folder as in its download, so they go to the port's places from
+     * there, without the download, and what the mod then holds is what an install of it with this port holds. Its code goes (made for another version, it cannot run).
+     * The same rules as {@link #update}, and the same way back from a stop; there is no way back to the mod as it was but adding it again without the port
+     */
+    public static void convert(File mod, String titleId, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
+        if (pending(mod)) finish(mod);
+        if (receipt(mod) != null) throw new IOException("This mod is converted already.");
+        Receipt r = new Receipt();
+        r.titleId = titleId; r.port = port.id();
+        List<String> code = new ArrayList<>();
+        for (String f : ModPort.files(mod).keySet()) {
+            if (!f.startsWith("romfs/") && !f.startsWith("exefs/") && !f.startsWith("exefs_patches/")) continue;   // its cheats, its place in the list
+            r.has.add(f);
+            if (ModPort.data(f)) r.files.put(f, f); else code.add(f);
+        }
+        change(mod, r, code, port, game, gameRuns);
+    }
+
+    /** The mod as r says it is, with the files in gone taken out, becomes port's version */
+    private static void change(File mod, Receipt r, List<String> gone, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
+        if (game == null) throw new IOException("Build the game first. The conversion needs the game's own files.");
+        Files.createDirectories(dir(mod).toPath());
+        try { prepare(mod, r, gone, port, game, gameRuns); }
         finally { if (!pending(mod)) clean(dir(mod)); }   // it did not get as far as a decision: the mod is as it was
         finish(mod);
     }
 
     /** Everything of the new version beside the mod, and the journal last */
-    static void prepare(File mod, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
-        Receipt r = receipt(mod);
-        if (r == null || !r.port.equals(port.id())) throw new IOException("This mod was added before its conversion could be updated. Add it once more.");
+    static void prepare(File mod, Receipt r, List<String> gone, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
         if (!port.matches(r.has)) throw new IOException("This version is for another release of the mod.");
         File d = dir(mod), next = new File(d, NEXT), src = new File(d, SRC);
         clean(d);
@@ -180,6 +205,7 @@ public final class PortInstall {
                 hold(first, second, p, last && keeps(e.getKey()) ? DIR + "/" + SRC + "/" + e.getKey() : null, n);
             }
         for (String m : r.made) if (!made.contains(m) && !plan.containsKey(m)) hold(first, second, m, null, n);
+        for (String m : gone) hold(first, second, m, null, n);
         // files that were not installed before may bring shaders of their own: the packer looks again (ModShaders)
         if (!r.files.values().containsAll(plan.values())) for (String f : ModPort.files(new File(mod, "shaders")).keySet()) hold(first, second, "shaders/" + f, null, n);
         for (String f : ModPort.files(next).keySet()) second.add(new String[] {DIR + "/" + NEXT + "/" + f, f});
@@ -244,7 +270,7 @@ public final class PortInstall {
             if (r != null) setVersion(mod, r.version);
             Files.deleteIfExists(j2.toPath());
             clean(d);
-            empty(new File(mod, "romfs"));
+            for (String top : new String[] {"romfs", "exefs", "exefs_patches"}) { empty(new File(mod, top)); File[] left = new File(mod, top).listFiles(); if (left != null && left.length == 0) new File(mod, top).delete(); }
         }
     }
 
@@ -272,8 +298,9 @@ public final class PortInstall {
 
     private static void setVersion(File mod, String version) throws IOException {
         ModStore.Mod m = ModStore.read(mod);
-        if (m == null || version.equals(m.version)) return;
+        if (m == null || version.equals(m.version) && ModStore.KIND_FILES.equals(m.kind)) return;
         m.version = version;
+        m.kind = ModStore.KIND_FILES;   // a port brings no code
         ModStore.save(m);
     }
 
