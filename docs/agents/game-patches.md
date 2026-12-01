@@ -108,7 +108,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario + Rabbids Kingdom Battle](#mario--rabbids-kingdom-battle) | 6 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
-| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 239 | 165 | 0 | 0 | 0 | `build` → `game` |
+| [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 318 | 230 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
@@ -618,16 +618,51 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x4a3a74`: cmp w10, #0x19 → #0x29: the cup index check lets the extra cups through
   - cut `+0x4a3a80`: add x8, x8, x10, lsl #7 → nop: cup entry address; an extra cup's is the host's
   - cut `+0x4a3b28`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a3b40`: mul x10, x9, x10 → madd x11, x8, x11, x0: the base first
+  - cut `+0x4a3b44`: madd x11, x8, x11, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a3b48`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x4a3b60`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a3b7c`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a3b98`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a43c0`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a43d8`: mul x10, x9, x10 → madd x11, x8, x11, x0: the base first
+  - cut `+0x4a43dc`: madd x11, x8, x11, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a43e0`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x4a43f8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a4414`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a4430`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a44fc`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a55c0`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a55dc`: mul x10, x9, x10 → madd x11, x8, x11, x0: the base first
+  - cut `+0x4a55e0`: madd x11, x8, x11, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a55e4`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x4a55fc`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a5618`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a5634`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a6630`: madd x14, x13, x18, x4 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6650`: madd x13, x13, x18, x17 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a667c`: madd x10, x11, x15, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6680`: madd x11, x12, x16, x14 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a66c8`: madd x8, x8, x10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6770`: madd x8, x24, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a69e4`: madd x11, x11, x3, x23 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a69e8`: madd x13, x14, x4, x13 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a69ec`: madd x14, x15, x5, x16 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a69f8`: madd x15, x17, x6, x18 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a6a04`: madd x16, x1, x2, x7 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a6a4c`: madd x10, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a6ab8`: madd x8, x8, x10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a70ec`: madd x12, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7100`: mul x12, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7104`: ldr w12, [x10, x12] → [x12]: the address is whole already
+  - cut `+0x4a7114`: madd x12, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7128`: madd x12, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a713c`: madd x10, x11, x12, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a7298`: madd x13, x13, x16, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a72a4`: madd x14, x15, x17, x14 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a72ac`: madd x12, x12, x15, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a7318`: madd x8, x8, x12, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a737c`: madd x8, x19, x8, x20 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a7454`: madd x23, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a7578`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a75c4`: madd x10, x10, x11, x12 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
@@ -645,9 +680,16 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x4a7934`: madd x8, x8, x9, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a88c4`: madd x9, x10, x11, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a9a0c`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9a24`: mul x10, x9, x10 → madd x11, x8, x11, x20: the base first
+  - cut `+0x4a9a28`: madd x11, x8, x11, x20 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9a2c`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x4a9a44`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9a60`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9a7c`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a9c68`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a9d4c`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4a9e34`: madd x8, x10, x11, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x4a9e64`: madd x8, x9, x11, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4aa7f8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x4d829c`: mov w0, #0x894 → nop: main menu set-up, its last button text block's label: the port's line's label on the second pass
   - cut `+0x4d82b0`: add x1, x19, #0x3f0 → nop: main menu set-up after its last button text block: once more for the port's line (its pane in the menu's own layout), then the replaced add and on
@@ -696,21 +738,58 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0x5340d0`: cmp w8, #0x17 → #0x28: the cup a Grand Prix's trophy is saved for goes up to the extra cups (it was held at 23: their trophies went to the last Booster cup)
   - cut `+0x5340d4`: mov w9, #0x17 → #0x28: the same limit
   - cut `+0x5473a8`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x5473c0`: mul x10, x9, x10 → madd x11, x8, x11, x0: the base first
+  - cut `+0x5473c4`: madd x11, x8, x11, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x5473c8`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x5473e0`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x5473fc`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x547418`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x5474b0`: madd x8, x9, x12, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x552e04`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x552ef4`: madd x8, x8, x9, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x553018`: ldr x26, [x0, #0x188] → nop: the save's block of the trophy a Grand Prix won: an extra cup's is the host's, not the game's save
+  - cut `+0x83dc44`: madd x10, x9, x26, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dc54`: mul x10, x9, x26 → madd x11, x8, x27, x0: the base first
+  - cut `+0x83dc58`: madd x11, x8, x27, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dc5c`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x83dc6c`: madd x10, x9, x26, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dc80`: madd x10, x9, x26, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dc94`: madd x8, x9, x26, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dd54`: madd x8, x9, x26, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dde8`: madd x8, x9, x26, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83de9c`: madd x10, x9, x26, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83deac`: mul x10, x9, x26 → madd x11, x8, x27, x0: the base first
+  - cut `+0x83deb0`: madd x11, x8, x27, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83deb4`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x83dec4`: madd x10, x9, x26, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83ded8`: madd x10, x9, x26, x10 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83deec`: madd x8, x9, x26, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83dfac`: madd x8, x9, x26, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x83e044`: madd x8, x9, x26, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8636ac`: mov w9, #3 → nop: pass check of cup [x1] for cups beyond 23: an extra cup is available
   - cut `+0x8670e4`: ldr x8, [x0, #0x188] → nop: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
   - cut `+0x8671c8`: ldr x8, [x0, #0x188] → nop: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
   - cut `+0x870150`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x870168`: mul x10, x9, x10 → madd x11, x8, x11, x0: the base first
+  - cut `+0x87016c`: madd x11, x8, x11, x0 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x870170`: ldr w10, [x11, x10] → [x10]: the address is whole already
+  - cut `+0x870188`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8701a4`: madd x10, x9, x10, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8701c0`: madd x8, x9, x10, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x87031c`: madd x8, x9, x12, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a17e8`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a5024`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a5444`: madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a546c`: madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a5494`: madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a54bc`: madd x11, x10, x12, x11 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8a54e4`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a5574`: madd x8, x10, x9, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8a9864`: cmp w8, #0x7b → #0xbb: a ghost file's track ID (two hex digits of its name) is valid for the extra tracks too
   - cut `+0x8dc290`: cmp w8, #0x7b → #0xbb: a ghost file's track ID (two hex digits of its name) is valid for the extra tracks too
   - cut `+0x8deb80`: smaddl x23, w8, w10, x9 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - cut `+0x8defd8`: smaddl x0, w21, w20, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - cut `+0x8defec`: smaddl x8, w21, w20, x8 → nop: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1059 at `+0x1b4d0`: mov x0, xzr: track name for enum index w19 above 123: an extra track's folder
   - gate 45860132 at `+0x7f5c0`: cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)
   - gate 45794596 at `+0x7fd10`: cmp w10, w11: the race music's row read (sound parameters +0x78, by track ID): an extra track reads its sound bank track's row (its own music is then served in that row's stream's place)
@@ -804,16 +883,44 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 38834723 at `+0x4a3a60`: add x9, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 43024675 at `+0x4a3a80`: add x8, x8, x10, lsl #7: cup entry address; an extra cup's is the host's
   - gate 1519561251 at `+0x4a3b28`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a3b44`: record address from mul x10, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a3b60`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a3b7c`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a3b98`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1519561251 at `+0x4a43c0`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a43dc`: record address from mul x10, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a43f8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a4414`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a4430`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1116899875 at `+0x4a44fc`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1519561251 at `+0x4a55c0`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a55e0`: record address from mul x10, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a55fc`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a5618`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a5634`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 614132259 at `+0x4a6630`: madd x14, x13, x18, x4: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 2358958627 at `+0x4a6650`: madd x13, x13, x18, x17: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1406577187 at `+0x4a667c`: madd x10, x11, x15, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1947777571 at `+0x4a6680`: madd x11, x12, x16, x14: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1250986531 at `+0x4a66c8`: madd x8, x8, x10, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1114671651 at `+0x4a6770`: madd x8, x24, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 3101080099 at `+0x4a69e4`: madd x11, x11, x3, x23: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1763498531 at `+0x4a69e8`: madd x13, x14, x4, x13: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 2170481187 at `+0x4a69ec`: madd x14, x15, x5, x16: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 2443377187 at `+0x4a69f8`: madd x15, x17, x6, x18: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 948111907 at `+0x4a6a04`: madd x16, x1, x2, x7: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1393994275 at `+0x4a6a4c`: madd x10, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1250986531 at `+0x4a6ab8`: madd x8, x8, x10, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1394002467 at `+0x4a70ec`: madd x12, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1394002467 at `+0x4a7100`: mul x12, x11, x12 with the base of the next load: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1394002467 at `+0x4a7114`: madd x12, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1394002467 at `+0x4a7128`: madd x12, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1393994275 at `+0x4a713c`: madd x10, x11, x12, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1679481379 at `+0x4a7298`: madd x13, x13, x16, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1952377379 at `+0x4a72a4`: madd x14, x15, x17, x14: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 64539171 at `+0x4a72ac`: madd x12, x12, x15, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1259375139 at `+0x4a7318`: madd x8, x8, x12, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 2720434723 at `+0x4a737c`: madd x8, x19, x8, x20: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1116961315 at `+0x4a7454`: madd x23, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1658104355 at `+0x4a7578`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1658104355 at `+0x4a75c4`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
@@ -829,11 +936,17 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 1658104355 at `+0x4a78a4`: madd x10, x10, x11, x12: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1381009955 at `+0x4a78ec`: madd x8, x8, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1381009955 at `+0x4a7934`: madd x8, x8, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 18723 at `+0x4a86c0`: str w8, [x28, #0x9f4]: ghost menu's chosen ghost (w8): the first place when the track has none at all (-1 read a button that is not there)
   - gate 1255447075 at `+0x4a88c4`: madd x9, x10, x11, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1519561251 at `+0x4a9a0c`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a9a28`: record address from mul x10, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a9a44`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x4a9a60`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x4a9a7c`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1116899875 at `+0x4a9c68`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1116899875 at `+0x4a9d4c`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1121225251 at `+0x4a9e34`: madd x8, x10, x11, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1121094179 at `+0x4a9e64`: madd x8, x9, x11, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1519561251 at `+0x4aa7f8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 548 at `+0x4d7c48`: add x8, x8, #0x9da: main menu set-up after it registers its own layout (bl main+0x8bbf04): x20 is the layout's handle, which the host keeps for the port's line
   - gate 804 at `+0x4d829c`: mov w0, #0x894: main menu set-up, its last button text block's label: the port's line's label on the second pass
@@ -862,20 +975,51 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - gate 444646692 at `+0x533434`: cmp w10, w11: the map's part: its place and size row (UI parameters, by track ID and view): an extra track reads the usual row (without one it was big, in the middle)
   - gate 38830627 at `+0x5340c4`: add x8, x8, x9, lsl #3: track → cup map entry (race); an extra track's is the host's
   - gate 1519561251 at `+0x5473a8`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x5473c4`: record address from mul x10, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x5473e0`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x5473fc`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x547418`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1125288483 at `+0x5474b0`: madd x8, x9, x12, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 444744996 at `+0x54cb08`: cmp w10, w11: the race HUD's map: its place and size row (UI parameters, by track ID and view): an extra track reads the usual row (without one it was big, in the middle)
   - gate 1116899875 at `+0x552e04`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 38832675 at `+0x552ef4`: madd x8, x8, x9, x0: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 240420 at `+0x553018`: ldr x26, [x0, #0x188]: the save's block of the trophy a Grand Prix won: an extra cup's is the host's, not the game's save
+  - gate 1452452387 at `+0x83dc44`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1586670115 at `+0x83dc58`: record address from mul x10, x9, x26: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1452452387 at `+0x83dc6c`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1452452387 at `+0x83dc80`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1184008739 at `+0x83dc94`: madd x8, x9, x26, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1184008739 at `+0x83dd54`: madd x8, x9, x26, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1184008739 at `+0x83dde8`: madd x8, x9, x26, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1452452387 at `+0x83de9c`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1586670115 at `+0x83deb0`: record address from mul x10, x9, x26: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1452452387 at `+0x83dec4`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1452452387 at `+0x83ded8`: madd x10, x9, x26, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1184008739 at `+0x83deec`: madd x8, x9, x26, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1184008739 at `+0x83dfac`: madd x8, x9, x26, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1184008739 at `+0x83e044`: madd x8, x9, x26, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1315 at `+0x8636ac`: mov w9, #3: pass check of cup [x1] for cups beyond 23: an extra cup is available
   - gate 35620 at `+0x8670e4`: ldr x8, [x0, #0x188]: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
   - gate 35620 at `+0x8671c8`: ldr x8, [x0, #0x188]: the save's block of the trophy the cup select shows: an extra cup's is the host's, not the game's save
   - gate 1519561251 at `+0x870150`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x87016c`: record address from mul x10, x9, x10: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x870188`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1519561251 at `+0x8701a4`: madd x10, x9, x10, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1116899875 at `+0x8701c0`: madd x8, x9, x10, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1125288483 at `+0x87031c`: madd x8, x9, x12, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1112836643 at `+0x8a17e8`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1112836643 at `+0x8a5024`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1528085027 at `+0x8a5444`: madd x11, x10, x12, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1528085027 at `+0x8a546c`: madd x11, x10, x12, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1528085027 at `+0x8a5494`: madd x11, x10, x12, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1528085027 at `+0x8a54bc`: madd x11, x10, x12, x11: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1112836643 at `+0x8a54e4`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1112836643 at `+0x8a5574`: madd x8, x10, x9, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 22819 at `+0x8ddaec`: mov w8, #0x10000: a user's record tables (x19) emptied before they are filled from the ghost list: the extra tracks' records too
+  - gate 26915 at `+0x8ddf80`: add x26, x26, #0x5c: the loop that fills the records from the ghost list goes on over the extra tracks' entries (the game's own ends at 96)
   - gate 1251047971 at `+0x8deb80`: smaddl x23, w8, w10, x9: track record address (position x pos, stride, base); an extra track's entry is the host's
   - gate 1160383011 at `+0x8defd8`: smaddl x0, w21, w20, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
+  - gate 1160415779 at `+0x8defec`: smaddl x8, w21, w20, x8: track record address (position x pos, stride, base); an extra track's entry is the host's
 
 ### Metroid Dread
 

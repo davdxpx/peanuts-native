@@ -209,9 +209,10 @@ static void test_gates(int with_table) {
     memcpy(&so, snd + 0x1d8, 8); assert(so == (with_table ? 0 : row)); memcpy(&so, snd + 0x1e0, 8); assert(so == 0);
 }
 
-// The records file: an entry the game changed is written at UserSave's commit and comes back, found by its table's place and its track's folder,
-// with its own pointers moved to where the entry is now; entries of another run that this run did not touch stay in the file
-static uint8_t g_savebuf[0x530 + 96 * 0x1a0] __attribute__((aligned(16)));
+// The records file: a ghost list entry the game changed is written at UserSave's commit and comes back, found by its table's place and its track's folder; entries of another run
+// that this run did not touch stay in the file. The record itself is made of the list's entry, as the game makes its own
+static uint8_t g_savebuf[0xb6530 + 2 * 96 * 0x1a0] __attribute__((aligned(16))), g_ghosts[2 * 96 * 0x5c] __attribute__((aligned(16)));
+static uint64_t g_list[0x190 / 8];
 static uint64_t test_save(void) { return (uint64_t)(uintptr_t)g_savebuf; }
 static void forget_run(void) {   // a new run: no host entries, the file not read yet
     for (int b = 0; b < 32; b++) { free(g_rec[b].mem); memset(&g_rec[b], 0, sizeof g_rec[b]); }
@@ -222,22 +223,47 @@ static void test_records_file(void) {
     assert(mkdtemp(dir)); setenv("DM_SAVE", dir, 1);
     memset(&g, 0, sizeof g); assert(mk8_cups_parse(TABLE, LIST, &g) == 0);
     g_save_object = test_save; forget_run();
-    uint64_t base = (uint64_t)(uintptr_t)g_savebuf + 0x530;
+    uint64_t base = (uint64_t)(uintptr_t)g_savebuf + 0x530, list = (uint64_t)(uintptr_t)g_ghosts, lo = (uint64_t)(uintptr_t)g_list;
+    memcpy(g_savebuf + 0x160, &lo, 8); g_list[0x188 / 8] = list;
     for (int i = 0; i < 96; i++) { uint8_t *e = g_savebuf + 0x530 + i * 0x1a0; memset(e + 0xc, 0xff, 4); uint64_t self = (uint64_t)(uintptr_t)(e + 0x94); memcpy(e + 0x88, &self, 8); }
-    uint64_t r[100]; reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));
-    uint8_t *e = (uint8_t *)(uintptr_t)r[12]; int32_t t = 98765; memcpy(e + 0xc, &t, 4); strcpy((char *)e + 0x94, "05.dat");   // a record and a ghost name
+    for (int i = 0; i < 2 * 96; i++) memset(g_ghosts + i * 0x5c, 0xff, 4);
+    uint64_t r[100]; reg_frame(r); r[9] = 107 + 2; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11));
+    uint8_t *e = (uint8_t *)(uintptr_t)r[12]; int32_t pos = 109, none = -1; memcpy(e, &pos, 4); e[0x24] = 2; e[0x25] = 45;   // a ghost of CT_32's
     dm_save_commit_extra("CommonSave", dir);
     assert(dm_save_hidden(REC_FILE) && !dm_save_hidden("userdata.dat"));   // the game's directory lists leave it out
     char path[600]; snprintf(path, sizeof path, "%s/%s", dir, REC_FILE); assert(access(path, F_OK) != 0);   // only UserSave carries it
     dm_save_commit_extra("UserSave", dir); assert(access(path, F_OK) == 0);
     forget_run(); setenv("DM_SAVE", dir, 1);
-    reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));
-    uint8_t *e2 = (uint8_t *)(uintptr_t)r[12]; int32_t t2; memcpy(&t2, e2 + 0xc, 4); uint64_t p; memcpy(&p, e2 + 0x88, 8);
-    assert(t2 == 98765 && p == (uint64_t)(uintptr_t)(e2 + 0x94) && !strcmp((char *)e2 + 0x94, "05.dat"));
-    reg_frame(r); r[9] = 107; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11));   // another track: an empty entry, not CT_32's
-    int32_t t3; memcpy(&t3, (uint8_t *)(uintptr_t)r[12] + 0xc, 4); assert(t3 == -1);
+    // after a restart: the fill of the records goes on over the extra tracks that have a ghost, here one; the game's own 96 passes keep their registers
+    reg_frame(r); r[24] = 3; r[25] = base + 0x198 + 93 * 0x1a0; r[26] = list + 0x2c + 92 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 3 && r[25] == base + 0x198 + 93 * 0x1a0 && r[26] == list + 0x2c + 93 * 0x5c);
+    r[24] = 0; r[25] = base + 0x198 + 96 * 0x1a0; r[26] = list + 0x2c + 95 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0));
+    uint8_t *l = (uint8_t *)(uintptr_t)(r[26] - 0x2c), *e2 = (uint8_t *)(uintptr_t)(r[25] - 0x198); int32_t v;
+    assert(r[24] == 1 && !memcmp(l, &pos, 4) && l[0x24] == 2 && l[0x25] == 45);
+    memcpy(&v, e2 + 0xc, 4); assert(v == -1); v = 5; memcpy(e2 + 0xc, &v, 4); v = 3; memcpy(e2 + 0x14, &v, 4); strcpy((char *)e2 + 0x94, "sg109.dat");   // what the game's pass writes
+    r[24] = 0; r[25] += 0x1a0; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 0);   // no further one
+    uint64_t list2 = list + 96 * 0x5c;   // the other class has no ghost
+    r[24] = 0; r[25] = base + 0x9c00 + 0x198 + 96 * 0x1a0; r[26] = list2 + 0x2c + 95 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 0);
+    uint64_t p; memcpy(&p, e2 + 0x88, 8); assert(p == (uint64_t)(uintptr_t)(e2 + 0x94));
+    reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert((uint8_t *)(uintptr_t)r[12] == e2);
+    reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base - 0x530; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert((uint8_t *)(uintptr_t)r[12] + 0x530 == e2);   // the block's address without +0x530
+    uint8_t *copy = malloc(0x200); reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)copy - 0x13900 - 16;   // the ghost menu's copy of the block on its stack: the same record
+    r[9] = 107 + 2; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)copy; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert((uint8_t *)(uintptr_t)r[12] == e2);
+    reg_frame(r); r[GATE_SP] = (uint64_t)(uintptr_t)copy - 0xd0 - 16;   // its copy of the staff ghosts' tables: the staff tables' entry, an empty one
+    r[9] = 107 + 2; r[10] = 0x1a0; r[11] = (uint64_t)(uintptr_t)copy; g_gate(r, P(K_REC, 12, 9, 10, 11));
+    uint64_t staff = r[12]; memcpy(&v, (uint8_t *)(uintptr_t)staff + 0xc, 4); assert((uint8_t *)(uintptr_t)staff != e2 && v == -1); free(copy);
+    reg_frame(r); r[9] = 107 + 2; r[10] = 0x1a0; r[11] = base - 0x530 + 0xb6530; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(r[12] == staff);
+    reg_frame(r); r[9] = 5; r[10] = 0x1a0; r[11] = base - 0x530; g_gate(r, P(K_REC, 12, 9, 10, 11)); assert(r[12] == base - 0x530 + 5 * 0x1a0);   // the game's own track keeps its place
+    reg_frame(r); r[8] = (uint32_t)-1; g_gate(r, P(K_PAGE2, 4, 0, 0, 0)); assert(r[8] == 0);   // no ghost at all: the first place
+    r[8] = 3; g_gate(r, P(K_PAGE2, 4, 0, 0, 0)); assert(r[8] == 3);
+    reg_frame(r); r[19] = base; g_gate(r, P(K_PAGE2, 5, 0, 0, 0));   // the tables are emptied before the next fill
+    int32_t w[7]; memcpy(w, e2, sizeof w); assert(r[8] == 0x10000 && w[0] == -1 && w[3] == -1 && w[4] == 0 && w[5] == 4 && w[6] == 2);
+    reg_frame(r); r[9] = 107; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11));   // another track: an empty entry, not CT_32's, and nothing to keep
+    memcpy(&v, (uint8_t *)(uintptr_t)r[12], 4); assert(v == -1);
     dm_save_commit_extra("UserSave", dir); forget_run();
-    rec_read_saved(); assert(g_nsaved == 2);   // CT_32's, kept although not touched again, and CT_30's
+    rec_read_saved(); assert(g_nsaved == 1 && g_saved[0].stride == 0x5c);   // CT_32's ghost, and no record
+    forget_run(); reg_frame(r); r[9] = 107 + 2; r[10] = 0x5c; r[11] = list; g_gate(r, P(K_REC, 12, 9, 10, 11)); memcpy((uint8_t *)(uintptr_t)r[12], &none, 4);   // the ghost deleted
+    dm_save_commit_extra("UserSave", dir); forget_run();
+    r[24] = 0; r[25] = base + 0x198 + 96 * 0x1a0; r[26] = list + 0x2c + 95 * 0x5c; g_gate(r, P(K_PAGE2, 6, 0, 0, 0)); assert(r[24] == 0);   // stays deleted
     remove(path); forget_run();
     // an extra cup's trophies: the host's entry, not the save's block; each user's own, kept in the file and read back; a cup of the game's keeps the save's block
     static uint8_t block[2][0x800] __attribute__((aligned(16))), block2[2][0x800] __attribute__((aligned(16))); static uint64_t user[2][0x200 / 8];

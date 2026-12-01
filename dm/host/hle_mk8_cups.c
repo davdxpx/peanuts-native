@@ -161,11 +161,10 @@ static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
         if (stride == 0x1a0 && s >= (uintptr_t)e && s < (uintptr_t)e + stride) *(char *)(uintptr_t)s = 0;
     }
 }
-// The extra tracks' records are kept in a file of the player's own save (UserSave): hle_fs.c calls dm_save_commit_extra before a save's working folder becomes
-// the save, so the file is committed with the game's files; it is read back from the save the first time an entry is made. An entry is found again by its
-// table's place in the save object (main+0x8aceb4 returns that object: [[[[main+0x12fb388]]+0x28]+0x190]+0x810; time trial tables are at an offset from
-// it, the ghost list at an offset from its list [[save+0x160]+0x188]) and by its track's folder. Pointers in an entry are kept relative to the entry (its
-// string's buffer) or to main (vtables); tag 0 keeps a word as it is
+// What an extra track's ghost list entry holds is kept in a file of the player's own save (UserSave); its record is made of that entry as the game makes its own (rec_rebuild).
+// hle_fs.c calls dm_save_commit_extra before a save's working folder becomes the save, so the file is committed with the game's files; it is read back from the save the first time
+// an entry is made. An entry is found again by its place in the save object (main+0x8aceb4 returns that object: [[[[main+0x12fb388]]+0x28]+0x190]+0x810; the ghost list
+// [[save+0x160]+0x188]) and by its track's folder. Pointers in an entry are kept relative to the entry (its string's buffer) or to main (vtables); tag 0 keeps a word as it is
 #define REC_FILE "peanuts_extra_cups.bin"
 #define REC_MAGIC "PNXCUPS1"
 // An extra cup's Grand Prix stars (a byte at class * 0x20) and trophies (+0x100) are such an entry too, of the cup's first track (kind 2, its offset the user: the save's
@@ -182,9 +181,27 @@ static uint64_t (*g_save_object)(void) = save_object;   // the tests give their 
 static uint64_t rec_origin(int64_t stride, uint64_t save, uint64_t base, int *kind) {
     if (!save) return 0;
     for (int u = 0; stride == TROPHY_STRIDE && u < 8; u++) { uint64_t o = rd64(save + SAVE_USERS + 8 * (uint64_t)u); if (o && rd64(o + USER_BLOCK) == base) { *kind = 2; return base - (uint64_t)u; } }
-    if (stride == 0x1a0) { *kind = 0; return save; }
     if (stride == 0x5c) { uint64_t l = rd64(save + 0x160); *kind = 1; return rd64(l ? l + 0x188 : 0); }
     return 0;
+}
+// Where a time trial table the game reads really is. The game also reads a record through an address without the user block's +0x530 (main+0x8a518c has it in its loads; *shift is what
+// the base lacks), and the ghost menu (main+0x4a5c48) through copies on its stack, of the user's block (at its sp + 0x13900) and of the staff ghosts' tables (at sp + 0xd0): an
+// extra track's entry is the one of the save's own table
+enum { TT_TABLE = 0x530, USER_SIZE = 0x16c00, CLASS_SIZE = 0x9c00, MENU_COPY = 0x13900, STAFF_TABLE = 0xb6530, MENU_STAFF = 0xd0 };
+static uint64_t g_user_block;   // the block whose table was read last: its 150cc table (the 200cc one is CLASS_SIZE after it)
+static uint64_t tt_base(uint64_t base, uint64_t sp, uint64_t *shift) {
+    uint64_t save = g_save_object(), o = base - save;
+    *shift = 0;
+    if (!save) return base;
+    if (o < 8ull * USER_SIZE) {
+        if (o % USER_SIZE == 0 || o % USER_SIZE == CLASS_SIZE) *shift = TT_TABLE;
+        uint64_t c = (o + *shift - TT_TABLE) % USER_SIZE;
+        if (c == 0 || c == CLASS_SIZE) g_user_block = base + *shift - c;
+        return base + *shift;
+    }
+    uint64_t c = base - (sp + MENU_COPY), t = base - (sp + MENU_STAFF);
+    if (t == 0 || t == CLASS_SIZE) return save + STAFF_TABLE + t;
+    return g_user_block && (c == 0 || c == CLASS_SIZE) ? g_user_block + c : base;
 }
 static void main_range(uint64_t *lo, uint64_t *hi) { *lo = *hi = 0; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) { *lo = (uintptr_t)g_mod[i].base; *hi = *lo + g_mod[i].size; } }
 static void rec_pack(rec_saved_t *s, const uint8_t *e, int64_t stride) {   // an entry -> its saved form
@@ -254,6 +271,32 @@ static uint64_t rec_entry(uint64_t base, int64_t stride, int k) {
     pthread_mutex_unlock(&g_rec_lock);
     return out;
 }
+// The game keeps no record of its own: it empties a user's record tables (main+0x8ddab0) and fills them from the ghost list, 96 entries a class (main+0x8ddd34), after the save is read
+// and after each change of the list. Both go on over the extra tracks here. rec_reset: what main+0x86ec70 writes into an entry, for the extra tracks' of a user's two tables
+static void rec_reset(uint64_t table) {
+    pthread_mutex_lock(&g_rec_lock);
+    for (int b = 0; b < 32 && g_rec[b].mem; b++)
+        for (int k = 0; g_rec[b].stride == 0x1a0 && (g_rec[b].base == table || g_rec[b].base == table + CLASS_SIZE) && k < g.ntracks; k++) {
+            static const int32_t empty[7] = { -1, -1, -1, -1, 0, 4, 2 };
+            if (g_rec[b].made[k]) memcpy(g_rec[b].mem + (size_t)k * 0x1a0, empty, sizeof empty);
+        }
+    pthread_mutex_unlock(&g_rec_lock);
+}
+// The end of the fill's loop (x25 the next record + 0x198, x26 the next list entry + 0x2c, x24 the entries left): after the game's last, a pass for each extra track with a ghost
+static void rec_rebuild(uint64_t *regs) {
+    static __thread int next; static __thread uint64_t table, list;
+    regs[26] += 0x5c;
+    if (regs[24]) return;
+    if (!next) { table = regs[25] - 0x198 - CLASS_SIZE; list = regs[26] - 0x2c - REC_TABLE * 0x5c; }
+    while (next < g.ntracks) {
+        int k = next++;
+        uint64_t l = rec_entry(list, 0x5c, k), e;
+        if (!l || *(const int32_t *)(uintptr_t)l < 0 || !(e = rec_entry(table, 0x1a0, k))) continue;
+        regs[24] = 1; regs[25] = e + 0x198; regs[26] = l + 0x2c;
+        return;
+    }
+    next = 0;
+}
 // The save block a cup's trophies are read from and written to (at + 0x588 and + 0x688 + class * 0x20 + cup): an extra cup's are the host's entry, placed so that this hits it
 uint64_t mk8_cups_trophy_block(uint64_t block, int cup) {
     static uint8_t none[TROPHY_STRIDE];   // no room for an entry: what is won is not kept
@@ -277,6 +320,7 @@ void dm_save_commit_extra(const char *name, const char *work_dir) {
         for (int k = 0; k < g.ntracks; k++) {
             if (!g_rec[b].made[k]) continue;
             rec_saved_t *s = rec_find(g_rec[b].stride, kind, g_rec[b].base - o, g.track[k].folder);
+            if (!s && g_rec[b].stride == 0x5c && *(const int32_t *)(void *)(g_rec[b].mem + (size_t)k * 0x5c) < 0) continue;   // no ghost, and none before
             if (!s && g_nsaved < REC_MAX_SAVED) s = &g_saved[g_nsaved++];
             if (!s) continue;
             s->stride = (uint16_t)g_rec[b].stride; s->origin = (uint8_t)kind; s->off = (uint32_t)(g_rec[b].base - o);
@@ -540,13 +584,17 @@ static void cups_gate(uint64_t *regs, int param) {
         if (r0 == 1) { g_page = 0; return; }
         if (r0 == 2) { regs[8] = (uint64_t)(uintptr_t)"N_Btn_00"; return; }
         if (r0 == 3) { regs[1] = *(const int32_t *)(uintptr_t)regs[20] != -1; return; }
+        if (r0 == 4) { if ((int32_t)regs[8] < 0) regs[8] = 0; return; }   // 4 to 6 are the records': no kind is left
+        if (r0 == 5) { rec_reset(regs[19]); regs[8] = 0x10000; return; }
+        if (r0 == 6) { rec_rebuild(regs); return; }
         if (pages() && g_page >= 2) { int k = (g_page - 2) * 12 + (int32_t)regs[25] - 12; regs[25] = (uint32_t)(k < g.ncups ? BASE_CUPS + k : -1); }
         return;
     case K_REC: {   // madd xA, xP, xS, xB (a record's address: position, stride, table): position 96 and up is an extra track's (ID 123 + k takes position 107 + k)
         int64_t pos = (int32_t)regs[r1], stride = (int32_t)regs[r2];
         if (pos >= REC_TABLE && extra_id(pos + 16) && stride > 0 && stride <= 0x10000) {
-            uint64_t e = rec_entry(regs[r3], stride, (int)(pos + 16 - BASE_IDS));
-            if (e) { regs[r0] = e; return; }
+            uint64_t shift = 0, base = stride == 0x1a0 ? tt_base(regs[r3], regs[GATE_SP] + 16, &shift) : regs[r3];
+            uint64_t e = rec_entry(base, stride, (int)(pos + 16 - BASE_IDS));
+            if (e) { regs[r0] = e - shift; return; }
         }
         regs[r0] = regs[r3] + (uint64_t)(pos * stride);
         return;
