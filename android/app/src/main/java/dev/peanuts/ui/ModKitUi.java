@@ -135,8 +135,8 @@ public final class ModKitUi {
                 if (d != null) entry.addView(PUi.small(a, d), PUi.wrap());
                 PUi.add(wrap, entry, 10);
             }
-            if (!n.kind.equals(kind) && !n.kind.equals(ModKits.ABOUT))
-                PUi.add(entry, PUi.text(a, n.kind.equals(ModKits.NEW) ? "New" : n.kind.equals(ModKits.FIXED) ? "Fixed" : "Not in it", 13, R.color.bn_accent, 700), 8);
+            String head = n.kind.equals(ModKits.NEW) ? "New" : n.kind.equals(ModKits.FIXED) ? "Fixed" : n.kind.equals(ModKits.NOT) ? "Not in it" : "";   // about, and a kind of a later app
+            if (!n.kind.equals(kind) && !head.isEmpty()) PUi.add(entry, PUi.text(a, head, 13, R.color.bn_accent, 700), 8);
             kind = n.kind;
             PUi.add(entry, PUi.body(a, n.text), 3);
         }
