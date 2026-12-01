@@ -12,7 +12,7 @@ import java.io.InputStream;
 import dev.peanuts.build.Kits;
 
 /**
- * Use a kit file… (peanuts/docs/BUILD-KITS.md): the system's file picker for a build kit's .zip, for a phone without internet. The file is taken only when a
+ * Use a kit file… (peanuts/docs/BUILD-KITS.md): the system's file picker for a build kit's or a mod kit's .zip, for a phone without internet. The file is taken only when a
  * manifest the app trusts names its SHA-256 (Kits.importFile), off the UI thread. The pick comes back through MainActivity.onActivityResult →
  * LibrarySettings.result → {@link #result}.
  */
@@ -47,10 +47,12 @@ public final class KitImportUi {
             }
             String why = error;
             boolean checked = taken != null && taken.checked;
+            dev.peanuts.build.ModKits.Kit mod = taken == null ? null : taken.mod;
             a.runOnUiThread(() -> {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 if (why != null) { Feel.refused(a); new AlertDialog.Builder(a).setTitle("Kit file not used").setMessage(why).setPositiveButton("OK", null).show(); return; }
-                if (checked) Toast.makeText(a, "Build kit checked. Builds of this game use it.", Toast.LENGTH_LONG).show();
+                if (mod != null) Toast.makeText(a, "Mod kit " + mod.version + " checked. The game's Mods & Cheats offers it for the mod.", Toast.LENGTH_LONG).show();
+                else if (checked) Toast.makeText(a, "Build kit checked. Builds of this game use it.", Toast.LENGTH_LONG).show();
                 else new AlertDialog.Builder(a).setTitle("Not checked")
                         .setMessage("No release names this build kit, so the app could not check where it comes from. It holds no code and only changes the game's "
                                 + "tables, so builds of the game use it, and their card and log say so. Settings › App › Build kits stops using it.")

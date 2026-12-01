@@ -63,7 +63,7 @@ public final class PortInstallJvmTest {
 
     static String refused(File mod, ModPort p, ModPort.GameFiles g) throws IOException {
         TreeMap<String, String> before = all(mod);
-        try { PortInstall.update(mod, p, g); } catch (IOException e) {
+        try { PortInstall.update(mod, p, g, null); } catch (IOException e) {
             check(all(mod).equals(before), "an update that cannot be made changes nothing: " + e.getMessage());
             return e.getMessage();
         }
@@ -82,14 +82,14 @@ public final class PortInstallJvmTest {
         check(!one.equals(two) && one.containsKey("romfs/Course/B/a.bin") && two.containsKey("romfs/Course/A/a.bin"), "two versions that differ");
 
         // up, back, and up again: each is what a fresh install of that version is
-        PortInstall.update(v1, port("2.0.0"), files);
+        PortInstall.update(v1, port("2.0.0"), files, null);
         check(seen(v1).equals(two), "updated: " + seen(v1).keySet() + " vs " + two.keySet());
         check(version(v1).equals("2.0.0") && PortInstall.receipt(v1).before.equals("1.0.0") && PortInstall.receipt(v1).sha256.equals("sha-2.0.0"), "the version after an update");
         check(ModStore.read(v1).enabled && ModStore.KIND_FILES.equals(ModStore.read(v1).kind), "its switch and kind stay");
-        PortInstall.update(v1, port("1.0.0"), files);
+        PortInstall.update(v1, port("1.0.0"), files, null);
         check(seen(v1).equals(one), "gone back: " + seen(v1).keySet() + " vs " + one.keySet());
         check(version(v1).equals("1.0.0") && PortInstall.receipt(v1).before.equals("2.0.0"), "the version after going back");
-        PortInstall.update(v1, port("2.0.0"), files);
+        PortInstall.update(v1, port("2.0.0"), files, null);
         check(seen(v1).equals(two), "updated again");
         check(!new File(v1, ".port/next").exists() && !new File(v1, ".port/hold").exists() && !PortInstall.pending(v1), "nothing is left beside it");
 
@@ -97,15 +97,15 @@ public final class PortInstallJvmTest {
         File c = install("c", "1.0.0");
         TreeMap<String, String> was = all(c);
         int[] reads = {0};
-        try { PortInstall.update(c, port("2.0.0"), path -> { if (reads[0]++ > 0) throw new IOException("the storage is full"); return files.read(path); }); throw new AssertionError("stopped"); }
+        try { PortInstall.update(c, port("2.0.0"), path -> { if (reads[0]++ > 0) throw new IOException("the storage is full"); return files.read(path); }, null); throw new AssertionError("stopped"); }
         catch (IOException e) { check(e.getMessage().equals("the storage is full"), "the cause: " + e.getMessage()); }
         check(all(c).equals(was) && version(c).equals("1.0.0"), "an update that stopped midway left the version before");
-        PortInstall.update(c, port("2.0.0"), files);
+        PortInstall.update(c, port("2.0.0"), files, null);
         check(seen(c).equals(two), "and it can be made after");
 
         // a stop at any step after the decision ends in the new version: each step's state is made by hand and settled
         File ready = install("d", "1.0.0");
-        PortInstall.prepare(ready, port("2.0.0"), files);
+        PortInstall.prepare(ready, port("2.0.0"), files, null);
         check(PortInstall.pending(ready) && seen(ready).equals(one), "decided, nothing moved yet");
         List<String[]> ops = new ArrayList<>();
         for (String l : new String(Files.readAllBytes(new File(ready, ".port/journal.tsv").toPath()), StandardCharsets.UTF_8).split("\n")) if (!l.equals("end")) ops.add(l.split("\t", -1));
@@ -126,7 +126,7 @@ public final class PortInstallJvmTest {
             check(PortInstall.settle(s) && !PortInstall.pending(s), "settled after a stop at step " + stop);
             check(seen(s).equals(two) && version(s).equals("2.0.0") && PortInstall.receipt(s).version.equals("2.0.0"), "the new version after a stop at step " + stop);
             check(!PortInstall.settle(s), "nothing left to settle");
-            PortInstall.update(s, port("1.0.0"), files);   // and it still goes back
+            PortInstall.update(s, port("1.0.0"), files, null);   // and it still goes back
             check(seen(s).equals(one), "back after a stop at step " + stop);
             ModStore.deleteQuietly(s);
         }
@@ -136,6 +136,23 @@ public final class PortInstallJvmTest {
         String j = new String(Files.readAllBytes(new File(cut, ".port/journal.tsv").toPath()), StandardCharsets.UTF_8);
         Files.write(new File(cut, ".port/journal.tsv").toPath(), j.substring(0, j.length() / 2).getBytes(StandardCharsets.UTF_8));
         check(PortInstall.settle(cut) && !PortInstall.pending(cut) && seen(cut).equals(one) && version(cut).equals("1.0.0"), "a cut journal decides nothing");
+
+        // a game that was started meanwhile reads the mod where it is: nothing changes under it
+        File run = install("run", "1.0.0");
+        TreeMap<String, String> still = all(run);
+        try { PortInstall.update(run, port("2.0.0"), files, () -> true); throw new AssertionError("changed under a game"); }
+        catch (IOException x) { check(x.getMessage().startsWith("A game was started") && all(run).equals(still) && !PortInstall.pending(run), "a game runs: " + x.getMessage()); }
+
+        // the shaders of files that were not installed before are to be looked for again (ModShaders); with the same files what was made stays
+        File lib = new File(run, "shaders/v-9/dmsh_vk.lib");
+        Files.createDirectories(lib.getParentFile().toPath());
+        Files.write(lib.toPath(), new byte[] {1});
+        ModPort same = port("1.0.0");
+        same.version = "1.0.1";
+        PortInstall.update(run, same, files, () -> false);
+        check(lib.isFile() && version(run).equals("1.0.1"), "the same files: the mod's shaders stay");
+        PortInstall.update(run, port("2.0.0"), files, null);
+        check(!lib.exists() && seen(run).equals(two), "new files: the mod's shaders are made again");
 
         // what cannot be updated says why and stays as it is
         File e = install("e", "1.0.0");

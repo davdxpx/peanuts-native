@@ -112,19 +112,19 @@ public final class PortInstall {
     }
 
     /**
-     * Changes the mod to port's version. game: the game's own files, which a port's texts and pictures go into. An IOException with player words when it cannot;
-     * the mod is then as it was. No game may run (the caller's to ask)
+     * Changes the mod to port's version. game: the game's own files, which a port's texts and pictures go into; gameRuns: whether a game runs, asked before the mod
+     * itself changes (null: not asked). An IOException with player words when it cannot; the mod is then as it was, unless it is {@link #pending}
      */
-    public static void update(File mod, ModPort port, ModPort.GameFiles game) throws IOException {
+    public static void update(File mod, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
         if (game == null) throw new IOException("Build the game first. The conversion needs the game's own files.");
         if (pending(mod)) finish(mod);
-        try { prepare(mod, port, game); }
+        try { prepare(mod, port, game, gameRuns); }
         finally { if (!pending(mod)) clean(dir(mod)); }   // it did not get as far as a decision: the mod is as it was
         finish(mod);
     }
 
     /** Everything of the new version beside the mod, and the journal last */
-    static void prepare(File mod, ModPort port, ModPort.GameFiles game) throws IOException {
+    static void prepare(File mod, ModPort port, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns) throws IOException {
         Receipt r = receipt(mod);
         if (r == null || !r.port.equals(port.id())) throw new IOException("This mod was added before its conversion could be updated. Add it once more.");
         if (!port.matches(r.has)) throw new IOException("This version is for another release of the mod.");
@@ -180,6 +180,8 @@ public final class PortInstall {
                 hold(first, second, p, last && keeps(e.getKey()) ? DIR + "/" + SRC + "/" + e.getKey() : null, n);
             }
         for (String m : r.made) if (!made.contains(m) && !plan.containsKey(m)) hold(first, second, m, null, n);
+        // files that were not installed before may bring shaders of their own: the packer looks again (ModShaders)
+        if (!r.files.values().containsAll(plan.values())) for (String f : ModPort.files(new File(mod, "shaders")).keySet()) hold(first, second, "shaders/" + f, null, n);
         for (String f : ModPort.files(next).keySet()) second.add(new String[] {DIR + "/" + NEXT + "/" + f, f});
 
         Receipt now = new Receipt();
@@ -193,6 +195,7 @@ public final class PortInstall {
         for (String[] m : first) j.append("1\t").append(m[0]).append('\t').append(m[1]).append('\n');
         for (String[] m : second) j.append("2\t").append(m[0]).append('\t').append(m[1]).append('\n');
         j.append("end\n");
+        if (gameRuns != null && gameRuns.getAsBoolean()) throw new IOException("A game was started. Close it and try again.");   // it reads the mod's files where they are
         write(new File(d, JOURNAL), j.toString());   // from here the new version is what the mod becomes
     }
 
@@ -204,7 +207,7 @@ public final class PortInstall {
     }
 
     /** Whether a change to another version was decided but not finished */
-    static boolean pending(File mod) { return new File(dir(mod), JOURNAL).isFile() || new File(dir(mod), JOURNAL2).isFile(); }
+    public static boolean pending(File mod) { return new File(dir(mod), JOURNAL).isFile() || new File(dir(mod), JOURNAL2).isFile(); }
 
     /** Finishes what a stop left of a change that was decided; whether there was something. What cannot be finished now stays pending */
     static boolean settle(File mod) {

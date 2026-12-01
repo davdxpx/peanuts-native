@@ -97,6 +97,7 @@ public final class ModsSection {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) { if (current == s) current = null; }
         });
+        s.checkKits();
         s.autoBuild();   // renders; and a build with mods that is due (the game was built again, the app started again while one waited) starts
         return box;
     }
@@ -331,8 +332,13 @@ public final class ModsSection {
         if (mods.isEmpty() && !importing) body.addView(icon(ui.setting("🧩", "No mods installed", "Files, cheats and code mods from this device", null), "mods"), SectionUi.lp(0, 0));
         boolean built = false;   // the code mods that are on have their build (the chip of a code mod says so)
         if (ModStore.needsBuild(mods)) { try { Variant v = variant(mods); built = v.stopTitle == null && v.problem == null; } catch (RuntimeException e) { built = false; } }
-        for (ModStore.Mod m : mods) body.addView(modRow(m, !importing, !m.hasCode() ? "Next start" : built && m.enabled ? "Built" : "Needs a build"), SectionUi.lp(0, 0));
-        if (titleId.equals(importTitle)) body.addView(ui.setting("📥", "Installing a mod", importText, null), SectionUi.lp(0, 0));
+        for (ModStore.Mod m : mods) {
+            body.addView(modRow(m, !importing, !m.hasCode() ? "Next start" : built && m.enabled ? "Built" : "Needs a build"), SectionUi.lp(0, 0));
+            View kit = dev.peanuts.ui.ModKitUi.row(a, titleId, m, !importing, k -> changeKit(m, k));   // a converted mod: its mod kit, and What's new
+            if (kit != null) body.addView(kit, SectionUi.lp(0, 0));
+        }
+        if (titleId.equals(importTitle)) body.addView(changeName == null ? ui.setting("📥", "Installing a mod", importText, null)
+                : icon(ui.setting("", "Changing " + changeName, importText, null), "kit"), SectionUi.lp(0, 0));
         if (deleting) body.addView(ui.setting("🗑", "Deleting " + deleteName, deleteText + " Install, the switches and Build with mods wait for it.", null), SectionUi.lp(0, 0));
         if (mods.size() > 1) {
             LinearLayout order = SectionUi.buttons(a);
@@ -593,6 +599,56 @@ public final class ModsSection {
         if (ok) { forget(s.titleId); s.autoBuild(); } else renderCurrent();
         poll();   // a build that waited for this install
         if (ok && listChanged != null) listChanged.run();
+    }
+
+    // ---- Mod kits: a converted mod's other versions (dev.peanuts.build.ModKits, dev.peanuts.ui.ModKitUi) ----
+
+    private static String changeName;       // the mod that changes to another version of its mod kit (importTitle's game; importText says how far); null: an install
+    private static boolean kitsChecked;     // newer mod kits were looked for in this run of the app
+
+    /** Newer mod kits, once in a run of the app: when a mod here has one and the player allowed downloads */
+    private void checkKits() {
+        if (kitsChecked || home == null || !dev.peanuts.build.Kits.allowed(a) || !dev.peanuts.build.KitsAhead.mayDownload(a)) return;
+        boolean any = false;
+        for (ModStore.Mod m : ModRuntime.mods(home, titleId)) any |= dev.peanuts.mods.PortInstall.receipt(m.dir) != null;
+        if (!any) return;
+        kitsChecked = true;
+        android.content.Context app = a.getApplicationContext();
+        new Thread(() -> {
+            if (dev.peanuts.build.ModKits.refresh(app, s -> android.util.Log.i("peanuts", s))) MAIN.post(ModsSection::renderCurrent);
+        }, "peanuts-mod-kits").start();
+    }
+
+    /** What's new's Update and Go back: the mod changes to kit k, with a row of its own. The list's switches and bins wait as for an install; a running game stops it */
+    private void changeKit(ModStore.Mod m, dev.peanuts.build.ModKits.Kit k) {
+        if (importTitle != null || deleteTitle != null) return;
+        android.content.Context app = a.getApplicationContext();
+        if (dev.peanuts.build.ReuseCheck.gameRunning(app)) { dev.peanuts.ui.Feel.refused(a); message("Close the game first", "A game is running. The mod can change when it is closed."); return; }
+        importTitle = titleId; changeName = m.name; importText = "To version " + k.version + ". Until that is done, the mod stays as it is.";
+        renderCurrent();
+        dev.peanuts.mods.ModPort.GameFiles files = gameFiles();
+        new Thread(() -> {
+            String err = null;
+            try { dev.peanuts.build.ModKits.apply(app, m.dir, k, files, () -> dev.peanuts.build.ReuseCheck.gameRunning(app), s -> android.util.Log.w("peanuts", s)); }
+            catch (IOException | RuntimeException e) {
+                android.util.Log.w("peanuts", "mods: " + m.name + " to mod kit " + k, e);
+                err = e instanceof IOException && e.getMessage() != null ? e.getMessage() : "The files of this version could not be made.";
+                if (!err.endsWith(".")) err += ".";
+                // decided already: the rest is done the next time the mods are read
+                err += dev.peanuts.mods.PortInstall.pending(m.dir) ? " The change goes on the next time this page opens." : " The mod stays as it was.";
+            }
+            String ferr = err;
+            MAIN.post(() -> {
+                importTitle = null; importText = null; changeName = null;
+                Activity on = current != null ? current.a : null;
+                if (on != null) { if (ferr == null) dev.peanuts.ui.Feel.done(on); else dev.peanuts.ui.Feel.refused(on); }
+                if (on != null && !on.isFinishing() && !on.isDestroyed()) new AlertDialog.Builder(on).setTitle(ferr == null ? m.name : "Not changed")
+                        .setMessage(ferr == null ? m.name + " has mod kit " + k.version + " now, from the game's next start." : ferr)
+                        .setPositiveButton("OK", ferr == null ? (d, w) -> dev.peanuts.build.ModShadersUi.before(on, titleId, pack, home, false, null) : null).show();   // files it did not have installed before
+                renderCurrent();
+                poll();   // a build that waited for this
+            });
+        }, "peanuts-mod-kit").start();
     }
 
     // ---- Code mods: the build with mods (dev.peanuts.build.ModBuild / ModdedBuild / ModBuildPipeline) and its Play ----

@@ -158,6 +158,18 @@ public final class ModKitsJvmTest {
         new File(cache, k.sha256 + ".zip").delete();
         check(ModKits.importBytes(c, cut) == null && !ModKits.here(c, k), "a kit file no list names");
         check(ModKits.importBytes(c, z).version.equals("1.1.0") && ModKits.here(c, k), "a kit file a list names");
+        Files.write(new File(Kits.dir(c), "modkits.tsv").toPath(), (good + row("2.0.0", ModPort.LEVEL + 1, z2)).getBytes(StandardCharsets.UTF_8));
+        try { ModKits.importBytes(c, z2); throw new AssertionError("taken"); } catch (IOException e) { check(e.getMessage().equals("Version 2.0.0 of this mod kit needs a newer Peanuts Native."), "too new by hand: " + e.getMessage()); }
+
+        // an update of the app brings the newest kit only: the one a mod was installed with stays, to go back to
+        File baked = new File(assets, "kits/mods/" + base.file);
+        ModKits.ports(c, ID, log);
+        ModKits.keep(c, base, log);
+        check(baked.delete() && ModKits.here(c, base) && ModKits.port(c, base).version.equals("1.0.0"), "the kit of before an app update");
+        // a version that is nowhere is not applied
+        ModKits.Kit gone = of("1.5.0", 1, kit("1.5.0", 1, RECIPE));
+        try { ModKits.apply(c, new File(files, "mod"), gone, null, null, log); throw new AssertionError("applied"); }
+        catch (IOException e) { check(e.getMessage().startsWith("Version 1.5.0 could not be downloaded"), "nowhere: " + e.getMessage()); }
         System.out.println("ok");
     }
 }

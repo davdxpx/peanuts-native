@@ -85,10 +85,7 @@ public final class KitsAhead extends JobService {
     static void fixes(Context c, Map<String, File> packs) {
         Kits.Log log = s -> Log.i(TAG, s);
         Kits.refresh(c, log);
-        android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
-        boolean mayDownload;
-        try { mayDownload = PeanutsPrefs.kitsMobile(c) || cm == null || !cm.isActiveNetworkMetered(); }
-        catch (SecurityException e) { mayDownload = false; }   // no ACCESS_NETWORK_STATE (an APK without it): the daily check on Wi-Fi does it
+        boolean mayDownload = mayDownload(c);
         for (Map.Entry<String, File> e : packs.entrySet()) {
             String fix = Kits.fix(c, e.getKey(), e.getValue());
             if (fix == null) continue;
@@ -100,8 +97,15 @@ public final class KitsAhead extends JobService {
         }
     }
 
+    /** Whether a check the player did not ask for may download now: on Wi-Fi, or with Use mobile data */
+    public static boolean mayDownload(Context c) {
+        android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+        try { return PeanutsPrefs.kitsMobile(c) || cm == null || !cm.isActiveNetworkMetered(); }
+        catch (SecurityException e) { return false; }   // no ACCESS_NETWORK_STATE (an APK without it): the daily check on Wi-Fi does it
+    }
+
     static void library(Context c, List<String> titleIds) {
-        if (!Kits.remote()) return;
+        if (!Kits.remote()) { schedule(c); return; }   // mod kits: the daily check alone (schedule: when the player allowed downloads)
         File f = new File(Kits.dir(c), "library.txt");
         Set<String> before = new LinkedHashSet<>(read(f));
         Set<String> now = new LinkedHashSet<>(titleIds);

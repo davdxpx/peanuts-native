@@ -16,7 +16,7 @@ Build kits are developed by [@davdxpx](https://github.com/davdxpx), and every ki
 | A build | reads the tables from `tools.zip` | gets the game's kit first, then reads it |
 | Settings › App | as before | **Build kits** under Updates |
 
-A remote APK is about 59 MB smaller for 95 games, and a game added later costs about 6 KB in it.
+A remote APK is about 59 MB smaller for 95 games, and a game added later costs about 6 KB in it. Both carry the [mod kits](#mod-kits).
 
 ## The kit and the manifest
 
@@ -166,6 +166,84 @@ deletes and writes nothing. Commit `peanuts/kits/` after a publish.
 - The cache is `files/peanuts/kits/<sha256>.zip`. After an app update, kits no manifest of the new version names are removed.
 - **A pack made on a computer** (`peanuts/scripts/peanuts_build.py`) gets `<pack>/kit/pairs.bin` from the checkout's tables, with the same rule, so
   a remote app plays it with the whole preparing list and no kit.
+
+## Mod kits
+
+A mod kit is the conversion of one whole mod that was made for another version of a game, CTGP Deluxe's for Mario Kart 8 Deluxe the first. There
+are few of them, and none is a mod: the player adds the mod as they download it, and the kit says how its files go into the game's version the app
+plays. A kit is data only. It holds no code, nothing of the game and nothing of the mod.
+
+| | Build kit | Mod kit |
+|---|---|---|
+| File | `kit-<title ID>-<sha12>.zip` | `modkit-<title ID>-<port>-<sha12>.zip` |
+| Holds | the game's tables and play files | one recipe, `dm/games/<title ID>/mod_ports/<port>.tsv`, and `kit.tsv` |
+| List | `kits-<app version>.tsv`, for one app version | `modkits.tsv`, one for all app versions |
+| Version | rev 1, 2, 3 | 1.0.0, 1.1.0, with a text for players |
+| Which app | the manifest's app version | any that has the port level the kit needs |
+| In the APK | a bundled APK has every game's tables | every APK has each port's newest kit and the list (`assets/kits/mods/`) |
+
+Signing, downloading, the player's yes, the cache and **Use a kit file…** are the build kits' (`dev.peanuts.build.Kits`); there is no second system.
+
+### The version and its text
+
+`peanuts/kits/mods/<title ID>-<port>.tsv` has a port's versions, newest first: `version <1.0.0> <YYYY-MM-DD> <port level>`, then rows of `about` (what
+the mod is here, whose it is, who converted it), `new`, `fixed` and `not` (what of the mod is not there), each one sentence a player understands. Say
+only what the version does in an app of its level.
+
+A published version never changes. A change of a recipe is a new version with its own text, and `modkits.py merge` refuses the old number.
+
+### The port level
+
+`ModPort.LEVEL` says what an app's ports can do: the rows a recipe may have (`ModPort.ROWS`, a string for each level) and what the game does with
+their result. A kit names the level it needs, and `modkits.py verify` refuses a recipe with a row of a higher one. Raise it, with the new rows, when a
+recipe needs something of the app that an older app has not. An older app keeps the newest version it can run and says which one needs a newer
+Peanuts Native.
+
+### A kit's change of an installed mod
+
+The install (`ModImporter`) keeps in the mod's folder, `.port/`, which version it is and where each file came from (`port.tsv`), and the mod's files
+the port does not install, such as its archives with texts and pictures and the music no place plays (`src/`, 228 MB of 5 GB for CTGP
+Deluxe, never code). So **Update** and **Go back** (`PortInstall`) need no download of the mod:
+
+1. Everything new is made beside the mod (`.port/next/`). An error or a stop here leaves the version before.
+2. A journal with every move is written. From here the new version is what the mod becomes.
+3. Files are moved, not copied. A stop here is finished at the next look (`ModRuntime.mods`, in the launcher and at a game's start), so a mod is
+   never between two versions.
+
+It never runs while a game runs, and nothing changes a mod but a tap on **Update** or **Go back**. The version a mod had stays in the cache, also
+when an app update no longer brings it. A mod added before mod kits has no record and says so on its row: added once more, it has one.
+
+### What is refused
+
+- A list that is not well formed as a whole, or not signed with the releases' key (`Kits.fetchSigned`).
+- A kit whose bytes are not the ones its list names, or that holds anything but its `kit.tsv` and its recipe.
+- A recipe that writes anywhere but into the game's RomFS, or any code (`ModPort.data`: `exefs`, Skyline's folder, `.nro` and the like, a path
+  with `..`). The same rule keeps a mod's own code out, whatever the recipe says.
+- A version that needs a higher level, also by hand.
+
+### In the app
+
+- **Mods & Cheats**: a row under the mod, **Mod kit**, with its version, or the one that is ready and what it brings. A tap shows What's new with
+  **Update to 1.1.0** or **Go back to 1.0.0**.
+- **Settings › App › Updates**: **Mod kits** in a bundled APK, with **Download mod kits**, **Check now** and **Use a kit file…**. In a remote APK
+  they come with **Build kits**, with the same yes.
+- Once allowed, newer kits are looked for daily, when Mods & Cheats opens for a game with such a mod (once a run of the app), and before a mod is
+  installed.
+
+`-PnxModKits=true`, the default, lets a bundled APK take newer mod kits. `false` leaves it with the ones it came with: no key, no row in Settings.
+
+### Making and publishing
+
+| Command | What it does |
+|---|---|
+| `modkits.py build [<dir>]` | each port's kit and the list into `android/app/build/nxmodkits`. The same recipe makes the same bytes. The APK build runs it (`nxModKitsAssets`). |
+| `modkits.py verify [<dir>]` | the kits are what this tree makes, one recipe each, no code, the level fits, the texts are words for players |
+| `modkits.py merge <published list> <new list>` | the published list with this tree's versions |
+| `modkits.py install --serial <serial> [<dir>]` | list and kits into the test app's cache, for a test without GitHub |
+| `PN_KITS_KEY=<private key file> release-modkits.sh [--dry-run]` | checks all of it, signs the list and uploads to the `kits` release. It deletes nothing: a player can go back to every version. |
+
+A fix of a conversion: change the recipe, add its version on top of the port's text, open a pull request, and after its merge run
+`release-modkits.sh`. It needs no app release unless it needs a higher port level.
 
 ## Privacy
 
