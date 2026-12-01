@@ -67,7 +67,7 @@ public class AssetFileDescriptor implements Closeable {
     public void close() {}
 }''',
             'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; }''',
+public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; public static boolean NX_MOD_KITS = true; }''',
             'Check.java': '''import android.content.Context;
 import dev.peanuts.build.GenericProfile;
 import dev.nxnative.android.BuildConfig;
@@ -141,5 +141,6 @@ public class Check {
                 z.writestr('dm/games/title/shader_pairs.tsv', '# vertex\tpixel\n00000000000000aa\t00000000000000bb\n')
             (work / 'expected.pairs').write_bytes(bytes.fromhex('00000000000000aa00000000000000bb' '00000000000000bb00000000000000aa'))
             build = ROOT / 'android/app/src/main/java/dev/peanuts/build'
-            subprocess.run(['javac', '-d', '.', *sources, *(build / n for n in ('GenericProfile.java', 'ProfilePairs.java', 'Kits.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java'))], cwd=work, check=True)
+            subprocess.run(['javac', '-d', '.', *sources, *(build / n for n in ('GenericProfile.java', 'ProfilePairs.java', 'Kits.java', 'ModKits.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java')),
+                            *(build.parent / 'mods' / n for n in ('ModPort.java', 'PortInstall.java', 'ModStore.java', 'Bntx.java', 'Msbt.java', 'Sarc.java'))], cwd=work, check=True)
             subprocess.run(['java', '-ea', 'Check'], cwd=work, check=True)
