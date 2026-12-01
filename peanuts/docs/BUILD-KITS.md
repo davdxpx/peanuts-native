@@ -214,7 +214,7 @@ the mod is here, whose it is, who converted it), `new`, `fixed` and `not` (what 
 only what the version does in an app of its level.
 
 A published version never changes. A change of a recipe is a new version with its own text, and `kits.py mods merge` refuses the old number. A port is
-published from 1.0.0 on: an earlier version, which a branch carries until its 1.0.0 is ready (CTGP Deluxe's 0.9.0 until #1256 lands), stays out of the
+published from 1.0.0 on: an earlier version, which a branch carries until its 1.0.0 is ready, stays out of the
 published list, and a port without any other with it.
 
 ### The port level

@@ -61,7 +61,7 @@ class Jvm(unittest.TestCase):
             kits.mod_build(REPO, d / 'assets/kits/mods')
             (d / 'files').mkdir()
             srcs = [d / 'src' / n for n in STUBS] + [JAVA / 'build' / f'{n}.java' for n in ('Kits', 'ModKits', 'BuildListener', 'BuildLogBundle', 'BuildLog', 'ProfilePairs')]
-            srcs += [JAVA / 'mods' / f'{n}.java' for n in ('ModPort', 'PortInstall', 'ModStore', 'Bntx', 'Msbt', 'Sarc')] + [TEST / 'build/ModKitsJvmTest.java']
+            srcs += [JAVA / 'mods' / f'{n}.java' for n in ('ModPort', 'PortInstall', 'ModStore', 'Bflan', 'Bflyt', 'Bntx', 'Msbt', 'Sarc')] + [TEST / 'build/ModKitsJvmTest.java']
             compile_and_run(self, d, srcs, 'dev.peanuts.build.ModKitsJvmTest', d / 'assets', d / 'files', lint=())
 
     def test_install_update_go_back(self):
@@ -90,7 +90,7 @@ class Jvm(unittest.TestCase):
             put('v2.tsv', (head + 'move\tromfs/Course/B/\tromfs/Course/C/\nmove\tromfs/Course/C/\tromfs/Course/B/\nmove\tromfs/Course/D/\tromfs/Course/D/\nmove\tromfs/Course/D/\tromfs/Course/D2/\n'
                            'move\tromfs/Course/D/\tromfs/Course/D3/\ndrop\tromfs/Audio/m.bfstm\ngamefile\tAudio/own.bfstm\tromfs/Audio/n.bfstm\n'
                            'text\tromfs/UI/*/message.sarc\tCommon.msbt\t1301\t{mod Pack.msbt 1} Cup\n').encode())
-            srcs = [JAVA / 'mods' / f'{n}.java' for n in ('ModStore', 'ModImporter', 'ModPort', 'PortInstall', 'Bntx', 'Msbt', 'Sarc')] + [TEST / 'mods/PortInstallJvmTest.java']
+            srcs = [JAVA / 'mods' / f'{n}.java' for n in ('ModStore', 'ModImporter', 'ModPort', 'PortInstall', 'Bflan', 'Bflyt', 'Bntx', 'Msbt', 'Sarc')] + [TEST / 'mods/PortInstallJvmTest.java']
             compile_and_run(self, d, srcs, 'dev.peanuts.mods.PortInstallJvmTest', d)
 
 

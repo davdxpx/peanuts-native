@@ -47,7 +47,7 @@ class KitsJvm(unittest.TestCase):
                 (d / 'src' / name).parent.mkdir(parents=True, exist_ok=True)
                 (d / 'src' / name).write_text(code)
             src = [d / 'src' / n for n in STUBS] + [BUILD / n for n in ('Kits.java', 'ModKits.java', 'BuildListener.java', 'BuildLogBundle.java', 'BuildLog.java', 'ProfilePairs.java')]
-            src += [BUILD.parent / 'mods' / n for n in ('ModPort.java', 'PortInstall.java', 'ModStore.java', 'Bntx.java', 'Msbt.java', 'Sarc.java')]
+            src += [BUILD.parent / 'mods' / n for n in ('ModPort.java', 'PortInstall.java', 'ModStore.java', 'Bflan.java', 'Bflyt.java', 'Bntx.java', 'Msbt.java', 'Sarc.java')]
             src.append(APP / 'src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java')
             c = subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(d / 'classes')] + [str(s) for s in src], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
