@@ -295,7 +295,7 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('010035F022078000', '60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step', {'class': 'enhance', 'why': "60 fps: the game's fixed 30"}),
     ('010038B015560000', 'job pool wake-up', {'class': 'compat', 'why': "the game's job pool puts a job in one worker's own queue and signals one shared auto-clear event, assuming the worker that slept first is that worker; Horizon's condition wake (priority, then FIFO) has no target worker and the host's matches Mesosphere's (peanuts-docs/reference/threads.md, 'One auto-clear event shared by a pool's workers'; dm/tools/check_thread_cuts.py): a lost wake-up and a boot hang in 4 of 6 Mac runs, the game's own bug"}),
     ('01003D200BAA2000', 'ThreadedStreamBuffer rule check: 131 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (131 in main 1.0.0)'}),
-    ('01004AB00A260000', 'frame limiter 30 → 60 fps and the 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
+    ('01004AB00A260000', 'frame limiter 30 / 60 fps and its 1/30 or 1/60 update step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('010055D009F78000', 'render intervals, the forced-interval flag and the render-wait timeout', {'class': 'enhance', 'why': 'every update shown: 60 fps where the console presents 30'}),
     ('010056B015FE8000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('010062E01FE0C000', 'animation job pool: the wait no longer tidies the job vectors it may empty under running workers (crash at main+0xb7f958 / +0xb7f980, the picture stopping)',

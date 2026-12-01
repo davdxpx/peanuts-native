@@ -38,6 +38,15 @@ sys_resource	0x0
 # the rewritten modules (110 MB with main's 51 MB bss) are larger than the default 64 MB of used memory the game takes off the pool for its heap
 mem_used	0x6e00000
 
+# ---- Frame rate ----
+# PEANUTS begin: Android 60 / 30 fps switcher (FRAME_STEP in patches.py)
+# 60 / 30 fps: main+0x706fa4 sets the CPU limiter rate and main+0x667904 picks the fixed update step (1/60 or 1/30) from dm_fps_state via FRAME_STEP in patches.py.
+fps_target	60
+fps_hold	off
+fps_limit	60
+fps_modes	30,60
+# PEANUTS end
+
 # ---- Shader split ----
 # 3,099 shaders: 3,040 GLSLC outputs, one per .vpo / .fpo entry of six BND3 archives in dvdbnd0.bdt (shader_split.py bdt_shaders), and 59 more in main. SDK 4's GLSLC writes control
 # sections whose +0x20 is 12 bytes short of their length, so the split reads those outputs through their section headers (glslc_section)

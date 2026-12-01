@@ -8,8 +8,11 @@ On the Mac: the logos and the opening movie, the title (offline), the first-run 
 
 | Setting | Where | Why |
 |---|---|---|
-| Frame limiter `mov w1,#30` → `#60` at `main+0x706fa4` | [`patches.tsv`](patches.tsv), `main` build `df3766a2…` | the render thread's CPU limiter sleeps out 1000 / fps ms; see [Frame rate](#frame-rate) |
-| Frame update step `ldr s8,[x8,#0x6ec]` (1/30) → `ldr s8,[x8,#0x834]` (1/60) at `main+0x667904` | `patches.tsv`, `main` build `df3766a2…` | the frame update takes a fixed step: with the limiter cut alone everything ran twice as fast on the iPhone |
+<!-- PEANUTS begin -->
+| Frame limiter `mov w1,#30` / `#60` at `main+0x706fa4` | [`patches.py`](patches.py), `main` build `df3766a2…` | the render thread's CPU limiter sleeps out 1000 / fps ms; [`FRAME_STEP`](patches.py) uses `#30` when `Game owned` (`0`) and `#60` when host-paced (`30` or `60`) so `Acquire` handles `30 fps` pacing without double-sleeping; see [Frame rate](#frame-rate) |
+| Frame update step `ldr s8,[x8,#0x6ec]` (1/30) / `ldr s8,[x8,#0x834]` (1/60) at `main+0x667904` | `patches.py`, `main` build `df3766a2…` | the frame update takes a fixed step selected from `dm_fps_state` (`1/60` above `30 fps`, `1/30` otherwise); with the limiter cut alone everything ran twice as fast |
+| `fps_target 60`, `fps_hold off`, `fps_limit 60`, `fps_modes 30,60` | [`game.tsv`](game.tsv) | runtime `60 / 30` fps switching via `FRAME_STEP`, keeping `fps_hold off` because game speed uses the stub step rather than variable `dt` |
+<!-- PEANUTS end -->
 | `pad_layout full` | [`game.tsv`](game.tsv) | the 3D layout: the right stick turns the camera and the D-pad switches spells and items |
 | `sys_resource 0x0` | `game.tsv` | the NPDM declares 0 MB of system resource: `IsVirtualAddressMemoryEnabled` is false, as on Horizon. The game sets a 3.10 GB heap (pool − used) |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | the 4 GB layout of the games without virtual address memory |
@@ -84,3 +87,22 @@ General host changes first needed here; each applies to every game:
 - Once, loading a save on the iPhone stayed on the loading screen (no save write, no red line); the next launch loaded it, and it has not come back.
 - SDK 4.5.0 is called "the oldest so far" in `game.tsv`, the bring-up notes and `AGENTS.md`, while Mario Kart 8 Deluxe ([0100152000022000](../0100152000022000/README.md)) is SDK 4.4.0, also called the oldest.
 - [shaders.md](../../../peanuts-docs/reference/shaders.md#glslc-outputs-read-through-their-section-headers) speaks of `main`'s 72 GLSLC outputs (44 of which failed the old check), `game.tsv` of 59 shaders in `main`; the sources do not say how the two counts relate.
+
+## Android
+
+PEANUTS: this profile is Banana Native's (bring-up in progress, draft). Packed on macOS from update 1.0.3 (`v196608`) over the base game (`v0`): all 3,099 shaders (`2708` pixel, `391` vertex; `3,040` in `dvdbnd0.bdt`, `59` in `main`) translate to 3,114 SPIR-V modules valid for `spirv-val --target-env vulkan1.3` with 0 undecoded bindings. [shader_files.tsv](shader_files.tsv) from a full split (`DM_SPLIT_FILES`, `5.24 s`, listing `dvdbnd0.bdt`, 1 of 19 RomFS files) gives the same data rows in a targeted split (`DM_SPLIT_TARGETED=1`, `2.79 s`).
+
+### Tested on
+
+| Phone | Driver | What ran | Result |
+|---|---|---|---|
+| AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13) | Turnip (`PurpleVK 26.3.0-devel`, `Turnip_Adreno_Driver_T30_Mr_Purple_666_`, driver ID 18) | 2026-12-01, `ac59d0e3` + local host fixes: 12.8 min (`45,973` frames) from Undead Asylum through Asylum Demon and Firelink Shrine to Aqueduct, Handheld (`1280×720`) and Docked (`1920×1080`), plus live `60 / 30` fps toggle at Firelink Aqueduct | `45.4 / 59.7 / 60.4 fps` (`p50 16.70 ms / p95 21.93 ms`), `950 / 1350 / 1478 MiB` footprint (`488–649 MiB` GPU), `846` pipelines made; depth resolve, AO starting-cell patches, bonfire flames, and Docked/Handheld switching clean (`0` crashes). `60 / 30` fps toggle verified live (`59.7–60.0 fps` at `60`, `29.8–29.9 fps` at `30` with `0 / 300 / 0` two-refresh holds and `22.5–25.3 ms` swapchain margin); brief crow flicker seen once during initial Firelink cutscene `pso_async` shader compiles (`171` queued) |
+| AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13) | Qualcomm system driver (`512.676.53`, driver ID 8) | 2026-12-01, `ac59d0e3` + local host fixes: `8,381+` frames at Firelink Aqueduct in Handheld (`1280×720`) and Docked (`1920×1080`) | `40.7 / 59.5 / 59.8 fps` (`p50 16.72 ms / p95 21.48 ms`), `900 / 1238 / 1254 MiB` footprint (`481 MiB` GPU), `148` pipelines, `0` crashes/hangs; `512.676`-only flickering/jaggedness on grass/vines (`e1123708176cfab0` depth-only pass) and a faint `16×16`-block sky grid in Docked (`c1d0b7f1a8a50799` on `R16G16_SFLOAT`) |
+
+### Open
+
+- Turnip: check `pso_async` initial crow flicker in the Firelink arrival cutscene once pipeline cache is warmed, and have user/playtester verify feel of `60 / 30` fps speeds in combat/movement.
+- Qualcomm `512.676.53` only: foliage/grass flicker (`e1123708176cfab0`, `FRPG_Phn_Dif________________DepAlp.fpo` with `ncolor == 0`) and Docked `16×16`-block sky grid (`c1d0b7f1a8a50799` on `R16G16_SFLOAT`, disappears with `DM_VK_SKIP_FS=c1d0b7f1a8a50799`).
+- Upstream candidate host fixes verified during Android bring-up (split into standalone PRs from `dev`): Vulkan `sampler2DMS` depth resolve (`vka_exec.c`, `vka_depthcopy_spv.h`), image-only color attachment `storeOp DONT_CARE` (`vka_draw.c`), `ctrl_arg_parse` bounds guard for SDK 4 handheld/docked controller-applet switches (`pad_join.h`), and reserving the 16K `FRAME_STEP` state page in `patch_nso.py` when `KEY_PAGE_OFF` lands 16K before a 64K boundary.
+- Full Turnip 27.0.0-R2 session (>= 10 min past the first scene), peak `VmHWM`, game speed check, and `vk_pipelines.keys` collection for the prewarm seed.
+- Qualcomm system driver run and `vk_pipelines.keys` collection.
