@@ -21,6 +21,7 @@ import java.util.zip.ZipInputStream;
 
 import dev.nxnative.android.BuildConfig;
 import dev.peanuts.mods.ModPort;
+import dev.peanuts.mods.PortInstall;
 
 /**
  * Mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
@@ -36,6 +37,9 @@ public final class ModKits {
     static final int MAX_KIT = 1 << 20, MAX_LIST = 1 << 20;
     /** The note kinds of a version: what the mod is here, what is new, what is fixed, what is not in it */
     public static final String ABOUT = "about", NEW = "new", FIXED = "fixed", NOT = "not";
+
+    /** Counts the lists and kits that came in this process: what was read from them before is old then (dev.peanuts.ui.ModKitUi) */
+    public static volatile int changes;
 
     /** Whether this APK may fetch mod kits: it carries the releases' key (build.gradle nxModKits, and every remote APK) */
     public static boolean fetches() { return BuildConfig.NX_MOD_KITS && !BuildConfig.NX_KITS_KEY.isEmpty(); }
@@ -126,6 +130,9 @@ public final class ModKits {
     /** A version of a port; null when no list has it */
     public static Kit find(Context c, String titleId, String port, String version) { return find(book(c), titleId, port, version); }
 
+    /** How many kits the lists name */
+    public static int count(Context c) { return book(c).kits.size(); }
+
     /** A port's newest version this app can run (here: only among those whose kit is on this device); null when it has none */
     public static Kit newest(Context c, String titleId, String port, boolean here) {
         Kit out = null;
@@ -170,7 +177,7 @@ public final class ModKits {
             for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs()) l.add(k);
             l.sort((x, y) -> compare(y.version, x.version));
             for (Kit k : l) {
-                try { out.add(port(c, k)); break; }
+                try { out.add(port(c, k)); keep(c, k, log); break; }
                 catch (IOException e) { log.line("mod kit " + k + ": " + e.getMessage()); }
             }
         }
@@ -233,7 +240,7 @@ public final class ModKits {
         try {
             byte[] b = Kits.fetchSigned(LIST, MAX_LIST);
             if (parse(new String(b, StandardCharsets.UTF_8)) == null) log.line("mod kits: the releases' list is not one: kept the one in hand");
-            else Kits.replace(new File(Kits.dir(c), LIST), b);
+            else { Kits.replace(new File(Kits.dir(c), LIST), b); changes++; }
         } catch (IOException e) {
             log.line("mod kits: list not fetched (" + e.getMessage() + "): the one in hand");
             return false;
@@ -258,12 +265,39 @@ public final class ModKits {
         if (b.length != k.size || !sha(b).equals(k.sha256)) throw new IOException(k.file + " does not match its checksum");
         recipe(b, k);
         Kits.replace(cached(c, k), b);
+        changes++;
+    }
+
+    /** Keeps a kit the APK brings in the cache too: an update of the app brings the newest one only, and a mod goes back to the one it had without a download */
+    public static void keep(Context c, Kit k, Kits.Log log) {
+        if (k == null || cached(c, k).isFile()) return;
+        byte[] b = bytes(c, k);
+        try { if (b != null) Kits.replace(cached(c, k), b); } catch (IOException e) { log.line("mod kit " + k + " not kept: " + e.getMessage()); }
+    }
+
+    /** Changes an installed mod to kit k, fetched when it is not here and the player allowed downloads (PortInstall.update). Off the UI thread */
+    public static void apply(Context c, File mod, Kit k, ModPort.GameFiles game, java.util.function.BooleanSupplier gameRuns, Kits.Log log) throws IOException {
+        PortInstall.Receipt r = PortInstall.receipt(mod);
+        if (r != null) keep(c, find(c, r.titleId, r.port, r.version), log);
+        if (!here(c, k)) {
+            try { download(c, k); }
+            catch (IOException e) { throw new IOException("Version " + k.version + " could not be downloaded (" + e.getMessage() + ").", e); }
+        }
+        ModPort p;
+        try { p = port(c, k); }
+        catch (IOException e) { throw new IOException("Version " + k.version + " cannot be used (" + e.getMessage() + ").", e); }
+        keep(c, k, log);
+        PortInstall.update(mod, p, game, gameRuns);
     }
 
     /** Use a kit file…: a mod kit downloaded on another device, taken only when a list this app trusts names its SHA-256. null: no mod kit of a list */
     static Kit importBytes(Context c, byte[] b) throws IOException {
         String s = sha(b);
-        for (Kit k : book(c).kits) if (k.sha256.equals(s)) { take(c, k, b); return k; }
+        for (Kit k : book(c).kits) if (k.sha256.equals(s)) {
+            if (!k.runs()) throw new IOException("Version " + k.version + " of this mod kit needs a newer Peanuts Native.");
+            take(c, k, b);
+            return k;
+        }
         return null;
     }
 

@@ -224,9 +224,21 @@ class Wiring(unittest.TestCase):
         self.assertIn('PortInstall.settle(m.dir)', read(JAVA / 'mods/ModRuntime.java'), 'a port between two versions is finished before anything reads it')
 
     def test_player_words(self):
-        for f in (JAVA / 'build/ModKits.java', JAVA / 'mods/PortInstall.java'):
+        for f in (JAVA / 'build/ModKits.java', JAVA / 'mods/PortInstall.java', JAVA / 'ui/ModKitUi.java', JAVA / 'ui/KitsUi.java'):
             for text in re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', read(f)):
-                self.assertNotRegex(text, '[·•–—]', f.name + ': ' + text)
+                self.assertNotRegex(text, '[·•–—!]', f.name + ': ' + text)
+
+    def test_screens(self):
+        s = read(JAVA / 'settings/ModsSection.java')
+        body = s[s.index('private void changeKit('):]
+        self.assertLess(body.index('ReuseCheck.gameRunning(app)'), body.index('ModKits.apply('), 'never while a game runs')
+        self.assertIn('() -> dev.peanuts.build.ReuseCheck.gameRunning(app)', body, 'and asked again before the mod itself changes')
+        self.assertIn('The mod stays as it was.', body)
+        ui = read(JAVA / 'ui/ModKitUi.java')
+        self.assertEqual(ui.count('change.accept('), 2, 'Update and Go back, nothing else changes a mod')
+        self.assertNotRegex(s[s.index('private void checkKits()'):s.index('private void changeKit(')], r'changeKit|ModKits\.apply', 'a check never applies')
+        self.assertIn('else if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));', read(JAVA / 'ui/LibrarySettings.java'))
+        self.assertIn('r("Mod kits", "kit")', read(JAVA / 'ui/SettingsSections.java'))
 
 
 if __name__ == '__main__':

@@ -582,7 +582,9 @@ public final class Kits {
         String sha;
         try (OutputStream out = new FileOutputStream(part)) { sha = copy(in, out, MAX_KIT, null); }
         catch (IOException e) { part.delete(); throw new IOException("This file is not a build kit this app knows, so it was not used.", e); }
-        ModKits.Kit mod = part.length() > ModKits.MAX_KIT ? null : modKit(c, part);
+        ModKits.Kit mod;
+        try { mod = part.length() > ModKits.MAX_KIT ? null : ModKits.importBytes(c, Files.readAllBytes(part.toPath())); }
+        catch (IOException e) { part.delete(); throw e; }
         if (mod != null) { part.delete(); return new Taken(mod.titleId, true, mod); }
         if (!remote()) { part.delete(); throw new IOException("This file is not a mod kit this app knows, so it was not used. Download it from the Peanuts Native releases page, or connect once so the app can check newer kits."); }
         Kit match = null;
@@ -604,11 +606,6 @@ public final class Kits {
         }
         Files.move(part.toPath(), unchecked(c, id[0]).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         return new Taken(id[0], false);
-    }
-
-    /** The mod kit a picked file is, taken into its cache; null: it is none */
-    private static ModKits.Kit modKit(Context c, File part) {
-        try { return ModKits.importBytes(c, Files.readAllBytes(part.toPath())); } catch (IOException e) { return null; }
     }
 
     /**

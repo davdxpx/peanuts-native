@@ -5366,6 +5366,17 @@ The owner put five more games on the release list (2026-12-01), on Tier A eviden
 | `android/app/gradle.properties` | 1 | `nxGames` = the release titles (151) | `# PEANUTS:` comment line above the row |
 | `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the five games' pinned caps, from the module's own harness | `# PEANUTS:` comment line above the rows |
 | `dm/games/<title ID>/README.md` (five) | 1 each | on the release list | `<!-- PEANUTS: ... -->` |
+### Mod kits: a mod port as a signed, versioned kit (2026-12-01, davdxpx)
+
+A mod port's recipe came only with an app release. It is a mod kit now (`peanuts/docs/BUILD-KITS.md`, "Mod kits"): the APK brings each port's newest one, and a newer one can come from the `kits` release, signed, after the player's yes. The recipe is no longer in `tools.zip` or the game's build kit, where a change of it asked for a rebuild.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/build.gradle` | 7 | `nxModKits` (default true) and the key in a bundled APK too; `NX_MOD_KITS`; `mod_ports` out of `tools.zip` and the build kits; `nxModKitsAssets` (`assets/kits/mods/`) | `// PEANUTS` |
+| `android/app/src/jvmtest/java/dev/peanuts/build/ModKitsJvmTest.java`, `mods/PortInstallJvmTest.java` (new) | whole files | tests | `// PEANUTS begin`/`end` |
+
+Peanuts-owned, no marker needed: `dev.peanuts.build.ModKits`, `Kits`, `KitsAhead`, `dev.peanuts.mods.PortInstall`, `ModPort`, `ModImporter`, `ModImportUi`, `ModRuntime`, `ModStore`, `dev.peanuts.settings.ModsSection`, `dev.peanuts.ui.ModKitUi`, `KitsUi`, `KitImportUi`, `LibrarySettings`, `SettingsSections`, `peanuts/scripts/modkits.py`, `release-modkits.sh`, `kits.py`, `peanuts/kits/mods/`, `peanuts/tests/test_mod_kits.py`, `test_settings_sections.py`.
+
 ### Frame generation: generated frames wait for their game frame's fence at the present (2026-11-25, AYN Thor test build)
 
 `present_main` queued each generated frame with `gi.fence = 0`, so `present_one` skipped the CPU pre-wait (`DM_VK_PRESENT_PREWAIT`) and the copy's

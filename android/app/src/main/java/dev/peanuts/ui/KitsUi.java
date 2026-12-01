@@ -11,6 +11,7 @@ import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.build.BuildLogBundle;
 import dev.peanuts.build.Kits;
 import dev.peanuts.build.KitsAhead;
+import dev.peanuts.build.ModKits;
 
 /**
  * Settings › App › Updates › Build kits (peanuts/docs/BUILD-KITS.md): which kits the phone keeps ready ahead (KitsAhead), whether that may use mobile data,
@@ -92,10 +93,65 @@ final class KitsUi {
         } catch (RuntimeException e) { return null; }
     }
 
+    /** Settings › App › Updates › Mod kits, in an APK that brings its build kits: downloads of newer mod kits, a check now, and Use a kit file… */
+    static View modRow(Activity a) {
+        PUi.Setting r = new PUi.Setting(a, "", "Mod kits", null).chevron(a);
+        Runnable line = () -> r.value(Kits.allowed(a) ? "Newer ones are downloaded on Wi-Fi" : "Off, nothing is downloaded");
+        line.run();
+        r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> modSheet(a, line)));
+        return r.view;
+    }
+
+    private static void modSheet(Activity a, Runnable changed) {
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(wrap, PUi.body(a, "A mod kit converts a whole mod, such as CTGP Deluxe, for your version of the game. The app brings mod kits. Newer versions are downloaded "
+                + "only when you allow it, and an installed mod changes only when you update it in the game's Mods & Cheats."), 0);
+        android.widget.Switch allow = new android.widget.Switch(a);
+        allow.setText(PUi.joined("Download mod kits", "From Peanuts Native's releases on GitHub. Off, nothing is downloaded"));
+        allow.setChecked(Kits.allowed(a));
+        allow.setMinHeight(PUi.dp(a, 48));
+        PUi.add(wrap, allow, 8);
+        TextView state = PUi.body(a, "");
+        state.setVisibility(View.GONE);
+        PUi.add(wrap, state, 8);
+        PUi.Setting check = new PUi.Setting(a, "", "Check now", null).chevron(a);
+        Runnable show = () -> { boolean on = Kits.allowed(a); check.view.setEnabled(on); check.view.setAlpha(on ? 1f : 0.4f); };
+        Runnable look = () -> {
+            state.setText("Checking.");
+            state.setVisibility(View.VISIBLE);
+            android.content.Context app = a.getApplicationContext();
+            new Thread(() -> {
+                int before = ModKits.count(app);
+                boolean ok = ModKits.refresh(app, s -> android.util.Log.i("peanuts", s));
+                boolean more = ModKits.count(app) > before;
+                a.runOnUiThread(() -> state.setText(!ok ? "The releases could not be reached. The mod kits on this device stay as they are."
+                        : more ? "Checked. There is a newer mod kit. The game's Mods & Cheats shows it." : "Checked. There is no newer mod kit."));
+            }, "mod-kits").start();
+        };
+        check.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> look.run()));
+        show.run();
+        allow.setOnCheckedChangeListener((x, on) -> {
+            Haptics.play(x, Haptics.Word.CLICK);
+            boolean now = Kits.allow(a, on);
+            KitsAhead.schedule(a);   // off: cancels the checks
+            if (now) look.run(); else state.setVisibility(View.GONE);
+            show.run(); changed.run();
+        });
+        Icons.tile((TextView) check.view.getChildAt(0), "update");
+        PUi.add(wrap, check.view, 8);
+        PUi.Setting file = new PUi.Setting(a, "", "Use a kit file…", Haptics.on(Haptics.Word.TICK, v -> KitImportUi.pick(a, null)))
+                .value("A mod kit downloaded on another device").chevron(a);
+        Icons.tile((TextView) file.view.getChildAt(0), "folder");
+        PUi.add(wrap, file.view, 4);
+        PUi.sheet(a, "Mod kits", wrap).setPositiveButton("Done", null).show();
+    }
+
     private static void sheet(Activity a, Runnable changed) {
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(wrap, PUi.body(a, "A game's build kit holds its shader list and fixes. Kept on the phone, a build starts at once and works without internet."), 0);
+        PUi.add(wrap, PUi.body(a, "A game's build kit holds its shader list and fixes. Kept on the phone, a build starts at once and works without internet. "
+                + "Mod kits, which convert a whole mod such as CTGP Deluxe, are checked with them."), 0);
         android.widget.Switch allow = new android.widget.Switch(a);
         allow.setText(PUi.joined("Download build kits", "From Peanuts Native's releases on GitHub. Off, nothing is downloaded, and a game builds only with a kit already here or a kit file"));
         allow.setChecked(Kits.allowed(a));
