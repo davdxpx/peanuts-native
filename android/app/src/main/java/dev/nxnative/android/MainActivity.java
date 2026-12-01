@@ -416,6 +416,24 @@ public final class MainActivity extends Activity {
         usersRow.view.setOnClickListener(v -> UsersUi.dialog(this, () -> usersRow.value(UsersUi.summary(this))));
         usersRow.value(UsersUi.summary(this));
         sys.addView(usersRow.view);
+        // PEANUTS(upstream-candidate): global console language row in Settings > System
+        Ui.Setting langRow = new Ui.Setting(this, "🌐", "Console language", null).chevron(this);
+        langRow.view.setOnClickListener(v -> {
+            String[] labels = new String[GameLanguage.CODES.length + 1];
+            labels[0] = GameLanguage.label(null, GameSettings.phoneTag());
+            System.arraycopy(GameLanguage.NAMES, 0, labels, 1, GameLanguage.NAMES.length);
+            String cur = Prefs.consoleLang(this);
+            int checked = cur == null ? 0 : 1 + Math.max(0, java.util.Arrays.asList(GameLanguage.CODES).indexOf(cur));
+            new PadFocus.Builder(this).setTitle("Console language")
+                    .setSingleChoiceItems(labels, checked, (x, w) -> {
+                        String picked = w == 0 ? null : GameLanguage.CODES[w - 1];
+                        Prefs.consoleLang(this, picked);
+                        langRow.value(GameLanguage.label(picked, GameSettings.phoneTag()));
+                        x.dismiss();
+                    }).setNegativeButton("Cancel", null).show();
+        });
+        langRow.value(GameLanguage.label(Prefs.consoleLang(this), GameSettings.phoneTag()));
+        sys.addView(langRow.view);
         Ui.Setting advRow = new Ui.Setting(this, "🛠️", "Advanced", null).chevron(this);   // every switch the host offers, by area, with search (AdvancedPage.java)
         advRow.view.setOnClickListener(v -> AdvancedPage.show(this, null, null, () -> advRow.value(AdvancedSettings.count(this, null) == 0 ? "Search every switch; each starts at Auto" : AdvancedSettings.count(this, null) + " set")));
         advRow.value(AdvancedSettings.count(this, null) == 0 ? "Search every switch; each starts at Auto" : AdvancedSettings.count(this, null) + " set");

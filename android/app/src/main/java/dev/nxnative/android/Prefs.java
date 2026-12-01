@@ -630,8 +630,17 @@ final class Prefs {
     static boolean keepScreenPreparing(Context c) { return of(c).getBoolean("keep_screen_preparing", true); }
     static void keepScreenPreparing(Context c, boolean on) { of(c).edit().putBoolean("keep_screen_preparing", on).commit(); }
 
-    /** Game language (Game settings): a console language code (GameLanguage.CODES) passed as DM_LANG, null for the phone's language (the default) */
-    static String gameLang(Context c, String titleId) { return of(c).getString(gameKey("lang", titleId), null); }
+    // PEANUTS(upstream-candidate): global console language fallback in Settings > System
+    /** Global console language (Settings › System): a console language code (GameLanguage.CODES), null for the phone's language */
+    static String consoleLang(Context c) { return of(c).getString("lang", null); }
+    static void consoleLang(Context c, String code) { put(c, "lang", code); }
+
+    /** Game language (Game settings): per-game override (GameLanguage.CODES), falling back to global console language */
+    static String ownGameLang(Context c, String titleId) { return of(c).getString(gameKey("lang", titleId), null); }
+    static String gameLang(Context c, String titleId) {
+        String own = ownGameLang(c, titleId);
+        return own != null ? own : consoleLang(c);
+    }
     static void gameLang(Context c, String titleId, String code) { put(c, gameKey("lang", titleId), code); }
 
     static String gameEnv(Context c, String titleId) { return of(c).getString(gameKey("env", titleId), ""); }
