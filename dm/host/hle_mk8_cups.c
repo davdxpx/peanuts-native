@@ -1,5 +1,5 @@
 // PEANUTS: Mario Kart 8 Deluxe 4.0.1: the extra cups a mod adds (its cups table romfs/Peanuts/cups.tsv, written by dev.peanuts.mods.ModPort). The game has 25 cups (12 base, 12
-// Booster Course Pass, the battle cup) and 123 track IDs; an extra cup is index 25 to 31, an extra track ID 123 and up, and both live in tables of the host's. The game reaches them
+// Booster Course Pass, the battle cup) and 123 track IDs; an extra cup is index 25 to 40, an extra track ID 123 and up, and both live in tables of the host's. The game reaches them
 // through the observation gates of its patches.py (dm/games/0100152000022000/patches.py says where and why), each a site of one kind below: the host computes the game's own
 // value, or an extra cup's or track's. Without a cups table there are no extra cups, and every gate gives the game's own value. The Booster Course Pass is never touched: its
 // cups keep the pass's answer, and an extra cup holds the mod's tracks under their own IDs and folders.
@@ -13,9 +13,10 @@
 
 int dm_aoc_usable(int index);   // hle_fs.c
 
-// At most 7 extra cups (25-31): the save keeps a cup's Grand Prix rank and trophy as a byte in rows of 32 a class (main+0x8670b4 reads +0x588 + class * 0x20 +
-// cup). The extra cups' are the host's all the same (TROPHY_STRIDE): the game took a save with a byte in one of their places as damaged and started a new one
-enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 7, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96, TROPHY_STRIDE = 0x188, SOUND_ID = 0x494,
+// At most 16 extra cups (25-40), as many as CTGP Deluxe has: the limits in the gates' checks (the rows' generator). The save keeps a cup's Grand Prix rank and trophy as a byte in
+// rows of 32 a class (main+0x8670b4 reads +0x588 + class * 0x20 + cup); the extra cups' are the host's (TROPHY_STRIDE): the game took a save with a byte in one of their places
+// as damaged and started a new one
+enum { BASE_CUPS = 25, BASE_IDS = 123, MAX_CUPS = 16, MAX_TRACKS = 4 * MAX_CUPS, RACE_MAP = 0xc80, ARENA_MAP = 0x1058, REC_TABLE = 96, TROPHY_STRIDE = 0x188, SOUND_ID = 0x494,
        TRACK_ENUM = 0xed765d, NZCV = 768 / 8, GATE_SP = 792 / 8 };
 // The site kinds (bits 0-3 of a gate's parameter, then 5 bits per register); the generator of the rows numbers them the same way
 enum { K_CTOR, K_CUP, K_MAP_RACE, K_MAP_ARENA, K_NAME, K_PASS, K_CUPLABEL, K_PICT, K_PAGE, K_PAGE2, K_REC, K_LOOP, K_ICON, K_SOUND, K_SNDOBJ, K_PRELOAD };   // 16 at most (4 bits)
@@ -33,7 +34,7 @@ typedef struct {
 } mk8_cups_t;
 static mk8_cups_t g;
 static uint64_t g_obj;            // the game's course object (cup table at +0, maps at +0xC80 and +0x1058)
-static int g_has_pass, g_page_extra;
+static int g_has_pass, g_page;   // the cup select's page: 0 the base cups, 1 the pass's, 2 and up the extra cups, 12 a page
 static _Atomic int g_race_id = -1;   // the track of the race being loaded or run (the course sound's set-up, K_SOUND): its music (dm_rom_redirect)
 static pthread_once_t g_table_once = PTHREAD_ONCE_INIT;   // the cups table loads once, at the first course object or main menu
 
@@ -169,7 +170,7 @@ static void rec_make(uint8_t *e, uint64_t base, int64_t stride, int k) {
 #define REC_MAGIC "PNXCUPS1"
 // An extra cup's Grand Prix stars (a byte at class * 0x20) and trophies (+0x100) are such an entry too, of the cup's first track (kind 2, its offset the user: the save's
 // eight user objects at +0xf8, each with its block at +0x188)
-enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 512, REC_MAX_STRIDE = 0x200, SAVE_STARS = 0x588, SAVE_USERS = 0xf8, USER_BLOCK = 0x188 };
+enum { SAVE_CHAIN = 0x12fb388, REC_MAX_SAVED = 4096, REC_MAX_STRIDE = 0x200, SAVE_STARS = 0x588, SAVE_USERS = 0xf8, USER_BLOCK = 0x188 };
 typedef struct { uint16_t stride; uint8_t origin; uint8_t pad; uint32_t off; char folder[32]; uint8_t data[REC_MAX_STRIDE]; uint8_t tag[REC_MAX_STRIDE / 8]; } rec_saved_t;
 static rec_saved_t *g_saved; static int g_nsaved, g_saved_read;
 static uint64_t rd64(uint64_t a) { return a && !(a & 7) ? *(const uint64_t *)(uintptr_t)a : 0; }
@@ -305,9 +306,8 @@ int mk8_cups_trophy_cup(int cup) { return extra_cup(cup) ? cup - BASE_CUPS : cup
 int mk8_cups_sound_row(int id) { return extra_id(id) ? g.track[id - BASE_IDS].standin : id; }
 
 // The race music's second version (CTGP Deluxe's B: some of its tracks have pBGM_<name>_B_N / _B_F beside their own), switched live in a race (hle_mk8_hud.c
-// restarts the music). While switched, the race's own streams (home: its name, N and F) are the version chosen. Both reset at each race's course sound set-up (K_SOUND)
+// restarts the music). While switched, an extra track's streams are the version chosen. It resets at each race's course sound set-up (K_SOUND)
 static _Atomic int g_music_b;
-static char g_music_home[32];
 
 // "Audio/Resource/Stream/pBGM_<name>_N.bfstm" (or _F, the last lap): 1 with the name's span and the kind; anything else 0
 static int course_stream(const char *p, const char **name, size_t *len, char *kind) {
@@ -329,19 +329,17 @@ static int overlay_has(const char *rel) {
     return found;
 }
 
-// The music manager plays `playing` (a music name, pBGM_<name>_N or _F): switch the race's music to its other version when the race's track has a B. 1 when switched
+// The music manager plays `playing` (a music name, pBGM_<name>_N or _F): switch the race's music to its other version when the race's extra track has a B. 1 when switched
 // (the caller restarts the music); 0 when the race's music has no second version (or this is no course music), and nothing changes
 int mk8_cups_music_switch(const char *playing) {
     char path[128]; const char *name; size_t len; char kind;
     snprintf(path, sizeof path, "Audio/Resource/Stream/%.60s.bfstm", playing ? playing : "");
     if (!playing || !course_stream(path, &name, &len, &kind)) return 0;
     int id = g_race_id;
-    char home[32]; snprintf(home, sizeof home, "%.*s", (int)len, name);
-    if (extra_id(id)) snprintf(home, sizeof home, "%s", g.track[id - BASE_IDS].folder);   // an extra track plays its bank track's name (dm_rom_redirect)
-    else if (id < 0) return 0;
+    if (!extra_id(id)) return 0;
+    const char *home = g.track[id - BASE_IDS].folder;
     char b[96]; snprintf(b, sizeof b, "Audio/Resource/Stream/pBGM_%s_B_N.bfstm", home);
     if (!overlay_has(b)) return 0;
-    snprintf(g_music_home, sizeof g_music_home, "%s", home);
     int now = !g_music_b; g_music_b = now;
     LOG("mk8 cups: the race music of %s switched to its version %c", home, now ? 'B' : 'A');
     return 1;
@@ -401,12 +399,12 @@ int mk8_cups_music_version(void) { return g_music_b; }
 
 // The title and composer of the race music `playing` (pBGM_<name>_N or _F) in its version: 1 when the mod has them. own: only a last lap's (_F) song of its own
 int mk8_cups_song(const char *playing, int own, uint16_t title[SONG_MAX], uint16_t author[SONG_MAX]) {
-    char path[128], home[32]; const char *name; size_t len; char kind;
+    char path[128]; const char *name; size_t len; char kind;
     snprintf(path, sizeof path, "Audio/Resource/Stream/%.60s.bfstm", playing ? playing : "");
     if (!playing || !course_stream(path, &name, &len, &kind)) return 0;
     int id = g_race_id, b = g_music_b;
-    snprintf(home, sizeof home, "%.*s", (int)len, name);
-    if (extra_id(id)) snprintf(home, sizeof home, "%s", g.track[id - BASE_IDS].folder);
+    if (!extra_id(id)) return 0;
+    const char *home = g.track[id - BASE_IDS].folder;
     const song_t *best = NULL;
     for (int i = 0; i < g_nsongs; i++) {
         const song_t *e = &g_songs[i];
@@ -422,8 +420,8 @@ int mk8_cups_song(const char *playing, int own, uint16_t title[SONG_MAX], uint16
 // A race's music (hle_fs.c asks before it looks a RomFS path up in the mods' folders). The game picks a track's music by the track's row of its sound
 // parameters (Audio/Bin/slink2.bslnk, main+0x7f560), which has no row for an extra track (its default row has none: the race was silent; mk8_cups_sound_row gives it its bank track's). While an extra
 // track is raced, a course stream (Audio/Resource/Stream/pBGM_<name>_N.bfstm, or _F for the last lap) is the extra track's own of the same kind,
-// pBGM_<folder>_N / _F (the port keeps CTGP's under the track's folder name). After a switch (mk8_cups_music_switch) the race's own streams are the version chosen:
-// pBGM_<home>_N / _F, or pBGM_<home>_B_N / _B_F. hle_fs.c serves it only when a mod folder has it. NULL: the path as asked
+// pBGM_<folder>_N / _F (the port keeps CTGP's under the track's folder name), or after a switch (mk8_cups_music_switch) its second, pBGM_<folder>_B_N / _B_F.
+// hle_fs.c serves it only when a mod folder has it. NULL: the path as asked
 const char *dm_rom_redirect(const char *rest) {
     static __thread char alt[256];
     const char *p = rest, *name; size_t len; char kind;
@@ -431,9 +429,8 @@ const char *dm_rom_redirect(const char *rest) {
     if (!g_lang[0] && !strncmp(p, "UI/", 3) && strlen(p) == strlen("UI/EUen/message.sarc") && !strcmp(p + 7, "/message.sarc")) { char lang[8]; snprintf(lang, sizeof lang, "%.4s", p + 3); if (name_ok(lang, 8)) memcpy(g_lang, lang, sizeof lang); }   // the game's language
     if (!course_stream(p, &name, &len, &kind)) return NULL;
     int id = g_race_id, b = g_music_b;
-    const char *home = extra_id(id) ? g.track[id - BASE_IDS].folder : NULL;
-    if (!home && g_music_home[0] && !strncmp(name, g_music_home, len) && !g_music_home[len]) home = g_music_home;
-    if (!home) return NULL;
+    if (!extra_id(id)) return NULL;
+    const char *home = g.track[id - BASE_IDS].folder;
     snprintf(alt, sizeof alt, "%.*spBGM_%s%s_%c.bfstm", (int)(name - rest - 5), rest, home, b ? "_B" : "", kind);
     static _Atomic uint32_t logged;   // once a stream of a race: the hash of the last one logged
     uint32_t h = 2166136261u; for (const char *q = alt; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
@@ -447,6 +444,31 @@ int mk8_cups_menu_text(const char **pane, uint32_t *label) {
     if (!g.menu_pane[0]) return 0;
     *pane = g.menu_pane; *label = g.menu_label;
     return 1;
+}
+
+// The extra cups' pages are there, but never in local wireless play (DM_COOP, hle_coop.c): another console without the same mod has no track 123
+static int pages(void) { return g.ncups && !getenv("DM_COOP"); }
+// The page after (d 1) or before (d -1) page p, around: without the pass there is none of its cups
+static int page_step(int p, int d) {
+    int n = 2 + (g.ncups + 11) / 12;
+    do p = (p + d + n) % n; while (p == 1 && !g_has_pass);
+    return p;
+}
+
+// The end of the cup select's update (x19 its screen), every frame: ldr x8, [x19, #0x1b0] (its buttons' manager); ldr w8, [x8, #0x30] (the cursor's button); str w8, [x19, #0x5a8].
+// after: those three. Before them, for a blr x8: where the cursor stands on a button without a cup (a page turned to the last one, which has empty places), the manager's cursor
+// setter (main+0x8af3f4: player, button, 0, 1, 0) for a cup of that page; else a function that returns at once
+static void page_cursor(uint64_t *regs, int after) {
+    uint64_t scr = regs[19], mgr = rd64(scr + 0x1b0), b = 0;
+    uint32_t at = *(const uint32_t *)(uintptr_t)(mgr + 0x30);
+    if (after) { *(uint32_t *)(uintptr_t)(scr + 0x5a8) = at; regs[8] = at; return; }
+    int n = g.ncups - (g_page - 2) * 12;
+    if (at < 12) b = rd64(scr + 0x4c0 + 8 * at);
+    int move = pages() && g_page >= 2 && n > 0 && b && *(const int32_t *)(uintptr_t)(b + 0x3d0) == -1 && *(const uint32_t *)(uintptr_t)(scr + 0x124) == 1 &&   // the second page, at rest
+               *(const uint32_t *)(uintptr_t)(scr + 0x1a8) >> 31;
+    regs[8] = (uint64_t)(uintptr_t)main_base() + (move ? 0x8af3f4 : 0x8ade84);
+    if (!move) return;
+    regs[0] = mgr; regs[1] = 0; regs[2] = (int)(at % 6) < n ? at % 6 : (uint32_t)n - 1; regs[3] = 0; regs[4] = 1; regs[5] = 0;
 }
 
 static void cups_gate(uint64_t *regs, int param) {
@@ -492,15 +514,34 @@ static void cups_gate(uint64_t *regs, int param) {
         regs[20] = extra_id(id) ? (uint64_t)(uintptr_t)g.track[id - BASE_IDS].pict : *(const uint64_t *)(uintptr_t)regs[8];
         return;
     }
-    case K_PAGE:   // the cup select turns to page 2 with the buttons in w20: without the pass it shows the extra cups, with it L does (bit 11; R and the cursor show the pass's).
-        // Never in local wireless play (DM_COOP, hle_coop.c): another console without the same mod has no track 123
-        if (g.ncups) g_page_extra = !getenv("DM_COOP") && (!g_has_pass || (regs[20] & 1u << 11));
+    case K_PAGE:   // the cup select's pages (x19 its screen). The game has two, the base cups and the pass's, and a state for each; the extra cups' are further ones of the second
+        if (r0 >= 4) { page_cursor(regs, r0 == 5); return; }
+        if (!pages()) { if (r0 == 2) regs[1] = 5; return; }
+        switch (r0) {
+        case 0: case 1:   // the page turns with the buttons in w20 (bit 11 L, else R or the cursor), from the first page (0) or from another (1)
+            g_page = page_step(r0 ? g_page : 0, regs[20] & 1u << 11 ? -1 : 1);
+            return;
+        case 2:   // mov w1, #5 (the state that turns back to the first page): 3, the one that turns to the second, when another page of its comes; then the screen's page byte
+            // (+0x5a3, cleared before) is that of the second again
+            regs[1] = g_page ? 3 : 5;
+            if (g_page) *(uint8_t *)(uintptr_t)(regs[19] + 0x5a3) = 1;
+            return;
+        case 3: {   // the screen looks for the cup at [sp + 8], which is not on the page it shows: w8 12 makes it fill the first page, anything else the second
+            int32_t cup = *(const int32_t *)(uintptr_t)(regs[GATE_SP] + 16 + 8);
+            g_page = extra_cup(cup) ? 2 + (cup - BASE_CUPS) / 12 : cup >= 12 && cup < 24 && g_has_pass;
+            regs[8] = g_page ? 0 : 12;
+            return;
+        }
+        }
         return;
-    case K_PAGE2: {   // str w25: page 2's button cup (12 to 23); an extra cup, or none (-1) past the last
-        int32_t c = (int32_t)regs[25];
-        if (g.ncups && g_page_extra && c >= 12 && c < 24) regs[25] = (uint32_t)(c - 12 < g.ncups ? BASE_CUPS + c - 12 : -1);
+    case K_PAGE2:   // the cup of a button. r0 1: str w24, the first page's are filled (its own cups). 0: str w25, the second's (12 to 23): an extra cup's, or none (-1) past the last.
+        // A button without a cup is not shown, its cursor is: 2: the name of the pane the button keeps (its icon with the cursor, N_CupIcon_00) when it is made, 3: mov w1, #1, that
+        // pane shown for the cup at [x20]
+        if (r0 == 1) { g_page = 0; return; }
+        if (r0 == 2) { regs[8] = (uint64_t)(uintptr_t)"N_Btn_00"; return; }
+        if (r0 == 3) { regs[1] = *(const int32_t *)(uintptr_t)regs[20] != -1; return; }
+        if (pages() && g_page >= 2) { int k = (g_page - 2) * 12 + (int32_t)regs[25] - 12; regs[25] = (uint32_t)(k < g.ncups ? BASE_CUPS + k : -1); }
         return;
-    }
     case K_REC: {   // madd xA, xP, xS, xB (a record's address: position, stride, table): position 96 and up is an extra track's (ID 123 + k takes position 107 + k)
         int64_t pos = (int32_t)regs[r1], stride = (int32_t)regs[r2];
         if (pos >= REC_TABLE && extra_id(pos + 16) && stride > 0 && stride <= 0x10000) {
@@ -535,7 +576,7 @@ static void cups_gate(uint64_t *regs, int param) {
     case K_SOUND: {   // ldr wD, [xB, #0x494]: the course sound's track ID, read for its per-track sound rows; an extra track reads its sound bank track's (its bank is a copy of that track's)
         int32_t id = *(const int32_t *)(uintptr_t)(regs[r1] + SOUND_ID);
         regs[r0] = (uint32_t)(extra_id(id) ? g.track[id - BASE_IDS].standin : id);
-        g_music_home[0] = 0; g_music_b = 0; g_race_serial++;   // a race starts with its music's first version
+        g_music_b = 0; g_race_serial++;   // a race starts with its music's first version
         load_songs();
         g_race_id = id;
         return;
