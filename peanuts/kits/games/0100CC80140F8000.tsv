@@ -1,0 +1,4 @@
+# kit notes	format 1
+version	1.0.0	2026-12-01	0.1.10	97f15f7bfab9990e893d1470d13b6b6c3d1987040d80db3a719568181c15fb6f
+about	The profile comes from Banana Native.
+new	Builds update 1.1.1, with frame rate caps of 20, 30 and 60 fps. 60 fps is the default. A Turnip driver is suggested on Qualcomm's own driver.	zelkibuilds	1153

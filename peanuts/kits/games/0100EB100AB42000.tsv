@@ -1,0 +1,7 @@
+# kit notes	format 1
+version	1.0.2	2026-11-29	0.1.10	60e7b11a915db261ba1f011cad7e7b29867190536d6d5486c2602ee0e758964b
+fixed	Dark scenes and missing health bars are right.	shamonj03	950
+version	1.0.1	2026-11-29	0.1.10
+fixed	The 3D scene is sharp, it was soft and blurry.	shamonj03	951
+version	1.0.0	2026-11-27	0.1.9
+new	Builds update 1.1.0. Play it with a Turnip driver.	shamonj03	776

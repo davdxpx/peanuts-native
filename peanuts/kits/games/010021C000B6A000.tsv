@@ -1,0 +1,3 @@
+# kit notes	format 1
+version	1.0.0	2026-11-30	0.1.10	0615fa921c1347b888bb60fb85bfe1785ee046aea694c04ac457622a4625b0bf
+new	Builds update 1.7.9b, with frame rate caps of 20, 30 and 60 fps. 60 fps is the default.	igawa6	1188

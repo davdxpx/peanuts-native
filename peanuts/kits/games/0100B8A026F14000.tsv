@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.0	2026-12-01	0.1.10	954d6e2d5d931223509f9f39bcff42edd810f10544bf353865478aa2cb15dbfd
+about	The profile comes from Banana Native.
+about	The frame rate data comes from the FPSLocker Warehouse.
+new	Builds update 1.0.1, with frame rate caps up to 120 fps and the fire lighting fix. 60 fps is the default.	joonhyuk	1117

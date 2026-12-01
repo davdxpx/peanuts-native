@@ -3111,13 +3111,18 @@ public final class Library {
 
     /** The cover's question about a newer build kit (Kits.fix): rebuild now (the build keeps what did not change), or play the game as it is built */
     private void askKitFix(Row r) {
-        AlertDialog.Builder d = new AlertDialog.Builder(a).setTitle("A fix for " + r.name() + " is ready")
-                .setMessage("Build kit " + dev.peanuts.build.Kits.rev(a, r.id()) + " changes how " + r.name() + " is built. Rebuild now keeps what did not change. "
-                        + "Your game files and saves stay as they are.")
+        String now = dev.peanuts.build.Kits.version(a, r.id());
+        String what = "Build kit " + now + " changes how " + r.name() + " is built. Rebuild now keeps what did not change. Your game files and saves stay as they are.";
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(wrap, PUi.body(a, what), 0);
+        java.util.List<dev.peanuts.build.KitNotes.Version> h = dev.peanuts.build.Kits.history(a, r.id());
+        if (!h.isEmpty() && h.get(0).version.equals(now)) PUi.add(wrap, KitsUi.version(a, null, null, h.get(0).notes, false), 10);
+        AlertDialog.Builder d = PUi.sheet(a, "A fix for " + r.name() + " is ready", wrap)
                 .setPositiveButton("Rebuild now", (x, w) -> resumeBuild(r.title))
                 .setNegativeButton("Play now", (x, w) -> { PeanutsPrefs.kitFixSeen(a, r.id(), today()); if (r.game != null) play(r); else render(); });
-        if (!dev.peanuts.build.Kits.history(a, r.id()).isEmpty())
-            d.setNeutralButton("What's new", (x, w) -> KitsUi.history(a, r.id(), r.name(), dev.peanuts.build.Kits.keptRev(r.title != null ? r.title.packDir : null)));
+        if (!h.isEmpty())
+            d.setNeutralButton("What's new", (x, w) -> KitsUi.history(a, r.id(), r.name(), dev.peanuts.build.Kits.keptVersion(r.title != null ? r.title.packDir : null)));
         d.show();
     }
 

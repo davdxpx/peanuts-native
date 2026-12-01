@@ -1,0 +1,10 @@
+# kit notes	format 1
+version	1.1.2	2026-11-28	0.1.10	bacb0136291ad397fa09b0cebeb3c5eeced7574bf3280772986a8eeee3304035
+shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
+version	1.1.1	2026-11-25	0.1.8
+shaders	The first start prepares more of the shaders the game needs.	igawa6
+version	1.1.0	2026-11-21	0.1.6
+new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6
+version	1.0.0	2026-11-19	0.1.5
+about	The frame rate data comes from the FPSLocker Warehouse.
+new	Builds update 1.80, with frame rate caps up to 120 fps. 30 fps is the default. The first start prepares the shaders of the opening.	igawa6

@@ -56,9 +56,9 @@ public final class KitsJvmTest {
         return "# build kits\tformat 1\tapp " + app + "\tcommit abc\n# title ID\trev\tfile\tsize\tsha256\n" + String.join("\n", rows) + "\n";
     }
 
-    static String row(String id, int rev, byte[] kit) throws IOException {
+    static String row(String id, int minor, byte[] kit) throws IOException {
         String h = sha(kit);
-        return id + "\t" + rev + "\tkit-" + id + "-" + h.substring(0, 12) + ".zip\t" + kit.length + "\t" + h;
+        return id + "\t1." + minor + ".0\tkit-" + id + "-" + h.substring(0, 12) + ".zip\t" + kit.length + "\t" + h;
     }
 
     static boolean refused(IORunnable r, String words) {
@@ -77,7 +77,7 @@ public final class KitsJvmTest {
         // the manifest: well formed and this version's, or not used at all
         String good = manifest("0.1.10", row(ID, 1, kit), row(OTHER, 2, other));
         Map<String, Kits.Kit> m = Kits.parse(good, "0.1.10");
-        check(m != null && m.size() == 2 && m.get(OTHER).rev == 2 && m.get(ID).size == kit.length, "a good manifest");
+        check(m != null && m.size() == 2 && m.get(OTHER).version.equals("1.2.0") && m.get(ID).size == kit.length, "a good manifest");
         check(Kits.parse(good, "0.1.11") == null, "another app version's manifest");
         check(Kits.parse(good.replace("format 1", "format 2"), "0.1.10") == null, "a format this app does not know");
         check(Kits.parse(good.replace(sha(kit), "nothex"), "0.1.10") == null, "a damaged row makes the whole manifest unused");
@@ -133,11 +133,11 @@ public final class KitsJvmTest {
         // a fetched manifest of this version comes before the APK's: the fix's kit is then the one asked for
         File d = Kits.dir(c);
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
-        check(Kits.manifest(c).get(ID).rev == 2 && Kits.kit(c, ID) == null, "the fix is asked for, not the old kit");
+        check(Kits.manifest(c).get(ID).version.equals("1.2.0") && Kits.kit(c, ID) == null, "the fix is asked for, not the old kit");
         check(Kits.importFile(c, new ByteArrayInputStream(fixed)).titleId.equals(ID) && Kits.kit(c, ID) != null, "the fix as a kit file");
         check(Kits.importFile(c, new ByteArrayInputStream(kit)).titleId.equals(ID), "the APK's own kit is still trusted");
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.9", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
-        check(Kits.manifest(c).get(ID).rev == 1, "a fetched manifest of another version is not used");
+        check(Kits.manifest(c).get(ID).version.equals("1.1.0"), "a fetched manifest of another version is not used");
 
         // placing the kit over the game's folder of the unpacked tools: the kit's files only, the other games as they were
         File repo = new File(root, "repo");
@@ -193,9 +193,9 @@ public final class KitsJvmTest {
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed) + "\t" + b1 + "\t" + p2).getBytes(StandardCharsets.UTF_8));
         check(Kits.FIX_PLAY.equals(Kits.fix(c, ID, pack)), "only the play files changed: no rebuild");
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed) + "\t" + b2 + "\t" + p1).getBytes(StandardCharsets.UTF_8));
-        check(Kits.FIX_BUILD.equals(Kits.fix(c, ID, pack)) && Kits.rev(c, ID) == 2, "what a build reads changed: the cover asks");
+        check(Kits.FIX_BUILD.equals(Kits.fix(c, ID, pack)) && Kits.version(c, ID).equals("1.2.0"), "what a build reads changed: the cover asks");
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 1, fixed) + "\t" + b2 + "\t" + p1).getBytes(StandardCharsets.UTF_8));
-        check(Kits.fix(c, ID, pack) == null, "an older rev is never a fix");
+        check(Kits.fix(c, ID, pack) == null, "an older version is never a fix");
         check(Kits.parse(manifest("0.1.10", row(ID, 1, kit) + "\tnothex\t" + p1), "0.1.10") == null, "a damaged digest makes the manifest unused");
         new File(d, Kits.FETCHED).delete();
 
@@ -233,25 +233,27 @@ public final class KitsJvmTest {
         Kits.importFile(c, new ByteArrayInputStream(own), apk);
         check(Kits.importFile(c, new ByteArrayInputStream(kit)).checked && !Kits.isUnchecked(c, ID), "a checked kit file of the game ends the unchecked one");
 
-        // the build kit history (What's new): the fetched one before the APK's, a game's rows newest rev first, a damaged row left out, the pack's rev
-        String sha = "a".repeat(64);
-        String hist = "# build kit history\tformat 1\n" + ID + "\t1\t2026-11-29\t0.1.10\t" + sha + "\tfirst\tFirst build kit.\n"
-                + OTHER + "\t1\t2026-11-29\t0.1.10\t" + sha + "\tfirst\tFirst build kit.\n"
-                + ID + "\t2\t2026-11-30\t0.1.10\t" + sha + "\tbuild\tNew shader list.\n"
-                + ID + "\t2\t2026-11-30\t0.1.10\t" + sha + "\tbuild\tThe sky no longer flickers in the second town.\n"
-                + ID + "\tx\t2026-11-30\t0.1.10\t" + sha + "\tbuild\tA damaged row.\n";
+        // the build kit history (What's new): the fetched one before the APK's, a game's versions newest first, a damaged row left out, the pack's version
+        String baked = "# build kit history\tformat 1\nversion\t" + ID + "\t-\t1.0.0\t2026-11-29\t0.1.10\nnote\t" + ID + "\t-\t1.0.0\tnew\tBuilds version 1.0.0.\tigawa6\n";
+        String hist = baked + "version\t" + OTHER + "\t-\t1.0.0\t2026-11-29\t0.1.10\nnote\t" + OTHER + "\t-\t1.0.0\tnew\tBuilds version 1.0.0.\n"
+                + "version\t" + ID + "\t-\t1.10.0\t2026-12-02\t0.1.10\tlater\nnote\t" + ID + "\t-\t1.10.0\tgame\tBuilds version 1.1.0 too.\tdavdxpx,igawa6\t624\tlater\n"
+                + "note\t" + ID + "\t-\t1.10.0\tcolour\tA later kind.\nnote\t" + ID + "\t-\t1.10.0\tfixed\n"
+                + "version\t" + ID + "\t-\t1.9.0\t2026-12-01\t0.1.10\nnote\t" + ID + "\t-\t1.9.0\tshaders\tNew shader list.\n"
+                + "version\t" + ID + "\t-\t1.11.0\t2026-12-03\t0.1.10\nversion\t" + ID + "\t-\tx\t2026-11-30\t0.1.10\nlater\t" + ID + "\t-\t1.0.0\tx\ty\n";
         check(Kits.parseHistory("# something else\n") == null && Kits.parseHistory(null) == null, "not a history");
         check(Kits.history(c, ID).isEmpty(), "no history yet");
-        Context.bakedHistory = ("# build kit history\tformat 1\n" + ID + "\t1\t2026-11-29\t0.1.10\t" + sha + "\tfirst\tFirst build kit.\n").getBytes(StandardCharsets.UTF_8);
-        check(Kits.history(c, ID).size() == 1, "the APK's history");
+        Context.bakedHistory = baked.getBytes(StandardCharsets.UTF_8);
+        check(Kits.history(c, ID).size() == 1 && Kits.history(c, ID).get(0).app.equals("0.1.10"), "the APK's history");
         Files.write(new File(Kits.dir(c), Kits.HISTORY).toPath(), hist.getBytes(StandardCharsets.UTF_8));
-        java.util.List<Kits.Change> h = Kits.history(c, ID);
-        check(h.size() == 3 && h.get(0).rev == 2 && h.get(0).line.equals("New shader list.") && h.get(1).line.startsWith("The sky") && h.get(2).rev == 1,
-                "the fetched history, newest first, a rev's lines in their order, the damaged row left out");
-        check(Kits.history(c, OTHER).size() == 1, "each game its own rows");
-        check(Kits.keptRev(pack) == 0 || Kits.keptRev(pack) >= 0, "a pack's rev reads");
+        java.util.List<KitNotes.Version> h = Kits.history(c, ID);
+        check(h.size() == 3 && h.get(0).version.equals("1.10.0") && h.get(1).version.equals("1.9.0") && h.get(2).version.equals("1.0.0"), "the fetched history, newest first, a version without notes left out");
+        check(h.get(0).notes.size() == 2 && h.get(0).notes.get(0).authors.equals(java.util.Arrays.asList("davdxpx", "igawa6")) && h.get(0).notes.get(1).kind.equals("colour"),
+                "authors, a later column left out, a later kind kept, a cut row left out");
+        check(Kits.history(c, OTHER).size() == 1 && Kits.history(c, OTHER).get(0).notes.get(0).authors.isEmpty(), "each game its own versions");
+        check(KitNotes.by(java.util.Arrays.asList("a", "b", "c")).equals("By a, b and c") && KitNotes.by(java.util.Arrays.asList("a")).equals("By a") && KitNotes.by(new java.util.ArrayList<>()).isEmpty(), "who made it");
+        check(KitNotes.compare("1.10.0", "1.9.9") > 0 && KitNotes.compare("1.0.0", "1.0.0") == 0 && KitNotes.compare("", "0.0.1") < 0 && KitNotes.compare(null, "1.0.0") < 0, "versions are numbers");
         Kits.keep(c, ID, pack);
-        check(Kits.keptRev(pack) == Kits.rev(c, ID) && Kits.keptRev(new File(root, "nowhere")) == 0, "the rev the pack was built with");
+        check(Kits.keptVersion(pack).equals(Kits.version(c, ID)) && Kits.keptVersion(new File(root, "nowhere")).isEmpty(), "the version the pack was built with");
 
         // a fix release's game index: its rows of the APK's games in place of the APK's (a new version), in the APK's order, no game added, this version's only
         String apkTable = ID + "\tSuper Mario Odyssey\t10\tabc\t1.0.0=main:aa\n" + OTHER + "\tBrilliant Diamond\t5\tdef\t1.0.0=main:bb";
@@ -285,11 +287,11 @@ public final class KitsJvmTest {
         new File(Kits.dir(c), Kits.FETCHED).delete();
         Kits.pin(c, Kits.manifest(c).get(ID));
         Files.write(new File(Kits.dir(c), Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 7, fixed)).getBytes(StandardCharsets.UTF_8));
-        check(Kits.manifest(c).get(ID).rev == 7 && Arrays.equals(Files.readAllBytes(Kits.kit(c, ID).toPath()), kit), "the pinned kit, not the newer manifest's");
+        check(Kits.manifest(c).get(ID).version.equals("1.7.0") && Arrays.equals(Files.readAllBytes(Kits.kit(c, ID).toPath()), kit), "the pinned kit, not the newer manifest's");
         File pinPack = new File(root, "pinpack");
         pinPack.mkdirs();
         Kits.keep(c, ID, pinPack);
-        check(Kits.keptRev(pinPack) == 1, "the pack records the kit the build took");
+        check(Kits.keptVersion(pinPack).equals("1.1.0"), "the pack records the kit the build took");
         Kits.prune(c);
         check(Kits.kit(c, ID) != null && Kits.cached(c, Kits.pinned(c, ID)).isFile(), "the pinned kit survives pruning");
         File oldPin = new File(Kits.dir(c), "pin-" + OTHER + ".tsv");

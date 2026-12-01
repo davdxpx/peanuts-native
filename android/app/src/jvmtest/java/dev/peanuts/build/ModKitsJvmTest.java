@@ -87,15 +87,15 @@ public final class ModKitsJvmTest {
         new File(root, music).getParentFile().mkdirs();
         Files.write(new File(root, music).toPath(), new byte[0]);
         check(ModKits.of(c, ID, root).port.equals(PORT), "a folder");
-        List<ModKits.Note> notes = ModKits.notes(c, ID, PORT);
-        check(notes.get(0).kind.equals(ModKits.ABOUT) && notes.stream().anyMatch(x -> x.kind.equals(ModKits.NEW)) && notes.stream().anyMatch(x -> x.kind.equals(ModKits.NOT)), "its notes");
+        List<KitNotes.Note> notes = ModKits.notes(c, ID, PORT);
+        check(notes.get(0).kind.equals(KitNotes.ABOUT) && notes.stream().anyMatch(x -> x.kind.equals(KitNotes.NEW)) && notes.stream().anyMatch(x -> x.kind.equals(KitNotes.NOT)), "its notes");
 
         // a list is well formed or not used at all
         byte[] z = kit("1.1.0", 1, RECIPE);
         String good = ModKits.HEAD + "\n" + row("1.1.0", 1, z) + "note\t" + ID + "\t" + PORT + "\t1.1.0\tnew\tBetter.\n";
         check(ModKits.parse(good).kits.size() == 1 && ModKits.parse(good).notes.size() == 1, "a list");
         ModKits.Book laterApp = ModKits.parse(good + "note\t" + ID + "\t" + PORT + "\t1.1.0\tgame\tRuns on 4.0.2.\tdavdxpx\t1256\n");
-        check(laterApp.notes.size() == 2 && laterApp.notes.get(1).kind.equals("game") && laterApp.notes.get(1).text.equals("Runs on 4.0.2."), "a later app's note kind and columns");
+        check(laterApp.notes.size() == 2 && laterApp.notes.get(1).kind.equals("game") && laterApp.notes.get(1).text.equals("Runs on 4.0.2.") && laterApp.notes.get(1).authors.get(0).equals("davdxpx"), "a note's authors, and columns of a later app");
         check(ModKits.parse(good + "note\t" + ID + "\t" + PORT + "\t1.1.0\tnew\n") == null && ModKits.parse(good + "kit\t" + ID + "\t" + PORT + "\t1.2.0\n") == null, "a malformed row of a known kind");
         ModKits.Book older = ModKits.parse(ModKits.HEAD + "\n" + row("1.1.0", 1, z)), newer = ModKits.parse(ModKits.HEAD + "\n" + row("1.1.0", 1, z) + row("1.2.0", 1, kit("1.2.0", 1, RECIPE)));
         check(ModKits.covers(newer, older) && !ModKits.covers(older, newer) && ModKits.covers(older, null), "an older list, however well signed, does not take a newer one's place");
@@ -107,7 +107,7 @@ public final class ModKitsJvmTest {
                 good.replace(PORT + "-", "other-"), good.replaceFirst("\tmodkit-" + ID, "\tmodkit-0100000000010000"), good + row("1.1.0", 1, z), good.replace("\t" + z.length + "\t", "\t9999999\t"),
                 good.replaceFirst("\t1\tmodkit", "\t0\tmodkit"), good.replace("Better.", " ")})
             check(ModKits.parse(bad) == null, "not a list: " + bad);
-        check(ModKits.compare("1.10.0", "1.9.9") > 0 && ModKits.compare("1.0.0", "1.0.0") == 0 && ModKits.compare("", "0.0.1") < 0, "versions are numbers");
+        check(KitNotes.compare("1.10.0", "1.9.9") > 0 && KitNotes.compare("1.0.0", "1.0.0") == 0 && KitNotes.compare("", "0.0.1") < 0, "versions are numbers");
 
         // a kit is its list's, and holds one recipe and nothing else
         ModKits.Kit k = of("1.1.0", 1, z);

@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-11-27	0.1.9	21965738336d4c692a67ac97a0d2a2111012898ead574f06bd4d39856689e731
+fixed	Depth is right in every pass on Qualcomm's own driver.	fireworksordie	252
+version	1.0.0	2026-11-25	0.1.8
+new	Builds update 1.0.2. Play it with a Turnip driver.	fireworksordie	245

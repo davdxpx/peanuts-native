@@ -1,0 +1,8 @@
+# kit notes	format 1
+version	1.0.2	2026-11-28	0.1.10	fb51fca2318ee78ae3fe1de60c56e9a00570f402b9071e8cf9984366c4796873
+shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
+version	1.0.1	2026-11-27	0.1.9
+fixed	Textures no longer go missing and no black box shows, where their memory lies in two parts.	igawa6
+version	1.0.0	2026-11-20	0.1.6
+about	The profile comes from Banana Native.
+new	Builds update 1.0.3 at 30, 40, 45 or 60 fps. 60 fps is the default. The first start prepares the shaders of the opening.	igawa6

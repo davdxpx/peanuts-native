@@ -36,9 +36,6 @@ public final class ModKits {
 
     static final String LIST = "modkits.tsv", BAKED = "kits/mods/", HEAD = "# mod kits\tformat 1";
     static final int MAX_KIT = 1 << 20, MAX_LIST = 1 << 20;
-    /** The note kinds of a version: what the mod is here, what is new, what is fixed, what is not in it */
-    public static final String ABOUT = "about", NEW = "new", FIXED = "fixed", NOT = "not";
-
     /** Counts the lists and kits that came in this process: what was read from them before is old then (dev.peanuts.ui.ModKitUi) */
     public static volatile int changes;
 
@@ -55,12 +52,6 @@ public final class ModKits {
         /** Whether this app can run it; a newer app can */
         public boolean runs() { return needs <= ModPort.LEVEL; }
         @Override public String toString() { return port + " " + version; }
-    }
-
-    /** A line of a version's notes */
-    public static final class Note {
-        public final String titleId, port, version, kind, text;
-        Note(String titleId, String port, String version, String kind, String text) { this.titleId = titleId; this.port = port; this.version = version; this.kind = kind; this.text = text; }
     }
 
     /** A mod a port is for: its name, and the files it is known by ({@link #in}, {@link #is}), so that it is known before its kit is here */
@@ -88,7 +79,7 @@ public final class ModKits {
     static final class Book {
         final List<Kit> kits = new ArrayList<>();
         final List<Mod> mods = new ArrayList<>();
-        final List<Note> notes = new ArrayList<>();
+        final List<KitNotes.Note> notes = new ArrayList<>();
     }
 
     /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A later
@@ -108,34 +99,17 @@ public final class ModKits {
                 continue;
             }
             if (!Arrays.asList("kit", "note", "mod", "match").contains(c[0])) continue;
-            if (!VERSION.matcher(c[3]).matches()) return null;
+            if (!KitNotes.VERSION.matcher(c[3]).matches()) return null;
             if (c[0].equals("kit") && c.length == 9) {
                 if (!c[4].matches("\\d{4}-\\d{2}-\\d{2}") || !c[5].matches("[1-9]\\d?") || !c[8].matches("[0-9a-f]{64}") || !c[7].matches("[1-9]\\d{0,6}") || Integer.parseInt(c[7]) > MAX_KIT
                         || !c[6].equals("modkit-" + c[1] + "-" + c[2] + "-" + c[8].substring(0, 12) + ".zip")) return null;   // another port's kit, or a download without end
                 for (Kit k : b.kits) if (k.titleId.equals(c[1]) && k.port.equals(c[2]) && k.version.equals(c[3])) return null;
                 b.kits.add(new Kit(c[1], c[2], c[3], c[4], Integer.parseInt(c[5]), c[6], Integer.parseInt(c[7]), c[8]));
-            } else if (c[0].equals("note") && c.length >= 6 && c[4].matches("[a-z]{1,16}") && !c[5].trim().isEmpty()) {
-                b.notes.add(new Note(c[1], c[2], c[3], c[4], c[5].trim()));
+            } else if (c[0].equals("note") && KitNotes.note(c) != null) {
+                b.notes.add(KitNotes.note(c));
             } else return null;
         }
         return b;
-    }
-
-    private static final java.util.regex.Pattern VERSION = java.util.regex.Pattern.compile("(0|[1-9]\\d{0,2})\\.(0|[1-9]\\d{0,2})\\.(0|[1-9]\\d{0,2})");
-
-    /** Versions by their three numbers; a text that is no version is the oldest */
-    public static int compare(String a, String b) {
-        int[] x = numbers(a), y = numbers(b);
-        for (int i = 0; i < 3; i++) if (x[i] != y[i]) return Integer.compare(x[i], y[i]);
-        return 0;
-    }
-
-    private static int[] numbers(String v) {
-        int[] out = {-1, -1, -1};
-        if (v == null || !VERSION.matcher(v).matches()) return out;
-        String[] c = v.split("\\.");
-        for (int i = 0; i < 3; i++) out[i] = Integer.parseInt(c[i]);
-        return out;
     }
 
     /** The APK's list and the fetched one together: what either has, the APK's own where both have a version (its kit is here) */
@@ -152,8 +126,8 @@ public final class ModKits {
         for (Mod m : baked.mods) if (!known.contains(m.titleId + m.port)) out.mods.add(m);
         // a version's notes from one of the two, the fetched list's first: a published text may have been put right
         java.util.Set<String> of = new java.util.HashSet<>();
-        for (Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
-        for (Note n : baked.notes) if (!of.contains(n.titleId + n.port + n.version)) out.notes.add(n);
+        for (KitNotes.Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
+        for (KitNotes.Note n : baked.notes) if (!of.contains(n.titleId + n.port + n.version)) out.notes.add(n);
         return out;
     }
 
@@ -204,22 +178,22 @@ public final class ModKits {
     public static Kit newest(Context c, String titleId, String port, boolean here) {
         Kit out = null;
         for (Kit k : book(c).kits)
-            if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs() && (out == null || compare(k.version, out.version) > 0) && (!here || bytes(c, k) != null)) out = k;
+            if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs() && (out == null || KitNotes.compare(k.version, out.version) > 0) && (!here || bytes(c, k) != null)) out = k;
         return out;
     }
 
     /** A port's newest version when it needs a newer app than this one; null when this app can run the newest */
     public static Kit needsApp(Context c, String titleId, String port) {
         Kit out = null;
-        for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && (out == null || compare(k.version, out.version) > 0)) out = k;
+        for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && (out == null || KitNotes.compare(k.version, out.version) > 0)) out = k;
         return out == null || out.runs() ? null : out;
     }
 
     /** A port's notes, newest version first, each version's in the list's order */
-    public static List<Note> notes(Context c, String titleId, String port) {
-        List<Note> out = new ArrayList<>();
-        for (Note n : book(c).notes) if (n.titleId.equals(titleId) && n.port.equals(port)) out.add(n);
-        out.sort((x, y) -> compare(y.version, x.version));   // stable: a version's lines keep their order
+    public static List<KitNotes.Note> notes(Context c, String titleId, String port) {
+        List<KitNotes.Note> out = new ArrayList<>();
+        for (KitNotes.Note n : book(c).notes) if (n.titleId.equals(titleId) && n.port.equals(port)) out.add(n);
+        out.sort((x, y) -> KitNotes.compare(y.version, x.version));   // stable: a version's lines keep their order
         return out;
     }
 
@@ -231,7 +205,7 @@ public final class ModKits {
     public static ModPort here(Context c, String titleId, String port, Kits.Log log) {
         List<Kit> l = new ArrayList<>();
         for (Kit k : book(c).kits) if (k.titleId.equals(titleId) && k.port.equals(port) && k.runs()) l.add(k);
-        l.sort((x, y) -> compare(y.version, x.version));
+        l.sort((x, y) -> KitNotes.compare(y.version, x.version));
         for (Kit k : l) {
             if (bytes(c, k) == null) continue;
             try { ModPort p = port(c, k); keep(c, k, log); return p; }

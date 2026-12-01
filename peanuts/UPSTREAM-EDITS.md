@@ -5378,6 +5378,17 @@ A mod port's recipe came only with an app release. It is a mod kit now (`peanuts
 
 Peanuts-owned, no marker needed: `dev.peanuts.build.ModKits`, `Kits`, `KitsAhead`, `dev.peanuts.mods.PortInstall`, `ModPort`, `ModImporter`, `ModImportUi`, `ModRuntime`, `ModStore`, `dev.peanuts.settings.ModsSection`, `dev.peanuts.ui.ModKitUi`, `ModKitGet`, `KitsUi`, `KitImportUi`, `LibrarySettings`, `SettingsSections`, `SettingsHelp`, `dev.peanuts.mods.CheatImportUi`, `peanuts/scripts/kits.py`, `release-kits.sh`, `peanuts/kits/mods/`, `peanuts/tests/test_mod_kits.py`, `test_settings_sections.py`.
 
+### Kit versions: every build kit's versions, what each changed and who made it (2026-12-02, davdxpx)
+
+A build kit had a counting number and one sentence. It has versions now as a mod kit has (`peanuts/docs/BUILD-KITS.md`, "The versions"): `peanuts/kits/games/<title ID>.tsv`, newest first, each change with its kind, its sentence and its authors, worked out from the pull requests. `peanuts/kits/history.tsv` is gone.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/build.gradle` | 5 | `nxKits`: a game's version is the newest of its notes; the baked history comes from `kits.py history` | inside the build kits' `// PEANUTS begin`/`end` |
+| `android/app/src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java`, `ModKitsJvmTest.java` | in place | versions in place of revs, the notes | inside their `// PEANUTS begin`/`end` |
+
+Peanuts-owned, no marker needed: `dev.peanuts.build.KitNotes` (new), `Kits`, `ModKits`, `dev.peanuts.ui.KitsUi`, `ModKitUi`, `Library`, `peanuts/scripts/kits.py`, `release-kits.sh`, `peanuts/kits/games/`.
+
 ### Frame generation: generated frames wait for their game frame's fence at the present (2026-11-25, AYN Thor test build)
 
 `present_main` queued each generated frame with `gi.fence = 0`, so `present_one` skipped the CPU pre-wait (`DM_VK_PRESENT_PREWAIT`) and the copy's

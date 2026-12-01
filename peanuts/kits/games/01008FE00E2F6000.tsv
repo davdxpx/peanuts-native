@@ -1,0 +1,3 @@
+# kit notes	format 1
+version	1.0.0	2026-11-27	0.1.9	f86eb6fc12876c138684a30588aa6cc8449044855277d2e433130abdfcc01dab
+new	Builds the base game 1.0.0 and update 1.8.7, at 30 or 60 fps. 60 fps is the default. Play it with a Turnip driver.	codetz7	714

@@ -1,0 +1,13 @@
+# kit notes	format 1
+version	1.2.0	2026-11-25	0.1.8	b33c891baf5c7eee89644869e59928e62e9ac1ae9808b9cbc6128fdc1bf8fd99
+new	Frame rate caps of 40 and 45 fps.	igawa6
+version	1.1.0	2026-11-21	0.1.6
+new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6
+version	1.0.2	2026-11-19	0.1.5
+shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
+version	1.0.1	2026-11-16	0.1.2
+shaders	The first start stutters less, shaders of this game are prepared before you play.	igawa6
+version	1.0.0	2026-11-16	0.1.2
+about	The profile comes from Banana Native.
+about	The fix for the title screen comes from nx2android.
+new	Builds update 1.3.2, at 60 fps. A guard stops a crash on the title screen when an outfit is not loaded yet.	igawa6

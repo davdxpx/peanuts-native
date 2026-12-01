@@ -1,0 +1,7 @@
+# kit notes	format 1
+version	1.1.0	2026-11-29	0.1.10	ac2fe9e65195b2cb18c544898eed49b8609977ff52e9dac62101521a1fbb4980
+about	The frame rate data comes from the FPSLocker Warehouse.
+new	Frame rate caps from 30 to 60 fps. 60 fps is the default.	Alliance-Sky,igawa6	886
+version	1.0.0	2026-11-27	0.1.9
+about	The profile comes from Banana Native.
+new	Builds update 1.0.5, at 30 fps.	Alliance-Sky	767

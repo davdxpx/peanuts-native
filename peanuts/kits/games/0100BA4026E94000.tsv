@@ -1,0 +1,10 @@
+# kit notes	format 1
+version	1.1.2	2026-11-28	0.1.10	8e8422364e4b7ee15cd745b05f8d73547dce389247a2476d2173395f2ecb430b
+shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
+version	1.1.1	2026-11-25	0.1.8
+shaders	The first start stutters less, shaders of this game are prepared before you play.	igawa6
+version	1.1.0	2026-11-21	0.1.6
+new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6
+version	1.0.0	2026-11-12	0.1.0
+about	The profile comes from Banana Native.
+new	Builds update 1.1.0, at 60 fps.	igawa6

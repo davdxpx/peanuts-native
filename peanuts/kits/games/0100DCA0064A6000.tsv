@@ -1,0 +1,19 @@
+# kit notes	format 1
+version	1.1.5	2026-12-01	0.1.10	4e8ad25b218b524c888145631b1f1127a105c46f6d81f2b3d5649f04677e0aab
+about	Fixed docked resolution is theboy181's Disable Dynamic Resolution.
+changed	Fixed docked resolution is on by default on every driver, and the game no longer lowers its scale with it.	igawa6
+version	1.1.4	2026-11-30	0.1.10
+fixed	The window light in the lobby shows on every frame.	nckstwrt	1119
+version	1.1.3	2026-11-28	0.1.10
+shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
+version	1.1.2	2026-11-25	0.1.8
+shaders	The first start prepares more of the shaders the game needs.	igawa6
+version	1.1.1	2026-11-22	0.1.7
+fixed	No more coloured dashed lines over walls and floors on Turnip drivers.	igawa6
+version	1.1.0	2026-11-21	0.1.6
+new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6
+version	1.0.0	2026-11-20	0.1.6
+about	The profile comes from Banana Native.
+about	The frame rate data comes from the FPSLocker Warehouse.
+new	Builds update 1.4.0, with frame rate caps from 20 to 120 fps. 30 fps is the default. The first start prepares the shaders of the opening.	igawa6
+new	Fixed docked resolution, an option.	igawa6

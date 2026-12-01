@@ -9,6 +9,7 @@ import java.util.Collection;
 
 import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.build.BuildLogBundle;
+import dev.peanuts.build.KitNotes;
 import dev.peanuts.build.Kits;
 import dev.peanuts.build.KitsAhead;
 import dev.peanuts.build.ModKits;
@@ -44,44 +45,90 @@ final class KitsUi {
      */
     static View sheetRow(Activity a, String titleId, String name, java.io.File pack) {
         if (!Kits.remote()) return null;
-        int now = Kits.rev(a, titleId);
-        if (now == 0) return null;
-        int built = Kits.keptRev(pack);
-        java.util.List<Kits.Change> h = Kits.history(a, titleId);
-        String date = h.isEmpty() ? null : day(h.get(0).date);
-        String value = built > 0 && built < now ? "Built with build kit " + built + ". Build kit " + now + " is ready, rebuild to use it."
-                : "Build kit " + now + (date == null ? "" : ", " + date) + (h.isEmpty() ? "" : ". What's new");
+        String now = Kits.version(a, titleId);
+        if (now.isEmpty()) return null;
+        String built = Kits.keptVersion(pack);
+        java.util.List<KitNotes.Version> h = Kits.history(a, titleId);
+        String date = h.isEmpty() || !h.get(0).version.equals(now) ? null : day(h.get(0).date);
+        String value = !built.isEmpty() && KitNotes.compare(built, now) < 0 ? "Built with " + built + ". Version " + now + " is ready, rebuild to use it."
+                : Kits.isUnchecked(a, titleId) ? "Not checked, your own file" : now + (date == null ? "" : ", " + date) + (h.isEmpty() ? "" : ". What's new");
         PUi.Setting r = new PUi.Setting(a, "", "Build kit", null).value(value);
         if (!h.isEmpty()) { r.chevron(a); r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> history(a, titleId, name, built))); }
         Icons.tile((TextView) r.view.getChildAt(0), "kit");
         return r.view;
     }
 
-    /** What's new in the build kit: the game's kit history, newest first, the rev its pack was built with marked In use */
-    static void history(Activity a, String titleId, String name, int inUse) {
-        java.util.List<Kits.Change> h = Kits.history(a, titleId);
+    /** What's new in the build kit: the game's versions, newest first, the one its pack was built with marked in use. Three show, the older ones on a tap */
+    static void history(Activity a, String titleId, String name, String inUse) {
+        java.util.List<KitNotes.Version> h = Kits.history(a, titleId);
+        String now = Kits.version(a, titleId);
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
         PUi.add(wrap, PUi.body(a, name), 0);
-        int shown = -1;
-        LinearLayout entry = null;
-        for (Kits.Change ch : h) {
-            if (ch.rev != shown) {
-                shown = ch.rev;
-                entry = new LinearLayout(a);
-                entry.setOrientation(LinearLayout.VERTICAL);
-                entry.setBackground(PUi.round(PUi.col(a, dev.nxnative.android.R.color.bn_tint), PUi.dp(a, 16), 0, 0));
-                entry.setPadding(PUi.dp(a, 16), PUi.dp(a, 12), PUi.dp(a, 16), PUi.dp(a, 12));
-                TextView t = PUi.text(a, "Build kit " + ch.rev + (ch.rev == inUse ? ", in use" : ""), 15, dev.nxnative.android.R.color.bn_text, 700);
-                entry.addView(t, PUi.wrap());
-                String d = day(ch.date);
-                if (d != null) entry.addView(PUi.small(a, d), PUi.wrap());
-                PUi.add(wrap, entry, 10);
-            }
-            PUi.add(entry, PUi.body(a, ch.line), 4);
+        LinearLayout older = new LinearLayout(a);
+        older.setOrientation(LinearLayout.VERTICAL);
+        int n = 0;
+        for (KitNotes.Version v : h) {
+            String d = day(v.date);
+            View e = version(a, v.version + (v.version.equals(inUse) ? ", in use" : v.version.equals(now) && !inUse.isEmpty() && KitNotes.compare(inUse, now) < 0 ? ", ready" : ""),
+                    (d == null ? "" : d + ", ") + "since " + v.app, v.notes, false);
+            PUi.add(n++ < SHOWN ? wrap : older, e, 10);
+        }
+        if (n > SHOWN) {
+            android.widget.Button more = PUi.button(a, n == SHOWN + 1 ? "Show the older version" : "Show " + (n - SHOWN) + " older versions", PUi.Kind.QUIET, null);
+            more.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> {
+                more.setVisibility(View.GONE);
+                older.setVisibility(View.VISIBLE);
+                older.requestFocus();   // a controller goes on reading where the button was
+            }));
+            PUi.add(wrap, more, 4, PUi.wrap());
+            older.setVisibility(View.GONE);
+            older.setFocusable(true);
+            wrap.addView(older, PUi.fill());
         }
         if (h.isEmpty()) PUi.add(wrap, PUi.body(a, "No history for this game's build kit yet."), 10);
         PUi.sheet(a, "What's new in the build kit", wrap).setPositiveButton("Close", null).show();
+    }
+
+    private static final int SHOWN = 3;
+
+    /**
+     * A version as What's new shows it, of a build kit or a mod kit: its number and the line below it (null: without), where it comes from, then each kind's heading
+     * with its sentences, and who made it, once below the sentences of the same people
+     */
+    static LinearLayout version(Activity a, String title, String below, java.util.List<KitNotes.Note> notes, boolean mod) {
+        LinearLayout e = new LinearLayout(a);
+        e.setOrientation(LinearLayout.VERTICAL);
+        e.setBackground(PUi.round(PUi.col(a, dev.nxnative.android.R.color.bn_tint), PUi.dp(a, 16), 0, 0));
+        e.setPadding(PUi.dp(a, 16), PUi.dp(a, 12), PUi.dp(a, 16), PUi.dp(a, 12));
+        if (title != null) e.addView(PUi.text(a, title, 15, dev.nxnative.android.R.color.bn_text, 700), PUi.wrap());
+        if (below != null) e.addView(PUi.small(a, below), PUi.wrap());
+        java.util.List<KitNotes.Note> told = new java.util.ArrayList<>();
+        for (KitNotes.Note n : notes) if (n.kind.equals(KitNotes.ABOUT)) PUi.add(e, PUi.text(a, n.text, 15, dev.nxnative.android.R.color.bn_text_2, 400), 3); else told.add(n);
+        String kind = "";
+        for (int i = 0; i < told.size(); i++) {
+            KitNotes.Note n = told.get(i);
+            String head = heading(n.kind, mod);
+            if (!n.kind.equals(kind) && !head.isEmpty()) PUi.add(e, PUi.text(a, head, 13, dev.nxnative.android.R.color.bn_accent, 700), 8);
+            kind = n.kind;
+            PUi.add(e, PUi.body(a, n.text), head.isEmpty() ? 8 : 3);
+            String by = KitNotes.by(n.authors);
+            if (!by.isEmpty() && (i + 1 == told.size() || !told.get(i + 1).authors.equals(n.authors))) PUi.add(e, PUi.small(a, by), 3);
+        }
+        return e;
+    }
+
+    /** A kind's heading; "" for a kind this app does not know: its sentences stand without one */
+    private static String heading(String kind, boolean mod) {
+        switch (kind) {
+            case KitNotes.NEW: return "New";
+            case KitNotes.GAME: return "Game version";
+            case KitNotes.FIXED: return "Fixed";
+            case KitNotes.CHANGED: return "Changed";
+            case KitNotes.SHADERS: return "Shaders";
+            case KitNotes.NOT: return mod ? "Not in it" : "No longer in it";
+            default: return "";
+        }
     }
 
     /** "2026-11-30" as "30 November" (this year) or "30 November 2025" */

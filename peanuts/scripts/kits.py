@@ -13,11 +13,16 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       each game unchanged, play only, build, new or gone; with the kits at hand, the files that changed.
   kits.py install --serial <serial> [--only <title ID>...] [<dir>]
       the kits and the manifest into the test app's cache over adb (dev.nxnative.android.test.peanuts only), for a test without GitHub.
-  kits.py seed [<dir>] [--version V] [--date YYYY-MM-DD]
-      peanuts/kits/history.tsv's first rows, rev 1 for every release game, before anything is published.
-  kits.py history <version> --manifest <m> [--dir <d>] [--previous <d>...] [--only <title ID>...] [--need] [--first-publish] [--dry-run] [--date D]
+  kits.py next [--only <title ID>...] [<dir>] [--date YYYY-MM-DD]
+      a new version on top of the notes (peanuts/kits/games/<title ID>.tsv) of each release game, or these, that changed since its newest one: a draft with the
+      authors and pull requests from the commits. Put its sentence in better words before you commit it.
+  kits.py stamp [<dir>] [--only <title ID>...] [--again]
+      the digest of each game's kit into its newest version, so that verify sees a kit that changed without a new version.
+  kits.py history [<file>]
+      the history the app reads, from the notes; release-kits.sh publishes it and a remote APK carries it.
+  kits.py published <new manifest> [<published manifest>...] [--history <published history>]
   kits.py merge <published manifest or index, or -> <new manifest or index> --only <title ID>...
-      both for release-kits.sh: the history rows of the changed kits, and a fix's manifest and game index.
+      both for release-kits.sh: that no published version changes, and a fix's manifest and game index.
   kits.py mods build [<dir>] [--only <title ID>...] [--list-only]
       the mod kits (BUILD-KITS.md, "Mod kits"): each port's kit, modkit-<title ID>-<port>-<first 12 hex digits of its SHA-256>.zip, made from
       dm/games/<title ID>/mod_ports/<port>.tsv and its versions and notes in peanuts/kits/mods/, and their list, modkits.tsv, into <dir> (default
@@ -55,29 +60,28 @@ DIR = 'android/app/build/nxkits'
 GENERATED = 'android/app/build/generated/nxgenericprofile/assets/profiles'   # nxGenericProfiles' play files, what the APK carries
 BAKED = 'android/app/build/generated/nxkits/assets/kits/manifest.tsv'   # the manifest a remote APK carries
 BAKED_INDEX = 'android/app/build/generated/nxkits/assets/kits/index.tsv'   # and its game index
-HISTORY = 'peanuts/kits/history.tsv'
-NOTES = 'peanuts/kits/notes'
+GAME_NOTES = 'peanuts/kits/games'   # each game's versions and what each changed
+NOTES_HEAD = '# kit notes\tformat 1'
 HISTORY_HEAD = '# build kit history\tformat 1'
-MANIFEST_COLUMNS = '# title ID\trev\tfile\tsize\tsha256\tbuild\tplay'
+MANIFEST_COLUMNS = '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'
 SIGNING_KEY = 'peanuts/kits/signing-key.pub'   # the releases' public key a remote APK carries (build.gradle NX_KITS_KEY, Kits.signed)
 MAX_KIT = 64 << 20   # Kits.MAX_KIT: the app takes no manifest with a larger kit, so one would stop every game's kits
 TEST_APP = 'dev.nxnative.android.test.peanuts'   # never the Peanuts Native release (dev.nxnative.android.peanuts): players' data
 KIT_TIME = (1980, 2, 1, 0, 0, 0)   # nxKits' fixed entry time, new GregorianCalendar(1980, 1, 1) (months count from 0)
 KIT_COMMENT = b'Developed by @davdxpx'   # every kit's zip comment, as nxKits writes it
 PLAY = ('profile.bin', 'seed', 'programs')
-KINDS = ('first', 'build', 'play')
+KINDS = ('about', 'new', 'game', 'fixed', 'changed', 'shaders', 'not')   # KitNotes: where it comes from, new, a game version, fixed, another default, shaders, no longer (or not) in it
 SHADER_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 ID = re.compile('[0-9A-F]{16}')
 MOD_DIR = 'android/app/build/nxmodkits'
 MOD_NOTES = 'peanuts/kits/mods'
 MOD_LIST = 'modkits.tsv'
 MOD_HEAD = '# mod kits\tformat 1'
-MOD_NOTES_HEAD = '# mod kit notes\tformat 1'
 MOD_PORT_JAVA = 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'
-MOD_KINDS = ('about', 'new', 'fixed', 'not')   # ModKits.Note: what the mod is here, what is new, what is fixed, what is not in it
 MOD_MAX_KIT = 1 << 20   # ModKits.MAX_KIT
 MOD_PORT = re.compile('[a-z0-9-]{1,32}')
-MOD_VERSION = re.compile(r'(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})')
+VERSION = re.compile(r'(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})')
+AUTHORS = r'([A-Za-z0-9][A-Za-z0-9-]{0,38}(,[A-Za-z0-9][A-Za-z0-9-]{0,38})*)?'   # GitHub logins
 # Gradle's default excludes (Ant's DirectoryScanner list): a Zip task such as nxPackTools leaves these out, nxKits' own walk of a folder does not
 DEFAULT_EXCLUDES = ('**/*~', '**/#*#', '**/.#*', '**/%*%', '**/._*', '**/CVS', '**/CVS/**', '**/.cvsignore', '**/SCCS', '**/SCCS/**', '**/vssver.scc',
                     '**/.svn', '**/.svn/**', '**/.DS_Store', '**/.git', '**/.git/**', '**/.gitattributes', '**/.gitignore', '**/.gitmodules',
@@ -197,17 +201,17 @@ def read_manifest(path):
         if line.startswith('#'):
             continue
         c = line.split('\t')
-        if (len(c) != 7 or not ID.fullmatch(c[0]) or not re.fullmatch(r'[1-9][0-9]{0,5}', c[1]) or not re.fullmatch(r'kit-[0-9A-F]{16}-[0-9a-f]{12}\.zip', c[2])
+        if (len(c) != 7 or not ID.fullmatch(c[0]) or not VERSION.fullmatch(c[1]) or not re.fullmatch(r'kit-[0-9A-F]{16}-[0-9a-f]{12}\.zip', c[2])
                 or not re.fullmatch(r'[1-9][0-9]{0,9}', c[3]) or not all(re.fullmatch('[0-9a-f]{64}', x) for x in c[4:])):
-            raise Problem(f'{path}:{n}: not a manifest row (title ID, rev, file, size, SHA-256, build digest, play digest)')
+            raise Problem(f'{path}:{n}: not a manifest row (title ID, version, file, size, SHA-256, build digest, play digest)')
         if c[0] in rows:
             raise Problem(f'{path}:{n}: {c[0]} has a row already')
-        rows[c[0]] = dict(id=c[0], rev=int(c[1]), file=c[2], size=int(c[3]), sha256=c[4], build=c[5], play=c[6])
+        rows[c[0]] = dict(id=c[0], version=c[1], file=c[2], size=int(c[3]), sha256=c[4], build=c[5], play=c[6])
     return dict(app=m[1], commit=m[2], line=lines[0]), rows
 
 
 def manifest_text(line, rows):
-    return '\n'.join([line, MANIFEST_COLUMNS] + ['\t'.join(str(r[k]) for k in ('id', 'rev', 'file', 'size', 'sha256', 'build', 'play')) for r in rows.values()]) + '\n'
+    return '\n'.join([line, MANIFEST_COLUMNS] + ['\t'.join(str(r[k]) for k in ('id', 'version', 'file', 'size', 'sha256', 'build', 'play')) for r in rows.values()]) + '\n'
 
 
 def one_manifest(d):
@@ -247,10 +251,11 @@ def read_kit(path):
         raise Problem(f'{Path(path).name}: not a zip ({e})')
 
 
-def kit_tsv(g, files):
-    """kit.tsv as nxKits writes it for these files (every entry but kit.tsv), with the build digest (dm/games/) and the play digest (profiles/)"""
+def kit_tsv(g, files, hashes=None):
+    """kit.tsv as nxKits writes it for these files (every entry but kit.tsv), with the build digest (dm/games/) and the play digest (profiles/). hashes: the files'
+    SHA-256s, their own when None (kit_digest)"""
     names = sorted(files)
-    hashes = {n: sha(files[n]) for n in names}
+    hashes = hashes or {n: sha(files[n]) for n in names}
     digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part)).encode('utf-8'))
     build, play = digest('dm/games/'), digest('profiles/')
     profile = files.get(f'profiles/{g}.profile.bin')
@@ -353,12 +358,7 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
     default = d.resolve() == (repo / DIR).resolve()
     for row in rows.values():
         out += check_kit(repo, d, row, r, seeds, repo / GENERATED if default else None, allow_dev_seeds)
-    last = newest(read_history(repo))
-    for g, row in rows.items():
-        prev = last.get(g)
-        rev = 1 if prev is None else prev[0] if prev[1] == row['sha256'] else prev[0] + 1
-        if row['rev'] != rev:
-            out.append(f'{g}: rev {row["rev"]}, the history makes it rev {rev}: run kits.py build again (nxKits reads {HISTORY})')
+    out += stale(repo, d, rows)
     named = {row['file'] for row in rows.values()}
     out += [f'{z.name}: a kit no manifest row names' for z in sorted(d.glob('kit-*.zip')) if z.name not in named]
     if complete:
@@ -446,8 +446,8 @@ def diff(repo, old, new, kit_dirs=()):
         a, b = ro.get(g), rn.get(g)
         kind = classify(a, b)
         count[kind] = count.get(kind, 0) + 1
-        rev = f'rev {a["rev"]} to {b["rev"]}' if a and b and a['rev'] != b['rev'] else f'rev {(b or a)["rev"]}'
-        out.append(f'{g}  {kind:<9}  {rev:<12}  {game_name(repo, g)}'.rstrip())
+        version = f'{a["version"]} to {b["version"]}' if a and b and a['version'] != b['version'] else (b or a)['version']
+        out.append(f'{g}  {kind:<9}  {version:<14}  {game_name(repo, g)}'.rstrip())
         if kit_dirs and kind in ('build', 'play only'):
             pa, pb = find(a['file']), find(b['file'])
             if not pa or not pb:
@@ -461,7 +461,7 @@ def diff(repo, old, new, kit_dirs=()):
     return out
 
 
-# ----- history
+# ----- notes: a kit's versions (peanuts/kits/games/ and peanuts/kits/mods/, one shape)
 
 def player_text(s):
     """What is wrong with a text as player words (UI-RULES: calm sentences, no separator glyphs, no dashes), or ''"""
@@ -474,177 +474,236 @@ def player_text(s):
     return ''
 
 
-def player_line(s):
-    """The same for a history line, which is one sentence"""
-    return player_text(s) or ('not one sentence ending in a full stop' if re.search(r'[.?]\s', s) else '')
+def version_key(version):
+    return tuple(int(x) for x in version.split('.'))
 
 
-def read_history(repo):
-    """peanuts/kits/history.tsv's rows: title ID, rev, date, app version, kit SHA-256, kind, line"""
-    p = repo / HISTORY
-    if not p.is_file():
-        return []
+def kit_notes(path, mod=False):
+    """A kit's versions, newest first: {version, date, needs (a mod kit: its port level) or app and digest (a build kit: its app version, and the digest of its kit
+    once it has one), notes: [(kind, text, authors, PRs)]}"""
+    p = Path(path)
     lines = p.read_text(encoding='utf-8').split('\n')
-    if lines[0] != HISTORY_HEAD:
-        raise Problem(f'{HISTORY}: the first line is not "# build kit history<TAB>format 1"')
-    rows = []
+    if lines[0] != NOTES_HEAD:
+        raise Problem(f'{p.name}: the first line is not "{NOTES_HEAD}"')
+    out = []
     for n, line in enumerate(lines[1:], 2):
-        if not line:
+        if not line or line.startswith('#'):
             continue
         c = line.split('\t')
-        if (len(c) != 7 or not ID.fullmatch(c[0]) or not re.fullmatch('[1-9][0-9]*', c[1]) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[2]) or not c[3]
-                or not re.fullmatch('[0-9a-f]{64}', c[4]) or c[5] not in KINDS or player_line(c[6])):
-            raise Problem(f'{HISTORY}:{n}: not a history row (title ID, rev, YYYY-MM-DD, app version, SHA-256, first|build|play, one sentence)')
-        rows.append(c)
-    return rows
-
-
-def check_history(rows):
-    """What breaks the history's rules: per game rev 1 is "first", each next rev is one more, a rev's rows (a change and its note) name one kit"""
-    out, last = [], {}
-    for c in rows:
-        g, rev, prev = c[0], int(c[1]), last.get(c[0])
-        if prev is None and (rev != 1 or c[5] != 'first'):
-            out.append(f'{g}: its first row is rev {rev} {c[5]}, not rev 1 first')
-        elif prev and rev == prev[0] and (c[4], c[5]) != prev[1:]:
-            out.append(f'{g}: two rows of rev {rev} with another kit or kind')
-        elif prev and rev not in (prev[0], prev[0] + 1):
-            out.append(f'{g}: rev {rev} after rev {prev[0]}')
-        elif prev and rev == prev[0] + 1 and c[5] == 'first':
-            out.append(f'{g}: rev {rev} is not its first kit')
-        last[g] = (rev, c[4], c[5])
+        if c[0] == 'version' and len(c) > 3 and VERSION.fullmatch(c[1]) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[2]) \
+                and (len(c) == 4 and re.fullmatch(r'[1-9]\d?', c[3]) if mod else len(c) < 6 and re.fullmatch(r'\d+(\.\d+)+', c[3]) and re.fullmatch('([0-9a-f]{64})?', ''.join(c[4:]))):
+            if out and version_key(c[1]) >= version_key(out[-1]['version']):
+                raise Problem(f'{p.name}:{n}: {c[1]} is not older than {out[-1]["version"]} above it (newest first)')
+            out.append(dict(version=c[1], date=c[2], notes=[], **(dict(needs=int(c[3])) if mod else dict(app=c[3], digest=''.join(c[4:])))))
+        elif c[0] in KINDS and 2 <= len(c) <= 4 and out:
+            c += [''] * (4 - len(c))
+            why = player_text(c[1]) or ('' if re.fullmatch(AUTHORS, c[2]) else 'authors are GitHub logins with commas') or ('' if re.fullmatch(r'([1-9]\d*(,[1-9]\d*)*)?', c[3]) else 'PRs are numbers with commas')
+            if why:
+                raise Problem(f'{p.name}:{n}: {why}')
+            out[-1]['notes'].append(tuple(c))
+        else:
+            raise Problem(f'{p.name}:{n}: not a row ("version <1.0.0> <YYYY-MM-DD> <{"port level" if mod else "app version> [<digest>]"}>", or {", ".join(KINDS)}, a text, authors and PRs)')
+    if not out or any(not v['notes'] for v in out):
+        raise Problem(f'{p.name}: no version, or one without a note')
     return out
 
 
-def newest(rows):
-    """Each game's newest rev and kit: {title ID: (rev, SHA-256)}"""
-    out = {}
-    for c in rows:
-        if c[0] not in out or int(c[1]) >= out[c[0]][0]:
-            out[c[0]] = (int(c[1]), c[4])
+def check_steps(versions):
+    """What breaks the version rule of a build kit's notes (BUILD-KITS.md, "The versions"): the first is 1.0.0; new, game and not raise the middle number, the other
+    kinds the last, and the first number only where builds break or a game version goes"""
+    out, last = [], None
+    for v in reversed(versions):
+        k, kinds = version_key(v['version']), {x[0] for x in v['notes']}
+        want = (1, 0, 0) if last is None else (last[0], last[1] + 1, 0) if kinds & {'new', 'game', 'not'} else (last[0], last[1], last[2] + 1)
+        if k != want and (last is None or k != (last[0] + 1, 0, 0)):
+            out.append(f'{v["version"]} should be {".".join(map(str, want))}, or {last[0] + 1}.0.0 for a break' if last else f'the first version is {v["version"]}, not 1.0.0')
+        last = k
     return out
+
+
+def game_notes(repo, g):
+    """A game's versions, newest first, [] without any"""
+    p = Path(repo) / GAME_NOTES / f'{g}.tsv'
+    return kit_notes(p) if p.is_file() else []
+
+
+def history_text(repo, only=()):
+    """The build kits' history as the app reads it (Kits.history): a version row and its note rows for each version of each game"""
+    out = [HISTORY_HEAD]
+    for p in sorted((Path(repo) / GAME_NOTES).glob('*.tsv')):
+        for v in game_notes(repo, p.stem) if not only or p.stem in only else []:
+            out.append('\t'.join(['version', p.stem, '-', v['version'], v['date'], v['app']]))
+            out += ['\t'.join(['note', p.stem, '-', v['version'], *n]).rstrip('\t') for n in v['notes']]
+    return '\n'.join(out) + '\n'
+
+
+def kit_digest(repo, g, files):
+    """What a version of a game's kit stands for: the SHA-256 of kit.tsv, which names every file's SHA-256, with the release's seed where the game has one
+    (peanuts/prewarm-sha256.tsv). So it does not depend on a JDK's deflate, and a kit built without the release's seeds has the release kit's digest"""
+    hashes, seed = {n: sha(b) for n, b in files.items()}, prewarm(repo).get(g)
+    if seed and f'profiles/{g}.seed' in hashes:
+        hashes[f'profiles/{g}.seed'] = seed
+    return sha(kit_tsv(g, files, hashes)[0].encode('utf-8'))
+
+
+def stale(repo, d, rows):
+    """What is wrong with the kits' versions: not the newest of the game's notes, no notes, or a kit that is not the one its newest version stands for"""
+    out = []
+    for g, row in rows.items():
+        try:
+            versions = game_notes(repo, g)
+        except Problem as e:
+            out.append(str(e))
+            continue
+        if not versions:
+            out.append(f'{g}: no versions ({GAME_NOTES}/{g}.tsv): kits.py next --only {g}')
+            continue
+        out += [f'{g}: {x}' for x in check_steps(versions)]
+        v, p = versions[0], Path(d) / row['file']
+        if row['version'] != v['version']:
+            out.append(f'{g}: the manifest says {row["version"]}, its notes {v["version"]}: run kits.py build again (nxKits reads {GAME_NOTES})')
+        elif p.is_file():
+            try:
+                files = {n: b for n, b in read_kit(p)[1].items() if n != 'kit.tsv'}
+            except Problem:
+                continue   # no kit at all: check_kit says so
+            if not v['digest']:
+                out.append(f'{g}: {v["version"]} has no digest yet: kits.py stamp --only {g}')
+            elif v['digest'] != kit_digest(repo, g, files):
+                out.append(f'{g}: its kit is not the one {v["version"]} stands for: a change is a new version (kits.py next --only {g})')
+    return out
+
+
+def stamp(repo, d, only=(), again=False):
+    """The digest of each game's kit into the newest version of its notes. One that stands for another kit already is left, and named: a change is a new version.
+    again: replaced (before the first publish, when no player has the version yet)"""
+    _, rows = read_manifest(one_manifest(d))
+    n, left = 0, []
+    for g in only or rows:
+        if g not in rows:
+            raise Problem(f'{g}: no kit in {d}')
+        versions = game_notes(repo, g)
+        if not versions:
+            left.append(f'{g}: no versions: kits.py next --only {g}')
+            continue
+        v = versions[0]
+        h = kit_digest(repo, g, {x: b for x, b in read_kit(Path(d) / rows[g]['file'])[1].items() if x != 'kit.tsv'})
+        if v['digest'] == h:
+            continue
+        if v['digest'] and not again:
+            left.append(f'{g}: {v["version"]} stands for another kit: a change is a new version (kits.py next --only {g})')
+            continue
+        p = repo / GAME_NOTES / f'{g}.tsv'
+        row = '\t'.join(['version', v['version'], v['date'], v['app']])
+        text = p.read_text(encoding='utf-8')
+        p.write_text(re.sub(r'(?m)^' + re.escape(row) + r'(\t[0-9a-f]{64})?$', row + '\t' + h, text, count=1), encoding='utf-8', newline='\n')
+        n += 1
+    return n, left
 
 
 def builds(game_tsv):
-    """game.tsv's build rows as {version tag: the version players read}"""
-    out = {}
+    """game.tsv's build rows as {version tag: the version players read}, of those the app offers (android_builds)"""
+    out, offered = {}, None
     for line in game_tsv.decode('utf-8', 'replace').splitlines():
         c = line.split('\t')
         if c[0] == 'build' and len(c) > 1:
             out[c[1]] = c[2] if len(c) > 2 and re.fullmatch(r'\d+(\.\d+)+', c[2]) else c[1]
+        if c[0] == 'android_builds':
+            offered = set(c[1:])
+    return {k: v for k, v in out.items() if offered is None or k in offered}
+
+
+def change(changed, old_game, new_game):
+    """The kind and the sentence of a game's next version. changed: the paths of its folder that changed ([] when only its play files did). A version gained comes
+    first: its shader list changes with it, and players look for their version. Both are only a first draft: whoever writes the version puts it in better words"""
+    names = lambda d: f'{"s" if len(d) > 1 else ""} {" and ".join(d)}'
+    was, now = builds(old_game), builds(new_game)
+    if lost := [v for k, v in was.items() if k not in now]:
+        return 'not', f'Builds version{names(lost)} no more.'
+    if gained := [v for k, v in now.items() if k not in was]:
+        return 'game', f'Builds version{names(gained)} too.'
+    if set(changed) & set(SHADER_TABLES):
+        return 'shaders', 'New shader list.'
+    return 'fixed', 'Changes to how the game runs.' if not changed else 'Updated build files.'
+
+
+def people(repo, commits):
+    """The GitHub logins of who wrote these commits, and their pull requests. A login comes from a GitHub noreply address, else from GitHub (gh), else the author is
+    left out and named on stderr; who only landed a commit (its committer) is no author of it"""
+    authors, prs = [], []
+    login = lambda mail: (re.fullmatch(r'(?:\d+\+)?([A-Za-z0-9-]+)@users\.noreply\.github\.com', mail) or [None, None])[1]
+    ask = lambda path, jq: subprocess.run(['gh', 'api', path, '--jq', jq], cwd=repo, capture_output=True, text=True).stdout.split() if shutil.which('gh') else []
+    for c in commits:
+        mail, committer, subject, also = git(repo, 'show', '-s', '--format=%ae%n%ce%n%s%n%(trailers:key=Co-authored-by,valueonly,separator=%x09)', c).split('\n')[:4]
+        base = 'repos/{owner}/{repo}/commits/' + c
+        who = [login(mail) or next(iter(ask(base, '.author.login // empty')), None)]
+        who += [login(m) for m in re.findall('<([^>]+)>', also) if m != committer]
+        if who[0] is None:
+            print(f'kits.py: the author of {c[:9]} has no known GitHub login: add it by hand', file=sys.stderr)
+        authors += [x for x in who if x and x not in authors]
+        prs += [x for x in re.findall(r'\(#(\d+)\)', subject) + ask(base + '/pulls', '.[].number') if x not in prs]
+    return authors, prs
+
+
+def git(repo, *args):
+    r = subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if r.returncode:
+        raise Problem(f'git {args[0]}: {r.stderr.strip()}')
+    return r.stdout
+
+
+def next_versions(repo, d, games, date=None):
+    """A version on top of the notes of each game whose folder changed since its newest version, or whose kit in d is not the one that version stands for: a draft
+    with the kind, the sentence, the authors and the pull requests from the commits, to be put in better words before it is committed"""
+    out, date = [], date or datetime.date.today().isoformat()
+    rows = read_manifest(one_manifest(d))[1] if Path(d).is_dir() and list(Path(d).glob('kits-[0-9]*.tsv')) else {}
+    for g in games:
+        p, folder = repo / GAME_NOTES / f'{g}.tsv', f'dm/games/{g}'
+        versions = game_notes(repo, g)
+        since = git(repo, 'log', '-1', '--format=%H', '--', f'{GAME_NOTES}/{g}.tsv').strip() if versions else ''
+        span = [f'{since}..HEAD'] if since else []
+        skip = lambda f: f.endswith(('README.md', '.py')) or f.startswith('mod_ports/')
+        commits, changed = [], set()
+        for c in git(repo, 'log', '--reverse', '--format=%H', *span, '--', folder).split():
+            files = [f[len(folder) + 1:] for f in git(repo, 'diff-tree', '--root', '-r', '--no-commit-id', '--name-only', c, '--', folder).split('\n') if f]
+            if [f for f in files if not skip(f)]:
+                commits.append(c)
+                changed |= {f for f in files if not skip(f)}
+        other = [x for x in stale(repo, d, {g: rows[g]} if g in rows else {}) if 'stands for' in x]
+        if versions and (not commits and not other or git(repo, 'status', '--porcelain', '--', f'{GAME_NOTES}/{g}.tsv').strip()):
+            continue   # nothing changed, or a version is being written already
+        show = lambda at: subprocess.run(['git', 'show', f'{at}:{folder}/game.tsv'], cwd=repo, capture_output=True).stdout
+        new = (repo / folder / 'game.tsv').read_bytes()
+        if versions:
+            last = version_key(versions[0]['version'])
+            kind, text = change(changed, show(since), new)
+            v = (last[0] + 1, 0, 0) if kind == 'not' else (last[0], last[1] + 1, 0) if kind == 'game' else (last[0], last[1], last[2] + 1)
+        else:
+            names = list(builds(new).values())
+            kind, text, v = 'new', f'Builds version{"s" if len(names) > 1 else ""} {" and ".join(names)}.', (1, 0, 0)
+        authors, prs = people(repo, commits)
+        head = ['\t'.join(['version', '.'.join(map(str, v)), date, version_of(repo)]), '\t'.join([kind, text, ','.join(authors), ','.join(prs)]).rstrip('\t')]
+        old = p.read_text(encoding='utf-8').split('\n', 1)[1] if versions else ''
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('\n'.join([NOTES_HEAD, *head]) + '\n' + old, encoding='utf-8', newline='\n')
+        out.append(f'{g} {head[0].split(chr(9))[1]}: {text} ({", ".join(authors) or "no author found"})')
     return out
 
 
-def change(old, new, old_game=b'', new_game=b''):
-    """The kind and the player line of a kit's change. old and new: kit.tsv's file rows {path: SHA-256}, old None for a game's first kit.
-    A version gained comes first: its shader list changes with it, and players look for their version"""
-    if old is None:
-        return 'first', 'First build kit.'
-    changed = {p for p in set(old) | set(new) if old.get(p) != new.get(p)}
-    kind = 'build' if any(p.startswith('dm/games/') for p in changed) else 'play'
-    top = {p.split('/')[3] for p in changed if p.startswith('dm/games/') and p.count('/') == 3}
-    was = builds(old_game)
-    gained = [v for k, v in builds(new_game).items() if k not in was]
-    if gained:
-        return kind, f'Builds version{"s" if len(gained) > 1 else ""} {" and ".join(gained)} now.'
-    if top & set(SHADER_TABLES):
-        return kind, 'New shader list.'
-    if kind == 'play':
-        return kind, 'Changes to how the game runs.'
-    return kind, 'Updated build files.'
-
-
-def note(repo, g):
-    """The game's own line for its next change (peanuts/kits/notes/<title ID>.txt), '' without one"""
-    p = repo / NOTES / f'{g}.txt'
-    try:
-        text = ' '.join(p.read_text(encoding='utf-8').split()) if p.is_file() else ''
-    except UnicodeDecodeError:
-        raise Problem(f'{NOTES}/{g}.txt is not UTF-8')
-    if text and player_line(text):
-        raise Problem(f'{NOTES}/{g}.txt: {player_line(text)}')
-    return text
-
-
-def write_history(repo, rows):
-    p = repo / HISTORY
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text('\n'.join([HISTORY_HEAD] + ['\t'.join(c) for c in rows]) + '\n', encoding='utf-8', newline='\n')
-
-
-def history(repo, version, manifest, d, previous=(), only=(), need=False, first_publish=False, dry=False, date=None):
-    """The history rows of the manifest's changed kits (only these games with only). need: the previous kits to compare with that are not at hand, one name a
-    line. Otherwise the rows are added to peanuts/kits/history.tsv and the notes used are emptied (dry: printed only). Returns the printed lines"""
-    head, rows = read_manifest(manifest)
-    if head['app'] != version:
-        raise Problem(f'{manifest} is a manifest of {head["app"]}, not {version}')
-    hist = read_history(repo)
-    if bad := check_history(hist):
-        raise Problem(f'{HISTORY}: ' + '; '.join(bad))
-    for g in only:
-        if g not in rows:
-            raise Problem(f'{g}: not in {manifest}')
-    last, dirs = newest(hist), [Path(d)] + [Path(x) for x in previous]
-    find = lambda name: next((x / name for x in dirs if (x / name).is_file()), None)
-    date = date or datetime.date.today().isoformat()
-    needed, added, used = [], [], []
-    for g in (only or list(rows)):
-        row, prev = rows[g], last.get(g)
-        if prev and prev[1] == row['sha256']:
-            if row['rev'] != prev[0]:
-                raise Problem(f'{g}: the manifest gives its kit rev {row["rev"]}, the history rev {prev[0]}: run kits.py build again (nxKits reads the history)')
-            continue
-        if first_publish and prev:
-            raise Problem(f'{g}: nothing is published yet, and its kit is not the one {HISTORY} was seeded with: run kits.py seed --version {version} first')
-        rev = prev[0] + 1 if prev else 1
-        if row['rev'] != rev:
-            raise Problem(f'{g}: the manifest gives its kit rev {row["rev"]}, the history needs rev {rev}: run kits.py build again (nxKits reads the history)')
-        old_name = f'kit-{g}-{prev[1][:12]}.zip' if prev else None
-        if need:
-            if old_name and not find(old_name):
-                needed.append(old_name)
-            continue
-        old = old_game = None
-        if prev:
-            p = find(old_name)
-            if not p:
-                raise Problem(f'{g}: its previous kit {old_name} is not at hand (release-kits.sh downloads it from the release)')
-            if sha(p.read_bytes()) != prev[1]:
-                raise Problem(f'{g}: {old_name} is not the kit the history names (SHA-256 {prev[1]})')
-            old, old_game = kit_listing(p, g)
-        p = find(row['file'])
-        if not p:
-            raise Problem(f'{g}: {row["file"]} is not in {d}')
-        new, new_game = kit_listing(p, g)
-        kind, line = change(old, new, old_game or b'', new_game)
-        added.append([g, str(rev), date, version, row['sha256'], kind, line])
-        if own := note(repo, g):
-            added.append([g, str(rev), date, version, row['sha256'], kind, own])
-            used.append(g)
-    if need:
-        return needed
-    if not dry and added:
-        write_history(repo, hist + added)
-        for g in used:
-            (repo / NOTES / f'{g}.txt').write_text('', encoding='utf-8')
-    unused = sorted(p.stem for p in (repo / NOTES).glob('*.txt') if p.stem not in used and p.read_text(encoding='utf-8').strip()) if (repo / NOTES).is_dir() else []
-    return (['\t'.join(c) for c in added] + [f'({len(added)} history rows {"would be " if dry else ""}added to {HISTORY})']
-            + [f'(note of {g} kept: its kit did not change)' for g in unused])
-
-
-def seed(repo, d, version, date=None):
-    """peanuts/kits/history.tsv's first rows from the manifest in d: rev 1, "first", for every release game. Refused once the history has a change: it is
-    for before the first publish (release-kits.sh refuses to publish a kit that differs from its seeded row then)"""
-    _, rows = read_manifest(one_manifest(d))
-    hist = read_history(repo)
-    if any(c[1] != '1' or c[5] != 'first' for c in hist):
-        raise Problem(f'{HISTORY} has changes after the first kits: seeding would drop them')
-    release = release_games(repo)
-    if missing := [g for g in release if g not in rows]:
-        raise Problem(f'{len(missing)} release games have no kit in {d}: {" ".join(missing)}')
-    date = date or datetime.date.today().isoformat()
-    write_history(repo, [[g, '1', date, version, rows[g]['sha256'], 'first', 'First build kit.'] for g in release])
-    return len(release)
+def published(new, old, history=None, repo=REPO):
+    """What breaks "a published version never changes": a game whose version a published manifest (old) gives another kit, and a published version (history, the
+    published kits-history.tsv) the tree's notes no longer have"""
+    out, (_, rows) = [], read_manifest(new)
+    for m in old:
+        for g, r in read_manifest(m)[1].items():
+            if g in rows and rows[g]['version'] == r['version'] and (rows[g]['build'], rows[g]['play']) != (r['build'], r['play']):
+                out.append(f'{g}: {r["version"]} is published with another kit ({Path(m).name}): a change is a new version (kits.py next --only {g})')
+    if history:
+        have = set(x for x in history_text(repo).split('\n') if x.startswith('version\t'))
+        have = {tuple(x.split('\t')[1:4]) for x in have}
+        out += [f'{x.split(chr(9))[1]}: {x.split(chr(9))[3]} is published and not in {GAME_NOTES}' for x in Path(history).read_text(encoding='utf-8').split('\n')
+                if x.startswith('version\t') and tuple(x.split('\t')[1:4]) not in have]
+    return out
 
 
 # ----- signing
@@ -755,10 +814,6 @@ def install(repo, d, serial, only=()):
 
 # ----- mod kits (BUILD-KITS.md, "Mod kits"): the tree
 
-def mod_key(version):
-    return tuple(int(x) for x in version.split('.'))
-
-
 def mod_recipes(repo, only=()):
     """Every port of the tree: (title ID, port, its recipe's path)"""
     return [(p.parts[-3], p.stem, p) for p in sorted((Path(repo) / 'dm/games').glob('*/mod_ports/*.tsv')) if not only or p.parts[-3] in only]
@@ -805,32 +860,11 @@ def mod_unsafe(path):
 
 
 def mod_notes(repo, title, port):
-    """A port's versions, newest first: {version, date, needs, notes: [(kind, text)]}"""
+    """A port's versions, newest first (kit_notes)"""
     p = Path(repo) / MOD_NOTES / f'{title}-{port}.tsv'
     if not p.is_file():
         raise Problem(f'{MOD_NOTES}/{p.name}: every port needs its versions and their notes')
-    lines = p.read_text(encoding='utf-8').split('\n')
-    if lines[0] != MOD_NOTES_HEAD:
-        raise Problem(f'{p.name}: the first line is not "{MOD_NOTES_HEAD}"')
-    out = []
-    for n, line in enumerate(lines[1:], 2):
-        if not line or line.startswith('#'):
-            continue
-        c = line.split('\t')
-        if c[0] == 'version' and len(c) == 4 and MOD_VERSION.fullmatch(c[1]) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[2]) and re.fullmatch(r'[1-9]\d?', c[3]):
-            if out and mod_key(c[1]) >= mod_key(out[-1]['version']):
-                raise Problem(f'{p.name}:{n}: {c[1]} is not older than {out[-1]["version"]} above it (newest first)')
-            out.append(dict(version=c[1], date=c[2], needs=int(c[3]), notes=[]))
-        elif c[0] in MOD_KINDS and len(c) == 2 and out:
-            why = player_text(c[1])
-            if why:
-                raise Problem(f'{p.name}:{n}: {why}')
-            out[-1]['notes'].append((c[0], c[1]))
-        else:
-            raise Problem(f'{p.name}:{n}: not a row ("version <1.0.0> <YYYY-MM-DD> <port level>", or {", ".join(MOD_KINDS)} and a text)')
-    if not out or any(not v['notes'] for v in out):
-        raise Problem(f'{p.name}: no version, or one without a note')
-    return out
+    return kit_notes(p, mod=True)
 
 
 # ----- mod kits: a kit and the list
@@ -859,10 +893,10 @@ def mod_zip(title, port, version, needs, recipe):
 def mod_list_text(kits, mods, notes):
     """The list: each port's kits, newest first; its mod's name and how the app knows it (so a mod is known before its kit is here); the notes"""
     out = [MOD_HEAD]
-    for r in sorted(kits, key=lambda r: (r['title'], r['port'], [-x for x in mod_key(r['version'])])):
+    for r in sorted(kits, key=lambda r: (r['title'], r['port'], [-x for x in version_key(r['version'])])):
         out.append('\t'.join(['kit', r['title'], r['port'], r['version'], r['date'], str(r['needs']), r['file'], str(r['size']), r['sha256']]))
     out += ['\t'.join(r) for r in mods]
-    out += ['\t'.join(['note', *n] if len(n) > 1 else n) for n in notes]
+    out += ['\t'.join(['note', *n] if len(n) > 1 else n).rstrip('\t') for n in notes]
     return '\n'.join(out) + '\n'
 
 
@@ -876,14 +910,14 @@ def mod_read_list(path):
     for n, line in enumerate(lines[1:-1], 2):
         c = line.split('\t')
         ok = len(c) > 3 and ID.fullmatch(c[1]) and MOD_PORT.fullmatch(c[2])
-        if ok and c[0] == 'kit' and len(c) == 9 and MOD_VERSION.fullmatch(c[3]) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[4]) and re.fullmatch(r'[1-9]\d?', c[5]) \
+        if ok and c[0] == 'kit' and len(c) == 9 and VERSION.fullmatch(c[3]) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', c[4]) and re.fullmatch(r'[1-9]\d?', c[5]) \
                 and re.fullmatch('[0-9a-f]{64}', c[8]) and c[6] == f'modkit-{c[1]}-{c[2]}-{c[8][:12]}.zip' and re.fullmatch(r'[1-9]\d{0,6}', c[7]) and int(c[7]) <= MOD_MAX_KIT:
             if any((r['title'], r['port'], r['version']) == (c[1], c[2], c[3]) for r in kits):
                 raise Problem(f'{path}:{n}: {c[2]} {c[3]} has a row already')
             kits.append(dict(title=c[1], port=c[2], version=c[3], date=c[4], needs=int(c[5]), file=c[6], size=int(c[7]), sha256=c[8]))
         elif ok and c[0] in ('mod', 'match') and len(c) == 4 and c[3]:
             mods.append(tuple(c))
-        elif ok and c[0] == 'note' and len(c) >= 6 and MOD_VERSION.fullmatch(c[3]) and re.fullmatch('[a-z]{1,16}', c[4]) and c[5]:
+        elif ok and c[0] == 'note' and len(c) >= 6 and VERSION.fullmatch(c[3]) and re.fullmatch('[a-z]{1,16}', c[4]) and c[5]:
             notes.append(tuple(c[1:]))   # a later kind or column is kept as it is
         elif ok and re.fullmatch('[a-z]{1,16}', c[0]) and c[0] not in ('kit', 'mod', 'match', 'note'):
             later.append(line)   # a later kind of row, kept as it is
@@ -917,7 +951,7 @@ def mod_make(repo, only=()):
         kits.append(dict(title=title, port=port, version=v['version'], date=v['date'], needs=v['needs'], file=name, size=len(data), sha256=sha(data)))
         out[name] = data
         mods += [({'name': 'mod'}.get(c[0], c[0]), title, port, c[1]) for c in sorted((c for c in mod_rows(text) if c[0] in ('name', 'match')), key=lambda c: c[0] != 'name')]
-        notes += [(title, port, x['version'], k, s) for x in (v, *older) for k, s in x['notes']]
+        notes += [(title, port, x['version'], *n) for x in (v, *older) for n in x['notes']]
     return out, mod_list_text(kits, mods, notes)
 
 
@@ -954,9 +988,9 @@ def mod_merge(published, new):
     """The published list with the new one's versions, mods and notes. A published version whose recipe changed is refused: a change is a new version. A port is
     published from 1.0.0 on: an earlier version (what a branch carries until its 1.0.0 is ready) stays out, and a port that has no other with it"""
     kits, mods, notes = mod_read_list(new)
-    kits = [r for r in kits if mod_key(r['version']) >= (1, 0, 0)]
+    kits = [r for r in kits if version_key(r['version']) >= (1, 0, 0)]
     ports = {(r['title'], r['port']) for r in kits}
-    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if n[:2] in ports and mod_key(n[2]) >= (1, 0, 0)]
+    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if n[:2] in ports and version_key(n[2]) >= (1, 0, 0)]
     if not published:
         return mod_list_text(kits, mods, notes)
     old, old_mods, old_notes = mod_read_list(published)
@@ -1017,10 +1051,10 @@ def main(argv=None):
     p = sub.add_parser('equivalence'); p.add_argument('--only', **only)
     p = sub.add_parser('diff'); p.add_argument('old'); p.add_argument('new'); p.add_argument('--kits', action='append', default=[])
     p = sub.add_parser('install'); p.add_argument('dir', nargs='?'); p.add_argument('--serial', required=True); p.add_argument('--only', **only)
-    p = sub.add_parser('seed'); p.add_argument('dir', nargs='?'); p.add_argument('--version'); p.add_argument('--date')
-    p = sub.add_parser('history'); p.add_argument('version'); p.add_argument('--manifest', required=True); p.add_argument('--dir', default=None)
-    p.add_argument('--previous', action='append', default=[]); p.add_argument('--only', **only); p.add_argument('--need', action='store_true')
-    p.add_argument('--first-publish', action='store_true'); p.add_argument('--dry-run', action='store_true'); p.add_argument('--date')
+    p = sub.add_parser('next'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--date')
+    p = sub.add_parser('stamp'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--again', action='store_true')
+    p = sub.add_parser('history'); p.add_argument('file', nargs='?')
+    p = sub.add_parser('published'); p.add_argument('new'); p.add_argument('old', nargs='*'); p.add_argument('--history')
     p = sub.add_parser('merge'); p.add_argument('published'); p.add_argument('new'); p.add_argument('--only', action='append', required=True)
     m = sub.add_parser('mods').add_subparsers(dest='mods', required=True)
     p = m.add_parser('build'); p.add_argument('dir', nargs='?'); p.add_argument('--only', **only); p.add_argument('--list-only', action='store_true')
@@ -1063,11 +1097,23 @@ def main(argv=None):
             print('\n'.join(diff(repo, a.old, a.new, a.kits)))
         elif a.cmd == 'install':
             print(install(repo, d, a.serial, a.only))
-        elif a.cmd == 'seed':
-            n = seed(repo, d, a.version or version_of(repo), a.date)
-            print(f'{HISTORY}: rev 1 for {n} games')
+        elif a.cmd == 'next':
+            print('\n'.join(next_versions(repo, d, a.only or release_games(repo), a.date)) or 'no game changed since its newest version')
+        elif a.cmd == 'stamp':
+            n, left = stamp(repo, d, a.only, a.again)
+            for x in left:
+                print(x, file=sys.stderr)
+            print(f'{n} digests in {GAME_NOTES}')
+            if left:
+                raise Problem(f'{len(left)} games without')
         elif a.cmd == 'history':
-            print('\n'.join(history(repo, a.version, a.manifest, a.dir or repo / DIR, a.previous, a.only, a.need, a.first_publish, a.dry_run, a.date)))
+            (Path(a.file).write_text(history_text(repo), encoding='utf-8', newline='\n') if a.file else sys.stdout.write(history_text(repo)))
+        elif a.cmd == 'published':
+            problems = published(a.new, a.old, a.history, repo)
+            for x in problems:
+                print(x, file=sys.stderr)
+            if problems:
+                raise Problem(f'{len(problems)} published versions changed')
         elif a.cmd == 'merge':
             sys.stdout.write(merge(None if a.published == '-' else a.published, a.new, a.only))
         elif a.cmd == 'mods':

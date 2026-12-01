@@ -326,21 +326,24 @@ For developers, `peanuts/scripts/kits.py`:
 - `equivalence` proves for every game that a remote `tools.zip` with the kit placed over it is the bundled one.
 - `diff` compares two releases: per game unchanged, play only, build, new or gone.
 - `install` puts kits on a test phone without GitHub.
-- `history` and `merge` serve the release script.
+- `next` drafts a new version of each game that changed, with its authors, and `stamp` ties it to its kit ([The versions](BUILD-KITS.md#the-versions)).
+- `history`, `published` and `merge` serve the release script.
 - `keygen` makes the signing key once, and `sign` signs the manifest, the index and the history. Both need `openssl`.
 
 Your side, per release, from the release's tree:
 
 ```
+python3 peanuts/scripts/kits.py next
 python3 peanuts/scripts/kits.py build --version <version>
+python3 peanuts/scripts/kits.py stamp
 PN_KITS_KEY=<the releases' private key file> peanuts/scripts/release-kits.sh <version> [--dry-run]
 ```
 
-then the release APK with `-PnxKits=remote`. Set `PN_PREWARM_SEEDS` for `kits.py build` as for the APK (above). The script checks everything
+then the release APK with `-PnxKits=remote`. `next` and `stamp` write `peanuts/kits/games/`: put the drafts in words for players and commit them before the
+release script, which wants them as committed. Set `PN_PREWARM_SEEDS` for `kits.py build` as for the APK (above). The script checks everything
 and signs before it uploads anything, and a remote APK takes no manifest, index or history without the signature of the key in
-`peanuts/kits/signing-key.pub`. A fix of a game's tables is the same two commands from the release's tree with the fixed profile, the script with
-`--only <title ID>`; a fix that changes the tools or a `patches.py` needs an app release, and the script refuses it. Commit `peanuts/kits/` after
-a publish. The private key stays with whoever publishes the kits, never in the repository; a remote APK is not built without the public key
+`peanuts/kits/signing-key.pub`. A fix of a game's tables is the same commands from the release's tree with the fixed profile, the script with
+`--only <title ID>`; a fix that changes the tools or a `patches.py` needs an app release, and the script refuses it. The private key stays with whoever publishes the kits, never in the repository; a remote APK is not built without the public key
 (`-PnxKitsKey=<file>` takes a test key).
 
 ## Using AI agents

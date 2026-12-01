@@ -1,0 +1,7 @@
+# kit notes	format 1
+version	1.0.2	2026-11-27	0.1.9	0b110e7a837a5620cde73a06f1654bafb727608884b381f3f29d8ec4d8ac6229
+fixed	The streets no longer draw as noise.	intermission88	729
+version	1.0.1	2026-11-25	0.1.8
+changed	Starts at 60 fps until you pick a frame rate cap. The game's own rate stays a choice.	igawa6
+version	1.0.0	2026-11-25	0.1.8
+new	Builds update 1.0.1, with frame rate caps up to 120 fps, as an experiment.	intermission88	469

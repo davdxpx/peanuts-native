@@ -60,7 +60,7 @@ class Jvm(unittest.TestCase):
             d = Path(t)
             kits.mod_build(REPO, d / 'assets/kits/mods')
             (d / 'files').mkdir()
-            srcs = [d / 'src' / n for n in STUBS] + [JAVA / 'build' / f'{n}.java' for n in ('Kits', 'ModKits', 'BuildListener', 'BuildLogBundle', 'BuildLog', 'ProfilePairs')]
+            srcs = [d / 'src' / n for n in STUBS] + [JAVA / 'build' / f'{n}.java' for n in ('Kits', 'ModKits', 'KitNotes', 'BuildListener', 'BuildLogBundle', 'BuildLog', 'ProfilePairs')]
             srcs += [JAVA / 'mods' / f'{n}.java' for n in ('ModPort', 'PortInstall', 'ModStore', 'Bntx', 'Msbt', 'Sarc')] + [TEST / 'build/ModKitsJvmTest.java']
             compile_and_run(self, d, srcs, 'dev.peanuts.build.ModKitsJvmTest', d / 'assets', d / 'files', lint=())
 
@@ -103,7 +103,7 @@ class Tools(unittest.TestCase):
         shutil.copy(REPO / kits.MOD_PORT_JAVA, d / kits.MOD_PORT_JAVA)
         self.recipe, self.notes = d / f'dm/games/{TITLE}/mod_ports/pack.tsv', d / f'peanuts/kits/mods/{TITLE}-pack.tsv'
         self.recipe.write_bytes(recipe.encode())
-        self.notes.write_text(kits.MOD_NOTES_HEAD + '\n' + notes, encoding='utf-8', newline='\n')
+        self.notes.write_text(kits.NOTES_HEAD + '\n' + notes, encoding='utf-8', newline='\n')
         return d
 
     def refused(self, *a, **k):
@@ -192,7 +192,7 @@ class Tools(unittest.TestCase):
             with self.assertRaises(kits.Problem) as e:
                 kits.mod_merge(old, new)
             self.assertIn('a change is a new version', str(e.exception))
-            self.notes.write_text(kits.MOD_NOTES_HEAD + '\nversion\t1.1.0\t2026-12-24\t1\nfixed\tA fix.\nversion\t1.0.0\t2026-12-01\t1\nabout\tA pack.\n', encoding='utf-8', newline='\n')
+            self.notes.write_text(kits.NOTES_HEAD + '\nversion\t1.1.0\t2026-12-24\t1\nfixed\tA fix.\nversion\t1.0.0\t2026-12-01\t1\nabout\tA pack.\n', encoding='utf-8', newline='\n')
             new.write_text(kits.mod_make(d)[1], encoding='utf-8', newline='\n')
             both = d / 'both.tsv'
             both.write_text(kits.mod_merge(old, new), encoding='utf-8', newline='\n')
@@ -213,7 +213,7 @@ class Tools(unittest.TestCase):
             new = d / 'new.tsv'
             new.write_text(kits.mod_make(d)[1], encoding='utf-8', newline='\n')
             self.assertEqual(kits.mod_merge(None, new), kits.MOD_HEAD + '\n', 'nothing to publish yet')
-            self.notes.write_text(kits.MOD_NOTES_HEAD + '\nversion\t1.0.0\t2026-12-24\t1\nnew\tAll of it.\nversion\t0.9.0\t2026-12-01\t1\nabout\tA pack.\n', encoding='utf-8', newline='\n')
+            self.notes.write_text(kits.NOTES_HEAD + '\nversion\t1.0.0\t2026-12-24\t1\nnew\tAll of it.\nversion\t0.9.0\t2026-12-01\t1\nabout\tA pack.\n', encoding='utf-8', newline='\n')
             new.write_text(kits.mod_make(d)[1], encoding='utf-8', newline='\n')
             text = kits.mod_merge(None, new)
             self.assertNotIn('0.9.0', text)

@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import dev.nxnative.android.R;
+import dev.peanuts.build.KitNotes;
 import dev.peanuts.build.ModKits;
 import dev.peanuts.mods.ModStore;
 import dev.peanuts.mods.PortInstall;
@@ -48,8 +49,8 @@ public final class ModKitUi {
             s.port = r.port;
             s.version = r.version;
             ModKits.Kit n = ModKits.newest(c, id, r.port, false);
-            if (n != null && ModKits.compare(n.version, r.version) > 0) s.update = n;
-            if (ModKits.compare(r.before, r.version) < 0) s.back = ModKits.find(c, id, r.port, r.before);
+            if (n != null && KitNotes.compare(n.version, r.version) > 0) s.update = n;
+            if (KitNotes.compare(r.before, r.version) < 0) s.back = ModKits.find(c, id, r.port, r.before);
             s.newer = ModKits.needsApp(c, id, r.port);
         } else if (r == null) {
             for (ModKits.Mod k : ModKits.mods(c, id)) {
@@ -90,7 +91,7 @@ public final class ModKitUi {
         View r;
         if (s.update != null) {
             String line = "";
-            for (ModKits.Note n : ModKits.notes(a, id, s.port)) if (n.version.equals(s.update.version) && !n.kind.equals(ModKits.ABOUT)) { line = " " + n.text; break; }
+            for (KitNotes.Note n : ModKits.notes(a, id, s.port)) if (n.version.equals(s.update.version) && !n.kind.equals(KitNotes.ABOUT)) { line = " " + n.text; break; }
             r = chip(a, row.make(s.update.version + " is ready." + line, tap), "Update");
         } else r = row.make(now + (s.newer != null ? ". Version " + s.newer.version + " needs a newer Peanuts Native." : ". What's new"), tap);
         return shut(r, enabled);
@@ -118,27 +119,13 @@ public final class ModKitUi {
     private static void whatsNew(Activity a, String titleId, String name, State s, Consumer<ModKits.Kit> change) {
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout entry = null;
-        String shown = "", kind = "";
-        List<ModKits.Note> notes = ModKits.notes(a, titleId, s.port);
-        for (ModKits.Note n : notes) {
-            if (!n.version.equals(shown)) {
-                shown = n.version;
-                kind = "";
-                entry = new LinearLayout(a);
-                entry.setOrientation(LinearLayout.VERTICAL);
-                entry.setBackground(PUi.round(PUi.col(a, R.color.bn_tint), PUi.dp(a, 16), 0, 0));
-                entry.setPadding(PUi.dp(a, 16), PUi.dp(a, 12), PUi.dp(a, 16), PUi.dp(a, 12));
-                ModKits.Kit k = ModKits.find(a, titleId, s.port, shown);
-                entry.addView(PUi.text(a, shown + (shown.equals(s.version) ? ", in use" : k != null && !k.runs() ? ", needs a newer Peanuts Native" : ""), 15, R.color.bn_text, 700), PUi.wrap());
-                String d = k == null ? null : KitsUi.day(k.date);
-                if (d != null) entry.addView(PUi.small(a, d), PUi.wrap());
-                PUi.add(wrap, entry, 10);
-            }
-            String head = n.kind.equals(ModKits.NEW) ? "New" : n.kind.equals(ModKits.FIXED) ? "Fixed" : n.kind.equals(ModKits.NOT) ? "Not in it" : "";   // about, and a kind of a later app
-            if (!n.kind.equals(kind) && !head.isEmpty()) PUi.add(entry, PUi.text(a, head, 13, R.color.bn_accent, 700), 8);
-            kind = n.kind;
-            PUi.add(entry, PUi.body(a, n.text), 3);
+        List<KitNotes.Note> notes = ModKits.notes(a, titleId, s.port);
+        for (int from = 0, to; from < notes.size(); from = to) {
+            String v = notes.get(from).version;
+            for (to = from; to < notes.size() && notes.get(to).version.equals(v); ) to++;
+            ModKits.Kit k = ModKits.find(a, titleId, s.port, v);
+            PUi.add(wrap, KitsUi.version(a, v + (v.equals(s.version) ? ", in use" : k != null && !k.runs() ? ", needs a newer Peanuts Native" : ""), k == null ? null : KitsUi.day(k.date),
+                    notes.subList(from, to), true), 10);
         }
         if (notes.isEmpty()) PUi.add(wrap, PUi.body(a, "No notes for this mod kit yet."), 10);
         android.app.AlertDialog.Builder d = PUi.sheet(a, "What's new in " + name, wrap).setNegativeButton(s.update != null ? "Later" : "Close", null);

@@ -800,9 +800,8 @@ if (nxGenericHost) {
     // peanuts/scripts/release-kits.sh uploads. A remote APK carries the manifest as assets/kits/manifest.tsv. Fixed entry times: the same tree makes the same bytes
     def kitsOut = layout.buildDirectory.dir('nxkits')
     def kitsAssets = layout.buildDirectory.dir('generated/nxkits/assets')
-    // each game's rev: its newest row in peanuts/kits/history.tsv when that row names this kit, else one more (release-kits.sh then writes that row), 1 for a game
-    // the history lacks. So the manifest an APK carries and the one published name the same revs (peanuts/scripts/kits.py, BUILD-KITS.md "Making and checking kits")
-    def kitHistory = new File(repo, 'peanuts/kits/history.tsv')
+    // each game's version: the newest of its notes, peanuts/kits/games/<title ID>.tsv (kits.py verify: a kit that changed has a new one), 1.0.0 for a game without
+    def kitNotes = new File(repo, 'peanuts/kits/games')
     // the game index, kits-index-<version>.tsv: each game's NX_PROFILES row as Profile.parse reads it (the same rows, real tabs and line ends), so a fix on the kits
     // release can change what the launcher knows of a game, a build row for one, without an app update. A remote APK carries it and the history as assets/kits/
     def kitIndex = "# build kit index\tformat 1\tapp $nxVersion\n" + nxProfiles.replace('\\t', '\t').replace('\\n', '\n') + '\n'
@@ -812,22 +811,13 @@ if (nxGenericHost) {
         inputs.files(genProfiles)
         inputs.property('version', nxVersion)
         inputs.property('commit', commit ?: 'unknown')
-        inputs.property('history', kitHistory.isFile() ? kitHistory.getText('UTF-8') : '')
+        inputs.files(fileTree(kitNotes), new File(repo, 'peanuts/scripts/kits.py'))
         inputs.property('index', kitIndex)
         outputs.dir(kitsOut)
         outputs.dir(kitsAssets)
         doLast {
             def out = kitsOut.get().asFile
             project.delete(out); out.mkdirs()
-            def newest = [:]   // title ID: [rev, kit SHA-256]
-            if (kitHistory.isFile()) {
-                def lines = kitHistory.readLines('UTF-8')
-                if (!lines || lines[0] != '# build kit history\tformat 1') throw new GradleException("$kitHistory is not a format 1 build kit history")
-                lines.drop(1).findAll { it }.each { l ->
-                    def c = l.split('\t'); def r = c[1] as int
-                    if (newest[c[0]] == null || r >= newest[c[0]][0]) newest[c[0]] = [r, c[4]]
-                }
-            }
             def sha = { byte[] b -> java.security.MessageDigest.getInstance('SHA-256').digest(b).encodeHex().toString() }
             def skip = { String rel -> rel.startsWith('mod_ports/') || rel in ['README.md', 'vk_prewarm.bin', 'vk_programs.bin'] || rel.split('/').any { it in ['__pycache__', '.DS_Store', 'bin', 'obj'] } || rel.endsWith('.py') }   // tools.zip's excludes, and code: patches.py comes only with the APK's tools.zip (Kits.place keeps it)
             def time = new GregorianCalendar(1980, 1, 1).timeInMillis
@@ -857,17 +847,20 @@ if (nxGenericHost) {
                 }
                 def zip = bytes.toByteArray(), h = sha(zip), name = "kit-$g-${h.take(12)}.zip"
                 new File(out, name).bytes = zip
-                def last = newest[g], rev = last == null ? 1 : last[1] == h ? last[0] : last[0] + 1
-                rows << [g, rev, name, zip.length, h, build, play].join('\t')
+                def notes = new File(kitNotes, "${g}.tsv")
+                def version = notes.isFile() ? notes.readLines('UTF-8').find { it.startsWith('version\t') }.split('\t')[1] : '1.0.0'
+                rows << [g, version, name, zip.length, h, build, play].join('\t')
             }
-            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\trev\tfile\tsize\tsha256\tbuild\tplay'] + rows).join('\n') + '\n'
+            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'] + rows).join('\n') + '\n'
             new File(out, "kits-${nxVersion}.tsv").text = manifest
             new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, 'UTF-8')
             def baked = new File(kitsAssets.get().asFile, 'kits')
             project.delete(baked); baked.mkdirs()
             new File(baked, 'manifest.tsv').text = manifest
             new File(baked, 'index.tsv').setText(kitIndex, 'UTF-8')
-            if (kitHistory.isFile()) new File(baked, 'history.tsv').bytes = kitHistory.bytes
+            def history = new ProcessBuilder(['python3', new File(repo, 'peanuts/scripts/kits.py').path, 'history', new File(baked, 'history.tsv').path]).redirectErrorStream(true).start()
+            def said = history.inputStream.text
+            if (history.waitFor() != 0) throw new GradleException("build kit history: $said")
             logger.lifecycle("build kits: ${rows.size()} in $out, ${String.format('%.1f', out.listFiles().findAll { it.name.endsWith('.zip') }.sum(0L) { it.length() } / 1048576d)} MB")
         }
     }

@@ -1,0 +1,8 @@
+# kit notes	format 1
+version	1.1.1	2026-11-28	0.1.10	428092c63eb59898c603ae1fa394373e044054d6c638d861e395a47dbfcf0599
+shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
+version	1.1.0	2026-11-21	0.1.6
+new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6
+version	1.0.0	2026-11-19	0.1.5
+about	The profile comes from Banana Native.
+new	Builds update 1.0.1, with frame rate caps from 20 to 120 fps. 60 fps is the default. The first start prepares the shaders of the opening.	igawa6

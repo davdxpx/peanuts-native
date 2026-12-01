@@ -1,0 +1,12 @@
+# kit notes	format 1
+version	1.2.0	2026-12-01	0.1.10	5fcfef4ee46605999e05a50ddb02cd7e79c444d1c308948bdc535b01ec0932ab
+about	The build IDs and shader list of update 2.0.76 come from nxnative.
+game	Builds update 2.0.76 too, at 60 fps.	Ezequiel-CE	1086
+version	1.1.1	2026-11-25	0.1.8
+fixed	The list offers the frame rate caps of this game.	igawa6
+version	1.1.0	2026-11-22	0.1.7
+new	Plays at 60 fps with the game's normal speed.	dnyan007,igawa6	302
+version	1.0.1	2026-11-22	0.1.7
+fixed	The game no longer crashes at its start. Build it again to get this.	dnyan007	290
+version	1.0.0	2026-11-20	0.1.6
+new	Builds the base game 1.0.0, at 30 fps.	dnyan007,igawa6	168

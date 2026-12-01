@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-11-27	0.1.9	484476f694b09b598b7f7584840f244d14503c40608beec4cd3a41bd884194e9
+fixed	The game no longer crashes at its start on some phones.	intermission88	551
+version	1.0.0	2026-11-22	0.1.7
+new	Builds update 2.0.2.2.	intermission88	330

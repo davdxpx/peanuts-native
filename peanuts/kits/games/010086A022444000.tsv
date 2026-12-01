@@ -1,0 +1,6 @@
+# kit notes	format 1
+version	1.0.1	2026-12-01	0.1.10	b7d43bc1226f7b986b7edf2d6c1a525e19587dc5275316b40a193d7077809c77
+changed	A Turnip driver is suggested on Qualcomm's own driver.	igawa6
+version	1.0.0	2026-12-01	0.1.10
+about	The profile comes from Banana Native.
+new	Builds update 1.308, and knows update 1.293.	rossmessing	1178

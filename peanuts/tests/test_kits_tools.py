@@ -1,8 +1,8 @@
 """The developer side of build kits (peanuts/scripts/kits.py and release-kits.sh, peanuts/docs/BUILD-KITS.md "Making and checking kits").
 
 Runs without Android, a JDK or a phone: kits.py verify on small kits made here the way nxKits makes them, a right one and each broken case; equivalence for
-every profile in dm/games (a remote tools.zip with the kit placed holds what a bundled one does); diff's classes; the history's line rules and
-peanuts/kits/history.tsv itself; that every release game's profile has the files the packer reads; install's adb steps; and release-kits.sh --dry-run in a
+every profile in dm/games (a remote tools.zip with the kit placed holds what a bundled one does); diff's classes; the versions' rules, their notes in
+peanuts/kits/games/, next, stamp and the stale check; that every release game's profile has the files the packer reads; install's adb steps; and release-kits.sh --dry-run in a
 small repository with a stand-in gh (skipped without sh and git)."""
 import hashlib
 import io
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import kits  # noqa: E402
 
 A, B, C = '0100000000000A00', '0100000000000B00', '0100000000000C00'
 V = '0.1.10'
+FIRST = ('1.0.0', '2026-11-29', [('new', 'Builds version 1.0.0.', 'igawa6')])
 
 
 def sha(b):
@@ -79,17 +81,17 @@ class Tree:
                 (self.root / n).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / n).write_bytes(b)
 
-    def kit(self, g, rev=1, files=None, **kw):
+    def kit(self, g, version='1.0.0', files=None, **kw):
         data, build, play = kit_zip(g, files if files is not None else in_kit(g, self.files[g]), **kw)
         h = sha(data)
         (self.d / f'kit-{g}-{h[:12]}.zip').write_bytes(data)
-        self.rows[g] = dict(id=g, rev=rev, file=f'kit-{g}-{h[:12]}.zip', size=len(data), sha256=h, build=build, play=play)
+        self.rows[g] = dict(id=g, version=version, file=f'kit-{g}-{h[:12]}.zip', size=len(data), sha256=h, build=build, play=play)
         return self.rows[g]
 
     def manifest(self, rows=None, name=None):
         rows = self.rows if rows is None else rows
-        text = '\n'.join([f'# build kits\tformat 1\tapp {self.version}\tcommit 0123456789ab', '# title ID\trev\tfile\tsize\tsha256\tbuild\tplay']
-                         + ['\t'.join(str(r[k]) for k in ('id', 'rev', 'file', 'size', 'sha256', 'build', 'play')) for r in rows.values()]) + '\n'
+        text = '\n'.join([f'# build kits\tformat 1\tapp {self.version}\tcommit 0123456789ab', '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay']
+                         + ['\t'.join(str(r[k]) for k in ('id', 'version', 'file', 'size', 'sha256', 'build', 'play')) for r in rows.values()]) + '\n'
         p = self.d / (name or f'kits-{self.version}.tsv')
         p.write_bytes(text.encode())
         return p
@@ -101,11 +103,25 @@ class Tree:
         p.write_bytes(('\n'.join([head or f'# build kit index\tformat 1\tapp {self.version}'] + rows) + '\n').encode())
         return p
 
+    def notes(self, g, *versions, app=V):
+        """The game's notes: (version, date, rows) newest first, rows of (kind, text[, authors[, PRs]])"""
+        p = self.root / kits.GAME_NOTES / f'{g}.tsv'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        lines = [kits.NOTES_HEAD]
+        for v, date, rows in versions:
+            lines += ['\t'.join(['version', v, date, app])] + ['\t'.join(r) for r in rows]
+        p.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+        return p
+
     def build(self):
+        """Every game's kit, manifest and index, with its notes: 1.0.0, stamped"""
         for g in self.files:
             self.kit(g)
+            self.notes(g, FIRST)
         self.index()
-        return self.manifest()
+        m = self.manifest()
+        kits.stamp(self.root, self.d)
+        return m
 
 
 class Verify(unittest.TestCase):
@@ -207,14 +223,17 @@ class Verify(unittest.TestCase):
     def test_release_seed(self):
         (self.t.root / 'peanuts/prewarm-sha256.tsv').write_text(f'{A}\t{"4" * 64}\n')
         self.assertProblem("its seed is not the release's")
+        kits.stamp(self.t.root, self.t.d, again=True)
         self.assertEqual(self.problems(allow_dev_seeds=True), [])
         (self.t.root / 'peanuts/prewarm-sha256.tsv').write_text(f'{A}\t{sha(self.t.files[A][f"profiles/{A}.seed"])}\n')
+        kits.stamp(self.t.root, self.t.d, again=True)
         self.assertEqual(self.problems(), [])
 
     def test_programs(self):
         (self.t.root / f'dm/games/{A}/vk_programs.bin').write_bytes(b'\0' * 64)
         self.assertProblem(f'profiles/{A}.programs is not')
         self.rekit(files={**in_kit(A, self.t.files[A]), f'profiles/{A}.programs': b'\0' * 64})
+        kits.stamp(self.t.root, self.t.d, again=True)
         self.assertEqual(self.problems(), [])
 
     def test_complete_and_only(self):
@@ -234,11 +253,39 @@ class Verify(unittest.TestCase):
         (self.t.d / f'kits-index-{V}.tsv').unlink()
         self.assertProblem('the game index nxKits writes')
 
-    def test_rev_follows_the_history(self):
-        kits.seed(self.t.root, self.t.d, V, '2026-11-29')
+    def test_version_is_the_notes_newest(self):
+        self.t.manifest({**self.t.rows, A: {**self.t.rows[A], 'version': '1.1.0'}})
+        self.assertProblem('the manifest says 1.1.0, its notes 1.0.0')
+        self.t.manifest()
+        (self.t.root / kits.GAME_NOTES / f'{A}.tsv').unlink()
+        self.assertProblem(f'{A}: no versions')
+
+    def test_a_kit_that_changed_is_stale(self):
+        files = dict(self.t.files[A], **{f'dm/games/{A}/shader_map.tsv': b'k9\n'})
+        self.t.profile(A, files)
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A)
+        self.t.manifest()
+        self.assertProblem('its kit is not the one 1.0.0 stands for')
+        self.assertEqual(kits.stamp(self.t.root, self.t.d)[0], 0, 'a version that stands for another kit is left')
+        self.t.notes(A, ('1.0.1', '2026-12-01', [('shaders', 'New shader list.')]), FIRST)
+        self.t.kit(A, version='1.0.1')
+        self.t.manifest()
+        self.assertProblem('1.0.1 has no digest yet')
+        self.assertEqual(kits.stamp(self.t.root, self.t.d), (1, []))
         self.assertEqual(self.problems(), [])
-        self.t.manifest({**self.t.rows, A: {**self.t.rows[A], 'rev': 2}})
-        self.assertProblem('the history makes it rev 1')
+
+    def test_the_release_seed_counts_not_the_one_at_hand(self):
+        """A kit built without the release's seed has the release kit's digest: it stands for the same version"""
+        (self.t.root / 'peanuts/prewarm-sha256.tsv').write_text(f'{A}\t{sha(b"R" * 16)}\n')
+        kits.stamp(self.t.root, self.t.d, again=True)
+        dev = kits.game_notes(self.t.root, A)[0]['digest']
+        self.t.profile(A, {**self.t.files[A], f'profiles/{A}.seed': b'R' * 16})
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A)
+        self.t.manifest()
+        self.assertEqual(kits.stamp(self.t.root, self.t.d), (0, []))
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['digest'], dev)
 
     def test_one_manifest(self):
         self.t.manifest(name='kits-1.9.tsv')
@@ -289,7 +336,7 @@ class Gradle(unittest.TestCase):
         self.assertIn(r'''def kitIndex = "# build kit index\tformat 1\tapp $nxVersion\n" + nxProfiles.replace('\\t', '\t').replace('\\n', '\n')''', g)
         self.assertIn(r"""buildConfigField 'String', 'NX_PROFILES', 'String.join("\\n", new String[] {' + nxProfiles.split(""", g)
         for line in ('new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, \'UTF-8\')', "new File(baked, 'index.tsv').setText(kitIndex, 'UTF-8')",
-                     "if (kitHistory.isFile()) new File(baked, 'history.tsv').bytes = kitHistory.bytes", "inputs.property('index', kitIndex)"):
+                     "'history', new File(baked, 'history.tsv').path]", "notes.readLines('UTF-8').find { it.startsWith('version\\t') }.split('\\t')[1] : '1.0.0'", "inputs.property('index', kitIndex)"):
             self.assertIn(line, kits_part)
 
 
@@ -310,119 +357,154 @@ class ReleaseProfiles(unittest.TestCase):
                 if 'no nvn shaders' not in note and not any((d / f).is_file() for f in ('vk_capture.tsv', 'gl_capture.tsv')):
                     self.assertTrue((d / 'shader_map.tsv').is_file(), f'{g}: no shader_map.tsv')
 
-    def test_history_in_the_tree(self):
-        rows = kits.read_history(REPO)
-        self.assertEqual(kits.check_history(rows), [])
-        have = {c[0] for c in rows}
-        self.assertEqual([g for g in kits.release_games(REPO) if g not in have], [], 'a release game without a history row (kits.py seed)')
+    def test_notes_in_the_tree(self):
+        """Every release game has versions, by the rule, with a digest at the newest; the history made of them reads as the app reads it"""
+        for g in kits.release_games(REPO):
+            with self.subTest(game=g):
+                versions = kits.game_notes(REPO, g)
+                self.assertTrue(versions, 'a release game without versions (kits.py next)')
+                self.assertEqual(kits.check_steps(versions), [])
+        text = kits.history_text(REPO)
+        self.assertTrue(text.startswith(kits.HISTORY_HEAD + '\n'))
+        for line in text.split('\n')[1:-1]:
+            self.assertRegex(line, r'^(version\t[0-9A-F]{16}\t-\t[0-9.]+\t\d{4}-\d{2}-\d{2}\t[0-9.]+|note\t[0-9A-F]{16}\t-\t[0-9.]+\t[a-z]+\t[^\t]+\.(\t[A-Za-z0-9,-]*(\t[0-9,]+)?)?)$')
 
 
-class History(unittest.TestCase):
-    def files(self, **extra):
-        f = {f'dm/games/{A}/game.tsv': '1', f'dm/games/{A}/shader_map.tsv': '2', f'dm/games/{A}/patches.py': '3', f'dm/games/{A}/smoke.tsv': '4',
-             f'profiles/{A}.profile.bin': '5', f'profiles/{A}.seed': '6'}
-        f.update(extra)
-        return f
+class Notes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = Path(self.tmp.name) / 'notes.tsv'
 
-    def test_lines(self):
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def read(self, text, mod=False):
+        self.p.write_text(kits.NOTES_HEAD + '\n' + text, encoding='utf-8', newline='\n')
+        return kits.kit_notes(self.p, mod)
+
+    def test_rows(self):
+        v = self.read('version\t1.1.0\t2026-12-01\t0.1.10\t' + 'a' * 64 + '\nabout\tFrom nxnative.\ngame\tBuilds version 1.1.0 too. At 60 fps.\tdavdxpx,igawa6\t12,34\nversion\t1.0.0\t2026-11-29\t0.1.9\nnew\tA.\n')
+        self.assertEqual((v[0]['app'], v[0]['digest'], v[1]['digest']), ('0.1.10', 'a' * 64, ''))
+        self.assertEqual(v[0]['notes'], [('about', 'From nxnative.', '', ''), ('game', 'Builds version 1.1.0 too. At 60 fps.', 'davdxpx,igawa6', '12,34')])
+        self.assertEqual(self.read('version\t1.0.0\t2026-11-29\t2\nnot\tIts menus.\tdavdxpx\n', mod=True)[0]['needs'], 2, 'a mod kit: its port level')
+        head = 'version\t1.0.0\t2026-11-29\t0.1.9\n'
+        for bad in ('', head, 'new\tA.\n' + head, head + 'colour\tA.\n', head + 'new\tBetter \u2013 faster.\n', head + 'new\tNo full stop\n', head + 'new\tA.\tno login!\n', head + 'new\tA.\tigawa6\t#12\n',
+                    head + 'new\tA.\tigawa6\t12\tmore\n', head + 'new\tA.\n' + head + 'new\tB.\n', head.replace('0.1.9', '0.1.9\tabc') + 'new\tA.\n', head.replace('1.0.0', '1.0') + 'new\tA.\n'):
+            with self.assertRaises(kits.Problem, msg=bad):
+                self.read(bad)
+
+    def test_the_version_rule(self):
+        def steps(*versions):
+            return kits.check_steps([dict(version=v, notes=[(k, 'A.', '', '')]) for v, k in reversed(versions)])
+        self.assertEqual(steps(('1.0.0', 'new'), ('1.0.1', 'fixed'), ('1.1.0', 'game'), ('1.1.1', 'shaders'), ('1.1.2', 'changed'), ('1.2.0', 'not'), ('2.0.0', 'not'), ('2.1.0', 'new'), ('3.0.0', 'fixed')), [])
+        for bad in ((('1.1.0', 'new'),), (('1.0.0', 'new'), ('1.1.0', 'fixed')), (('1.0.0', 'new'), ('1.0.1', 'new')), (('1.0.0', 'new'), ('1.0.2', 'fixed')), (('1.0.0', 'new'), ('3.0.0', 'not'))):
+            self.assertNotEqual(steps(*bad), [], bad)
+
+    def test_a_draft(self):
         game = b'name\tX\nbuild\tv0\t1.0.0\tmain=00\n'
         more = game + b'build\tv65536\t1.1.0\tmain=11\n'
-        old = self.files()
-        cases = [(None, old, game, game, 'first', 'First build kit.'),
-                 (old, self.files(**{f'dm/games/{A}/shader_map.tsv': 'x'}), game, game, 'build', 'New shader list.'),
-                 (old, self.files(**{f'dm/games/{A}/shader_pairs.tsv': 'x'}), game, game, 'build', 'New shader list.'),
-                 (old, self.files(**{f'dm/games/{A}/game.tsv': 'x', f'dm/games/{A}/shader_map.tsv': 'x'}), game, more, 'build', 'Builds version 1.1.0 now.'),
-                 (old, self.files(**{f'dm/games/{A}/game.tsv': 'x'}), game, more + b'build\tv131072\t1.2.0\tmain=22\n', 'build', 'Builds versions 1.1.0 and 1.2.0 now.'),
-                 (old, self.files(**{f'profiles/{A}.seed': 'x'}), game, game, 'play', 'Changes to how the game runs.'),
-                 (old, self.files(**{f'dm/games/{A}/smoke.tsv': 'x'}), game, game, 'build', 'Updated build files.'),
-                 (old, self.files(**{f'dm/games/{A}/game.tsv': 'x'}), game, game + b'option\tX\n', 'build', 'Updated build files.'),
-                 (old, self.files(**{f'dm/games/{A}/sub/shader_map.tsv': 'x'}), game, game, 'build', 'Updated build files.')]
-        for o, n, og, ng, kind, line in cases:
-            with self.subTest(line=line):
-                self.assertEqual(kits.change(o, n, og, ng), (kind, line))
-                self.assertEqual(kits.player_line(line), '')
+        for changed, old, new, want in ((['shader_map.tsv'], game, game, ('shaders', 'New shader list.')), (['pso_pairs.tsv'], game, game, ('shaders', 'New shader list.')),
+                                        (['game.tsv', 'shader_map.tsv'], game, more, ('game', 'Builds version 1.1.0 too.')),
+                                        (['game.tsv'], game, more + b'build\tv131072\t1.2.0\tmain=22\n', ('game', 'Builds versions 1.1.0 and 1.2.0 too.')),
+                                        (['game.tsv'], more, game, ('not', 'Builds version 1.1.0 no more.')),
+                                        (['game.tsv'], more, more + b'android_builds\tv65536\n', ('not', 'Builds version 1.0.0 no more.')),
+                                        ([], game, game, ('fixed', 'Changes to how the game runs.')), (['smoke.tsv'], game, game + b'option\tX\n', ('fixed', 'Updated build files.'))):
+            with self.subTest(want=want):
+                self.assertEqual(kits.change(changed, old, new), want)
+                self.assertEqual(kits.player_text(want[1]), '')
 
-    def test_player_line(self):
-        for bad in ('Faster shaders – and more.', 'One. Two.', 'Fixed!', 'No full stop', 'A · B.', 'A - B.', ''):
-            self.assertNotEqual(kits.player_line(bad), '', bad)
-        self.assertEqual(kits.player_line('The water draws right again.'), '')
-
-    def test_rules(self):
-        h = '0' * 64
-        good = [[A, '1', '2026-11-29', V, h, 'first', 'First build kit.'], [A, '2', '2026-12-01', V, '1' * 64, 'build', 'New shader list.'],
-                [A, '2', '2026-12-01', V, '1' * 64, 'build', 'The water draws right again.'], [B, '1', '2026-11-29', V, h, 'first', 'First build kit.']]
-        self.assertEqual(kits.check_history(good), [])
-        self.assertEqual(kits.newest(good), {A: (2, '1' * 64), B: (1, h)})
-        for bad in ([[A, '2', '2026-11-29', V, h, 'build', 'New shader list.']], good[:1] + [[A, '3', '2026-12-01', V, h, 'build', 'New shader list.']],
-                    good[:2] + [[A, '2', '2026-12-01', V, '2' * 64, 'build', 'Updated build files.']], good[:1] + [[A, '2', '2026-12-01', V, h, 'first', 'First build kit.']]):
-            self.assertNotEqual(kits.check_history(bad), [], bad)
+    def test_player_text(self):
+        for bad in ('Faster shaders \u2013 and more.', 'Fixed!', 'No full stop', 'A \u00b7 B.', 'A - B.', ''):
+            self.assertNotEqual(kits.player_text(bad), '', bad)
+        self.assertEqual(kits.player_text('The water draws right again. So does the sky.'), '')
 
 
-class HistoryCommand(unittest.TestCase):
-    """kits.py history on a small tree: the rows of a changed kit, a game's own note used once, revs that must match nxKits'"""
+@unittest.skipUnless(shutil.which('git'), 'no git')
+class Versions(unittest.TestCase):
+    """kits.py next, history and published on a small tree with its own git"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.t = Tree(self.tmp.name)
         self.m = self.t.build()
-        self.old = {g: dict(r) for g, r in self.t.rows.items()}
-        kits.seed(self.t.root, self.t.d, V, '2026-11-29')
+        self.git('init', '-q')
+        self.commit('release')
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def change_a(self, rev=2):
+    def git(self, *a):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', *a], cwd=self.t.root, check=True, capture_output=True, env=env)
+
+    def commit(self, text, author='12+igawa6@users.noreply.github.com'):
+        self.git('add', '-A')
+        self.git('commit', '-qm', text, f'--author=x <{author}>')
+
+    def change(self, files, text='A change (#12)', **kw):
+        self.t.profile(A, {**self.t.files[A], **files})
+        self.commit(text, **kw)
+
+    def next(self):
+        with unittest.mock.patch.object(kits.shutil, 'which', lambda x: None):   # no gh: logins from noreply addresses only
+            return kits.next_versions(self.t.root, self.t.d, [A, B], date='2026-12-02')
+
+    def test_nothing_changed(self):
+        self.assertEqual(self.next(), [])
+        self.change({f'dm/games/{A}/README.md': b'notes\nmore\n', f'dm/games/{A}/patches.py': b'# a cut\n'})
+        self.assertEqual(self.next(), [], 'neither is in a kit')
+
+    def test_a_game_version(self):
+        self.change({f'dm/games/{A}/game.tsv': self.t.files[A][f'dm/games/{A}/game.tsv'] + b'build\tv65536\t1.1.0\tmain=11\n'},
+                    'Version 1.1.0 (#12)\n\nCo-authored-by: y <davdxpx@users.noreply.github.com>', author='7+someone-else@users.noreply.github.com')
+        self.change({f'dm/games/{A}/shader_map.tsv': b'k1\nk2\nk3\n'}, 'Its shaders (#13)', author='7+someone-else@users.noreply.github.com')
+        self.assertEqual(self.next(), [f'{A} 1.1.0: Builds version 1.1.0 too. (someone-else, davdxpx)'])
+        v = kits.game_notes(self.t.root, A)
+        self.assertEqual([x['version'] for x in v], ['1.1.0', '1.0.0'])
+        self.assertEqual((v[0]['date'], v[0]['app'], v[0]['digest'], v[0]['notes']), ('2026-12-02', V, '', [('game', 'Builds version 1.1.0 too.', 'someone-else,davdxpx', '12,13')]))
+        self.assertEqual(self.next(), [], 'a version that is being written is left alone')
+
+    def test_shaders_and_a_break(self):
+        self.change({f'dm/games/{A}/shader_map.tsv': b'k1\nk2\nk3\n'})
+        self.assertEqual(self.next(), [f'{A} 1.0.1: New shader list. (igawa6)'])
+        self.commit('notes')
+        self.change({f'dm/games/{A}/game.tsv': b'name\tGame\nbuild\tv1\t2.0.0\tmain=22\n'})
+        self.assertEqual(self.next(), [f'{A} 2.0.0: Builds version 1.0.0 no more. (igawa6)'])
+        self.assertEqual(kits.check_steps(kits.game_notes(self.t.root, A)), [])
+
+    def test_only_the_play_files(self):
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, files=in_kit(A, {**self.t.files[A], f'profiles/{A}.seed': b'T' * 16}))
+        self.t.manifest()
+        self.assertEqual(self.next(), [f'{A} 1.0.1: Changes to how the game runs. (no author found)'])
+
+    def test_a_new_game(self):
+        (self.t.root / kits.GAME_NOTES / f'{B}.tsv').unlink()
+        self.commit('without notes')
+        self.assertEqual(self.next(), [f'{B} 1.0.0: Builds version 1.0.0. (igawa6)'])
+
+    def test_history(self):
+        self.t.notes(A, ('1.0.1', '2026-12-01', [('about', 'From nxnative.'), ('fixed', 'The sky is right.', 'igawa6', '12')]), FIRST)
+        self.assertEqual(kits.history_text(self.t.root, [A]), f'{kits.HISTORY_HEAD}\nversion\t{A}\t-\t1.0.1\t2026-12-01\t{V}\nnote\t{A}\t-\t1.0.1\tabout\tFrom nxnative.\n'
+                         f'note\t{A}\t-\t1.0.1\tfixed\tThe sky is right.\tigawa6\t12\nversion\t{A}\t-\t1.0.0\t2026-11-29\t{V}\nnote\t{A}\t-\t1.0.0\tnew\tBuilds version 1.0.0.\tigawa6\n')
+
+    def test_a_published_version_never_changes(self):
+        old = self.t.d / 'old.tsv'
+        old.write_bytes(self.m.read_bytes())
+        self.assertEqual(kits.published(self.m, [old], repo=self.t.root), [])
+        self.t.kit(A, files=in_kit(A, {**self.t.files[A], f'profiles/{A}.seed': b'T' * 16}))
+        self.assertIn('1.0.0 is published with another kit', kits.published(self.t.manifest(), [old], repo=self.t.root)[0])
+        self.t.kit(A, version='1.0.1', files=in_kit(A, {**self.t.files[A], f'profiles/{A}.seed': b'T' * 16}))
+        self.assertEqual(kits.published(self.t.manifest(), [old], repo=self.t.root), [])
+
+    def change_a(self):
         files = dict(self.t.files[A])
         files[f'dm/games/{A}/game.tsv'] += b'build\tv65536\t1.1.0\tmain=11\n'
         self.t.profile(A, files)
+        self.old = {g: dict(r) for g, r in self.t.rows.items()}
         (self.t.d / self.t.rows[A]['file']).unlink()   # nxKits empties its folder first
-        self.t.kit(A, rev=rev)
+        self.t.kit(A, version='1.1.0')
         return self.t.manifest()
-
-    def test_seed(self):
-        rows = kits.read_history(self.t.root)
-        self.assertEqual(rows, [[g, '1', '2026-11-29', V, self.old[g]['sha256'], 'first', 'First build kit.'] for g in (A, B)])
-        self.assertEqual(kits.history(self.t.root, V, self.m, self.t.d, first_publish=True)[0], '(0 history rows added to peanuts/kits/history.tsv)')
-
-    def test_a_change_and_its_note(self):
-        m = self.change_a()
-        prev = Path(self.tmp.name) / 'prev'
-        self.assertEqual(kits.history(self.t.root, V, m, self.t.d, need=True), [self.old[A]['file']], 'the previous kit is not at hand')
-        with self.assertRaises(kits.Problem):
-            kits.history(self.t.root, V, m, self.t.d, first_publish=True)   # nothing published yet, and A differs from its seeded row
-        prev.mkdir()
-        (prev / self.old[A]['file']).write_bytes(kit_zip(A, in_kit(A, game_files(A)))[0])
-        notes = self.t.root / kits.NOTES
-        notes.mkdir(parents=True)
-        (notes / f'{A}.txt').write_text('Version 1.1.0 plays\nfrom its first scene.\n')
-        (notes / f'{B}.txt').write_text('Kept for the next change.\n')
-        out = kits.history(self.t.root, V, m, self.t.d, previous=[prev], date='2026-12-01', dry=True)
-        self.assertEqual(out[:2], [f'{A}\t2\t2026-12-01\t{V}\t{self.t.rows[A]["sha256"]}\tbuild\tBuilds version 1.1.0 now.',
-                                   f'{A}\t2\t2026-12-01\t{V}\t{self.t.rows[A]["sha256"]}\tbuild\tVersion 1.1.0 plays from its first scene.'])
-        self.assertEqual(len(kits.read_history(self.t.root)), 2, 'a dry run writes nothing')
-        out = kits.history(self.t.root, V, m, self.t.d, previous=[prev], date='2026-12-01')
-        self.assertIn(f'(note of {B} kept: its kit did not change)', out)
-        rows = kits.read_history(self.t.root)
-        self.assertEqual(len(rows), 4)
-        self.assertEqual(kits.check_history(rows), [])
-        self.assertEqual((notes / f'{A}.txt').read_text(), '', 'a note is used once')
-        self.assertEqual(kits.history(self.t.root, V, m, self.t.d, previous=[prev])[0], '(0 history rows added to peanuts/kits/history.tsv)', 'once recorded, no row again')
-
-    def test_revs_must_be_nxkits(self):
-        for rev in (1, 3):
-            m = self.change_a(rev=rev)
-            with self.assertRaises(kits.Problem):
-                kits.history(self.t.root, V, m, self.t.d, need=True)
-
-    def test_bad_note(self):
-        m = self.change_a()
-        (self.t.root / kits.NOTES).mkdir(parents=True)
-        (self.t.root / kits.NOTES / f'{A}.txt').write_text('Better – faster.\n', encoding='utf-8')
-        prev = Path(self.tmp.name) / 'prev'
-        prev.mkdir()
-        (prev / self.old[A]['file']).write_bytes(kit_zip(A, in_kit(A, game_files(A)))[0])
-        with self.assertRaises(kits.Problem):
-            kits.history(self.t.root, V, m, self.t.d, previous=[prev])
 
     def test_merge(self):
         published = self.t.manifest(name='published.tsv')
@@ -430,8 +512,8 @@ class HistoryCommand(unittest.TestCase):
         merged = kits.merge(published, m, [A])
         head, rows = kits.read_manifest(m)
         self.assertTrue(merged.startswith(head['line'] + '\n'))
-        self.assertIn('\t'.join([A, '2', self.t.rows[A]['file']]), merged)
-        self.assertIn('\t'.join([B, '1', self.old[B]['file']]), merged)
+        self.assertIn('\t'.join([A, '1.1.0', self.t.rows[A]['file']]), merged)
+        self.assertIn('\t'.join([B, '1.0.0', self.old[B]['file']]), merged)
 
     def test_merge_index(self):
         published = self.t.index()
@@ -472,14 +554,14 @@ class Diff(unittest.TestCase):
             t.build()
             old = t.manifest(name='old.tsv')
             files = in_kit(A, t.files[A])
-            t.kit(A, rev=2, files={**files, f'dm/games/{A}/shader_map.tsv': b'k3\n', f'dm/games/{A}/extra.tsv': b'#\n'})
-            t.kit(B, rev=2, files={**in_kit(B, t.files[B]), f'profiles/{B}.seed': b'T' * 16})
+            t.kit(A, version='1.0.1', files={**files, f'dm/games/{A}/shader_map.tsv': b'k3\n', f'dm/games/{A}/extra.tsv': b'#\n'})
+            t.kit(B, version='1.0.1', files={**in_kit(B, t.files[B]), f'profiles/{B}.seed': b'T' * 16})
             del t.rows[C]
             t.kit('0100000000000D00', files=in_kit(A, t.files[A]))
             new = t.manifest(name='new.tsv')
             out = kits.diff(t.root, old, new)
             self.assertEqual([line.split()[:2] for line in out[:4]], [[A, 'build'], [B, 'play'], [C, 'gone'], ['0100000000000D00', 'new']])
-            self.assertIn('rev 1 to 2', out[0])
+            self.assertIn('1.0.0 to 1.0.1', out[0])
             self.assertEqual(out[-1], '1 play only, 1 build, 1 new, 1 gone')
             out = kits.diff(t.root, old, new, [t.d])
             self.assertEqual(out[1:3], [f'    added    dm/games/{A}/extra.tsv', f'    changed  dm/games/{A}/shader_map.tsv'])
@@ -548,7 +630,6 @@ class ReleaseDryRun(unittest.TestCase):
             shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
         (root / '.gitignore').write_text('android/app/build/\n')
         self.m = self.t.build()
-        kits.seed(root, self.t.d, V, '2026-11-29')
         self.git('init', '-q')
         self.git('add', '-A')
         self.git('commit', '-qm', 'release')
@@ -595,16 +676,17 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertRegex(r.stdout, r'would run: gh release upload kits \S+/kits-history\.tsv \S+/kits-history\.tsv\.sig --repo owner/kits --clobber')
         self.assertIn('2 uploaded', r.stdout)
 
-    def test_first_publish_of_a_kit_not_seeded(self):
+    def test_a_stale_version_stops_before_anything(self):
         files = dict(self.t.files[A], **{f'dm/games/{A}/shader_map.tsv': b'k9\n'})
         self.t.profile(A, files)
         self.git('commit', '-qam', 'a new table')
         (self.t.d / self.t.rows[A]['file']).unlink()
-        self.t.kit(A, rev=2)
+        self.t.kit(A)
         self.t.manifest()
         r = self.run_script()
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('kits.py seed', r.stderr)
+        self.assertIn('kits.py next', r.stderr)
+        self.assertNotIn('would run', r.stdout)
 
     def test_broken_kit_stops_before_anything(self):
         (self.t.d / self.t.rows[A]['file']).write_bytes(b'broken')
@@ -621,22 +703,21 @@ class ReleaseDryRun(unittest.TestCase):
 
     def published(self):
         old = {g: dict(r) for g, r in self.t.rows.items()}
-        self.online({r['file']: None for r in old.values()} | {f'kits-{V}.tsv': None, 'kits-history.tsv': (self.t.root / kits.HISTORY).read_bytes()})
+        self.online({r['file']: None for r in old.values()} | {f'kits-{V}.tsv': None, 'kits-history.tsv': kits.history_text(self.t.root).encode()})
         files = dict(self.t.files[A], **{f'dm/games/{A}/shader_map.tsv': b'k1\nk2\nk3\n'})
         self.t.profile(A, files)
-        self.git('commit', '-qam', 'a fix of the table')
         (self.t.d / old[A]['file']).unlink()
-        self.t.kit(A, rev=2)
+        self.t.kit(A, version='1.0.1')
         self.t.manifest()
+        self.t.notes(A, ('1.0.1', '2026-12-01', [('shaders', 'New shader list.')]), FIRST)
+        kits.stamp(self.t.root, self.t.d, again=True)
+        self.git('commit', '-qam', 'a fix of the table')
         return old
 
     def test_fix(self):
         old = self.published()
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(f'{A}\t2\t', r.stdout)
-        self.assertIn('\tbuild\tNew shader list.', r.stdout)
-        self.assertIn(f'release download kits --repo owner/kits --pattern {old[A]["file"]}', (self.gh / 'log').read_text(), 'the previous kit, to compare with')
         self.assertIn(f'would run: gh release upload kits android/app/build/nxkits/{self.t.rows[A]["file"]}', r.stdout)
         self.assertNotIn(f'upload kits android/app/build/nxkits/{old[B]["file"]}', r.stdout, 'an unchanged kit is not uploaded again')
         self.assertIn('1 uploaded', r.stdout)
@@ -697,19 +778,34 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f'--pattern kits-index-{V}.tsv', (self.gh / 'log').read_text(), 'a published index is the base of a fix\'s')
 
-    def test_history_must_hold_the_published_rows(self):
+    def test_every_published_version_stays(self):
         self.published()
-        extra = f'{C}\t1\t2026-11-29\t{V}\t{"5" * 64}\tfirst\tFirst build kit.\n'
-        (self.gh / 'assets/kits-history.tsv').write_bytes((self.t.root / kits.HISTORY).read_bytes() + extra.encode())
+        extra = f'version\t{C}\t-\t1.0.0\t2026-11-29\t{V}\n'
+        (self.gh / 'assets/kits-history.tsv').write_bytes(kits.history_text(self.t.root).encode() + extra.encode())
         r = self.run_script()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn(C, r.stderr)
+
+    def test_a_published_version_with_another_kit(self):
+        self.published()
+        self.online({f'kits-{V}.tsv': None})   # 1.0.1 is out, and then the kit changes once more under the same number
+        files = dict(self.t.files[A], **{f'dm/games/{A}/shader_map.tsv': b'k7\n'})
+        self.t.profile(A, files)
+        (self.t.d / self.t.rows[A]['file']).unlink()
+        self.t.kit(A, version='1.0.1')
+        self.t.manifest()
+        kits.stamp(self.t.root, self.t.d, again=True)
+        self.git('commit', '-qam', 'once more')
+        r = self.run_script()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('1.0.1 is published with another kit', r.stderr)
+        self.assertNotIn('would run', r.stdout)
 
     def test_prune(self):
         """Kits that no manifest of the last three versions names go; this version's manifest counts, and so do the two before it"""
         self.online({r['file']: None for r in self.t.rows.values()})
         gone, kept = f'kit-{C}-{"a" * 12}.zip', f'kit-{C}-{"b" * 12}.zip'
-        row = lambda f: f'{C}\t1\t{f}\t9\t{"0" * 64}\t{"1" * 64}\t{"2" * 64}\n'
+        row = lambda f: f'{C}\t1.0.0\t{f}\t9\t{"0" * 64}\t{"1" * 64}\t{"2" * 64}\n'
         for v, f in (('0.1.7', gone), ('0.1.8', kept), ('0.1.9', kept)):
             self.online({f'kits-{v}.tsv': f'# build kits\tformat 1\tapp {v}\tcommit 0\n{row(f)}'.encode(), f: b'old kit'})
         r = self.run_script()
