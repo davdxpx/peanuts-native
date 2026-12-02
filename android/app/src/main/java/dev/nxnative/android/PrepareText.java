@@ -42,11 +42,15 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
 
     /** A profile (dm/games/<title ID>/game.tsv) without a key a tool needs: games/game.py's KeyError, an app bug for that game that Retry cannot mend */
     static final Pattern PROFILE_KEY = Pattern.compile("KeyError: '[^']*game\\.tsv has no key (\\w+)'");
-    /** Python exceptions that come from the tool's own logic: the same input stops the same way at every Retry */
-    static final Pattern BUG_EXCEPTION = Pattern.compile("^(KeyError|ValueError|TypeError|AttributeError|IndexError|AssertionError|NameError|UnboundLocalError|ZeroDivisionError"
-            + "|NotImplementedError|RecursionError|SyntaxError|ImportError|ModuleNotFoundError|LookupError)\\b");
+    /**
+     * Python exceptions that come from the tool's own logic: the same input stops the same way at every Retry. Not ValueError or IndexError: the tools raise them for
+     * damaged or cut game data (shader_split.py reads them as "not readable", ttdat.py's damaged chunk, frostbite.py), which a new dump mends; not ImportError: a
+     * library that fails to load under memory pressure loads at the next try
+     */
+    static final Pattern BUG_EXCEPTION = Pattern.compile("^(KeyError|TypeError|AttributeError|AssertionError|NameError|UnboundLocalError|ZeroDivisionError"
+            + "|NotImplementedError|RecursionError|SyntaxError|LookupError)\\b");
     /** Python exceptions of reading or writing a file: the files or the storage, which Retry (or a new dump) can mend */
-    static final Pattern READ_EXCEPTION = Pattern.compile("^(zlib\\.error|struct\\.error|OSError|IOError|EOFError|FileNotFoundError|PermissionError|IsADirectoryError|UnicodeDecodeError|BlockingIOError)\\b");
+    static final Pattern READ_EXCEPTION = Pattern.compile("^(OSError|IOError|EOFError|FileNotFoundError|PermissionError|IsADirectoryError|UnicodeDecodeError|BlockingIOError)\\b");   // the runner names an exception by type(e).__name__: zlib.error and struct.error are a bare "error", left to the generic Retry
     /** The app's own folder for the packer's copy of the repository: shortened in the technical line to the repository's own path */
     private static final Pattern REPO_COPY = Pattern.compile("/data/(?:data|user/\\d+)/[\\w.]+/files/pack/[0-9a-f]+/repo/");
 

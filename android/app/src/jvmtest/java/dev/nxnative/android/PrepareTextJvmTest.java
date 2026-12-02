@@ -175,8 +175,16 @@ public final class PrepareTextJvmTest {
         f = PrepareText.toolStopped(step, 1, "[RED] ValueError: invalid shader archive", log);
         // the card's main line says what stopped and what to do; the tool's own line is in Details (and the build log), never on the card (2026-11-24)
         String said = PrepareText.failureSummary(step, f.text, f.detail);
-        check(said.equals(step + " stopped on a bug in the app's tools (ValueError), so Retry will stop the same way. Check Settings › Updates for a newer version, or share the "
-                + "build log with a bug report.") && f.detail.contains("ValueError: invalid shader archive") && f.fix.equals(PrepareText.FIX_UPDATE), "a bug in a tool: no Retry: " + said);
+        check(said.equals(step + " stopped on an unexpected error. " + PrepareText.RETRY_SHARE) && f.detail.contains("ValueError: invalid shader archive") && f.fix.equals(PrepareText.FIX_RETRY)
+                && f.id.equals(PrepareText.ID_EXCEPTION), "a ValueError (damaged or cut game data, frostbite.py, ttdat.py): Retry, as before: " + said);
+        for (String retry : new String[] {"[RED] IndexError: index out of range (ttdat.py:80)", "[RED] ImportError: dlopen failed: Out of memory (nxlz4.py:3)",
+                "[RED] ModuleNotFoundError: No module named 'nxlz4' (shader_split.py:12)"}) {
+            PrepareText.Failure k = PrepareText.toolStopped(step, 1, retry, log);
+            check(k.fix.equals(PrepareText.FIX_RETRY) && k.id.equals(PrepareText.ID_EXCEPTION), "keeps Retry: " + retry + " -> " + k.id + " " + k.fix);
+        }
+        f = PrepareText.toolStopped(step, 1, "[RED] TypeError: unsupported operand type(s) for +: 'int' and 'NoneType' (shader_split.py:4410)", log);
+        check(f.text.equals(step + " stopped on a bug in the app's tools (TypeError), so Retry will stop the same way. Check Settings › Updates for a newer version, or share the "
+                + "build log with a bug report.") && f.fix.equals(PrepareText.FIX_UPDATE) && f.id.equals(PrepareText.ID_TOOL_BUG), "a bug in a tool: no Retry: " + f.text);
         plain(said, "an exception's card");
         // the Hades build of 0.1.10: a profile without shader_groups (games/game.py's KeyError), Retry offered and tried nine times
         f = PrepareText.toolStopped(step, 1, "[RED] KeyError: '/data/data/dev.nxnative.android.peanuts/files/pack/0713c1c492aa248f/repo/dm/games/0100535012974000/game.tsv "
