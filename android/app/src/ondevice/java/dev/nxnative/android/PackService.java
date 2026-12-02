@@ -594,6 +594,7 @@ public final class PackService extends Service {
         stepLog(j, "rewrite: the tool ended with code " + code + " after " + sec / 60 + " min " + sec % 60 + " s, beside the split and the shaders" + (waited > 1 ? " (" + waited / 60 + " min " + waited % 60 + " s before they were done)" : ""));
         try { Files.deleteIfExists(b.pidFile.toPath()); } catch (IOException ignored) { }
         if (code == 0) return null;
+        besideFailed = true;
         String why = tail != null ? tail.reason() : null;
         failure = PrepareText.toolStopped(Job.STEP_TEXT[1], code, why, b.log.getPath());
         return "rewrite stopped with code " + code + (why != null ? ": " + why.replaceFirst("^\\[RED\\] ", "") : "") + " (log: " + b.log + ")";
@@ -612,6 +613,27 @@ public final class PackService extends Service {
             try { save(j, true); } catch (Exception e) { Log.w(TAG, "save: " + e); }
         }
         stepLog(j, "rewrite: the rewrite beside was ended; it runs again at the next start");
+    }
+
+    /**
+     * After a failed step: true when the rewrite beside ended with an error in this run (joinBeside, or its process ended before the split that waited for it).
+     * Android ends that process for memory without ending the packer, so no memLevel follows, and every Retry ran it beside again and failed the same way (DRAGON
+     * BALL Sparking! ZERO on an 11 GB phone, 0.1.10: every package the split asked the game's decoder for was left out). Instead the job goes one level down
+     * (fewer workers, RewriteBesidePlan then never beside) and the loop runs the rewrite first and alone, as 0.1.9 did, then the failed step again. Once: the
+     * level keeps the rewrite in line, so a second failure is the step's own.
+     */
+    private boolean besideFailed(Job j, String step) {
+        RewriteBeside b = beside;
+        boolean failed = besideFailed || (b != null && !b.process.isAlive() && b.process.exitValue() != 0);
+        besideFailed = false;
+        if (!failed) return false;
+        stopBeside(j);   // ended already: forgets it and sets the rewrite pending
+        j.stepState("rewrite", "pending");
+        if (step.equals("split")) Job.deleteTree(j.splitScan(this));   // its kept results hold the packages left out for the failed rewrite
+        j.memLevelUp();
+        stepLog(j, "the rewrite beside the split failed, so " + step + " did not finish: running the rewrite first and alone, then " + step + " again, with fewer workers (level "
+                + j.memLevel() + "; " + memLine() + ")");
+        return true;
     }
     // PEANUTS end
 
@@ -679,6 +701,7 @@ public final class PackService extends Service {
                 if (fail != null && (autoReason != null || fail.equals("interrupted"))) { j.stepState(s, "pending"); continue; }
                 if (fail != null) {
                     j.stepState(s, "pending");
+                    if (besideFailed(j, s)) { stepLog(j, "not failed yet: " + fail); save(j, true); continue; }   // PEANUTS: the rewrite runs again, alone first
                     stepLog(j, "failed: " + fail);
                     j.fail(failure != null ? failure : new PrepareText.Failure(Job.STEP_TEXT[i] + " stopped. " + PrepareText.RETRY_SHARE, PrepareText.capital(fail) + ".", PrepareText.FIX_RETRY));   // the step's own words for Details (PEANUTS: build text in the player's words (0.1.8))
                     if (PrepareText.FIX_UPDATE.equals(j.fix())) j.failApk(Job.installed(this));   // this install cannot do it; another one may
@@ -1333,7 +1356,7 @@ public final class PackService extends Service {
         Tail tail = new Tail(j, checking ? "check" : s, log);   // PEANUTS: the check's progress goes to a step of its own, not the done shaders step's
         tail.start();
         // PEANUTS begin: the rewrite beside the split and the shaders (RewriteBesidePlan); a start that fails runs it here as before
-        if (s.equals("rewrite") && RewriteBesidePlan.allowed(checking, engine.simulated(), pyLib, mem.workers, j.memLevel(), j.stepState("split"), j.stepState("shaders"),
+        if (s.equals("rewrite") && RewriteBesidePlan.allowed(checking, engine.simulated(), pyLib, mem.workers, ramMb, j.memLevel(), j.stepState("split"), j.stepState("shaders"),
                 PackEngine.ENV.get("PN_REWRITE_BESIDE"))) {
             try {
                 beside = RewriteBeside.start(PackNative.repo(), tool, argv, log, besidePid(j));
@@ -1390,6 +1413,7 @@ public final class PackService extends Service {
     private static final String BESIDE = new String("beside");   // step()'s answer for a rewrite that went to run beside (compared by identity)
     private RewriteBeside beside;
     private Tail besideTail;
+    private boolean besideFailed;   // joinBeside saw a code other than 0: besideFailed(j, step) asks once
     // PEANUTS end
 
     /** Job.dropMissing with a line in the step's log for each step that runs again; → those steps */

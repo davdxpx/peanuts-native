@@ -1,7 +1,9 @@
 """PEANUTS (issue #120): the rewrite beside the split and the shaders (RewriteBesidePlan.java, android/app/src/ondevice; PackService runs it through RewriteBeside):
 only where the memory plan gives the full worker count (14 GB and more), never after a low-memory kill, for the full check or with the simulated engine, never
 without a worker program, and only while the split or the shaders are still to do; PN_REWRITE_BESIDE=0 turns it off. The command writes its pid and becomes the
-worker running the rewrite step's own tool and argv. PackService waits for it before the pack step. Skipped without a JDK."""
+worker running the rewrite step's own tool and argv. PackService waits for it before the pack step. Since 0.1.11 the phone's total memory decides too (BuildMemory
+keeps 4 workers from 10 GB on, and an 11 GB phone's rewrite beside was killed for memory on 0.1.10), and a rewrite beside that failed runs again first and alone,
+one memory level down, before the step it failed is given up (PackService.besideFailed). Skipped without a JDK."""
 import re
 import shutil
 import subprocess
@@ -31,7 +33,8 @@ class Plan(unittest.TestCase):
     def test_only_with_the_memory_for_both(self):
         self.assertEqual(self.out['16gb'], 'true')
         self.assertEqual(self.out['16gb_on'], 'true')
-        for k in ('12gb', '8gb', 'killed_before'):
+        self.assertEqual(self.out['total_unknown'], 'true', 'the workers decide when the total is not known')
+        for k in ('12gb', '11gb_4_workers', '8gb', 'killed_before'):
             self.assertEqual(self.out[k], 'false', k)
 
     def test_never_for_the_check_the_fake_engine_or_without_python(self):
@@ -55,7 +58,7 @@ class Service(unittest.TestCase):
     src = SERVICE.read_text(encoding='utf-8')
 
     def test_wiring(self):
-        self.assertIn('RewriteBesidePlan.allowed(checking, engine.simulated(), pyLib, mem.workers, j.memLevel()', self.src)
+        self.assertIn('RewriteBesidePlan.allowed(checking, engine.simulated(), pyLib, mem.workers, ramMb, j.memLevel()', self.src)
         self.assertIn('if (fail == BESIDE) { save(j, true); continue; }', self.src)
         self.assertIn('String fail = joining ? joinBeside(j) : step(j, i);', self.src)
         self.assertRegex(self.src, r'while \(\(i = nextStep\(j\)\) >= 0\)')
@@ -67,6 +70,19 @@ class Service(unittest.TestCase):
         body = re.search(r'private int nextStep\(Job j\) \{(.*?)\n    \}', self.src, re.S).group(1)
         self.assertIn('!Job.STEPS[k].equals("pack")', body)
 
+    def test_a_failed_rewrite_beside_runs_again_alone_before_the_step_fails(self):
+        loop = self.src[self.src.index('while ((i = nextStep(j)) >= 0)'):]
+        failed = loop[loop.index('if (fail != null) {\n'):]
+        self.assertLess(failed.index('besideFailed(j, s)'), failed.index('j.fail('), 'asked before the job fails')
+        self.assertIn('if (besideFailed(j, s)) { stepLog(j, "not failed yet: " + fail); save(j, true); continue; }', failed)
+        body = re.search(r'private boolean besideFailed\(Job j, String step\) \{(.*?)\n    \}', self.src, re.S).group(1)
+        self.assertIn('b != null && !b.process.isAlive() && b.process.exitValue() != 0', body, 'the process beside a failed split ended with an error')
+        self.assertIn('besideFailed = false;', body, "joinBeside's answer is asked once")
+        self.assertIn('j.memLevelUp();', body, 'one level down: fewer workers, and RewriteBesidePlan.allowed is false from then on, so this happens once')
+        self.assertIn('j.stepState("rewrite", "pending");', body)
+        self.assertIn('Job.deleteTree(j.splitScan(this))', body, "the split's kept results hold the packages it left out")
+        join = re.search(r'private String joinBeside\(Job j\) throws IOException \{(.*?)\n    \}', self.src, re.S).group(1)
+        self.assertLess(join.index('if (code == 0) return null;'), join.index('besideFailed = true;'))
 
 if __name__ == '__main__':
     unittest.main()

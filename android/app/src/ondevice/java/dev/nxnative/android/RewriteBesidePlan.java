@@ -14,13 +14,17 @@ import java.util.List;
  *
  * Only where the memory takes both: the rewrite peaks at about 2.7 GB on a large module beside the shader workers' 100-250 MB each (BuildMemory), so only a
  * phone the memory plan gives its full worker count (14 GB and more), never after Android already ended this job's process for memory, never for the full check
- * of kept shaders, never with the simulated engine. PN_REWRITE_BESIDE=0 (ondevice/env.txt) keeps the steps one after the other.
+ * of kept shaders, never with the simulated engine. PN_REWRITE_BESIDE=0 (ondevice/env.txt) keeps the steps one after the other. A rewrite beside that fails
+ * (Android ends its process for memory, which raises no memLevel: the packer lives on) runs again first and alone, with fewer workers (PackService.besideFailed).
  */
 final class RewriteBesidePlan {
     private RewriteBesidePlan() {}
 
     /** The workers BuildMemory gives a phone of 14 GB and more on the Thor's cores: fewer means less memory, where one step at a time stays */
     static final int MIN_WORKERS = 4;
+
+    /** The phone's total memory (MemTotal, MB) from which BuildMemory's plan is the full one (14 GB and more); 0 or less: not known, the workers decide */
+    static final long MIN_TOTAL_MB = 14000;
 
     /** How the worker runs the tool: sys.argv without the -c, the tool's folder first on the path (as pack_android.py REWRITE_BOOT) */
     static final String BOOT = "import runpy, sys\n"
@@ -29,13 +33,14 @@ final class RewriteBesidePlan {
 
     /**
      * true when the rewrite may run beside: checking (the full check of kept shaders), simulated (FakeEngine), pyLib (libpython; null: no worker program),
-     * workers (BuildMemory's split / shader workers for this phone now), memLevel (Job.memLevel: earlier kills), the split's and the shaders' states,
+     * workers (BuildMemory's split / shader workers for this phone now), totalMb (the phone's MemTotal as BuildMemory read it), memLevel (Job.memLevel: earlier kills), the split's and the shaders' states,
      * the switch PN_REWRITE_BESIDE (null: on)
      */
-    static boolean allowed(boolean checking, boolean simulated, String pyLib, int workers, int memLevel, String splitState, String shadersState, String sw) {
+    static boolean allowed(boolean checking, boolean simulated, String pyLib, int workers, long totalMb, int memLevel, String splitState, String shadersState, String sw) {
         if (checking || simulated || pyLib == null) return false;
         if (sw != null && sw.trim().equals("0")) return false;
         if (workers < MIN_WORKERS || memLevel > 0) return false;
+        if (totalMb > 0 && totalMb < MIN_TOTAL_MB) return false;   // BuildMemory keeps 4 workers from 10 GB on: on 0.1.10 an 11 GB phone's rewrite beside was killed for memory
         return !"done".equals(splitState) || !"done".equals(shadersState);   // something to run beside
     }
 
