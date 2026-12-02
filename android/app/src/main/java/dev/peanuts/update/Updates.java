@@ -47,6 +47,8 @@ public final class Updates {
     public interface Source {
         /** The newest release above this app's version, null when there is none (network: off the UI thread) */
         Offer newest() throws IOException;
+        /** Whether the sources list this app's own version as a pre-release (a beta), as of the last newest() */
+        boolean beta();
         /** The notes of this app's own version, null when the sources do not list it (network: off the UI thread) */
         String notes() throws IOException;
         /** A picture of the notes, from a host the release's source allows; got runs on the main thread, with null when it cannot be had */
@@ -61,6 +63,8 @@ public final class Updates {
     private static Intent confirm;                // Android's question, not yet shown or closed without an answer
     private static AtomicBoolean job = new AtomicBoolean();   // the download's stop, one object each: a stopped one that still ends is known by it
     private static boolean checkedThisStart, askedPermission, resumed;
+    private static boolean runningBeta;           // the version that runs is a pre-release (Source.beta at the last check)
+    private static boolean again;                 // Beta updates changed while a check ran: one more when it ends
     private static boolean waiting;               // Android's question came while the app was in the background
     private static WeakReference<Activity> front = new WeakReference<>(null);
     private static final CopyOnWriteArrayList<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
@@ -72,6 +76,8 @@ public final class Updates {
     public static Phase failedIn() { return failedIn; }
     public static long done() { return done; }
     public static long total() { return total; }
+    /** Whether the version that runs is a beta (a pre-release), as of the last check */
+    public static boolean runningBeta() { return runningBeta; }
 
     /** Seconds the download still takes at its speed so far, -1 when it is too early to say */
     public static long left() {
@@ -112,11 +118,12 @@ public final class Updates {
         WORK.execute(() -> {
             try { tidy(app); } catch (RuntimeException e) { Log.w(TAG, "update: " + e); }
             if (!available) return;
-            Offer got;
-            try { got = src.newest(); }
+            Offer got; boolean own;
+            try { got = src.newest(); own = src.beta(); }
             catch (Throwable e) { Log.w(TAG, "update check failed: " + Problem.of(e, true).getMessage()); return; }   // silent: nobody asked
             UI.post(() -> {
                 if (phase != Phase.NONE) return;   // the player checked meanwhile
+                runningBeta = own;
                 found(app, got);
                 if (got == null || gone(a) || got.tag.equals(prefs(app).getString("skipped", null)) || got.tag.equals(prefs(app).getString("shown", null))) return;
                 if (dev.peanuts.build.ReuseCheck.gameRunning(app)) return;
@@ -126,19 +133,25 @@ public final class Updates {
     }
 
     /** Settings › App › Updates, About: asks now. CHECKING, then FOUND, NONE or FAILED */
-    public static void check(Context c, Source src) {
+    public static void check(Context c, Source src) { check(c, src, false); }
+
+    /** quiet: nobody asked, so a check that fails leaves the state as it was */
+    private static void check(Context c, Source src, boolean quiet) {
         if (phase == Phase.CHECKING || phase == Phase.RUNNING || phase == Phase.INSTALLING) return;
         Context app = c.getApplicationContext();
+        Phase before = phase; Problem why = problem;
         set(Phase.CHECKING, null);
         Thread t = new Thread(() -> {   // not WORK: a stopped download may still hold it
-            Offer got = null; Problem bad = null;
-            try { got = src.newest(); }
+            Offer got = null; Problem bad = null; boolean own = runningBeta;
+            try { got = src.newest(); own = src.beta(); }
             catch (Throwable e) { bad = Problem.of(e, true); }
-            Offer o = got; Problem p = bad;
+            Offer o = got; Problem p = bad; boolean beta = own;
             UI.post(() -> {
                 if (phase != Phase.CHECKING) return;
-                if (p != null) { fail(Phase.CHECKING, p); return; }
-                found(app, o);
+                if (p == null) { runningBeta = beta; found(app, o); }
+                else if (quiet) { Log.w(TAG, "update check failed: " + p.getMessage()); if (offer == null) set(Phase.NONE, null); else set(before, why); }   // a beta dropped meanwhile leaves nothing to go back to
+                else fail(Phase.CHECKING, p);
+                if (again) { again = false; check(app, src, true); }
             });
         }, "app-update-check");
         t.setDaemon(true);
@@ -147,6 +160,7 @@ public final class Updates {
 
     /** A check's answer: what is in hand of that release decides the state */
     private static void found(Context c, Offer o) {
+        if (o != null && o.beta && !dev.peanuts.PeanutsPrefs.betaUpdates(c)) o = null;   // Beta updates went off while the check ran
         offer = o;
         if (o == null) {
             done = total = 0;
@@ -158,6 +172,24 @@ public final class Updates {
         done = o.apk.sha256 == null ? 0 : ApkDownload.have(dir(c), o.apk);
         boolean whole = done == total && ApkDownload.apk(dir(c)).isFile();
         set(whole ? Phase.READY : done > 0 ? Phase.PAUSED : Phase.FOUND, done > 0 && !whole ? new Problem(Problem.Why.CANCELLED, "from an earlier start") : null);
+    }
+
+    /**
+     * Settings › App › Beta updates changed. Off: a beta on offer goes at once, with what is downloaded of it, unless Android installs it already (the player
+     * said yes to it). Then a quiet check, also when it went on: the offer is what the switch says now, not what it said at the start.
+     */
+    public static void betaChanged(Context c, Source src, boolean on) {
+        if (phase == Phase.INSTALLING) return;
+        if (!on && offer != null && offer.beta) {
+            Context app = c.getApplicationContext();
+            job.set(true);   // a download of it stops; its end finds the state changed and leaves it
+            WORK.execute(() -> ApkDownload.clear(dir(app)));
+            offer = null;
+            done = total = 0;
+            set(phase == Phase.CHECKING ? Phase.CHECKING : Phase.NONE, null);
+        }
+        if (phase == Phase.CHECKING) again = true;
+        else if (phase != Phase.RUNNING) check(c, src, true);   // a full release that downloads goes on
     }
 
     /** The page was shown for this release: it does not open by itself again */

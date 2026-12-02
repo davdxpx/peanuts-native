@@ -246,6 +246,17 @@ final class UpdateCheck {
         return pick(all, current, beta);
     }
 
+    // PEANUTS: whether the sources list this app's own version as a pre-release, so the app knows it runs a beta. The first listing of the version decides
+    static boolean ownBeta(List<List<Release>> perSource, int[] current) {
+        if (perSource == null || current == null) return false;
+        for (List<Release> l : perSource) if (l != null) for (Release r : l) {
+            if (r == null || r.draft) continue;
+            int[] v = tagVersion(r.tag);
+            if (v != null && compare(v, current) == 0) return r.prerelease;
+        }
+        return false;
+    }
+
     /** "12.3 MB" */
     static String mb(long bytes) { return String.format(Locale.US, "%.1f MB", bytes / 1048576.0); }
 }

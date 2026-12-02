@@ -258,6 +258,16 @@ public final class UpdateCheckJvmTest {
             eq("v0.1.11.1", withKits == null ? null : withKits.tag(), "PEANUTS: beside the kits release the app release wins, beta " + beta);
         }
         eq("v0.1.12-1", pick(p11, chan.get(0)), "the two-argument pick (Banana Native's, every release a pre-release) still takes pre-releases");
+        // PEANUTS: ownBeta: whether the version that runs is listed as a pre-release (the update page says "a beta"); a draft and other versions do not count
+        int[] p12 = UpdateCheck.appVersion("0.1.12");
+        eq(true, UpdateCheck.ownBeta(Arrays.asList(chan), p12), "PEANUTS: 0.1.12 runs a beta");
+        eq(false, UpdateCheck.ownBeta(Arrays.asList(chan), p111), "PEANUTS: 0.1.11.1 runs a full release");
+        eq(false, UpdateCheck.ownBeta(Arrays.asList(chan), p11), "PEANUTS: a version the sources do not list is no beta");
+        eq(false, UpdateCheck.ownBeta(Arrays.asList(chan), UpdateCheck.appVersion("0.1.13")), "PEANUTS: a draft is not counted");
+        eq(false, UpdateCheck.ownBeta(Arrays.asList(Arrays.asList(rel("v0.1.12-1", false, false, apk("v0.1.12-1")))), p12), "PEANUTS: promoted, the same tag is no beta any more");
+        eq(true, UpdateCheck.ownBeta(Arrays.asList(null, chan), p12), "PEANUTS: a source that failed is passed over");
+        eq(false, UpdateCheck.ownBeta(null, p12), "PEANUTS: no lists");
+        eq(false, UpdateCheck.ownBeta(Arrays.asList(chan), null), "PEANUTS: no version");
         // PEANUTS: the released apps' own tag patterns (git show v0.1.1, v0.1.2: no suffix; v0.1.3-1 to v0.1.10-1: "-<number>"), each matched whole (matches()):
         // a hotfix tag is no release to any of them, so none offers it or opens its page (0.1.1 and 0.1.2 close on that page on Android 13 and older)
         java.util.regex.Pattern bare = java.util.regex.Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})"), dash = java.util.regex.Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:-\\d{1,4})?");
