@@ -113,7 +113,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (x.ready() || x.companionOnly()) ready++;', page)
         self.assertIn('public boolean companionOnly() { return stopped() && stage == COMPANION; }', read(BUILD / 'BuildHistory.java'))
         # a failed Prepare with no companion chosen skips the companion step, so its stage stays Prepare's: not "Ready, without its companion" (#1442)
-        self.assertIn('if (prepareFailed == null || r.companionPackage != null && !r.companionPackage.isEmpty()) stepCompanion(r, pack);', read(BUILD / 'BuildService.java'))
+        service = read(BUILD / 'BuildService.java')
+        self.assertIn('if (prepareFailed == null || r.companionPackage != null && !r.companionPackage.isEmpty()) stepCompanion(r, pack);', service)
+        # with a companion chosen it still installs, but its progress keeps Prepare's step, so the stage never moves to the companion (#1442)
+        self.assertIn('afterFailedPrepare = prepareFailed != null;', service)
+        self.assertIn('if (afterFailedPrepare && "companion".equals(step)) step = "prepare";', service)
+        self.assertLess(service.index('if (afterFailedPrepare && "companion".equals(step)) step = "prepare";'), service.index('BuildPipeline.queue(this).step(id, step);'), 'before the queue and the clock see the step')
+        self.assertIn('else if ("prepare".equals(step)) { synchronized (CLOCK) { if (stage < BuildHistory.CODE) clockStage(BuildHistory.CODE, 0, 0); } }', read(BUILD / 'BuildPipeline.java'), '"prepare" never moves a later stage back')
 
     def test_builds_page(self):
         page = read(UI / 'BuildsPage.java')
