@@ -21,6 +21,7 @@ SOURCE = 'peanuts/contributors.tsv'
 READMES = ('README.md', 'peanuts/docs/README.github.md')
 LIST = 'peanuts/docs/CONTRIBUTORS.md'   # everyone and everything, nothing folded
 MAIN = ('intermission88', 'davdxpx', 'tapionallanaire', 'g0giberry')   # shown; everyone else is in the folded part
+OPEN = MAIN[:3]   # written out in the README, as on 2026-12-01; everyone else folded on their own
 FROM = 'written by peanuts/scripts/credits.py from peanuts/contributors.tsv. Edit that file, not this part -->'
 PARTS = {name: (f'<!-- PEANUTS begin: the {name}, {FROM}', f'<!-- PEANUTS end: the {name} -->') for name in ('features', 'contributors')}
 
@@ -67,7 +68,8 @@ def contributors(root=ROOT, fold=True):
         raise ValueError(f'{SOURCE}: no row for {", ".join(lost)}, who brought a game')
 
     def block(login):
-        if fold:   # README: one folded entry per person, the name on the summary line and the link inside (a link in a summary would open on a tap)
+        folded = fold and login not in OPEN
+        if folded:   # README: one folded entry per person, the name on the summary line and the link inside (a link in a summary would open on a tap)
             lines = [f'<details>\n<summary><b>{login}</b></summary>', '', f'[github.com/{login}](https://github.com/{login})', '']
         else:
             lines = [f'#### {person(login)}', '']
@@ -76,7 +78,7 @@ def contributors(root=ROOT, fold=True):
         for area, feature, text, prs in made[login]:
             if text:
                 lines.append(f'- **{feature or area}:** {text}' + (f' ({prs})' if prs else ''))
-        if fold:
+        if folded:
             lines += ['', '</details>']
         return '\n'.join(lines)
 

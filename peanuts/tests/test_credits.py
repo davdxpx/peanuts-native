@@ -34,11 +34,15 @@ class Credits(unittest.TestCase):
     def test_each_contributor_is_folded(self):
         text = credits_mod.contributors()
         logins = list(dict.fromkeys(r[0] for r in credits_mod.rows()))
-        self.assertEqual(text.count('<details>'), len(logins), 'one folded entry per person')
-        self.assertEqual(text.count('</details>'), len(logins))
-        at = [text.index(f'<summary><b>{login}</b></summary>') for login in logins]
+        shut = [x for x in logins if x not in credits_mod.OPEN]
+        self.assertEqual(text.count('<details>'), len(shut), 'one folded entry per person but the ones written out')
+        self.assertEqual(text.count('</details>'), len(shut))
+        for login in credits_mod.OPEN:
+            self.assertIn(f'#### [{login}](https://github.com/{login})', text, 'written out')
+            self.assertNotIn(f'<summary><b>{login}</b></summary>', text)
+        at = [text.index(f'#### [{login}](') for login in credits_mod.OPEN] + [text.index(f'<summary><b>{login}</b></summary>') for login in shut]
         self.assertEqual(at[:4], sorted(at)[:4], 'the main contributors come first')
-        for login in logins:
+        for login in shut:
             self.assertIn(f'[github.com/{login}](https://github.com/{login})', text)
         self.assertNotIn('Other contributors', text)
         self.assertIn('#### [', credits_mod.contributors(fold=False), 'CONTRIBUTORS.md keeps its headings')

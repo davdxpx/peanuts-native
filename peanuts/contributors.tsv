@@ -16,8 +16,8 @@ intermission88	Games		LEGO MARVEL Super Heroes' streets, EA SPORTS FC 27's secon
 intermission88	Tools		The on-device packer keeps ptcl shaders, the Unreal shader step on exFAT drives, the NVN sampler builder's getters, and a title's icon beside its .nup.	#37, #38, #71, #268
 intermission88	In the game	The overlay	A live frame-time graph, 1% low and chip temperature.	
 intermission88	Games		Kirby's frame stalls through texture placement, Mario Kart 8 Deluxe packs with update 4.0.1, Tomodachi Life on the AYN Thor, Digimon Story Time Stranger's errors and Tetris Effect's launch crash.	#40, #86, #114
-davdxpx	App	Peanuts Local	Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide.	#1221 to #1226
-davdxpx	Mods	CTGP Deluxe in Mario Kart 8 Deluxe	Converts the original download on the device: all 64 tracks, 16 extra cups beside the game's own, title screen, speedometer, second music, song titles, records and trophies of their own.	#1135, #1256
+davdxpx	App	Peanuts Local	Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide. Big packets go over the room's own link, and every player runs on the host's clock, so phones with different screens stay in step.	#1221 to #1226, #1483, #1505
+davdxpx	Mods	CTGP Deluxe in Mario Kart 8 Deluxe	Converts the original download on the device: all 64 tracks, 16 extra cups beside the game's own, title screen, speedometer, second music, song titles, records and trophies of their own. Add again and a picked atmosphere folder never make a second copy.	#1135, #1256, #1489, #1493
 davdxpx	App	amiibo	A stand of the host's own with no keys, the amiibo area of a game's page with import, and the card, tab and show while a game looks for one.	#711 to #713, #1329
 davdxpx	App	Home	Five views, the phone dock, filter tabs only where there are games, Continue and New, the jump by letter, the tablet split, the pad's own buttons, and long libraries that stay quick.	#897, #1115
 davdxpx	App	Themes and pictures	Ten themes beside Classic over both screens, and a cover and banner of your own for every game.	#1095, #1107
@@ -33,6 +33,8 @@ davdxpx	Builds	Building from .nsz and .xcz	Compressed files in the app and in th
 davdxpx	Builds	Share build log	One zip with everything a build left.	#139
 davdxpx	Builds	Import pack	A pack made on a computer or another phone, before the first build.	#260, #404
 davdxpx	Builds		One packer job at a time, XCI files read from their secure partition (Hyrule Warriors: Age of Calamity), damaged files named at the import, one progress bar for every build, about 10 MB less app, and the pack's pairs made on the phone.	#151, #404, #764, #1089
+davdxpx	Builds		The 0.1.11 hotfix: Hogwarts Legacy and other big games find their shaders without running out of memory, Xenoblade Chronicles: Definitive Edition and Hades build on the phone again, DLC of a newer key generation imports, a stopped build offers the kit download and says where and why it stopped, and a game's page no longer stalls.	#1474, #1475, #1477, #1478, #1484, #1506, #1508, #1510
+davdxpx	Storage		Clear storage says what goes first, and backups leave out the keys.	#1485
 davdxpx	Mods	Cheats for every game	Code cheats on Android, live status and reload, import of zip, txt and folders in every common layout, the Mods & Cheats page, the in-game tab and number fields.	#436 to #441
 davdxpx	Mods	Cheats after a game update	A cheat file keeps working on a newer version of the game: each place is found again by the code around it and checked before a cheat writes there.	#677
 davdxpx	Mods	Save cheats as a ZIP	The cheats you added leave the app again, byte for byte, in the folders a Switch with Atmosphère reads.	#1330
@@ -49,11 +51,11 @@ davdxpx	App	Game page	The game at the left and its areas at the right, the same 
 davdxpx	App	Settings	Ten sections, one search, the bottom screen that explains each row, About with Peanuts cracked, and an icon of its own for every row and folder.	#312, #315, #405, #827, #1118
 davdxpx	App	Users and Miis	Users with pictures, Miis drawn from your own firmware, an editor, import from other emulators, and the question Who's playing? at the start.	#321, #400
 davdxpx	Saves	Saves for each user	The Saves tab and Settings work on the save of the user you pick, and a save can be copied to another user.	#432, #442
-davdxpx	App	First-run setup	One question at a time, and the peanut cracks open as you go.	#698
+davdxpx	App	First-run setup	One question at a time, and the peanut cracks open as you go. After an update Set up works and built games stay, and a phone whose folder picker shows nothing has a way past.	#698, #1464, #1504
 davdxpx	App	Several game folders	Games, updates and DLC from the phone and the SD card in one library.	#696, #1024
 davdxpx	App	Frontends	The Frontend folder for Cocoon and others, and covers and banners from ES-DE and Cocoon.	#681, #1137
 davdxpx	App	Menu sounds	A soft tone for each step, choice and Play, with one switch shared with the in-game menus.	#1019
-davdxpx	App	App updates	A page with the whole notes, a download that goes on where it stopped, every failure in words, and a Changelog in Settings.	#1344, #1345
+davdxpx	App	App updates	A page with the whole notes, a download that goes on where it stopped, every failure in words, and a Changelog in Settings. Hotfix versions and a Beta channel: the update page marks a beta, and the switch works at once.	#1344, #1345, #1481, #1502
 davdxpx	App	GPU driver page	Picking and adding a driver, and Mali phones pointed to a PanVK build that can run games.	#106, #296
 davdxpx	Screens	The launcher on the second screen	The focused game, its build or the logo on the bottom screen, with motion, a start page and the pad's buttons.	#94
 davdxpx	Screens	Swap screens	The game on the other display and the companion on the built-in one, also after Recents.	#136
