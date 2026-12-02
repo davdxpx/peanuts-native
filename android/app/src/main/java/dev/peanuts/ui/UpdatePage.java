@@ -58,6 +58,9 @@ public final class UpdatePage extends Activity {
 
     static void open(Activity a) { a.startActivity(new Intent(a, UpdatePage.class)); }
 
+    /** Settings › App › Beta updates changed (Updates.betaChanged); before Home's start there is nothing to change */
+    static void betaChanged(Activity a, boolean on) { if (source != null) Updates.betaChanged(a, source, on); }
+
     /** Settings › App › Changelog */
     static void openNotes(Activity a) { a.startActivity(new Intent(a, UpdatePage.class).putExtra(NOTES, true)); }
 
@@ -180,7 +183,9 @@ public final class UpdatePage extends Activity {
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
             rp.leftMargin = PUi.dp(this, 20);
             root.addView(notesScroll, rp);
-            PUi.add(column, whats, 0);
+            headBeta = beta();   // over the notes: the buttons at the left stay in reach
+            PUi.add(column, headBeta, 0);
+            PUi.add(column, whats, PUi.SECTION_GAP);
             PUi.add(column, notes, 8);
         } else {
             PUi.add(column, header, 0);
@@ -220,6 +225,7 @@ public final class UpdatePage extends Activity {
 
     /** A phone held upright: the version and its facts over the notes (the state with its buttons is the bar below) */
     private TextView headTitle, headLine;
+    private View headBeta;
 
     private View head() {
         LinearLayout card = PUi.card(this);
@@ -227,10 +233,31 @@ public final class UpdatePage extends Activity {
         headLine = PUi.body(this, "");
         card.addView(headTitle);
         PUi.add(card, headLine, 4);
+        headBeta = beta();
+        PUi.add(card, headBeta, 12);
         return card;
     }
 
-    private static String have() { return "You have " + BuildConfig.VERSION_NAME + "."; }
+    /** The version on offer is a beta: what that means, and why it is here */
+    private View beta() {
+        LinearLayout c = PUi.inner(this, R.color.bn_warn_tint);
+        c.setPadding(PUi.dp(this, 14), PUi.dp(this, 12), PUi.dp(this, 14), PUi.dp(this, 12));
+        c.addView(PUi.text(this, "Beta", 15, R.color.bn_text, 700));
+        PUi.add(c, PUi.small(this, "A pre-release: it becomes a full release after about a day without problems, and until then it may still have a fault. "
+                + "You get it because Beta updates is on in Settings, App."), 4);
+        c.setFocusable(false);
+        return c;
+    }
+
+    private static String version(Offer o) { return o.version + (o.beta ? " (beta)" : ""); }
+
+    private static String have() { return "You have " + BuildConfig.VERSION_NAME + (Updates.runningBeta() ? ", a beta." : "."); }
+
+    /** Nothing newer: the version that runs, and with a beta, where its next update comes from */
+    private String newest() {
+        if (!Updates.runningBeta()) return have();
+        return have() + (dev.peanuts.PeanutsPrefs.betaUpdates(this) ? "" : " Beta updates is off, so the next update is a full release.");
+    }
 
     private void update() {
         if (notesOnly || isFinishing()) return;
@@ -240,10 +267,11 @@ public final class UpdatePage extends Activity {
         if (!sig.equals(shown)) { shown = sig; state(o, p); }
         numbers();
         if (headTitle != null && !wide) {
-            headTitle.setText(o == null ? "Peanuts Native " + BuildConfig.VERSION_NAME : "Version " + o.version);
+            headTitle.setText(o == null ? "Peanuts Native " + BuildConfig.VERSION_NAME : "Version " + version(o));
             headLine.setText(o == null ? "" : facts(o));
             headLine.setVisibility(o == null ? View.GONE : View.VISIBLE);
         }
+        if (headBeta != null) headBeta.setVisibility(o != null && o.beta ? View.VISIBLE : View.GONE);
         if (o != null && !o.tag.equals(notesOf)) { notesOf = o.tag; notes(o.notes, o.tag); }
         else if (o == null && notesOf == null && Updates.phase() != Updates.Phase.CHECKING) { notesOf = ""; changelog(); }
     }
@@ -268,11 +296,11 @@ public final class UpdatePage extends Activity {
                 PUi.add(state, wait, 14);
                 break;
             case NONE:
-                words("You have the newest version", have());
+                words("You have the newest version", newest());
                 buttons(main("Check again", () -> { if (source != null) Updates.check(this, source); }));
                 break;
             case FOUND:
-                if (wide) words("Version " + o.version, facts(o));   // else the card over the notes says it
+                if (wide) words("Version " + version(o), facts(o));   // else the card over the notes says it
                 buttons(main("Update", () -> Updates.download(this, false)), other("Later", this::finish), other("Skip " + o.version, () -> { Updates.skip(this); finish(); }));
                 break;
             case RUNNING:
@@ -404,8 +432,8 @@ public final class UpdatePage extends Activity {
         e.place = "Update";
         switch (Updates.phase()) {
             case FOUND:
-                e.title = "Download and install " + o.version;
-                e.text = "Downloads " + Problem.mb(o.apk.size) + " and checks the file. Android then asks once before it installs. Nothing is installed without your yes.";
+                e.title = "Download and install " + version(o);
+                e.text = (o.beta ? "A beta: it becomes a full release after about a day. " : "") + "Downloads " + Problem.mb(o.apk.size) + " and checks the file. Android then asks once before it installs. Nothing is installed without your yes.";
                 break;
             case RUNNING:
                 e.title = "Downloading " + o.version;
@@ -417,7 +445,7 @@ public final class UpdatePage extends Activity {
             case PAUSED: e.title = "Paused"; e.text = "What is downloaded is kept, also when you close the app."; break;
             case INSTALLING: e.title = "Android asks you"; e.text = "Confirm the installation there. Nothing is installed without your yes."; break;
             case CHECKING: e.title = "Checking for updates"; e.text = "The app asks GitHub for a newer version."; break;
-            default: e.title = "You have the newest version"; e.text = have(); break;
+            default: e.title = "You have the newest version"; e.text = newest(); break;
         }
         List<String[]> keys = new ArrayList<>();
         if (!primaryWord.isEmpty()) keys.add(new String[] {"A", primaryWord});

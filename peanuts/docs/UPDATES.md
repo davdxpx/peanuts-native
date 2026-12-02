@@ -8,6 +8,8 @@ picks the release (`UpdateCheck`); everything after that is here, through marked
 
 - Once a start the app asks GitHub for a newer version (a pre-release only with **Beta updates** on). A newer one opens its page once. After that a button in Home's header (its caption: **Update**, the percent,
   **Paused**, **Install**) and Settings › App › **App update** lead to it. **Skip** removes the button until the next version; **Check for updates** still finds it.
+- A pre-release is a beta: "(beta)" after its version, and on its page a note on what that means. Switching **Beta updates** changes the offer at once
+  (`Updates.betaChanged`, [RELEASING.md](RELEASING.md#beta-channel)).
 - **Update** downloads, checks and hands the file to Android, which always asks. Leaving the page does not stop the download; the app closing pauses it.
 - Every failure says what happened, what is kept and what to do (`Problem`), with the button that does it. The installed app stays as it is, always.
 - After the update a pop-up says so. Settings › App › **Changelog** opens the notes of the version that runs in the same view: kept by the update, else asked of GitHub

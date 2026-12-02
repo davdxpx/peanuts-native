@@ -352,13 +352,16 @@ final class Updater {
 
     private static dev.peanuts.update.Offer offer(UpdateCheck.Update u) {
         UpdateCheck.Source s = u.release.source;
-        return new dev.peanuts.update.Offer(u.tag(), UpdateCheck.text(u.version), u.release.body, u.apk.name, u.apk.url, u.apk.size, u.sha256, s.name, s.page, url -> UpdateCheck.allowedAsset(url, s));
+        return new dev.peanuts.update.Offer(u.tag(), UpdateCheck.text(u.version), u.release.body, u.apk.name, u.apk.url, u.apk.size, u.sha256, s.name, s.page, u.release.prerelease, url -> UpdateCheck.allowedAsset(url, s));
     }
 
     private static dev.peanuts.update.Updates.Source peanuts(Context c) {
         Context app = c.getApplicationContext();
         return new dev.peanuts.update.Updates.Source() {
             private UpdateCheck.Source from;
+            private boolean ownBeta;
+
+            @Override public boolean beta() { return ownBeta; }
 
             @Override public dev.peanuts.update.Offer newest() throws IOException {
                 List<List<UpdateCheck.Release>> got = new ArrayList<>();
@@ -368,7 +371,9 @@ final class Updater {
                 }
                 if (got.isEmpty() && bad != null) throw bad;
                 if (got.isEmpty() && wrong != null) throw wrong;
-                UpdateCheck.Update u = UpdateCheck.pickAll(got, UpdateCheck.appVersion(version(app)), dev.peanuts.PeanutsPrefs.betaUpdates(app));
+                int[] cur = UpdateCheck.appVersion(version(app));
+                ownBeta = UpdateCheck.ownBeta(got, cur);
+                UpdateCheck.Update u = UpdateCheck.pickAll(got, cur, dev.peanuts.PeanutsPrefs.betaUpdates(app));
                 if (u != null) from = u.release.source;
                 return u == null ? null : offer(u);
             }
