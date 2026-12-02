@@ -123,7 +123,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('PILL_NORMAL = {"fps", "soc"}', s)   # PEANUTS: the pill in the in-game menu's look (#1201)
         self.assertIn('PILL_FULL = {"fps", "graph", "low", "soc", "battery", "memory"}', s)
         self.assertIn('new String[] {"Pill", "Table", "Classic"}, new String[] {"pill", "table", "classic"}, () -> Hud.style(p)', s)
-        self.assertIn('new String[] {"tc", "tr", "tl", "bc", "br", "bl"}, () -> Hud.corner(p)', s)
+        self.assertIn('new String[] {"t", "b"}, () -> Hud.corner(p).substring(0, 1)', s)
+        self.assertIn('new String[] {"l", "c", "r"}, () -> Hud.corner(p).substring(1)', s)
         labels = set(re.findall(r'\{"(\w+)", "[^"]*"\}', s[s.index('LABELS = {'):s.index('};', s.index('LABELS = {'))]))
         for name in ('PILL_MINIMAL', 'PILL_NORMAL', 'PILL_FULL'):
             block = s[s.index(name + ' = {'):]

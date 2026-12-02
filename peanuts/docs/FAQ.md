@@ -535,7 +535,7 @@ It works on the app's side, so it is there for every game, but not every part of
 
 ### Can I change how the overlay looks?
 
-Yes. Settings › Graphics › **Overlay**, then tap the row. **Style** is **Table** (the default), **Pill** or **Classic**. The pill is one line that floats at the top centre, in the in-game menu's colours: the frame rate in a segment of its own (yellow while the game keeps its pace, orange or red when it is slow) and the temperature; the **Full** preset adds a short graph of the newest frames, the 1% low, the battery and RAM. **Preset** is **Minimal**, **Normal**, **Full** or **Custom** (each item by hand). **Position** has six places, **Size** goes from 75% to 200%, and **With bottom stats** hides the overlay while the second screen shows the game's stats.
+Yes. Settings › Graphics › **Overlay**, then tap the row. **Style** is **Table** (the default), **Pill** or **Classic**. The pill is one line that floats at the top centre, in the in-game menu's colours: the frame rate in a segment of its own (yellow while the game keeps its pace, orange or red when it is slow) and the temperature; the **Full** preset adds a short graph of the newest frames, the 1% low, the battery and RAM. **Preset** is **Minimal**, **Normal**, **Full** or **Custom** (each item by hand: tap **Items** to open the list). **Position** is top or bottom, and left, centre or right; **Size** is a slider from 75% to 200%, and **With bottom stats** hides the overlay while the second screen shows the game's stats.
 
 ### What do Fit, Stretch and Fill the screen do?
 

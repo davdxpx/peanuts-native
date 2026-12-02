@@ -2,13 +2,12 @@ package dev.peanuts.overlay;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.app.AlertDialog;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.Arrays;
@@ -16,7 +15,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * PEANUTS: the overlay sheets' two extra choices, the table's style, position, size and the preset, under Overlay.rows. A preset ticks the item switches that Overlay.rows already put
+ * PEANUTS: the overlay's preset, style, position, size and bottom-stats choices under Overlay.rows, drawn as the picture's rows are (segmented choices, a size slider). A preset ticks the item switches that Overlay.rows already put
  * in the same box (found by their text), so upstream's own listeners write the preferences and the sheet shows it.
  */
 public final class HudSettings {
@@ -77,29 +76,66 @@ public final class HudSettings {
     public static void rows(Context c, LinearLayout box) {
         SharedPreferences p = prefs(c);
         final Runnable[] sync = new Runnable[1];
-        choice(c, box, "Preset", new String[] {"Minimal", "Normal", "Full", "Custom"}, new String[] {"minimal", "normal", "full", "custom"}, () -> Hud.preset(p),
-                v -> { p.edit().putString(Hud.PRESET, v).apply(); apply(p, box, v, "pill".equals(Hud.style(p))); sync[0].run(); });
+        // the item switches Overlay.rows put after the master switch move under Preset, where Custom shows them
+        java.util.List<View> itemBoxes = new java.util.ArrayList<>();
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View v = box.getChildAt(i);
+            if (v instanceof CheckBox && !String.valueOf(((CheckBox) v).getText()).startsWith(MASTER)) itemBoxes.add(v);
+        }
+        for (View v : itemBoxes) box.removeView(v);
+        // Style before Preset: a preset's items depend on the style (pillItems)
         choice(c, box, "Style", new String[] {"Pill", "Table", "Classic"}, new String[] {"pill", "table", "classic"}, () -> Hud.style(p),
-                v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); sync[0].run(); });
-        choice(c, box, "Position", new String[] {"Top center", "Top right", "Top left", "Bottom center", "Bottom right", "Bottom left"},
-                new String[] {"tc", "tr", "tl", "bc", "br", "bl"}, () -> Hud.corner(p),
-                v -> p.edit().putString(Hud.CORNER, v).apply());
-        choice(c, box, "Size", new String[] {"75%", "100%", "125%", "150%", "200%"}, new String[] {"75", "100", "125", "150", "200"}, () -> String.valueOf(p.getInt(Hud.SCALE, 100)),
-                v -> p.edit().putInt(Hud.SCALE, Integer.parseInt(v)).apply());
+                v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); sync[0].run(); }, ID + 10);   // syncTag may flip Build tag: recount
+        choice(c, box, "Preset", new String[] {"Minimal", "Normal", "Full", "Custom"}, new String[] {"minimal", "normal", "full", "custom"}, () -> Hud.preset(p),
+                v -> { p.edit().putString(Hud.PRESET, v).apply(); apply(p, box, v, "pill".equals(Hud.style(p))); sync[0].run(); }, ID);
+        // Custom: one "Items  9 of 10" row; a tap opens the item switches under it (closed on each panel build)
+        TextView[] count = new TextView[1];
+        boolean[] open = {false};
+        View itemsRow = itemsRow(c, box, count, () -> { open[0] = !open[0]; sync[0].run(); });
+        for (View v : itemBoxes) { box.addView(v); v.setOnClickListener(x -> sync[0].run()); }
+        // Position: the corner code is its row (t / b) and its column (l / c / r), two short tracks like the picture's Top / Centre / Bottom
+        choice(c, box, "Position", new String[] {"Top", "Bottom"}, new String[] {"t", "b"}, () -> Hud.corner(p).substring(0, 1),
+                v -> p.edit().putString(Hud.CORNER, v + Hud.corner(p).charAt(1)).apply(), ID + 20);
+        choice(c, box, null, new String[] {"Left", "Centre", "Right"}, new String[] {"l", "c", "r"}, () -> Hud.corner(p).substring(1),
+                v -> p.edit().putString(Hud.CORNER, Hud.corner(p).charAt(0) + v).apply(), ID + 30);
+        size(c, box, p);
         choice(c, box, "With bottom stats", new String[] {"Hide", "Show"}, new String[] {"hide", "show"}, () -> p.getBoolean(Hud.HIDE_FOR_STATS, true) ? "hide" : "show",
-                v -> p.edit().putBoolean(Hud.HIDE_FOR_STATS, v.equals("hide")).apply());
-        // the item switches stay in the box (their listeners write the preferences) but are shown only for Custom; the throttle dot's only under the table
-        // and classic, as the pill has no dot (Hud.pill)
+                v -> p.edit().putBoolean(Hud.HIDE_FOR_STATS, v.equals("hide")).apply(), ID + 40);
+        // the item switches stay in the box (their listeners write the preferences) but are shown only for Custom
+        // and the throttle dot only under the table and classic, as the pill has no dot (Hud.pill)
         sync[0] = () -> {
             boolean custom = "custom".equals(Hud.preset(p)), pill = "pill".equals(Hud.style(p));
-            for (int i = 0; i < box.getChildCount(); i++) {
-                View v = box.getChildAt(i);
-                String t = v instanceof CheckBox ? String.valueOf(((CheckBox) v).getText()) : null;
-                if (t != null && !t.startsWith(MASTER)) v.setVisibility(custom && !(pill && LABELS[1][1].equals(t)) ? View.VISIBLE : View.GONE);
+            int on = 0, shown = 0;
+            for (View v : itemBoxes) {
+                boolean dot = pill && LABELS[1][1].equals(String.valueOf(((CheckBox) v).getText()));
+                v.setVisibility(custom && open[0] && !dot ? View.VISIBLE : View.GONE);
+                if (!dot) { shown++; if (((CheckBox) v).isChecked()) on++; }
             }
+            itemsRow.setVisibility(custom ? View.VISIBLE : View.GONE);
+            count[0].setText(on + " of " + shown + (open[0] ? " \u25BE" : " \u25B8"));
         };
         sync[0].run();
         syncTag(c, p, box);
+    }
+
+    /** The overlay's sizes, a slider like the picture's Size: its label "Size 125 %" reads as name and value in the side panel (PanelPolish.valued) */
+    static final int[] SIZES = {75, 100, 125, 150, 200};
+
+    private static void size(Context c, LinearLayout box, SharedPreferences p) {
+        TextView label = new TextView(c);
+        SeekBar bar = new SeekBar(c);
+        bar.setMax(SIZES.length - 1);
+        int cur = p.getInt(Hud.SCALE, 100), at = 1;
+        for (int i = 0; i < SIZES.length; i++) if (SIZES[i] == cur) at = i;
+        bar.setProgress(at);
+        label.setText("Size " + SIZES[at] + " %");
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { label.setText("Size " + SIZES[v] + " %"); p.edit().putInt(Hud.SCALE, SIZES[v]).apply(); }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        box.addView(label);
+        box.addView(bar);
     }
 
     /** The Build tag box shows what the game does (Hud.tagOn): unset, it is off under the pill though Overlay.rows ticked it from Prefs.overlayItem's default */
@@ -121,55 +157,60 @@ public final class HudSettings {
     private interface Pick { void on(String value); }
     private interface Cur { String get(); }
 
-    /**
-     * One compact row, like a settings list: the title on the left, the current value in the accent colour with a chevron on the right edge. A tap opens a
-     * single-choice dialog. Horizontal padding is none: the box already insets its rows by 16 dp, the same edge as the overlay's switches.
-     */
-    private static void choice(Context c, LinearLayout box, String title, String[] names, String[] values, Cur cur, Pick pick) {
+    /** The Custom items row: "Items" at the left in the master switch's colour and size, the count in the panel's accent at the right; count[0] gets the value view */
+    private static View itemsRow(Context c, LinearLayout box, TextView[] count, Runnable tap) {
         float dp = c.getResources().getDisplayMetrics().density;
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        TypedValue bg = new TypedValue();
-        c.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, bg, true);
-        row.setBackgroundResource(bg.resourceId);
-        row.setClickable(true);
-        row.setFocusable(true);
-        int pv = Math.round(10 * dp);
-        row.setPadding(0, pv, 0, pv);
-        // the title's colour and size are the master switch's, found at runtime, so the rows read as active like the switches above them
         int textColor = 0xFFFFFFFF;
         float textPx = 14 * dp;
         for (int i = 0; i < box.getChildCount(); i++) {
             View v = box.getChildAt(i);
-            if (v instanceof CheckBox && String.valueOf(((CheckBox) v).getText()).startsWith(MASTER)) {
-                textColor = ((CheckBox) v).getCurrentTextColor();
-                textPx = ((CheckBox) v).getTextSize();
-                break;
-            }
+            if (v instanceof CheckBox && String.valueOf(((CheckBox) v).getText()).startsWith(MASTER)) { textColor = ((CheckBox) v).getCurrentTextColor(); textPx = ((CheckBox) v).getTextSize(); break; }
         }
-        row.setEnabled(true);
-        TextView name = new TextView(c);
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setClickable(true);
+        row.setFocusable(true);
+        int pv = Math.round(10 * dp), ph = Math.round(24 * dp);
+        row.setPadding(ph, pv, 0, pv);   // indented as the item switches under it
+        TextView name = new TextView(c), val = new TextView(c);
+        for (TextView t : new TextView[] {name, val}) { t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx); t.setSingleLine(true); }
         name.setTextColor(textColor);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_PX, textPx);
-        name.setSingleLine(true);
-        name.setText(title);
-        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView val = new TextView(c);
-        val.setTextSize(TypedValue.COMPLEX_UNIT_PX, textPx);
-        val.setSingleLine(true);
-        val.setGravity(Gravity.END);
-        row.addView(val, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Runnable show = () -> {
-            int i = Math.max(0, Arrays.asList(values).indexOf(cur.get()));
-            val.setTextColor(0xFFFFD54F);   // the panel's accent (SidePanel.FOCUS), full opacity
-            val.setText(names[i] + " \u203A");
-        };
-        show.run();
-        row.setOnClickListener(v -> new AlertDialog.Builder(c).setTitle(title)
-                .setSingleChoiceItems(names, Math.max(0, Arrays.asList(values).indexOf(cur.get())), (d, w) -> { pick.on(values[w]); show.run(); d.dismiss(); })
-                .setNegativeButton("Cancel", null).show());
-        box.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        name.setText("Items");
+        val.setTextColor(0xFFFFD54F);   // the panel's accent (SidePanel.FOCUS)
+        row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(val, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(v -> tap.run());
+        count[0] = val;
+        box.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    /** The radio buttons' ids: fixed, as TouchControls.positionRows' (the panel is built again on each open; generateViewId would climb into other rows' ids) */
+    private static final int ID = 7600;
+
+    /**
+     * A label (none when null) and a horizontal radio group, one button a choice, like the picture's Fit / Stretch: the side panel draws it as a segmented
+     * track (PanelPolish.segmented, up to 4 choices)
+     */
+    private static void choice(Context c, LinearLayout box, String title, String[] names, String[] values, Cur cur, Pick pick, int id) {
+        if (title != null) {
+            TextView t = new TextView(c);
+            t.setText(title);
+            box.addView(t);
+        }
+        RadioGroup g = new RadioGroup(c);
+        g.setOrientation(RadioGroup.HORIZONTAL);
+        int at = Math.max(0, Arrays.asList(values).indexOf(cur.get()));
+        for (int i = 0; i < names.length; i++) {
+            RadioButton b = new RadioButton(c);
+            b.setId(id + i);
+            b.setText(names[i]);
+            g.addView(b);
+        }
+        g.check(id + at);
+        g.setOnCheckedChangeListener((gr, checked) -> { int i = checked - id; if (i >= 0 && i < values.length) pick.on(values[i]); });
+        box.addView(g);
     }
 
     /** Sets the master switch on and each item's switch in the box to the preset (the boxes' own listeners write the preferences) */
