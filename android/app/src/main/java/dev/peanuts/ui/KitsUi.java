@@ -283,8 +283,9 @@ final class KitsUi {
         if (KitsAhead.running()) progress(a, after[0]);   // a download goes on: its dialog again, as it is now
     }
 
-    /** The player's download (KitsAhead.start; the run going on when there is one), in its dialog */
-    private static void download(Activity a, Runnable after) {
+    /** The player's download (KitsAhead.start; the run going on when there is one), in its dialog; after (or null): when the dialog closes. Every tap that starts
+     * kit downloads comes here (this sheet, SmallerApp's yes); the daily check and a library scan stay in the background */
+    static void download(Activity a, Runnable after) {
         KitsAhead.start(a, false);
         progress(a, after);
     }
@@ -364,7 +365,7 @@ final class KitsUi {
             if (f == null || !f.isShown() || !f.isEnabled()) yes.requestFocus();   // a controller keeps a button to press
         };
         KitsAhead.listen(fill[0]);
-        d.setOnDismissListener(x -> { KitsAhead.unlisten(fill[0]); if (shown == d) shown = null; after.run(); });
+        d.setOnDismissListener(x -> { KitsAhead.unlisten(fill[0]); if (shown == d) shown = null; if (after != null) after.run(); });
         fill[0].run();
     }
 

@@ -129,6 +129,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('t.stop || Thread.currentThread().isInterrupted()', k, "a build's Cancel still stops its fetch of the queue's kits")
         dl = k[k.index('private static void download('):k.index('/** An https GET')]
         self.assertIn('part.delete();', dl[dl.index('catch (IOException e)'):], 'a stopped download leaves no part file, and only a checked one becomes a kit')
+        s = read(APP / 'src/main/java/dev/peanuts/ui/SmallerApp.java')
+        yes = s[s.index('setPositiveButton('):s.index('setNegativeButton(')]
+        self.assertIn('KitsAhead.now(a); KitsUi.download(a, null); }', yes, '"Your games stay as they are" › Download for my games shows the download')
+        for p in (APP / 'src/main/java/dev/peanuts').rglob('*.java'):   # a player's tap that starts kit downloads shows them; the daily check and a library scan (KitsAhead) do not
+            if p.name in ('KitsUi.java', 'KitsAhead.java'): continue
+            for line in read(p).splitlines():
+                if 'KitsAhead.now(' in line: self.assertIn('KitsUi.download(', line, f'{p.name}: {line.strip()}')
 
     def test_player_words(self):
         """UI-RULES: no separator glyphs, no dashes, no emoji in what the kits code shows"""

@@ -178,7 +178,8 @@ deletes and writes nothing.
 - **Ready ahead** (`KitsAhead`, Settings › App › Build kits), once downloads are allowed: **For my games** (the default) keeps the library's
   games' kits on the phone, **For all games** every game's, **Only when I build** none. A daily check on Wi-Fi, or on any network with **Use
   mobile data**, and one check when a scan finds a new game. A choice there that downloads (turning on **Download build kits**, **For my
-  games**, **For all games**, turning on **Use mobile data**, **Check now**) starts the download at once and shows it in a dialog: kits on the
+  games**, **For all games**, turning on **Use mobile data**, **Check now**), and **Download for my games** in the question after an update
+  from a bundled app ("Your games stay as they are"), starts the download at once and shows it in a dialog: kits on the
   phone of the kits wanted, their megabytes of the total (the manifest's sizes), and the game whose kit downloads now. **Hide** leaves it
   running and Build kits shows it again while it runs; **Cancel** drops the kit downloading now (its part file goes) and stops. It ends with
   all kits on the phone, or what stopped it: no Wi-Fi with **Use mobile data** off (**Use mobile data this time**, or **Wait for Wi-Fi**),
