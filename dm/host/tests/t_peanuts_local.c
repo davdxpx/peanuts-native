@@ -160,6 +160,24 @@ int main(void) {
     rr = -COOP_EAGAIN;
     for (int i = 0; i < 50 && rr == -COOP_EAGAIN; i++) rr = (long)coop_vnet_recvfrom(S, ss, buf, 2, 0x10, NULL, NULL);   // MSG_TRUNC, a 2-byte buffer
     CHECK(rr == 6 && !memcmp(buf, "lo", 2), "MSG_TRUNC: the full length, the copy cut to the buffer");
+    // A datagram too big for one unfragmented UDP packet (Mario Kart 8 Deluxe sends up to 1,460 bytes) rides the control link, both ways; small ones stay on UDP
+    for (int i = 0; i < 50 && !S->udp_ok; i++) usleep(100000);
+    CHECK(S->udp_ok, "the station's UDP path is up");
+    static uint8_t big[1460], got_big[1600];
+    for (size_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 7 + 3);
+    uint64_t s_udp = S->st_udp_tx, s_tcp = S->st_tcp_tx, h_udp = H->st_udp_tx, h_tcp = H->st_tcp_tx;
+    uint8_t to_h[16] = {16, 2, 0x13, 0x88}; to_h[4] = (uint8_t)(iph >> 24); to_h[5] = (uint8_t)(iph >> 16); to_h[6] = (uint8_t)(iph >> 8); to_h[7] = (uint8_t)iph;
+    CHECK(coop_vnet_sendto(S, ss, big, sizeof big, 0, to_h, 16) == (int64_t)sizeof big, "the station sends 1460 bytes");
+    rr = -COOP_EAGAIN;
+    for (int i = 0; i < 50 && rr == -COOP_EAGAIN; i++) { rr = (long)coop_vnet_recvfrom(H, hs, got_big, sizeof got_big, 0, NULL, NULL); if (rr == -COOP_EAGAIN) usleep(100000); }
+    CHECK(rr == (long)sizeof big && !memcmp(got_big, big, sizeof big), "the host gets all 1460 bytes");
+    CHECK(coop_vnet_sendto(H, hs, big, sizeof big, 0, to_s, 16) == (int64_t)sizeof big, "the host sends 1460 bytes");
+    rr = -COOP_EAGAIN;
+    for (int i = 0; i < 50 && rr == -COOP_EAGAIN; i++) { rr = (long)coop_vnet_recvfrom(S, ss, got_big, sizeof got_big, 0, NULL, NULL); if (rr == -COOP_EAGAIN) usleep(100000); }
+    CHECK(rr == (long)sizeof big && !memcmp(got_big, big, sizeof big), "the station gets all 1460 bytes");
+    CHECK(S->st_tcp_tx == s_tcp + 1 && S->st_udp_tx == s_udp && H->st_tcp_tx == h_tcp + 1 && H->st_udp_tx == h_udp, "both went over the control link, not UDP");
+    CHECK(coop_vnet_sendto(S, ss, big, 1172, 0, to_h, 16) == 1172 && S->st_udp_tx == s_udp + 1, "1172 bytes (1200 with the header) still go over UDP");
+    for (int i = 0; i < 50 && coop_vnet_recvfrom(H, hs, got_big, sizeof got_big, 0, NULL, NULL) == -COOP_EAGAIN; i++) usleep(100000);
     uint8_t unspec[16] = {16, 0};
     CHECK(coop_vnet_connect(S, ss, unspec, 16) == 0 && coop_vnet_sendto(S, ss, "x", 1, 0, NULL, 0) == -39, "AF_UNSPEC: no destination any more");
     coop_vnet_close(H, hs); coop_vnet_close(H, hs2); coop_vnet_close(S, ss);

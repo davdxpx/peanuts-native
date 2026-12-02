@@ -832,6 +832,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) 4.0.1, local play between two Android devices (2026-11-29).
 - **Check:** `t_net_coop` (`dm/host/tests`).
 
+### Local-play datagrams that would need IP fragments
+
+- **Symptom:** Mario Kart 8 Deluxe's datagrams of up to 1,460 bytes (lobby and race set-up; 340 bytes in a race) go out as IP-fragmented UDP packets. On a path that drops fragments they never arrive while smaller ones do (seen on WSL's mirrored loopback: 1,488-byte UDP payloads lost, 1,200-byte ones delivered).
+- **Cause:** the co-op module sent every game datagram over UDP once the station's endpoint was proven. Its 16-byte header (24 and a 16-byte tag in internet play) plus IPv4 and UDP make a 1,460-byte datagram 1,516 bytes, over a 1,500-byte link's MTU; a console's own local network carries it in one frame.
+- **Fix:** a datagram whose UDP payload would exceed 1,200 bytes (`UDP_SAFE_MAX`, `coop_mpnet.c`) rides the TCP control link as `M_DGRAM`, which every build already reads; smaller ones stay on UDP. The same limit applies to the relay's UDP extension.
+- **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) 4.0.1, datagram sizes from local play between two Android devices (2026-11-29).
+- **Check:** `t_peanuts_local` (`dm/host/tests`).
+
 <!-- PEANUTS(upstream-candidate): offline NSD application environment query. -->
 ### NSD application server environment query aborts during startup
 

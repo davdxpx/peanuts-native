@@ -5,7 +5,7 @@
 //   KICK (Reject, network destroyed), PING / PONG (1 s; a link silent for 10 s is lost).
 // - Game datagrams: UDP between each station and the host, unreliable and unordered as the game expects (it has its own resends; TCP would
 //   add head-of-line stalls). A station proves its UDP endpoint with the token from ACCEPT (UHELLO / UACK, from the address of its control link)
-//   and uses the control link until then, or always with cfg.tcp_only. The host relays station-to-station datagrams and rewrites source addresses.
+//   and uses the control link until then, for a datagram that would need IP fragments (UDP_SAFE_MAX), or always with cfg.tcp_only. The host relays station-to-station datagrams and rewrites source addresses.
 // - Protection: the host listens only while the game hosts; links and UDP packets from addresses the scope refuses are
 //   dropped (LAN: loopback, RFC 1918, 169.254/16); every frame and packet is length-checked before it is read and a malformed one closes its link;
 //   accepts, half-open links per address, frames, scans, joins and datagrams are rate-limited; a station checks every NetworkInfo, ACCEPT and REFUSE
@@ -56,6 +56,10 @@
 #define RELAY_PING_MS 5000       // the host's control link to the relay: a ping this often; silent for RELAY_TIMEOUT_MS, it is dialled again
 #define RELAY_TIMEOUT_MS 20000
 #define RELAY_RETRY_MS 2000      // a refused or lost control link: dialled again after this (and up to 15 s while it keeps failing)
+// The biggest UDP payload (our header, the datagram, its tag) a game datagram takes: with 8 bytes of UDP and 20 of IPv4 the packet stays within
+// 1,280 bytes, so it is never IP-fragmented. Mario Kart 8 Deluxe sends up to 1,460 bytes (one frame on a console's own network); with our 28 it
+// would need two fragments, and a lost or dropped fragment loses the datagram. A larger one rides the link's TCP stream as M_DGRAM, which every build reads
+#define UDP_SAFE_MAX 1200
 
 static void conn_init(conn *c, csock s, int state) {
     free(c->rx); free(c->tx);
@@ -246,6 +250,11 @@ static void x_send(coop_node *n, conn *c, uint64_t token, size_t blen) {
     cplat_sendto(n->x_rsock, x, RLY_X_HDR + MP_UDP_HDR3 + blen + CAUTH_TAG, n->cfg.relay_ip, n->cfg.relay_port);
 }
 
+static int udp_fits(const coop_node *n, size_t bl, int relay) {   // a built datagram of bl bytes, as send_udp (relay 0) or x_send (relay 1) sends it
+    size_t hdr = relay ? RLY_X_HDR + MP_UDP_HDR3 + CAUTH_TAG : n->cfg.auth ? MP_UDP_HDR3 + CAUTH_TAG : MP_UDP_HDR;
+    return hdr + bl <= UDP_SAFE_MAX;
+}
+
 // ---------- routing ----------
 void cmp_route(coop_node *n, int from_node, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port, const uint8_t *p, size_t len) {
     int bc = vip_is_bcast(n, dst_ip);
@@ -257,8 +266,8 @@ void cmp_route(coop_node *n, int from_node, uint32_t src_ip, uint16_t src_port, 
             conn *c = &n->hc[i];
             if (c->state != CONN_READY || c->node <= 0 || c->accept_pending || c->closing || c->node == from_node || !(bc || dst_ip == vip_of(n, c->node))) continue;
             if (!bl) bl = dg_build(n, src_ip, src_port, dst_ip, dst_port, p, len);
-            if (!n->cfg.tcp_only && c->udp_port && n->husock != CSOCK_BAD) { send_udp(n, n->husock, c, U_DGRAM, c->token, c->udp_ip, c->udp_port, bl); n->st_udp_tx++; }
-            else if (c->x_on) { x_send(n, c, c->token, bl); n->st_udp_tx++; }   // relay UDP extension
+            if (!n->cfg.tcp_only && c->udp_port && n->husock != CSOCK_BAD && udp_fits(n, bl, 0)) { send_udp(n, n->husock, c, U_DGRAM, c->token, c->udp_ip, c->udp_port, bl); n->st_udp_tx++; }
+            else if (c->x_on && udp_fits(n, bl, 1)) { x_send(n, c, c->token, bl); n->st_udp_tx++; }   // relay UDP extension
             else { cmp_send_frame(n, c, M_DGRAM, n->scratch + n->uhdr, bl); n->st_tcp_tx++; }
         }
     } else if (n->ls == COOP_LS_STATION_CONNECTED) {   // a station: everything not for itself goes to the hub
@@ -266,8 +275,8 @@ void cmp_route(coop_node *n, int from_node, uint32_t src_ip, uint16_t src_port, 
         peer *up = cmp_up(n);
         if (!up) return;
         size_t bl = dg_build(n, src_ip, src_port, dst_ip, dst_port, p, len);
-        if (!n->cfg.tcp_only && n->udp_ok && n->susock != CSOCK_BAD) { send_udp(n, n->susock, &up->c, U_DGRAM, n->token, up->ip, up->udp_port, bl); n->st_udp_tx++; }
-        else if (up->c.x_on) { x_send(n, &up->c, n->token, bl); n->st_udp_tx++; }   // relay UDP extension
+        if (!n->cfg.tcp_only && n->udp_ok && n->susock != CSOCK_BAD && udp_fits(n, bl, 0)) { send_udp(n, n->susock, &up->c, U_DGRAM, n->token, up->ip, up->udp_port, bl); n->st_udp_tx++; }
+        else if (up->c.x_on && udp_fits(n, bl, 1)) { x_send(n, &up->c, n->token, bl); n->st_udp_tx++; }   // relay UDP extension
         else { cmp_send_frame(n, &up->c, M_DGRAM, n->scratch + n->uhdr, bl); n->st_tcp_tx++; }
     }
 }
