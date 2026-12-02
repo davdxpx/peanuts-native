@@ -202,6 +202,22 @@ class LauncherDigest(unittest.TestCase):
         self.assertIn('  guest: ' + guest, py['-- crash'])
         e = self.error(cases['crash-host'] + ['[dm] crash thread: not a guest thread; main build -'])
         self.assertNotIn('guest call', e[3])
+        # SIGBUS on a mapped file (the shader library, vka_shlib.c) with pc in the host: the storage, not a host bug
+        e = self.error(['[dm] CRASH sig=7 addr=0x7b00001000 pc=0x714ca59f7c (libnxhost.so+0x394f7c) lr=0x714ca59e70 (libnxhost.so+0x394e70) sp=0x70ee3877c0',
+                        '[dm] fault: code 2 (BUS_ADRERR: nonexistent physical address), read, 2 fault hooks did not claim it'])
+        self.assertTrue(e[1].startswith('  crash-storage: '), e)
+        # abort() in a system library called from the GPU driver: the driver's
+        e = self.error(['[dm] CRASH sig=6 addr=0x1 pc=abort+0xa0 lr=0x7a2 (vulkan.adreno.so+0x1000) sp=0x1'])
+        self.assertTrue(e[1].startswith('  crash-driver: '), e)
+
+    def test_errors_facts_before_the_tail(self):
+        # a mod's module line far before the launcher's tail (past its 64 KiB head): the launcher's digest still names the mod, as the tool's (whole log) does
+        filler = [f'[dm] [vk] note {i:05d} ' + 'x' * 90 for i in range(800)]
+        lines = (start() + filler + ['[dm] subsdk9 comes from a mod and is an exlaunch-style hook module: shared module memory for its hooks'] + filler[:60]
+                 + frames(1) + ['[dm] CRASH sig=11 addr=0x18 pc=main+0x40 lr=subsdk9+0x10 sp=0x1'])
+        py, jv, _ = self.both(lines, RUN + 'state=native\n', CRASH_NATIVE, 11, tail=8 << 10)   # the [RED] counts differ: the launcher counts its tail's only
+        self.assertEqual(jv['-- error'], py['-- error'])
+        self.assertTrue(py['-- error'][1].startswith('  crash-mod: A mod\'s code (subsdk9) crashed the game.'), py['-- error'])
 
     def test_errors_try_anyway(self):
         py, _ = self.same([x.replace(': PASS;', ': FAIL;') for x in start()] + frames(1) + CRASH, RUN + 'state=native\n', CRASH_NATIVE, 11)

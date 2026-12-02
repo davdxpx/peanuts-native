@@ -627,26 +627,39 @@ final class LogDigest {
             r.seek(from);
             r.readFully(b);
         }
-        n = from > 0 ? countNewlines(log, from) : 0;
+        n = from > 0 ? scanBefore(log, from) : 0;
         if (from > 0) {   // the [adv] lines are at the log's start: read them from there when the tail does not reach it
             byte[] h = new byte[(int) Math.min(HEAD_BYTES, from)];
             try (RandomAccessFile r = new RandomAccessFile(log, "r")) { r.readFully(h); }
             String head = new String(h, StandardCharsets.UTF_8);
             head = head.substring(0, head.lastIndexOf('\n') + 1);
-            for (String l : head.split("\n")) { advLine(rstripNl(l)); context(rstripNl(l)); }
+            for (String l : head.split("\n")) advLine(rstripNl(l));   // context(): scanBefore read the whole part before the tail
         }
         feedText(new String(b, StandardCharsets.UTF_8));
     }
 
-    private static int countNewlines(File f, long upTo) throws IOException {
-        int c = 0;
-        byte[] buf = new byte[1 << 16];
+    /**
+     * The newlines before upTo, and context() for each line there: the lines a crash's facts need (a mod's module, the readiness check, the modules, the guest
+     * address space) may sit before the tail, where log_digest.py, which reads the whole log, finds them too. Lines over 400 bytes are none of those and are skipped
+     */
+    private int scanBefore(File f, long upTo) throws IOException {
+        int c = 0, len = 0;
+        boolean longLine = false;
+        byte[] buf = new byte[1 << 16], line = new byte[400];
         try (InputStream in = new FileInputStream(f)) {
             long left = upTo;
             while (left > 0) {
                 int k = in.read(buf, 0, (int) Math.min(buf.length, left));
                 if (k < 0) break;
-                for (int i = 0; i < k; i++) if (buf[i] == '\n') c++;
+                for (int i = 0; i < k; i++) {
+                    byte x = buf[i];
+                    if (x == '\n') {
+                        c++;
+                        if (!longLine && len > 0) context(rstripNl(new String(line, 0, len, StandardCharsets.UTF_8)));
+                        len = 0; longLine = false;
+                    } else if (len < line.length) line[len++] = x;
+                    else longLine = true;
+                }
                 left -= k;
             }
         }
