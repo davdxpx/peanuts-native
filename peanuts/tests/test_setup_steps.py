@@ -44,7 +44,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('SetupPage.leave(box);', render)
         self.assertNotIn('setupCard', lib, 'the old first-run card is gone')
         page = src(UI / 'SetupPage.java')
-        self.assertIn('return PeanutsPrefs.gameDirs(a).isEmpty() || !PeanutsPrefs.setupDone(a);', page)
+        needed = between(page, 'static boolean needed(Activity a) {', '\n    }\n')
+        self.assertIn('SetupSteps.needed(PeanutsPrefs.gameDirs(a).size(), done, listedGames(a))', needed, 'not over games the app lists already (an update from 0.1.9)')
+        self.assertIn('if (!done) PeanutsPrefs.setupDone(a, true);', needed, 'such an install counts as set up from then on')
 
     def test_folders_are_the_lists(self):
         page = src(UI / 'SetupPage.java')
@@ -99,6 +101,17 @@ class Wiring(unittest.TestCase):
         self.assertIn('else if (started && explain != null && (openSettings == null || setup)) panel.showExplain(explain);', bottom)
         page = src(UI / 'SetupPage.java')
         self.assertIn('BottomScreen.setup(a, explain(a, s, st));', page)
+
+
+class ProgressCard(unittest.TestCase):
+    def test_a_hidden_card_does_not_rebuild_home(self):
+        # The setup page hides upstream's progress card (SetupPage.chrome). Read from the view, show() took it for a newly shown card on every tick
+        # and rebuilt Home once a second, and the setup's buttons lost their taps after an update that left a build job behind
+        ondevice = (APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
+        show = between(ondevice, '        void show() {', '\n        }\n')
+        self.assertIn('boolean was = shown;', show)
+        self.assertNotIn('getVisibility()', show)
+        self.assertIn('if (!was) view.setVisibility(View.VISIBLE);', show, 'a card the setup page hid stays hidden until the setup ends')
 
 
 class Text(unittest.TestCase):
