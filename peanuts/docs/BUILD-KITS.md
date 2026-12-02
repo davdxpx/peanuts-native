@@ -177,7 +177,13 @@ deletes and writes nothing.
 - **Builds with mods** get the game's kit first too.
 - **Ready ahead** (`KitsAhead`, Settings › App › Build kits), once downloads are allowed: **For my games** (the default) keeps the library's
   games' kits on the phone, **For all games** every game's, **Only when I build** none. A daily check on Wi-Fi, or on any network with **Use
-  mobile data**, and one check when a scan finds a new game.
+  mobile data**, and one check when a scan finds a new game. A choice there that downloads (turning on **Download build kits**, **For my
+  games**, **For all games**, turning on **Use mobile data**, **Check now**) starts the download at once and shows it in a dialog: kits on the
+  phone of the kits wanted, their megabytes of the total (the manifest's sizes), and the game whose kit downloads now. **Hide** leaves it
+  running and Build kits shows it again while it runs; **Cancel** drops the kit downloading now (its part file goes) and stops. It ends with
+  all kits on the phone, or what stopped it: no Wi-Fi with **Use mobile data** off (**Use mobile data this time**, or **Wait for Wi-Fi**),
+  GitHub not reachable (**Try again**), or kits that failed (**Retry**). The job and the dialog share one run (`KitsAhead.go`): a check that
+  comes while one runs waits for its end, and keeps the app up meanwhile. Each kit asks the Wi-Fi rule again before it downloads.
 - **Use a kit file…**: a kit downloaded on another device. It is checked when the APK's manifest or the last one fetched names its
   SHA-256. A file no manifest names is taken only when it holds no Python at all and has the app's own `game.tsv` and play files byte for
   byte, so only the tables differ: `game.tsv`'s rows become the game's environment, and no kit brings code. It is

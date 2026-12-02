@@ -225,11 +225,8 @@ final class KitsUi {
         PUi.add(wrap, mobile, 8);
         TextView state = PUi.body(a, "");
         PUi.add(wrap, state, 8);
-        PUi.Setting check = new PUi.Setting(a, "", "Check now", Haptics.on(Haptics.Word.TICK, v -> {
-            KitsAhead.now(a);
-            state.setText("Checking. Build kits download in the background" + (PeanutsPrefs.kitsMobile(a) ? "." : " on Wi-Fi."));
-            state.setVisibility(View.VISIBLE);
-        })).chevron(a);
+        Runnable[] after = new Runnable[1];   // the dialog's end: this sheet's line and the row's
+        PUi.Setting check = new PUi.Setting(a, "", "Check now", Haptics.on(Haptics.Word.TICK, v -> { KitsAhead.now(a); download(a, after[0]); })).chevron(a);
         Runnable show = () -> {
             boolean on = Kits.allowed(a);
             Collection<String> want = KitsAhead.wanted(a);
@@ -238,14 +235,17 @@ final class KitsUi {
                     : s[0] == 0 ? "None of these " + s[1] + " build kits is on this phone yet." : s[0] + " of " + s[1] + " build kits on this phone, " + BuildLogBundle.size(s[2]) + ".");
             state.setVisibility(state.length() == 0 ? View.GONE : View.VISIBLE);
             for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setEnabled(on);
-            mobile.setEnabled(on && !PeanutsPrefs.kitsAhead(a).equals("build"));
-            check.view.setEnabled(on);
-            check.view.setAlpha(on ? 1f : 0.4f);
+            boolean ahead = on && !PeanutsPrefs.kitsAhead(a).equals("build");   // Only when I build: nothing to download now
+            mobile.setEnabled(ahead);
+            check.view.setEnabled(ahead);
+            check.view.setAlpha(ahead ? 1f : 0.4f);
         };
+        after[0] = () -> { show.run(); changed.run(); };
         show.run();
         allow.setOnCheckedChangeListener((x, on) -> {
             Haptics.play(x, Haptics.Word.CLICK);
-            if (Kits.allow(a, on)) { KitsAhead.schedule(a); KitsAhead.now(a); } else KitsAhead.schedule(a);   // off: schedule cancels the checks
+            if (Kits.allow(a, on)) { KitsAhead.schedule(a); KitsAhead.now(a); if (!PeanutsPrefs.kitsAhead(a).equals("build")) download(a, after[0]); }
+            else KitsAhead.schedule(a);   // off: schedule cancels the checks, and a run stops before its next kit (Kits.ahead)
             show.run(); changed.run();
         });
         g.setOnCheckedChangeListener((x, id) -> {
@@ -255,6 +255,7 @@ final class KitsUi {
             PeanutsPrefs.kitsAhead(a, (String) v.getTag());
             KitsAhead.schedule(a);
             KitsAhead.now(a);
+            if (v.getTag().equals("build")) KitsAhead.stop(a); else download(a, after[0]);
             show.run(); changed.run();
         });
         mobile.setOnCheckedChangeListener((x, on) -> {
@@ -262,6 +263,7 @@ final class KitsUi {
             PeanutsPrefs.kitsMobile(a, on);
             KitsAhead.schedule(a);
             KitsAhead.now(a);
+            if (on) download(a, after[0]);   // off: a run goes on only on Wi-Fi from its next kit (KitsAhead's network)
             show.run(); changed.run();
         });
         Icons.tile((TextView) check.view.getChildAt(0), "update");
@@ -278,5 +280,99 @@ final class KitsUi {
             PUi.add(wrap, stop.view, 4);
         }
         PUi.sheet(a, "Build kits", wrap).setPositiveButton("Done", null).show();
+        if (KitsAhead.running()) progress(a, after[0]);   // a download goes on: its dialog again, as it is now
+    }
+
+    /** The player's download (KitsAhead.start; the run going on when there is one), in its dialog */
+    private static void download(Activity a, Runnable after) {
+        KitsAhead.start(a, false);
+        progress(a, after);
+    }
+
+    private static android.app.AlertDialog shown;   // the download's dialog while it shows: one at a time
+
+    /**
+     * The download as it is: the kits on the phone of the kits wanted, their megabytes, the game whose kit downloads now. Hide leaves it running (Build kits
+     * shows it again while it runs), Cancel stops it. At its end what came, or what stopped it and the way on. after: when it closes
+     */
+    private static void progress(Activity a, Runnable after) {
+        if (shown != null && shown.isShowing() && shown.getWindow().getDecorView().isAttachedToWindow()) return;   // (not one of an activity Android made again)
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView head = PUi.body(a, "");
+        head.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        PUi.add(box, head, 0);
+        android.widget.ProgressBar bar = PUi.progress(a);
+        bar.setMax(1000);
+        PUi.add(box, bar, 14, PUi.fill());
+        TextView amount = PUi.small(a, ""), game = PUi.small(a, "");
+        PUi.add(box, amount, 8);
+        PUi.add(box, game, 2);
+        android.app.AlertDialog d = PUi.sheet(a, "Downloading build kits", box).setPositiveButton("Hide", null).setNegativeButton("Cancel", null).show();
+        shown = d;
+        android.widget.Button yes = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE), no = d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            Kits.Tally t = KitsAhead.run();
+            if (a.isDestroyed() || t == null) { KitsAhead.unlisten(fill[0]); return; }
+            boolean on = t.end == null;
+            d.setTitle(on ? "Downloading build kits" : "Build kits");
+            amount.setVisibility(on && t.of > 0 ? View.VISIBLE : View.GONE);
+            game.setVisibility(on && t.now != null ? View.VISIBLE : View.GONE);
+            bar.setIndeterminate(on && t.of == 0);
+            bar.setProgress(t.permille());
+            bar.setVisibility(on || t.end != Kits.Tally.End.OFF && t.of > 0 ? View.VISIBLE : View.GONE);
+            if (on) {
+                head.setText(t.stop ? "Stopping." : t.of == 0 ? "Checking which build kits are missing." : t.have + " of " + t.of + " build kits on this phone");
+                amount.setText(BuildLogBundle.size(t.bytes()) + " of " + BuildLogBundle.size(t.ofBytes));
+                if (t.now != null) game.setText("Downloading " + Upstream.profiles().getOrDefault(t.now, t.now));
+                button(yes, "Hide", d::dismiss);
+                button(no, "Cancel", t.stop ? null : () -> { KitsAhead.stop(a); fill[0].run(); });
+            } else {
+                long[] s = t.of > 0 ? new long[] {t.have, t.of, t.haveBytes, t.ofBytes} : Kits.status(a, KitsAhead.wanted(a));
+                String here = s[0] + " of " + s[1] + " build kits are on this phone.";
+                Runnable again = () -> { KitsAhead.start(a, false); fill[0].run(); };
+                switch (t.end) {
+                    case ALL:
+                        head.setText(s[1] == 0 ? "None of your games has a build kit to download yet." : "All " + s[1] + " build kits are on this phone (" + BuildLogBundle.size(s[2]) + ").");
+                        button(yes, "Done", d::dismiss); button(no, null, null);
+                        break;
+                    case METERED:
+                        head.setText("There is no Wi-Fi, and Use mobile data is off, so the build kits wait for Wi-Fi. " + here);
+                        button(yes, "Use mobile data this time", () -> { KitsAhead.start(a, true); fill[0].run(); });
+                        button(no, "Wait for Wi-Fi", () -> { KitsAhead.now(a); d.dismiss(); });
+                        break;
+                    case OFFLINE:
+                        head.setText("GitHub could not be reached, so nothing more was downloaded. Check the connection, then try again. " + here);
+                        button(yes, "Try again", again); button(no, "Close", d::dismiss);
+                        break;
+                    case STOPPED:
+                        head.setText("Stopped. " + here + " The one that was downloading was not kept.");
+                        button(yes, "Go on", again); button(no, "Close", d::dismiss);
+                        break;
+                    case OFF:
+                        head.setText("Download build kits is off, so nothing is downloaded.");
+                        button(yes, "Close", d::dismiss); button(no, null, null);
+                        break;
+                    default:
+                        head.setText((t.failed == 1 ? "1 build kit" : t.failed + " build kits") + " could not be downloaded. " + here);
+                        button(yes, "Retry", again); button(no, "Close", d::dismiss);
+                        break;
+                }
+            }
+            View f = d.getCurrentFocus();
+            if (f == null || !f.isShown() || !f.isEnabled()) yes.requestFocus();   // a controller keeps a button to press
+        };
+        KitsAhead.listen(fill[0]);
+        d.setOnDismissListener(x -> { KitsAhead.unlisten(fill[0]); if (shown == d) shown = null; after.run(); });
+        fill[0].run();
+    }
+
+    /** One of the dialog's buttons as the state wants it: its word and what it does; label null: hidden, r null: shown, not pressable */
+    private static void button(android.widget.Button b, String label, Runnable r) {
+        b.setVisibility(label == null ? View.GONE : View.VISIBLE);
+        if (label != null) b.setText(label);
+        b.setEnabled(r != null);
+        b.setOnClickListener(r == null ? null : Haptics.on(Haptics.Word.TICK, v -> r.run()));
     }
 }

@@ -6,6 +6,8 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.io.File;
@@ -19,6 +21,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import dev.peanuts.PeanutsPrefs;
 
@@ -30,7 +34,6 @@ import dev.peanuts.PeanutsPrefs;
 public final class KitsAhead extends JobService {
     private static final String TAG = "PeanutsKits";
     static final int DAILY = 0x6b697401, NOW = 0x6b697402;
-    private volatile Thread worker;
 
     /** The daily check as the setting says (an app start, a scan, a change of the setting); a pending daily check keeps its time */
     public static void schedule(Context c) {
@@ -134,19 +137,71 @@ public final class KitsAhead extends JobService {
         catch (IOException e) { return new ArrayList<>(); }
     }
 
-    @Override public boolean onStartJob(JobParameters p) {
+    // The one run of Kits.ahead in this process, a job's or the player's (Settings' Build kits dialog shows it): never two at once
+    private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static final CopyOnWriteArrayList<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
+    private static final AtomicBoolean posted = new AtomicBoolean();
+    private static volatile Kits.Tally run;   // the run going on, or the last one of this process; null: none yet
+    private static Thread worker;             // while it runs (KitsAhead.class)
+    private static int by;                    // the job that started it; 0: the player
+    private static final List<Runnable> ended = new ArrayList<>();   // jobs that came while it ran: they end with it
+
+    /** The run going on, or the last one since the app started; null: none */
+    public static Kits.Tally run() { return run; }
+
+    public static synchronized boolean running() { return worker != null; }
+
+    /** r runs on the main thread after a change of the run (at most one waiting: a fast download does not flood it) */
+    public static void listen(Runnable r) { LISTENERS.addIfAbsent(r); }
+    public static void unlisten(Runnable r) { LISTENERS.remove(r); }
+
+    private static void changed() {
+        if (posted.compareAndSet(false, true)) UI.post(() -> { posted.set(false); for (Runnable r : LISTENERS) r.run(); });
+    }
+
+    /** The player's download (Settings › App › Build kits): now, in this process, or the run going on. mobile: Use mobile data this time */
+    public static Kits.Tally start(Context c, boolean mobile) { return go(c, 0, mobile, null); }
+
+    /** Cancel: the kit downloading now is dropped and the run ends; a check now that waits for the network goes too (the daily one stays) */
+    public static void stop(Context c) {
+        Kits.Tally t = run;
+        if (t != null) t.stop = true;
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        if (js != null) js.cancel(NOW);
+    }
+
+    private static synchronized Kits.Tally go(Context c, int job, boolean mobile, Runnable end) {
+        if (end != null) ended.add(end);
+        if (worker != null) return run;
+        Context app = c.getApplicationContext();
+        Kits.Tally t = new Kits.Tally() {
+            @Override protected void changed() { KitsAhead.changed(); }
+            @Override protected boolean network() { return mobile || mayDownload(app); }   // the Wi-Fi rule, also when the network changes mid-way
+        };
+        run = t;
+        by = job;
         worker = new Thread(() -> {
-            try { ModKits.refresh(this, s -> Log.i(TAG, s)); Kits.ahead(this, wanted(this), s -> Log.i(TAG, s)); }
-            catch (RuntimeException e) { Log.w(TAG, "build kits ahead: " + e); }
-            jobFinished(p, false);
+            Kits.Log log = s -> Log.i(TAG, s);
+            try {
+                if (!t.network()) t.end(Kits.Tally.End.METERED);
+                else { ModKits.refresh(app, log); Kits.ahead(app, wanted(app), log, t); }
+            } catch (RuntimeException e) { Log.w(TAG, "build kits ahead: " + e); }   // background work never ends the app
+            if (t.end == null) t.end(Kits.Tally.End.FAILED);
+            List<Runnable> l;
+            synchronized (KitsAhead.class) { worker = null; l = new ArrayList<>(ended); ended.clear(); }
+            for (Runnable r : l) r.run();
         }, "kits-ahead");
         worker.start();
+        return t;
+    }
+
+    @Override public boolean onStartJob(JobParameters p) {
+        go(this, p.getJobId(), false, () -> jobFinished(p, false));   // the player's run going on does the job's work: the job keeps the app up until it ends
         return true;
     }
 
     @Override public boolean onStopJob(JobParameters p) {
-        Thread t = worker;
-        if (t != null) t.interrupt();
+        synchronized (KitsAhead.class) { if (worker != null && by == p.getJobId()) run.stop = true; }   // the player's own run goes on
         return true;   // the network went or Android needs the time: again later
     }
 }

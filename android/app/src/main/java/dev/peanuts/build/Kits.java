@@ -84,8 +84,35 @@ public final class Kits {
         }
     }
 
-    /** Progress of a download: bytes so far of total */
-    public interface Progress { void at(long done, long total); }
+    /** Progress of a download: bytes so far of total; stopped: the download ends now and its part file goes (a build's never stops) */
+    public interface Progress { void at(long done, long total); default boolean stopped() { return false; } }
+
+    /**
+     * Where a run of ahead() is, for Settings' Build kits dialog (KitsUi): the wanted kits on the phone of all wanted and their bytes, the kit downloading
+     * now and its bytes so far, and at the end why it ended. The run writes it, the dialog reads it; changed() and network() are KitsAhead's
+     */
+    public static class Tally implements Progress {
+        public enum End { ALL, FAILED, OFFLINE, METERED, STOPPED, OFF }
+        public volatile int have, of, failed;
+        public volatile long haveBytes, ofBytes, part;
+        public volatile String now;      // the title ID whose kit downloads now, null between kits
+        public volatile End end;         // null while it runs
+        public volatile boolean stop;    // Cancel: the kit downloading now is dropped, its part file deleted (download)
+
+        public long bytes() { return haveBytes + part; }
+        /** The bar, 0 to 1000: by bytes (the manifest names each kit's size) */
+        public int permille() { return ofBytes <= 0 ? 0 : (int) Math.min(1000, bytes() * 1000 / ofBytes); }
+
+        void plan(long[] s) { have = (int) s[0]; of = (int) s[1]; haveBytes = s[2]; ofBytes = s[3]; changed(); }
+        void got(long size) { have++; haveBytes += size; part = 0; now = null; changed(); }
+        void missed() { failed++; part = 0; now = null; changed(); }
+        void end(End e) { part = 0; now = null; end = e; changed(); }
+        @Override public void at(long done, long total) { part = done; changed(); }
+        @Override public boolean stopped() { return stop; }
+        protected void changed() {}
+        /** Whether the next kit may come over this network (KitsAhead: on Wi-Fi, or with Use mobile data) */
+        protected boolean network() { return true; }
+    }
 
     /** Lines for the build log */
     public interface Log { void line(String s); }
@@ -365,24 +392,37 @@ public final class Kits {
         return true;
     }
 
-    /** Kits ready ahead (KitsAhead): this version's newest manifest, then each listed game's kit the cache lacks; one that fails waits for the next check */
-    static void ahead(Context c, java.util.Collection<String> titleIds, Log log) {
-        if (!allowed(c) || !remote()) return;
-        if (!refresh(c, log)) { log.line("build kits ahead: no internet: the next check"); return; }
+    /**
+     * Kits ready ahead (KitsAhead): this version's newest manifest, then each listed game's kit the cache lacks; one that fails waits for the next check. t: where
+     * it is, and why it ended
+     */
+    static void ahead(Context c, java.util.Collection<String> titleIds, Log log) { ahead(c, titleIds, log, new Tally()); }   // Build all (BuildService), as before
+
+    static void ahead(Context c, java.util.Collection<String> titleIds, Log log, Tally t) {
+        if (!allowed(c) || !remote()) { t.end(Tally.End.OFF); return; }
+        if (!refresh(c, log)) { log.line("build kits ahead: no internet: the next check"); t.end(Tally.End.OFFLINE); return; }
         Map<String, Kit> m = manifest(c);
+        t.plan(status(c, titleIds));
         int got = 0, failed = 0;
+        Tally.End end = null;
         for (String id : titleIds) {
             Kit k = m.get(id);
             if (k == null || cached(c, k).isFile()) continue;
-            if (Thread.currentThread().isInterrupted()) break;
-            try { download(c, k, null); got++; }
+            end = t.stop || Thread.currentThread().isInterrupted() ? Tally.End.STOPPED : !allowed(c) ? Tally.End.OFF : !t.network() ? Tally.End.METERED : null;
+            if (end != null) break;
+            t.now = id;
+            t.at(0, k.size);
+            try { download(c, k, t); got++; t.got(k.size); }
             catch (IOException e) {
+                if (t.stop) { end = Tally.End.STOPPED; break; }   // its part file went with it (download)
                 failed++;
+                t.missed();
                 log.line("build kits ahead: " + k.file + ": " + e.getMessage());
-                if (offline(e)) break;   // the network went: the others wait for the next check, not a timeout each
+                if (offline(e)) { end = Tally.End.OFFLINE; break; }   // the network went: the others wait for the next check, not a timeout each
             }
         }
-        log.line("build kits ahead: " + got + " downloaded" + (failed > 0 ? ", " + failed + " not now" : ""));
+        log.line("build kits ahead: " + got + " downloaded" + (failed > 0 ? ", " + failed + " not now" : "") + (end != null ? ", " + end : ""));
+        t.end(end != null ? end : failed > 0 ? Tally.End.FAILED : Tally.End.ALL);
     }
 
     /** How many of these games' kits are on the phone, of how many the manifest has, and the bytes of each part: {have, of, haveBytes, ofBytes} */
@@ -526,6 +566,7 @@ public final class Kits {
         byte[] b = new byte[1 << 16];
         long n = 0, shown = 0;
         for (int k; (k = in.read(b)) > 0; ) {
+            if (p != null && p.stopped()) throw new IOException("stopped");
             if ((n += k) > size) throw new Mismatch("more bytes than the manifest's " + size);
             out.write(b, 0, k);
             md.update(b, 0, k);

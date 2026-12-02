@@ -309,6 +309,30 @@ public final class KitsJvmTest {
 
         // more bytes than the manifest's size are an error, not a kit
         check(refused(() -> Kits.copy(new ByteArrayInputStream(new byte[100]), new ByteArrayOutputStream(), 99, null), "more bytes"), "the size limit");
+
+        // Settings' Build kits dialog reads a run's Tally: the wanted kits on the phone and their bytes, the kit downloading now, each change told
+        int[] told = {0};
+        Kits.Tally run = new Kits.Tally() { @Override protected void changed() { told[0]++; } };
+        check(run.permille() == 0 && run.end == null, "nothing planned yet");
+        run.plan(new long[] {1, 3, 1000, 4000});
+        check(run.have == 1 && run.of == 3 && run.bytes() == 1000 && run.permille() == 250 && told[0] == 1, "the plan: 1 of 3 kits, their bytes");
+        run.now = ID;
+        run.at(500, 2000);
+        check(run.bytes() == 1500 && run.permille() == 375 && told[0] == 2, "a kit downloading counts its bytes so far");
+        run.got(2000);
+        check(run.have == 2 && run.bytes() == 3000 && run.part == 0 && run.now == null && told[0] == 3, "a kit that came");
+        run.now = OTHER;
+        run.at(300, 1000);
+        run.missed();
+        check(run.failed == 1 && run.have == 2 && run.bytes() == 3000 && run.now == null, "a kit that failed counts no bytes");
+        run.end(Kits.Tally.End.FAILED);
+        check(run.end == Kits.Tally.End.FAILED && run.permille() == 750 && told[0] == 6, "the end, told");
+        // Cancel stops the copy at once (download() then deletes its part file); a build's progress never stops one
+        Kits.Tally stopped = new Kits.Tally();
+        stopped.stop = true;
+        check(refused(() -> Kits.copy(new ByteArrayInputStream(kit), new ByteArrayOutputStream(), kit.length, stopped), "stopped"), "a stopped copy ends");
+        Kits.Progress build = (n, all) -> {};
+        check(Kits.copy(new ByteArrayInputStream(kit), new ByteArrayOutputStream(), kit.length, build).equals(sha(kit)), "a build's copy goes to its end");
         System.out.println("ok");
     }
 }
