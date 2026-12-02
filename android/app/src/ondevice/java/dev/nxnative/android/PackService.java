@@ -1055,6 +1055,13 @@ public final class PackService extends Service {
             j.stepProgress(s, 1, 1, "identify");
             return null;
         }
+        // A guest Vulkan game (game.tsv guest_vulkan or guest_spirv: Hades) draws with its own SPIR-V and has no NVN shaders: no split and no library, as
+        // scripts/pack_android.py packs it (verified_guest_bank). shader_split.py stopped on such a profile, which has no shader_groups (#1388)
+        if ((s.equals("split") || s.equals("shaders")) && Pack.guestVulkan(j.titleId())) {
+            stepLog(j, s + ": not needed, the game draws with its own Vulkan shaders");
+            j.stepProgress(s, 1, 1, "");
+            return null;
+        }
         File od = j.dir(), dump = j.dump(), pack = j.pack();
         String v = String.valueOf(j.version());
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the

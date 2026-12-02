@@ -58,6 +58,20 @@ class OutputsThatWent(unittest.TestCase):
 
 
 
+class GuestVulkanHasNoShaderSteps(unittest.TestCase):
+    """#1388: a guest Vulkan game (Hades) has no NVN shaders and its profile no shader_groups, so shader_split.py stopped on it in every phone build. The phone
+    skips the split and the shaders as scripts/pack_android.py does (verified_guest_bank), and a done job does not ask for a library it never makes"""
+    def test_wired(self):
+        s = PACK_SERVICE.read_text(encoding='utf-8')
+        step = s[s.index('private String step(Job j, int i)'):s.index('case "split":')]
+        self.assertIn('(s.equals("split") || s.equals("shaders")) && Pack.guestVulkan(j.titleId())', step, 'both steps skipped before the split runs')
+        self.assertIn('return null;', step[step.index('Pack.guestVulkan'):])
+        job = (SRC.parent / 'Job.java').read_text(encoding='utf-8')
+        self.assertIn('present[SHADERS] = Pack.guestVulkan(titleId()) || Outputs.libraryComplete(', job, 'no library to look for, or the pack step loops')
+        pack = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
+        self.assertIn('shaders = None if guest_vk or a.no_shaders else pack_shaders(', pack, 'the pack step takes no library for it either')
+
+
 class ShaderResultsInAppStorage(unittest.TestCase):
     """The shaders step's results (DMSH_VK_RESULTS) are a file a shader. Beside the job on shared storage each was written, synced and renamed through FUSE,
     the folder grew to the profile's whole count, and Mario Tennis Fever's 35,045 took over two hours on an Odin 3, its cores mostly idle. They go where
