@@ -161,6 +161,10 @@ public final class ModImporterTest {
             System.out.println("parsed " + (args.length - 1));
             return;
         }
+        if (args[0].equals("--misplaced")) {   // each mod of a title: its folder and whether it went in where the game cannot read it
+            for (ModStore.Mod m : ModStore.list(new File(args[1]), args[2])) System.out.println(m.dir.getName() + " " + m.misplaced());
+            return;
+        }
         File staging = new File(args[0]);
         File modsRoot = new File(args[1]);
         String titleId = args[2];
@@ -269,6 +273,19 @@ public final class ModImporterTest {
         self.assertEqual(self.run_import('CTGPDX v1.1.1'), 'ok: CTGPDX v1.1.1 files')
         self.assertTrue((self.mod_dir('CTGPDX v1.1.1') / 'romfs' / 'Course' / 'CT_00' / 'course_model.szs').is_file())
         self.assertFalse((self.mod_dir('CTGPDX v1.1.1') / 'sdcard').exists())
+
+    def test_a_mod_an_earlier_app_put_under_sd_card_files_says_so(self):
+        # both ways CTGP Deluxe went in as SD card files before the fix above: its row names the way out; a real SD card mod (Cobalt's engage/) does not
+        home = self.mods_root
+        for name, rel in (('Picked', f'contents/{self.title}/romfs/a.bin'), ('Wrapped', f'CTGPDX v1.1.1/atmosphere/contents/{self.title}/romfs/a.bin'),
+                          ('Cobalt', 'engage/mods/x/plugin.nro')):
+            p = home / name / 'sdcard' / rel
+            p.parent.mkdir(parents=True)
+            p.write_bytes(b'x')
+            (home / name / 'mod.json').write_text('{"name": "%s"}' % name)
+        r = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest', '--misplaced', str(self.mods_root), self.title],
+                           check=True, capture_output=True, text=True)
+        self.assertEqual(sorted(r.stdout.split('\n')[:-1]), ['Cobalt false', 'Picked true', 'Wrapped true'])
 
     def test_atmosphere_case_insensitive_title_id_match(self):
         self.write(f'atmosphere/contents/{self.title.lower()}/romfs/x.bin')

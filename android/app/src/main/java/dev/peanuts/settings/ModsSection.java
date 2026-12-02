@@ -407,6 +407,7 @@ public final class ModsSection {
 
     /** What a mod carries, as ModStore knows it: "Files" and "Cheats" with PUi.joined's bar between, "Code: needs a build with mods" */
     private static CharSequence what(ModStore.Mod m) {
+        if (m.misplaced()) return "Added where the game cannot read it. Delete it and add the mod's download again";   // added as SD card files by an earlier app (ModStore.Mod.misplaced)
         List<String> parts = new ArrayList<>();
         if (m.hasRomfs()) parts.add("Files");
         for (int i : m.addOns()) parts.add("DLC " + i + " files");   // #633: they change that add-on's files, not the game's

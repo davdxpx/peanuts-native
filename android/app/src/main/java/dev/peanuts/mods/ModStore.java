@@ -73,6 +73,21 @@ public final class ModStore {
         // PEANUTS: a mod's SD card files (what its zip has beside atmosphere/: Cobalt's engage/...), seen by the game under the SD card's mount (DM_SDCARD_OVERLAY)
         public File sdcard() { return new File(dir, "sdcard"); }
         public boolean hasSdcard() { return nonEmpty(sdcard()); }
+        /** PEANUTS: a game mod that went in as SD card files (atmosphere/ picked itself, or a download wrapped twice, before ModImporter.detect knew both):
+         *  its contents/&lt;title ID&gt;/ is under sdcard/, where the game never reads it */
+        public boolean misplaced() { return gameFolderIn(sdcard(), 3); }
+        private static boolean gameFolderIn(File d, int depth) {
+            File[] kids = d.listFiles(File::isDirectory);
+            if (kids == null) return false;
+            for (File k : kids) {
+                if (k.getName().equalsIgnoreCase("contents")) {
+                    File[] ids = k.listFiles(f -> f.isDirectory() && f.getName().matches("[0-9A-Fa-f]{16}"));
+                    if (ids != null && ids.length > 0) return true;
+                }
+                if (depth > 0 && gameFolderIn(k, depth - 1)) return true;
+            }
+            return false;
+        }
         /** PEANUTS: the NRO modules a mod's code loads at run time with nn::ro, which the build with mods rewrites (pack_android.py --mod-nro): every .nro among its SD card
          *  files (Cobalt's plugins: engage/mods/&lt;mod&gt;/&lt;name&gt;.nro) and in romfs/skyline/plugins (Skyline's), in name order */
         public List<File> nros() {
