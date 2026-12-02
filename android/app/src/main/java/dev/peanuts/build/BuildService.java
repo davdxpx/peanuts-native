@@ -706,7 +706,7 @@ public final class BuildService extends Service {
             GameEnv.ensureFonts(this, r.titleId);
             GameEnv.ensureBuildId(this, r.titleId, dump);
             try {
-                stepCompanion(r, pack);
+                if (prepareFailed == null || r.companionPackage != null && !r.companionPackage.isEmpty()) stepCompanion(r, pack);   // a failed Prepare with no companion chosen is not recorded as stopped at the companion (#1442)
             } catch (IOException e) {
                 if (prepareFailed != null) throw new BuildListener.Failure(prepareFailed.getMessage() + "\n\nCompanion: " + e.getMessage(), category(prepareFailed));
                 if (e instanceof BuildListener.Failure || cancelled) throw e;

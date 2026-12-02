@@ -5076,10 +5076,11 @@ def profile_files(files, main_v, version=None):
     # PEANUTS begin: resolve the active version's paths without treating a missing required shader as optional.
     other_versions = versions - {version} if version else set()
     optional = optional_in_other_versions(other_versions)
-    required_sources = {}
+    required_sources, named = {}, False   # named: the map has a shader row at all, wherever its source is
     with open(m, encoding='utf-8') as f:
         for ln in f:
             c = ln.rstrip('\n').split('\t')
+            named = named or (len(c) > 4 and c[0].endswith('.bin'))
             if len(c) > 4 and c[0].endswith('.bin') and c[4].startswith('/') and not c[4].startswith(NOT_ROMFS):
                 required_sources[c[4]] = required_sources.get(c[4], False) or c[3] not in optional
     rels, want = {r for _, r in files}, set()
@@ -5100,7 +5101,7 @@ def profile_files(files, main_v, version=None):
     fl = GAME.table('shader_files.tsv')
     if os.path.isfile(fl):
         with open(fl, encoding='utf-8') as f: want |= {r for ln in f if not ln.startswith('#') and (r := source_for_version('/' + ln.rstrip('\n'), version)[1:]) in rels}   # PEANUTS: the full split's file list uses the map's version prefixes
-    if not want:   # PEANUTS: a provisional profile's empty map takes the full scan
+    if not want and not named:   # PEANUTS: a provisional profile's empty map takes the full scan; a map whose every source is no RomFS file (/ue_shaders/, a GLSLC capture, main) reads 0 files
         return None, 'the profile\'s shader_map.tsv names no shaders (a provisional profile: the full scan finds them)'
     return want, None
 

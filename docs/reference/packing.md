@@ -290,6 +290,14 @@
 - **Check:** `dm/tools/tests/test_split_targeted.py` (a build without optional keys is taken, renumbered, and equals the full scan; a missing key that is not optional is not taken; the zip probe opens only wanted files). Mario Kart World 1.8.0 (main `d00e4f39…`, a dump without `797e77c2ec4341c5`) on the Mac at J=8: 4 min 8 s before the fix, 3 s after, and the package and the four tables are byte for byte the full scan's. Not yet run on Windows or on the phone.
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#builds).
 
+### Prepare runs out of memory at "Finding the shaders" after 0.1.10 (Android)
+
+- **Symptom:** a game that built in 0.1.9 stops at "Finding the shaders: 0 of 14 files" (or 160 of 200) in 0.1.10: Android ends the packer for low memory, also at 1 worker, with 3 GB or more free, on 8 GB and 12 GB phones. The split log says `targeted split: not taken, the profile's shader_map.tsv names no shaders (a provisional profile: the full scan finds them): every file is scanned`, where 0.1.9 said `targeted split: 0 of 14 RomFS files hold the shaders …` and read no file.
+- **Cause:** `profile_files` took the full scan when its wanted file set came out empty, to catch a provisional profile's header-only map. A map whose rows all have a source that is no RomFS file (`/ue_shaders/`, a GLSLC capture, main) also gives an empty set, although it names every shader. 30 profiles are like that (all Unreal and GLSLC games among them: FINAL FANTASY RESONANCE, Hogwarts Legacy, the DRAGON QUEST HD-2D remakes, Pikmin 4, OCTOPATH TRAVELER 0 and others); a few of them escape through a `shader_files.tsv`. Their full scan reads the big Unreal paks and grows to about 2.8 GB.
+- **Fix:** general. The full scan is taken only when the map has no shader row at all; a map that names shaders from no RomFS file reads 0 files, as in 0.1.9, and its tables are still compared with the profile's.
+- **Check:** `dm/tools/tests/test_split_targeted.py` (`test_a_map_of_no_romfs_sources_reads_no_file`, `test_an_empty_map_takes_the_full_scan`). `profile_files` on the 30 real profiles with each one's main build: 0 of 30 take the targeted split before the fix, 30 of 30 after. Not yet run on a phone with one of these games.
+- **Found on:** [FINAL FANTASY RESONANCE](../../dm/games/0100606026F12000/README.md), [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md).
+
 ### A magic read of a .nup file decompressed all of it
 
 - **Symptom:** players report Prepare "stuck" at "Finding the shaders" with no count, from a `.nup` (The Legend of Zelda: Ocarina of Time update 131072, 186,583 RomFS files). Found by reading the code, not in a log: no player `split.log` of it yet.

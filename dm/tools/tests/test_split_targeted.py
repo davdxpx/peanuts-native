@@ -336,6 +336,19 @@ class Targeted(unittest.TestCase):
         with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
             self.assertEqual(ss.profile_files([('archive', 'CPKs/ClientCommon.cpk')], [str(self.main)]), ({'CPKs/ClientCommon.cpk'}, None))
 
+    def test_a_map_of_no_romfs_sources_reads_no_file(self):   # PEANUTS: FINAL FANTASY RESONANCE, Hogwarts Legacy: every shader from decoded UE archives (#1379, #1439)
+        m = self.prof / 'shader_map.tsv'
+        m.write_text('# kind: evidence\npackage\tindex\tstage\tdm_ctl_sha16\tsource\nps_main.bin\t0\tps\t0000000000001234\t/ue_shaders/ShaderArchive-Game.ushaderbytecode#0\n')
+        with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
+            self.assertEqual(ss.profile_files([('archive', 'Paks/game.pak')], [str(self.main)]), (set(), None))
+
+    def test_an_empty_map_takes_the_full_scan(self):   # PEANUTS: a provisional profile's map, header only
+        (self.prof / 'shader_map.tsv').write_text('# kind: evidence\npackage\tindex\tstage\tdm_ctl_sha16\tsource\n')
+        with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
+            want, why = ss.profile_files([('archive', 'Paks/game.pak')], [str(self.main)])
+        self.assertIsNone(want)
+        self.assertIn('names no shaders', why)
+
     def test_the_full_zip_probe_prints_progress(self):   # the full scan's probe of every file counts them for the phone's card ('progress: <done>/<total>')
         files = [(str(self.rom / 'Shader/a.bnsh'), f'f{i}') for i in range(1000)]
         clock = iter(range(10 ** 6))   # PEANUTS(upstream-candidate): range already starts at zero.
