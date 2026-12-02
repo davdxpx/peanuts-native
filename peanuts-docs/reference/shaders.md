@@ -258,6 +258,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `shader_split.py` reads a file that starts like an `.hvp` by its entry table (`hvp_table`, `dm/gfx/tools/hvp.py`; a file whose table does not fit goes on to the other readers). Each entry is decoded and checked: the LZO1X stream must end on its end marker, use all its bytes and decode to the stated size. A SERZ package's records are checked like any section (`zfx_shaders`), and vertex i and pixel i share the label `<package>#ZFX#var<i>`, which pairs them as `var_pairs` pairs any program's stages, and `shader_map.tsv`'s header names them `Blobfish ZFX`. A package with unequal vertex and pixel counts prints `[RED]` and gives no pairs. Every other entry is scanned as a loose file. `test_split_hvp.py` covers the LZO1X decoder, the entry table and its directories, the pairs and a file that only starts like an `.hvp`, on synthetic files.
 - **Found on:** Brotato (`01002EF01A316000`) 1.1.14.5a: `boot.hvp` (2 MB, 747 files) holds 96 `.zfx` packages, 12 of them for `nx`, with 24 shaders (8 vertex variants and 8 pixel variants in `custom_flash_shader_instancing.zfx`). `data.hvp` (382 MB, 9,978 files) holds none. Before the reader, 8 of the shaders the game drew with were missing and up to 20 % of the draws in a wave were skipped. With it, no draw is skipped. The game also combines shaders across packages (one vertex shader is shared by four of them), and every combination seen on the device is in the pairs.
 
+### Read NVN records from Telltale Switch shader archives
+
+**Symptom and cause.** Both Minecraft Story Mode titles keep their shaders in TTARCH2 archives. The splitter could not extract their length-prefixed NVN payloads.
+
+**Fix.** Read the stored TTARCH2 index and decode only .t3fxpack entries. Validate chunk boundaries and the paired code and control lengths.
+
+**Found on.** The splits yield 2,695 and 102,136 shaders. Both titles ran for over 10 minutes on an AYN Thor with Turnip 27.0.0-R2.
+
 ### BNSH files in TT Games' DAT archives
 
 <!-- PEANUTS(upstream-candidate): the TT Games DAT reader, first met on LEGO CITY UNDERCOVER -->
