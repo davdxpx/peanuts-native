@@ -49,7 +49,7 @@ public final class PlayLedger {
         m.put(k, new Entry((old == null ? 0 : old.ms) + ms, now, old == null ? 0 : old.lastRun));
     }
 
-    /** A session of the title ended after {@code ms} of play: its Last run */
+    /** The title's latest session has run {@code ms} so far: its Last run */
     public static void lastRun(Map<String, Entry> m, String titleId, long ms) {
         if (titleId == null || titleId.isEmpty() || ms <= 0) return;
         String k = titleId.toUpperCase(Locale.ROOT);

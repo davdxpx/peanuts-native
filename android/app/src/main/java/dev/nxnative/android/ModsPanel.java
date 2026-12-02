@@ -165,6 +165,7 @@ final class ModsPanel {
         if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 800, pi);
         Native.note("restarted by the user (the in-game panel's Mods tab)");
         ExitWatch.stopped();
+        dev.peanuts.launch.PlayTime.stopped(a);   // PEANUTS: the kill skips onDestroy, so the play time and Last run are written here
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 }

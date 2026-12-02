@@ -17,7 +17,8 @@ import java.util.concurrent.Executors;
  * Total play time per game. {@link #tick} is a one-line hook at the top of {@code GameActivity.fpsTick} (every 500 ms while the game shows, every 2 s while it is
  * stopped or paused): only time with the game running counts, that is started, its screen resumed, not stopped or paused, and not Build's shader preparation
  * (dev.peanuts.build.ShaderCapture). The time is kept in memory and added to {@code files/peanuts-playtime.tsv} ({@link PlayLedger}) every 15 s, when the game stops
- * running, and in {@code onDestroy} ({@link #flush}, the second hook), so a process that is killed loses at most 15 s. The game runs in the {@code :game} process and
+ * running, and in {@code onDestroy} ({@link #flush}, the second hook), so a process that is killed loses at most 15 s. Each save also stamps the session's length
+ * so far as the title's Last run, so it is kept however the process ends (swiped away, force-stopped, a crash). The game runs in the {@code :game} process and
  * Home reads the file from the main one: each write goes to a temporary file that is then renamed over it, so a reader never sees half a file.
  * <p>
  * Titles are keyed as {@link RecentGames} keys them: the title ID the library holds ({@code peanuts_list_id}, an edition's start), else the game's own.
@@ -60,16 +61,27 @@ public final class PlayTime {
     }
 
     /**
-     * From GameActivity.onDestroy: what is still in memory is written now, on this thread (Stop ends the process soon after). When the screen goes for good
+     * From GameActivity.onDestroy: what is still in memory is written now, before this returns (Stop ends the process soon after). When the screen goes for good
      * (Stop, not a recreation while the game runs on) the session is also left for Home ({@link #sessionNote}).
      */
-    public static void flush(Activity a) {
+    public static void flush(Activity a) { flush(a, a.isFinishing() && !a.isChangingConfigurations()); }
+
+    /**
+     * From a Stop that ends the :game process at once (the in-game menu's and the panel's Stop, a Mods restart): Android runs no onDestroy then, so the session
+     * is written here, right before the kill, as {@link #flush} writes it for a finishing screen.
+     */
+    public static void stopped(Activity a) { flush(a, true); }
+
+    private static void flush(Activity a, boolean finishing) {
         prevTick = 0;
         String id = pendingId; long ms = pendingMs;
         pendingMs = 0; sinceFlush = 0;
         Context c = a.getApplicationContext();
-        boolean ends = a.isFinishing() && !a.isChangingConfigurations() && sessionId != null && sessionMs > 0;
-        write(c, id, ms, ends ? sessionId : null, ends ? sessionMs : 0);
+        boolean ends = finishing && sessionId != null && sessionMs > 0;
+        String runId = sessionId; long runMs = sessionMs;
+        // on IO and waited for: after any save still queued there, which would otherwise stamp an older, shorter Last run over this one
+        try { IO.submit(() -> write(c, id, ms, runId, runMs)).get(2, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception e) { Log.w("peanuts", "PlayTime: flush: " + e); }
         if (ends) {
             String line = sessionId + "\t" + sessionMs + "\t" + System.currentTimeMillis() + "\t" + (sessionName == null ? "" : sessionName.replace('\t', ' ').replace('\n', ' '));
             File f = sessionFile(c), tmp = new File(f.getPath() + ".tmp");
@@ -111,14 +123,17 @@ public final class PlayTime {
     }
 
     private static void flushAsync(Context c) {
-        String id = pendingId; long ms = pendingMs;
+        String id = pendingId, runId = sessionId; long ms = pendingMs, runMs = sessionMs;
         pendingMs = 0; sinceFlush = 0;
         if (id == null || ms <= 0) return;
         Context app = c.getApplicationContext();
-        IO.execute(() -> write(app, id, ms, null, 0));
+        IO.execute(() -> write(app, id, ms, runId, runMs));
     }
 
-    /** Adds ms to id's total and, when a session ended (runId), stamps its length as that title's Last run */
+    /**
+     * Adds ms to id's total and stamps the session's length so far (runId, runMs) as that title's Last run: on every save, so a process that is killed
+     * (swiped away, force-stopped, a crash) still leaves its session's length, at most one save behind
+     */
     private static void write(Context c, String id, long ms, String runId, long runMs) {
         if ((id == null || ms <= 0) && runId == null) return;
         synchronized (LOCK) {

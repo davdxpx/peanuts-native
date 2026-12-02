@@ -112,6 +112,25 @@ class Hooks(unittest.TestCase):
         lib = (JAVA / 'dev/peanuts/ui/Library.java').read_text(encoding='utf-8')
         self.assertIn('l.sessionToast();', lib)
 
+    def test_stop_writes_before_the_kill(self):
+        # a Stop that kills the :game process runs no onDestroy: without PlayTime.stopped first, Last run is never stamped
+        for name, act in (('InGamePanel', 'a'), ('SidePanel', 'act'), ('ModsPanel', 'a')):
+            src = (JAVA / f'dev/nxnative/android/{name}.java').read_text(encoding='utf-8')
+            hook = f'dev.peanuts.launch.PlayTime.stopped({act});'
+            self.assertIn(hook, src, name)
+            at = src.index(hook)
+            self.assertNotIn('killProcess', src[at - 300:at], name)                            # not after its Stop's kill
+            self.assertIn('killProcess(android.os.Process.myPid())', src[at:at + 400], name)   # but right before it
+
+    def test_last_run_on_every_save(self):
+        # a killed process (swiped away, force-stopped, a crash) runs no onDestroy: each 15 s save stamps the session so far
+        own = (JAVA / 'dev/peanuts/launch/PlayTime.java').read_text(encoding='utf-8')
+        save = own.split('private static void flushAsync(Context c) {', 1)[1].split('\n    }\n', 1)[0]
+        self.assertIn('write(app, id, ms, runId, runMs)', save)
+        self.assertIn('runId = sessionId', save)
+        last = own.split('private static void flush(Activity a, boolean finishing) {', 1)[1].split('\n    }\n', 1)[0]
+        self.assertIn('IO.submit(() -> write(c, id, ms, runId, runMs)).get(', last)   # behind any queued save, not overtaken by it
+
     def test_settings_total(self):
         src = (JAVA / 'dev/peanuts/ui/LibrarySettings.java').read_text(encoding='utf-8')
         self.assertIn('dev.peanuts.launch.PlayTime.totalLine(a)', src)
