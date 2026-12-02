@@ -193,6 +193,13 @@ public final class ModImporter {
     }
 
     /** The add-on folders among dirs, each with a romfs/ in it, into l.addOns */
+    /** PEANUTS: whether dir has a folder named as a title ID (16 hex digits): Atmosphère's contents/ */
+    private static boolean hasTitleFolder(File dir) {
+        File[] d = dir.listFiles(File::isDirectory);
+        if (d != null) for (File f : d) if (f.getName().matches("[0-9A-Fa-f]{16}")) return true;
+        return false;
+    }
+
     private static void addOnFolders(File[] dirs, String titleId, Layout l) {
         if (dirs != null) for (File d : dirs) {
             int i = addOnIndex(d.getName(), titleId);
@@ -201,7 +208,23 @@ public final class ModImporter {
     }
 
     private static Layout detect(File staging, String titleId) {
+        Layout l = detectHere(staging, titleId);
+        if (l != null && (l.root != null || l.exefsPatches != null || !l.addOns.isEmpty() || l.mismatchedTitleId != null)) return l;
+        // PEANUTS: a download unpacked into a folder of its own once more (<name>/<name>/atmosphere/...): the one folder inside is the mod. Without this its
+        // atmosphere/ went in as SD card files, its game files and code under sdcard/, where no mod kit knows them and no check of its code reaches (CTGP Deluxe 1.1.1)
+        File[] kids = staging.listFiles(), dirs = staging.listFiles(File::isDirectory);
+        if (kids != null && dirs != null && dirs.length == 1 && kids.length == 1) {
+            Layout in = detect(dirs[0], titleId);
+            if (in != null && (in.root != null || in.exefsPatches != null || !in.addOns.isEmpty() || in.mismatchedTitleId != null)) return in;
+        }
+        return l;
+    }
+
+    private static Layout detectHere(File staging, String titleId) {
         File atmosphere = new File(staging, "atmosphere");
+        // PEANUTS: the atmosphere folder itself picked (or a download unpacked without it): contents/<title ID>/ at the top is Atmosphère's, not SD card files
+        boolean inside = !new File(atmosphere, "contents").isDirectory() && hasTitleFolder(new File(staging, "contents"));
+        if (inside) atmosphere = staging;
         File contents = new File(atmosphere, "contents");
         if (contents.isDirectory()) {
             File[] tids = contents.listFiles(File::isDirectory);
@@ -221,7 +244,7 @@ public final class ModImporter {
                         l.cheats = new File(match, "cheats");
                     }
                     l.exefsPatches = new File(atmosphere, "exefs_patches");
-                    l.sdcard = sdcardFolders(staging);   // PEANUTS: an SD card's root: its other folders are the mod's SD card files
+                    l.sdcard = inside ? new ArrayList<>() : sdcardFolders(staging);   // PEANUTS: an SD card's root: its other folders are the mod's SD card files
                     return l;   // no suggestedName: the Atmosphère layout has no embedded mod name, only a title ID folder
                 }
                 if (firstOther != null) { l.mismatchedTitleId = firstOther.getName().toUpperCase(Locale.ROOT); return l; }

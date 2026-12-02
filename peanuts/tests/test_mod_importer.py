@@ -255,6 +255,21 @@ public final class ModImporterTest {
         self.assertIn('0100000000000099', out)
         self.assertFalse(self.mod_dir('My Mod').exists())
 
+    def test_the_atmosphere_folder_itself_is_atmosphere_not_sd_card_files(self):
+        # picked atmosphere/ (or a download unpacked without it): contents/<title ID>/ at the top; it went in as SD card files with its code unchecked
+        self.write(f'contents/{self.title}/romfs/Course/CT_00/course_model.szs')
+        self.write(f'contents/{self.title}/exefs/subsdk1')
+        self.assertEqual(self.run_import(), 'ok: My Mod code')
+        self.assertTrue((self.mod_dir('My Mod') / 'romfs' / 'Course' / 'CT_00' / 'course_model.szs').is_file())
+        self.assertFalse((self.mod_dir('My Mod') / 'sdcard').exists())
+
+    def test_a_download_in_a_folder_of_its_own_once_more(self):
+        # <name>/<name>/atmosphere/...: the one folder inside is the mod, not SD card files
+        self.write(f'CTGPDX v1.1.1/atmosphere/contents/{self.title}/romfs/Course/CT_00/course_model.szs')
+        self.assertEqual(self.run_import('CTGPDX v1.1.1'), 'ok: CTGPDX v1.1.1 files')
+        self.assertTrue((self.mod_dir('CTGPDX v1.1.1') / 'romfs' / 'Course' / 'CT_00' / 'course_model.szs').is_file())
+        self.assertFalse((self.mod_dir('CTGPDX v1.1.1') / 'sdcard').exists())
+
     def test_atmosphere_case_insensitive_title_id_match(self):
         self.write(f'atmosphere/contents/{self.title.lower()}/romfs/x.bin')
         out = self.run_import()
