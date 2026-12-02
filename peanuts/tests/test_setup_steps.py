@@ -54,6 +54,14 @@ class Wiring(unittest.TestCase):
         self.assertIn('LibraryFolders.pick(a, FolderKinds.ADDONS, false)', page, 'the update and DLC folders: a link in the games step')
         self.assertIn('LibraryFolders.folderSheet(a, k, d)', page, "a folder's chip opens its sheet, with Remove")
 
+    def test_a_way_past_the_picker(self):
+        # #1384: Android's folder picker refuses the storage's top and Download, so a player with no other folder was stuck on the games step
+        games = between(src(UI / 'SetupPage.java'), 'private static void games(', '\n    }\n')
+        self.assertIn('if (Environment.isExternalStorageManager()) {', games, 'by path only with All files access')
+        self.assertIn('LibraryFolders.picked(a, FolderKinds.GAMES, download.getPath(), false)', games, 'Download as a game folder, without the picker')
+        self.assertIn('games.isDirectory() || games.mkdirs()', games, 'a Games folder made and added, without the picker')
+        self.assertIn('LibraryFolders.picked(a, FolderKinds.GAMES, games.getPath(), false)', games)
+
     def test_the_peanut_cracks(self):
         page = src(UI / 'SetupPage.java')
         self.assertIn('peanut.to(SetupSteps.crack(s, st), s == Step.DONE);', page, 'one peanut for the whole setup: its seam runs on')

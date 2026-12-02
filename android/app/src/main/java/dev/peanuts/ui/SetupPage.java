@@ -564,6 +564,17 @@ final class SetupPage {
         add.setTag("add:games");
         chips.addView(add);
         if (firstChoice == null) firstChoice = add;
+        if (Environment.isExternalStorageManager()) {   // #1384: Android's picker refuses the storage's top and Download, so these go in by path
+            File root = Environment.getExternalStorageDirectory(), download = new File(root, Environment.DIRECTORY_DOWNLOADS), games = new File(root, "Games");
+            List<String> dirs = FolderKinds.GAMES.list(a);
+            if (download.isDirectory() && FolderList.holding(dirs, download.getPath()) == null)
+                chips.addView(chip(a, "folder", "Use Download", null, Chip.ADD, v -> LibraryFolders.picked(a, FolderKinds.GAMES, download.getPath(), false)));
+            if (FolderList.holding(dirs, games.getPath()) == null)
+                chips.addView(chip(a, "add", games.isDirectory() ? "Use the Games folder" : "Make a Games folder", null, Chip.ADD, v -> {
+                    if (games.isDirectory() || games.mkdirs()) LibraryFolders.picked(a, FolderKinds.GAMES, games.getPath(), false);
+                    else LibrarySettings.error(a, "The Games folder could not be made. Add a folder instead.");
+                }));
+        }
         body.addView(chips, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View addons = link(a, "update", st.addonFolders == 0 ? "Updates and DLC in a folder of their own? Add it too" : "Add another update and DLC folder",
                 v -> LibraryFolders.pick(a, FolderKinds.ADDONS, false));
