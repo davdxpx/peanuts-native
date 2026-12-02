@@ -152,7 +152,7 @@ class Wiring(unittest.TestCase):
         pt = self.src('android/app/src/main/java/dev/nxnative/android/PrepareText.java')
         phrase = re.search(r'String DAMAGED = "([^"]+)"', pt).group(1)
         self.assertIn(phrase.strip(': '), self.src('dm/gfx/tools/shader_split.py'))
-        self.assertRegex(pt, r'if \(red\.contains\(DAMAGED\)\)\s*\n\s*return new Failure\([^;]*FIX_NONE, CAUSE_DAMAGED')
+        self.assertRegex(pt, r'if \(red\.contains\(DAMAGED\)\)\s*\n\s*return (?:coded\(ID_DAMAGED, [^;]*?)?new Failure\([^;]*FIX_NONE, CAUSE_DAMAGED')   # with its error id (coded) or without
 
     def test_the_importers_words(self):   # every message of the check carries the words Compressed.failure looks for, after "<file>: <role>"
         mark = re.search(r'String DAMAGED = "([^"]+)"', self.src('android/app/src/main/java/dev/peanuts/build/Compressed.java')).group(1)
