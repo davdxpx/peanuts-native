@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * The in-app updater's decisions (UpdateCheck) on the JVM (no Android): version numbers and their order, the release it picks (drafts, pre-releases, tags that are
- * not vX.Y.Z, releases without an APK, the list's order), the asset digest, the cache-busting of the list's URL and the popup's notes. Run by dm/tools/tests/test_android_update.py; prints "ok &lt;n&gt;"
+ * not vX.Y.Z or vX.Y.Z.W, releases without an APK, the list's order), the asset digest, the cache-busting of the list's URL and the popup's notes. Run by dm/tools/tests/test_android_update.py; prints "ok &lt;n&gt;"
  * and exits 0, or the first failure and exits 1.
  */
 public final class UpdateCheckJvmTest {
@@ -209,7 +209,12 @@ public final class UpdateCheckJvmTest {
         eq(null, v(UpdateCheck.tagVersion("v0.1.3-1a")), "PEANUTS: a suffix with a letter");
         eq(null, v(UpdateCheck.tagVersion("v0.1")), "two parts");
         eq(null, v(UpdateCheck.tagVersion("nightly")), "name");
-        eq(null, v(UpdateCheck.tagVersion("v0.1.4.1")), "four parts");
+        eq("0.1.4.1", v(UpdateCheck.tagVersion("v0.1.4.1")), "PEANUTS: four parts, a hotfix");
+        eq("0.1.11.1", v(UpdateCheck.tagVersion("v0.1.11.1-1")), "PEANUTS: a hotfix with a numeric suffix");
+        eq("0.1.11", v(UpdateCheck.tagVersion("v0.1.11.0")), "PEANUTS: hotfix 0 is the release itself");
+        eq(null, v(UpdateCheck.tagVersion("v0.1.11.1.1")), "PEANUTS: five parts");
+        eq(null, v(UpdateCheck.tagVersion("v0.1.11-1.1")), "PEANUTS: a hotfix after the suffix");
+        eq(null, v(UpdateCheck.tagVersion("v0.1.11.")), "PEANUTS: a dot alone");
         eq(null, v(UpdateCheck.tagVersion("")), "empty");
         eq(null, v(UpdateCheck.tagVersion(null)), "null");
         eq("0.1.3", v(UpdateCheck.appVersion("0.1.3")), "app version");
@@ -220,6 +225,31 @@ public final class UpdateCheckJvmTest {
         eq(1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("v1.0.0"), UpdateCheck.tagVersion("v0.99.99"))), "major first");
         eq(-1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("v0.2.0"), UpdateCheck.tagVersion("v0.10.0"))), "minor numeric");
         eq(0, UpdateCheck.compare(UpdateCheck.tagVersion("v0.1.3"), UpdateCheck.appVersion("0.1.3")), "equal");
+        // PEANUTS: hotfixes (vX.Y.Z.W) and the "-<number>" that is no part of a version
+        eq("0.1.11.1", v(UpdateCheck.appVersion("0.1.11.1")), "PEANUTS: a hotfix app");
+        eq("0.1.11.2", v(UpdateCheck.appVersion("0.1.11.2-test")), "PEANUTS: a hotfix app with a suffix");
+        String[] order = {"v0.1.10-1", "v0.1.11-1", "v0.1.11.1", "v0.1.11.2-1", "v0.1.11.10", "v0.1.12-1", "v0.2.0-1", "v0.2.0.1", "v0.10.0", "v1.0.0"};
+        for (int i = 0; i + 1 < order.length; i++)
+            eq(-1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion(order[i]), UpdateCheck.tagVersion(order[i + 1]))), "PEANUTS: " + order[i] + " below " + order[i + 1]);
+        eq(0, UpdateCheck.compare(UpdateCheck.tagVersion("v0.1.11-2"), UpdateCheck.appVersion("0.1.11")), "PEANUTS: -2 does not count");
+        eq(0, UpdateCheck.compare(UpdateCheck.tagVersion("v0.1.11.1-3"), UpdateCheck.tagVersion("v0.1.11.1")), "PEANUTS: nor on a hotfix");
+        eq(0, UpdateCheck.compare(UpdateCheck.tagVersion("v0.1.11.0"), UpdateCheck.appVersion("0.1.11")), "PEANUTS: a missing fourth number is 0");
+        int[] p11 = UpdateCheck.appVersion("0.1.11"), p111 = UpdateCheck.appVersion("0.1.11.1");
+        eq("v0.1.11.1", pick(p11, rel("v0.1.11-1", false, true, apk("v0.1.11-1")), rel("v0.1.11.1", false, true, apk("v0.1.11.1"))), "PEANUTS: 0.1.11 is offered its hotfix");
+        eq("v0.1.11.1-1", pick(p11, rel("v0.1.11.1-1", false, true, apk("v0.1.11.1-1"))), "PEANUTS: the hotfix with a suffix too");
+        eq(null, pick(p11, rel("v0.1.11-2", false, true, apk("v0.1.11-2"))), "PEANUTS: 0.1.11 is not offered v0.1.11-2");
+        eq(null, pick(p111, rel("v0.1.11.1", false, true, apk("v0.1.11.1")), rel("v0.1.11-1", false, true, apk("v0.1.11-1"))), "PEANUTS: 0.1.11.1 is up to date");
+        eq("v0.1.12-1", pick(p111, rel("v0.1.11.1", false, true, apk("v0.1.11.1")), rel("v0.1.12-1", false, true, apk("v0.1.12-1"))), "PEANUTS: and is offered 0.1.12");
+        eq("v0.1.11.2", pick(UpdateCheck.appVersion("0.1.10"), rel("v0.1.11.2", false, true, apk("v0.1.11.2")), rel("v0.1.11-1", false, true, apk("v0.1.11-1"))), "PEANUTS: this code takes the highest, a hotfix too");
+        // PEANUTS: the released apps' own tag patterns (git show v0.1.1, v0.1.2: no suffix; v0.1.3-1 to v0.1.10-1: "-<number>"), each matched whole (matches()):
+        // a hotfix tag is no release to any of them, so none offers it or opens its page (0.1.1 and 0.1.2 close on that page on Android 13 and older)
+        java.util.regex.Pattern bare = java.util.regex.Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})"), dash = java.util.regex.Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:-\\d{1,4})?");
+        for (String t : new String[] {"v0.1.11.1", "v0.1.11.1-1", "0.1.11.1"}) {
+            eq(false, bare.matcher(t).matches(), "PEANUTS: 0.1.1 and 0.1.2 do not see " + t);
+            eq(false, dash.matcher(t).matches(), "PEANUTS: 0.1.3 to 0.1.10 do not see " + t);
+        }
+        eq(false, bare.matcher("v0.1.11-1").matches(), "PEANUTS: nor v0.1.11-1 (0.1.1 and 0.1.2)");
+        eq(true, dash.matcher("v0.1.11-1").matches(), "PEANUTS: which 0.1.3 to 0.1.10 take");
 
         // picking
         int[] cur = UpdateCheck.appVersion("0.1.3");

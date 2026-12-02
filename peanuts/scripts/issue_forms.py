@@ -47,10 +47,13 @@ def current(root=ROOT):
 
 
 def versions(root=ROOT):
-    """The release options: the newest (peanuts/VERSION) and the two before it, then older ones and test builds"""
+    """The release options: the newest (peanuts/VERSION) and the two before it, then older ones and test builds. A hotfix X.Y.Z.W lists its
+    earlier hotfixes and X.Y.Z before them"""
     v = current(root)
-    major, minor, patch = (int(x) for x in v.split('.'))
+    major, minor, patch, *hotfix = (int(x) for x in v.split('.'))
     out = [f'{v} (the newest)']
+    if hotfix:
+        out += [f'{major}.{minor}.{patch}.{h}' for h in range(hotfix[0] - 1, 0, -1)] + [f'{major}.{minor}.{patch}']
     out += [f'{major}.{minor}.{p}' for p in range(patch - 1, max(patch - 3, -1), -1)]
     if patch - 3 >= 0:
         out.append(f'{major}.{minor}.{patch - 3} or older')

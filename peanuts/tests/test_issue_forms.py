@@ -235,7 +235,10 @@ class IssueForms(unittest.TestCase):
                 '0.2.1': ['0.2.1 (the newest)', '0.2.0', '0.1.x or older'],
                 '0.2.2': ['0.2.2 (the newest)', '0.2.1', '0.2.0', '0.1.x or older'],
                 '0.2.3': ['0.2.3 (the newest)', '0.2.2', '0.2.1', '0.2.0 or older'],
-                '1.0.0': ['1.0.0 (the newest)', '0.x or older']}
+                '1.0.0': ['1.0.0 (the newest)', '0.x or older'],
+                '0.1.11.1': ['0.1.11.1 (the newest)', '0.1.11', '0.1.10', '0.1.9', '0.1.8 or older'],
+                '0.1.11.3': ['0.1.11.3 (the newest)', '0.1.11.2', '0.1.11.1', '0.1.11', '0.1.10', '0.1.9', '0.1.8 or older'],
+                '0.2.0.1': ['0.2.0.1 (the newest)', '0.2.0', '0.1.x or older']}
         for v, opts in want.items():
             with tempfile.TemporaryDirectory() as d:
                 (Path(d) / 'peanuts').mkdir()

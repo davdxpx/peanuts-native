@@ -722,6 +722,16 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertNotIn(f'upload kits android/app/build/nxkits/{old[B]["file"]}', r.stdout, 'an unchanged kit is not uploaded again')
         self.assertIn('1 uploaded', r.stdout)
 
+    def test_fix_of_a_hotfix_tagged_without_the_dash(self):
+        """A hotfix release may be tagged v<version> (v0.1.11.1): a fix compares with that tag"""
+        self.git('tag', f'v{V}', f'v{V}-1')
+        self.git('tag', '-d', f'v{V}-1')
+        self.published()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('no tag', r.stderr)
+        self.assertIn('1 uploaded', r.stdout)
+
     def test_fix_outside_the_profiles(self):
         self.published()
         (self.t.root / 'dm/tools').mkdir(parents=True)
