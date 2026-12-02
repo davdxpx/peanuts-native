@@ -76,6 +76,18 @@ public final class BuildLog {
         return text.substring(e + END.length(), nl < 0 ? text.length() : nl).trim();
     }
 
+    /** How many runs of the log ended as end did (the end lines' text without their " (after ...)"): a failure that came back at every Retry */
+    public static int sameEnds(String text, String end) {
+        if (text == null || end == null) return 0;
+        String want = end.replaceFirst(" \\(after [^)]*\\)$", "");
+        int n = 0;
+        for (String l : text.split("\n")) {
+            int e = l.indexOf(END);
+            if (e >= 0 && l.substring(e + END.length()).trim().replaceFirst(" \\(after [^)]*\\)$", "").equals(want)) n++;
+        }
+        return n;
+    }
+
     /** Whether the log has a run at all, and the newest run's start line (null when none) */
     public static String lastStart(String text) {
         if (text == null) return null;

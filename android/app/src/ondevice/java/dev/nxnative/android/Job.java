@@ -263,6 +263,7 @@ final class Job {
         state("failed", null, f.text);
         try {
             o.put("error_detail", f.detail).put("fix", f.fix);
+            if (!f.id.isEmpty()) o.put("error_id", f.id); else o.remove("error_id");   // the error's stable id (PrepareText.ID_*): summary.txt and reports start with it
             // PEANUTS begin: the cause of a failure the player can mend (PrepareText.Failure.cause), for the build (dev.peanuts.build.Prepare stops and asks
             // where it would press Try anyway by itself). The counts of shaders that come with add-on content stay through the next state: when the player
             // then chooses Try anyway, the finished pack's note says how many it lacks (dev.peanuts.build.PackNote); a failure of another cause forgets them

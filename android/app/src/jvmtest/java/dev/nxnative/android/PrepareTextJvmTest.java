@@ -83,6 +83,7 @@ public final class PrepareTextJvmTest {
         f = PrepareText.toolStopped("Rewriting the game code", 2, null, log);
         plain(f.text, "any other stop");
         check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.startsWith("Rewriting the game code stopped.") && f.detail.endsWith("Log: " + log), "any other stop: Retry, Details has the log: " + f.detail);
+        check(f.id.equals(PrepareText.ID_STOPPED) && f.detail.startsWith("build-tool-stopped: Rewriting the game code, code 2\n"), "its id, and Details starts with the technical line: " + f.detail);
 
         // A tool that stops on an uncaught exception: the card had "Finding the shaders: exit code 1" and no reason (a player's split of Ocarina of Time from a .nup).
         // The runner's [RED] line (dm_pack.c) is the reason; without one, the traceback's last line; an earlier red line gives way to a later traceback
@@ -96,7 +97,8 @@ public final class PrepareTextJvmTest {
         check("[RED] KeyError: 'Shader/b.bfsha' (shader_split.py:3150)".equals(sr.reason), "the runner's red line: " + sr.reason);
         f = PrepareText.toolStopped("Finding the shaders", 1, sr.reason, log);
         plain(f.text, "an uncaught exception");
-        check(f.fix.equals(PrepareText.FIX_RETRY) && f.detail.startsWith("Finding the shaders ended with code 1.\nLast error: KeyError: 'Shader/b.bfsha' (shader_split.py:3150)\nLog: "), "its reason in Details: " + f.detail);   // PEANUTS: build text in the player's words (0.1.8)
+        check(f.fix.equals(PrepareText.FIX_UPDATE) && f.id.equals(PrepareText.ID_TOOL_BUG) && f.detail.startsWith("build-tool-bug: Finding the shaders, code 1, KeyError: 'Shader/b.bfsha' (shader_split.py:3150)\n"
+                + "Finding the shaders ended with code 1.\nLast error: KeyError: 'Shader/b.bfsha' (shader_split.py:3150)\nLog: "), "its reason in Details, after the technical line: " + f.detail);   // PEANUTS: build text in the player's words (0.1.8)
         sr = new PrepareText.StopReason();
         for (String l : new String[] {"Traceback (most recent call last):", "File \"t.py\", line 1, in <module>", "MemoryError"}) sr.line(l);
         f = PrepareText.toolStopped("Finding the shaders", 1, sr.reason, log);
@@ -173,15 +175,29 @@ public final class PrepareTextJvmTest {
         f = PrepareText.toolStopped(step, 1, "[RED] ValueError: invalid shader archive", log);
         // the card's main line says what stopped and what to do; the tool's own line is in Details (and the build log), never on the card (2026-11-24)
         String said = PrepareText.failureSummary(step, f.text, f.detail);
-        check(said.equals(step + " stopped on an unexpected error. " + PrepareText.RETRY_SHARE) && f.detail.contains("ValueError: invalid shader archive"), "an exception: plain on the card, in Details: " + said);
+        check(said.equals(step + " stopped on a bug in the app's tools (ValueError), so Retry will stop the same way. Check Settings › Updates for a newer version, or share the "
+                + "build log with a bug report.") && f.detail.contains("ValueError: invalid shader archive") && f.fix.equals(PrepareText.FIX_UPDATE), "a bug in a tool: no Retry: " + said);
         plain(said, "an exception's card");
+        // the Hades build of 0.1.10: a profile without shader_groups (games/game.py's KeyError), Retry offered and tried nine times
+        f = PrepareText.toolStopped(step, 1, "[RED] KeyError: '/data/data/dev.nxnative.android.peanuts/files/pack/0713c1c492aa248f/repo/dm/games/0100535012974000/game.tsv "
+                + "has no key shader_groups' (game.py:30)", log);
+        plain(f.text, "a profile without a key");
+        check(f.id.equals(PrepareText.ID_PROFILE_KEY) && f.fix.equals(PrepareText.FIX_UPDATE) && f.text.equals(step + " stopped: this app version's setup for this game lacks "
+                + "its 'shader_groups' entry, so Retry will stop the same way. Check Settings › Updates for a newer version, or share the build log with a bug report."), "a profile key: " + f.text);
+        check(f.detail.startsWith("build-profile-key: Finding the shaders, code 1, KeyError: 'dm/games/0100535012974000/game.tsv has no key shader_groups' (game.py:30)\n"),
+                "the technical line with the repository's own path: " + f.detail);
+        f = PrepareText.toolStopped(step, 1, "[RED] EOFError: Compressed file ended before the end-of-stream marker was reached (nsz.py:88)", log);
+        plain(f.text, "a file that could not be read");
+        check(f.id.equals(PrepareText.ID_READ) && f.fix.equals(PrepareText.FIX_RETRY) && f.text.contains("(EOFError)") && f.text.contains("Tap Retry"), "a read error: Retry: " + f.text);
+        f = PrepareText.toolStopped(step, 1, "[RED] lz4.frame.LZ4FrameError: frame corrupt (nxlz4.py:12)", log);
+        check(f.id.equals(PrepareText.ID_EXCEPTION) && f.fix.equals(PrepareText.FIX_RETRY), "another exception: as before, Retry: " + f.text);
         f = PrepareText.toolStopped(step, 9, null, log);
         check(PrepareText.failureSummary(step, f.text, f.detail).equals(step + " stopped. " + PrepareText.RETRY_SHARE), "no reason in the log: " + PrepareText.failureSummary(step, f.text, f.detail));
         f = PrepareText.toolStopped(step, 1, "[RED] ENOSPC while writing", log);
         String full = PrepareText.failureSummary(step, f.text, f.detail);
         check(full.contains("Free some space") && !full.contains("ENOSPC") && f.detail.contains("ENOSPC while writing"), "the recovery action on the card, the tool's words in Details: " + full);
         f = PrepareText.toolStopped(step, -9, "Killed", log);
-        check(f.text.contains("Android closed it") && !f.text.contains("memory"), "killed: Android closed it, no claim of why: " + f.text);
+        check(f.text.contains("Android closed it") && !f.text.contains("memory") && f.id.equals(PrepareText.ID_KILLED), "killed: Android closed it, no claim of why: " + f.text);
         check(PrepareText.failureSummary(step, "Legacy error", "").equals("Legacy error"), "old job without separate details");
         check(PrepareText.failureSummary(step, "", "").equals(step + " stopped. " + PrepareText.RETRY_SHARE), "empty failure");
         // a game file whose index points outside it (shader_split.py damaged(), GitHub issue #561): no Retry, its cause for the build, the file in the player's words

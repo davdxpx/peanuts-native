@@ -105,6 +105,22 @@ public final class BuildLogJvmTest {
         check(BuildLog.lastStart(text).equals("build of Mario Kart 8 Deluxe (" + T + ")"), "the newest run's start: " + BuildLog.lastStart(text));
         BuildLog.append(dir, T, BuildLog.END + "failed (tool_stopped): Preparing failed at finding the shaders.");
         check("failed (tool_stopped): Preparing failed at finding the shaders.".equals(BuildLog.lastEnd(read(f))), "the end line: " + BuildLog.lastEnd(read(f)));
+        // the same failure at every Retry (the Hades build of 0.1.10: nine runs): counted, the time each took left out; summary.txt's first block says so
+        String again = "x [start] build of Hades (0100535012974000)\nx [end] failed (tool_stopped): Finding the shaders stopped. (after 0 min 14 s)\n"
+                + "x [start] build of Hades (0100535012974000)\nx [end] failed (tool_stopped): Finding the shaders stopped. (after 0 min 6 s)\n"
+                + "x [start] build of Hades (0100535012974000)\nx [end] failed (no_kit): Another end. (after 0 min 1 s)\n"
+                + "x [start] build of Hades (0100535012974000)\nx [end] failed (tool_stopped): Finding the shaders stopped. (after 0 min 7 s)\n";
+        check(BuildLog.sameEnds(again, BuildLog.lastEnd(again)) == 3, "the same end three times: " + BuildLog.sameEnds(again, BuildLog.lastEnd(again)));
+        String job = "{\"state\":\"failed\",\"step\":\"split\",\"error\":\"Finding the shaders stopped.\",\"error_id\":\"build-profile-key\","
+                + "\"error_detail\":\"build-profile-key: Finding the shaders, code 1, KeyError: 'dm/games/0100535012974000/game.tsv has no key shader_groups' (game.py:30)\\nFinding the shaders ended with code 1.\"}";
+        BuildLogBundle.Text eb = new BuildLogBundle.Text();
+        BuildLogBundle.errorBlock(eb, job, again);
+        check(eb.toString().equals("== Error\ncode: build-profile-key\nstep: split\ncard: Finding the shaders stopped.\ntech: build-profile-key: Finding the shaders, code 1, "
+                + "KeyError: 'dm/games/0100535012974000/game.tsv has no key shader_groups' (game.py:30)\nsame end: 3 runs of the build log ended this way (Retry did not change it)\n"),
+                "summary.txt's error block: " + eb);
+        BuildLogBundle.Text none = new BuildLogBundle.Text();
+        BuildLogBundle.errorBlock(none, job.replace("\"failed\"", "\"running\""), again);
+        check(none.toString().isEmpty(), "no block for a job that did not fail");
         BuildLog.append(dir, T, BuildLog.START + "build of Mario Kart 8 Deluxe (" + T + "), the second");
         check(BuildLog.lastEnd(read(f)) == null, "the end of an earlier run is not the newest run's");
         check(BuildLog.lastEnd(null) == null && BuildLog.lastStart("") == null, "no text, no run");

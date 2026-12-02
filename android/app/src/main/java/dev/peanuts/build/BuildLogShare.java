@@ -275,6 +275,11 @@ public final class BuildLogShare {
         s.line("Peanuts Native build log of " + name + " (" + t + ")");
         s.kv("made", BuildLogBundle.time(now));
         s.line("Attach this .zip to the issue as it is. It holds logs and this summary only: no keys, game files, saves or packs.");
+        String logText = BuildLog.tail(log, 256 << 10);
+        for (BuildLogBundle.Job j : jobs) {   // the first failed job's error first: its id, step and technical line, before the app and the phone
+            String json = BuildLogBundle.head(j.file, 1 << 20);
+            if (json != null && "failed".equals(BuildLogBundle.field(json, "state"))) { BuildLogBundle.errorBlock(s, json, logText); break; }
+        }
 
         s.head("App");
         s.kv("package", c.getPackageName());
