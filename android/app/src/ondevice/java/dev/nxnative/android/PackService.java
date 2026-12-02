@@ -1446,34 +1446,9 @@ public final class PackService extends Service {
         }
         Job.deleteTree(j.splitScan(this));
         j.stepState("split", "pending");
-        // a file the split could not read is not the dump's fault when the phone ran out of memory reading it: say what happened (its "unreadable:" lines)
-        List<String> skipped = splitSkipped(new File(new File(j.dir(), "logs"), "split.log"));
-        String mem = null;
-        for (String w : skipped) if (w.contains("MemoryError")) { mem = w; break; }
         String log = "Log: " + new File(new File(j.dir(), "logs"), "split.log");
-        if (mem != null) {
-            failure = new PrepareText.Failure("The phone ran out of memory while finding the shaders. Close other apps, then tap Retry.", "Left out: " + mem + "\n" + log, PrepareText.FIX_RETRY);
-            return "the phone ran out of memory while finding the shaders in " + mem.replaceFirst(":.*", "") + " (its shaders were left out). Close other apps, then Retry";
-        }
-        // PEANUTS begin: files compressed with the game's own decoder that the app could not run are the app's limit, not a damaged dump (Pokemon Legends: Arceus's 678 GFPAK archives)
-        String dec = null;
-        for (String w : skipped) if (w.contains("own decoder") || w.contains("host failed on a")) { dec = w; break; }
-        if (dec != null) {
-            // Retry runs the same decoder on the same files: nothing to offer but the log, for a later app version (2026-11-24: Retry was offered, and the card
-            // ended in the tool's own line, "the game's decoder in the Mac host failed on a 284517 1729136 byte stream; ---- host output ----")
-            failure = new PrepareText.Failure("This game cannot be built on the phone yet. " + (skipped.size() == 1 ? "One of its compressed files uses" : skipped.size() + " of its compressed files use")
-                    + " a format this app version cannot unpack, which is not a fault of your game files. Share the build log so a later version can add it.",
-                    "Not unpacked: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_NONE);
-            return "the split could not decode " + skipped.size() + (skipped.size() == 1 ? " compressed file" : " compressed files") + " of " + j.name() + " (" + dec
-                    + "): the app's limit, not the dump's";
-        }
-        // PEANUTS end
-        if (!skipped.isEmpty()) {
-            failure = new PrepareText.Failure("The app could not read " + (skipped.size() == 1 ? "one of the game's files, which may be damaged" : String.format(Locale.getDefault(),
-                    "%,d of the game's files, which may be damaged", skipped.size())) + ". Dump the game again, then tap Retry.", "Not read: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_RETRY);
-            return "the split could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of the dump (" + skipped.get(0)
-                    + "), so its shaders are not the ones this app knows for " + j.name() + ". The file may be damaged: dump the game again, then Retry";
-        }
+        String unread = splitUnread(j);   // PEANUTS: the files the split left out, before anything says the dump lacks shaders
+        if (unread != null) return unread;
         // PEANUTS begin: say how many shaders are missing and name one; when every one of them comes from a file the import does not have, the import has no
         // add-on content and the tables are of this one version, DLC that was not imported is named as one possible reason (ShaderLibs.addonCase, the rule of
         // scripts/pack_android.py lacking_shaders); an import that could not be asked gets the old words and the DLC as a possible reason
@@ -1539,6 +1514,8 @@ public final class PackService extends Service {
         }
         Job.deleteTree(j.splitScan(this));
         j.stepState("split", "pending");
+        String unread = splitUnread(j);   // PEANUTS: no shader because the files could not be read (the rewrite beside failed, a decoder, memory): say that, not "dump again"
+        if (unread != null) return unread;
         failure = PrepareText.noShadersRead(j.name(), "No shader was found in " + j.dump() + ": the build would have an empty shader library. A game that draws "
                 + "through the Vulkan or OpenGL layer says \"no NVN shaders\" in its profile's shader_note (dm/games/" + j.titleId() + "/game.tsv).\nLog: "
                 + new File(new File(j.dir(), "logs"), "split.log"));
@@ -1602,6 +1579,54 @@ public final class PackService extends Service {
         return false;
     }
     // PEANUTS end
+
+    /**
+     * PEANUTS: the stop when the last split left files out (its "unreadable:" lines, splitSkipped), said for why they were not read: the phone ran out of memory, the
+     * rewrite beside the split failed (so the game's own decoder had no modules: every compressed file goes, and the split can end with no shader at all), the
+     * game's decoder could not unpack them, else a file that may be damaged. Null when the split left nothing out. Sets failure. Used by emptySplit too: a split
+     * that read nothing because its files could not be read is not a dump without shaders
+     */
+    private String splitUnread(Job j) {
+        // a file the split could not read is not the dump's fault when the phone ran out of memory reading it: say what happened (its "unreadable:" lines)
+        List<String> skipped = splitSkipped(new File(new File(j.dir(), "logs"), "split.log"));
+        String mem = null;
+        for (String w : skipped) if (w.contains("MemoryError")) { mem = w; break; }
+        String log = "Log: " + new File(new File(j.dir(), "logs"), "split.log");
+        if (mem != null) {
+            failure = new PrepareText.Failure("The phone ran out of memory while finding the shaders. Close other apps, then tap Retry.", "Left out: " + mem + "\n" + log, PrepareText.FIX_RETRY);
+            return "the phone ran out of memory while finding the shaders in " + mem.replaceFirst(":.*", "") + " (its shaders were left out). Close other apps, then Retry";
+        }
+        // PEANUTS: the rewrite beside the split failed (rewrite_wait.py): the game's own decoder had no modules, so every compressed file went. Before the decoder's
+        // branch, whose words its line would match ("own decoder"): neither the dump's fault nor a format the app cannot unpack
+        String rw = null;
+        for (String w : skipped) if (w.contains("the rewrite beside the split failed")) { rw = w; break; }
+        if (rw != null) {
+            failure = new PrepareText.Failure("Rewriting the game's code stopped, so the app could not unpack the game's compressed files to find its shaders. This is not a fault of your game files. "
+                    + PrepareText.RETRY_SHARE, "Not unpacked: " + String.join("\n", skipped) + "\nLog: " + new File(new File(j.dir(), "logs"), "rewrite.log") + "\n" + log, PrepareText.FIX_RETRY);
+            return "the rewrite beside the split failed, so the game's own decoder could not unpack " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of " + j.name()
+                    + " (" + rw + "): see rewrite.log, not the dump's fault";
+        }
+        // PEANUTS begin: files compressed with the game's own decoder that the app could not run are the app's limit, not a damaged dump (Pokemon Legends: Arceus's 678 GFPAK archives)
+        String dec = null;
+        for (String w : skipped) if (w.contains("own decoder") || w.contains("host failed on a")) { dec = w; break; }
+        if (dec != null) {
+            // Retry runs the same decoder on the same files: nothing to offer but the log, for a later app version (2026-11-24: Retry was offered, and the card
+            // ended in the tool's own line, "the game's decoder in the Mac host failed on a 284517 1729136 byte stream; ---- host output ----")
+            failure = new PrepareText.Failure("This game cannot be built on the phone yet. " + (skipped.size() == 1 ? "One of its compressed files uses" : skipped.size() + " of its compressed files use")
+                    + " a format this app version cannot unpack, which is not a fault of your game files. Share the build log so a later version can add it.",
+                    "Not unpacked: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_NONE);
+            return "the split could not decode " + skipped.size() + (skipped.size() == 1 ? " compressed file" : " compressed files") + " of " + j.name() + " (" + dec
+                    + "): the app's limit, not the dump's";
+        }
+        // PEANUTS end
+        if (!skipped.isEmpty()) {
+            failure = new PrepareText.Failure("The app could not read " + (skipped.size() == 1 ? "one of the game's files, which may be damaged" : String.format(Locale.getDefault(),
+                    "%,d of the game's files, which may be damaged", skipped.size())) + ". Dump the game again, then tap Retry.", "Not read: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_RETRY);
+            return "the split could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of the dump (" + skipped.get(0)
+                    + "), so its shaders are not the ones this app knows for " + j.name() + ". The file may be damaged: dump the game again, then Retry";
+        }
+        return null;
+    }
 
     /** The files the last split left out and why: its "unreadable: <file>: <reason>" lines after the log's last "== " header (shader_split.py); empty when none or no log */
     static List<String> splitSkipped(File log) {
