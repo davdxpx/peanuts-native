@@ -324,12 +324,28 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** One row over the games, not a card that pushed them half off the screen: the lock, what the access is for, and Allow */
     private View accessCard() {
-        LinearLayout c = Ui.card(this);
-        c.setBackground(Ui.round(Ui.col(this, R.color.bn_warn_tint), dp(20), Ui.col(this, R.color.bn_banana_deep), dp(1)));
-        c.addView(Ui.heading(this, "Allow file access"));
-        Ui.add(c, Ui.body(this, "Needed to read a dump folder where it is. A .nup file works without it, and a dump folder can be copied into the app instead."), 4);
-        Ui.add(c, Ui.button(this, "Allow", Ui.Kind.PRIMARY, v -> openAccessSettings()), 14, Ui.wrap());
+        LinearLayout c = Ui.row(this);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(dp(14), dp(8), dp(8), dp(8));
+        c.setBackground(Ui.round(Ui.col(this, R.color.bn_warn_tint), dp(20), 0, 0));
+        android.graphics.drawable.Drawable icon = dev.peanuts.ui.Icons.get(this, "lock", dev.peanuts.ui.Icons.Ink.NORMAL);   // null in a build without the Peanuts icons
+        if (icon != null) {
+            ImageView lock = new ImageView(this);
+            lock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            lock.setImageDrawable(icon);
+            c.addView(lock, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        }
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(Ui.text(this, "Allow file access", 15, R.color.bn_text, 800));
+        words.addView(Ui.text(this, "Needed to read dump folders where they are. A .nup file works without it.", 13, R.color.bn_text_2, 500));
+        LinearLayout.LayoutParams wl = Ui.weight();
+        wl.setMarginStart(dp(icon != null ? 12 : 4));
+        wl.setMarginEnd(dp(8));
+        c.addView(words, wl);
+        c.addView(Ui.button(this, "Allow", Ui.Kind.PRIMARY, v -> openAccessSettings()), Ui.wrap());
         return c;
     }
 
