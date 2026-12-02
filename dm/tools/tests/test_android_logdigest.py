@@ -195,6 +195,13 @@ class LauncherDigest(unittest.TestCase):
         self.assertEqual(e[4], '  fact: crash sig=11 fault=- access=- pc=game:main lr=game:main addr=null ready=pass')
         e = self.error(cases['crash-host-guest'])
         self.assertIn('read of 0x40f5710000 (accerr), pc libnxhost.so+0x394f7c, lr libnxhost.so+0x394e70', e[3])
+        # the host's crash thread line (crash.c): the guest code that called the host last, in the technical line and the crash section, the same in Java
+        guest = "thread 0x51 'MainThread', last svc 0x1d from main+0x31c10, last svcs 0x18 0x1c 0x1d; main build 0123abcd"
+        py, _ = self.same(start() + frames(1) + cases['crash-host-guest'] + ['[dm] crash thread: ' + guest], RUN + 'state=native\n', CRASH_NATIVE, 11)
+        self.assertTrue(py['-- error'][3].endswith(", guest call main+0x31c10 (svc 0x1d, thread 'MainThread')"), py['-- error'])
+        self.assertIn('  guest: ' + guest, py['-- crash'])
+        e = self.error(cases['crash-host'] + ['[dm] crash thread: not a guest thread; main build -'])
+        self.assertNotIn('guest call', e[3])
 
     def test_errors_try_anyway(self):
         py, _ = self.same([x.replace(': PASS;', ': FAIL;') for x in start()] + frames(1) + CRASH, RUN + 'state=native\n', CRASH_NATIVE, 11)

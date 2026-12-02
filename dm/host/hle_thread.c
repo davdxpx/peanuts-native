@@ -70,6 +70,7 @@ typedef struct thr {
     struct thr *next;          // Wait chain
     struct thr *all;           // All-threads chain (for the state dump)
     int last_svc; uint64_t last_lr;
+    uint8_t svcs[8]; unsigned nsvcs;   // PEANUTS: the last eight SVCs of any kind, for the crash dump's thread line (svc_thread_crashed)
     int closed;                // Handle closed: the object is freed only when this holds together with exited (Horizon: the thread object goes away with the last reference)
     uint64_t nsvc;             // SVC count (for the state dump)
     uint64_t nyield, nyield_seen, nbackoff, nbackoff_seen;   // Yields (SleepThread 0/-1/-2) and those the back-off turned into short sleeps, with both counts at the last power report (dm_yield_top)
@@ -1146,6 +1147,19 @@ static void thr_bt(thr_t *t) {
     plat_thread_resume(t->mport);
 }
 __attribute__((weak)) void dm_audren_dump(void);   // PEANUTS: hle_audren.c (a unit that links this file without it has none)
+// PEANUTS begin: the crash dump's line for the thread that crashed (crash.c): its handle and name, the guest code that called the host last (the last SVC's return
+// address as module+offset: with pc in the host or a driver, the nearest game code) and its last eight SVCs, oldest first. 0 on a thread that is no guest thread
+int svc_thread_crashed(char *b, size_t n) {
+    thr_t *t = pthread_getspecific(g_keythr);
+    if (!t) return 0;
+    char nb[32]; module_t *m = module_of((void *)t->last_lr);
+    int q = m ? snprintf(b, n, "thread %#x '%s', last svc %#x from %s+%#llx, last svcs", t->handle, thr_name(t, nb, sizeof nb), t->last_svc, m->name, (unsigned long long)(t->last_lr - (uint64_t)m->base))
+              : snprintf(b, n, "thread %#x '%s', last svc %#x from %#llx, last svcs", t->handle, thr_name(t, nb, sizeof nb), t->last_svc, (unsigned long long)t->last_lr);
+    for (unsigned i = t->nsvcs > 8 ? t->nsvcs - 8 : 0; i < t->nsvcs && q > 0 && q < (int)n - 6; i++) q += snprintf(b + q, n - q, " %#x", t->svcs[i & 7]);
+    if (!t->nsvcs && q > 0 && q < (int)n - 6) snprintf(b + q, n - q, " none");
+    return 1;
+}
+// PEANUTS end
 void svc_thread_dump(void) {
     static const char *kinds[] = {"running/not waiting", "mutex", "condvar", "address", "sync object"};
     int nh = 0; for (int i = 1; i < MAX_H; i++) nh += g_h[i].type != O_FREE;
@@ -1455,7 +1469,7 @@ int svc_thread(int num, uint64_t *regs) {
     return r;
 }
 static int svc_thread_impl(int num, uint64_t *regs) {
-    { thr_t *me = pthread_getspecific(g_keythr); if (me) { me->last_svc = num; me->last_lr = regs[30]; me->nsvc++; } }
+    { thr_t *me = pthread_getspecific(g_keythr); if (me) { me->last_svc = num; me->last_lr = regs[30]; me->nsvc++; me->svcs[me->nsvcs++ & 7] = (uint8_t)num; } }
     if (g_flag.thr && num != 0x0B) { thr_t *me = pthread_getspecific(g_keythr); LOG("[%#x] svc %#x x0=%#llx x1=%#llx x2=%#llx x3=%#llx", me ? me->handle : 0, num, regs[0], regs[1], regs[2], regs[3]); }
     switch (num) {
     case 0x08: {  // CreateThread(→w1 handle; x1 entry, x2 argument, x3 stack top, w4 priority, w5 core)

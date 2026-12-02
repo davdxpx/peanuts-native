@@ -158,6 +158,9 @@ final class LogDigest {
     private static final Pattern CRASH_RX = Pattern.compile("^\\[dm\\] CRASH sig=(\\d+)(.*)$", FLAGS);
     private static final Pattern CRASH_FIELD = Pattern.compile("\\b(addr|pc|lr|sp)=(\\S+)", FLAGS);
     private static final Pattern STACK_SCAN = Pattern.compile("\\[[+-]\\d+\\](\\S+)", FLAGS);
+    /** The host's crash thread line (crash.c): the guest thread that crashed, its last SVC and the guest code that made it (log_digest.py's GUEST_RX) */
+    static final String CRASH_THREAD = "[dm] crash thread: ";
+    private static final Pattern GUEST_RX = Pattern.compile("^thread \\S+ '(.*)', last svc (\\S+) from (\\S+), last svcs", FLAGS);
     private static final Pattern GAME_MOD = Pattern.compile("^(main|sdk|subsdk\\d*|rtld)\\+0x[0-9a-f]+$", FLAGS);
     private static final Pattern JAVA_CRASH_RX = Pattern.compile("\\[RED\\] crash: uncaught exception on thread (.+?), the game process ends", FLAGS);
 
@@ -190,6 +193,7 @@ final class LogDigest {
         String fault = "-", access = "-";
         final List<Object[]> before = new ArrayList<>();   // {Integer line, String text}
         List<String> bt = new ArrayList<>(), stackScan = new ArrayList<>();
+        String guest;   // the host's crash thread line after "[dm] crash thread: ", or null
     }
     static final class Java { int line; String thread; final List<String> trace = new ArrayList<>(); }
 
@@ -331,6 +335,7 @@ final class LogDigest {
             Matcher m = FAULT_RX.matcher(line);
             if (m.lookingAt()) { c.fault = m.group(1).equals("other") ? "-" : m.group(1).toLowerCase(Locale.ROOT); c.access = m.group(2); }
         }
+        if (line.startsWith(CRASH_THREAD) && c.guest == null) c.guest = line.substring(CRASH_THREAD.length());
         if (line.startsWith("[dm] bt:") && c.bt.isEmpty()) {
             for (String s : line.substring(8).trim().split("\\s+")) if (!s.isEmpty() && c.bt.size() < 8) c.bt.add(s);
         } else if (line.startsWith("[dm] stack scan") && c.stackScan.isEmpty()) {
@@ -499,6 +504,8 @@ final class LogDigest {
                 for (String f : frames) if (f != null && !f.isEmpty() && GAME_MOD.matcher(f).matches()) { game = f; break; }
                 String[] pc = c.fields.get("pc"), lr = c.fields.get("lr");
                 if (game != null && !game.equals(pc == null ? "" : pc[0]) && !game.equals(lr == null ? "" : lr[0])) t.append(", game frame ").append(game);
+                Matcher g = GUEST_RX.matcher(c.guest == null ? "" : c.guest);
+                if (g.lookingAt()) t.append(", guest call ").append(g.group(3)).append(" (svc ").append(g.group(2)).append(", thread '").append(g.group(1)).append("')");
             }
         } else {
             t.append(v.label);
@@ -557,6 +564,7 @@ final class LogDigest {
                 frames.add(c.pc); frames.add(c.lr); frames.addAll(c.bt);
                 for (String f : frames) if (f != null && !f.isEmpty() && GAME_MOD.matcher(f).matches()) { game = f; break; }
                 if (game != null) o.append("  first game frame: ").append(game).append('\n');
+                if (c.guest != null) o.append("  guest: ").append(redact(c.guest)).append('\n');
                 if (!c.bt.isEmpty()) o.append("  bt: ").append(String.join(" ", c.bt)).append('\n');
                 if (!c.stackScan.isEmpty()) o.append("  stack scan: ").append(String.join(" ", c.stackScan)).append('\n');
             }

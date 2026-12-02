@@ -575,6 +575,9 @@ JAVA_CRASH_RX = re.compile(r'\[RED\] crash: uncaught exception on thread (.+?), 
 # A crash's facts: the CRASH line's addresses with the library a stripped one is in, the fault line, the guest address space, the modules the log names
 ADDR_FIELD = re.compile(r'\b(addr|pc|lr|sp)=(\S+)(?: \(([^()\s+]+\+0x[0-9a-f]+)\))?')
 FAULT_RX = re.compile(r'^\[dm\] fault: code -?\d+ \((?:SEGV_|BUS_)?(\w+)[:)].*?, (read|write),')
+# the host's crash thread line (crash.c): the guest thread that crashed, its last SVC and the guest code that made it (the game code nearest a pc in the host or a driver)
+CRASH_THREAD = '[dm] crash thread: '
+GUEST_RX = re.compile(r"^thread \S+ '(.*)', last svc (\S+) from (\S+), last svcs")
 GUEST_AS_RX = re.compile(r'^\[dm\] guest AS (0x[0-9a-f]+) \+(0x[0-9a-f]+)')
 MODULE_RX = re.compile(r'^\[dm\] (?:NRO (\S+) loaded|(\S+): (?:reloc |gates ))')
 MOD_MODULE_RX = re.compile(r'^\[dm\] (\S+) comes from a mod')
@@ -661,6 +664,8 @@ def crash_tech(eid, c, game_frame):
     for k in ('pc', 'lr'):
         if k in f: parts.append(f'{k} {at(f, k)}')
     if game_frame and game_frame not in (f.get('pc', ('',))[0], f.get('lr', ('',))[0]): parts.append(f'game frame {game_frame}')
+    g = GUEST_RX.match(c.get('guest') or '')
+    if g: parts.append(f"guest call {g.group(3)} (svc {g.group(2)}, thread '{g.group(1)}')")
     return f'{eid}: ' + ', '.join(parts)
 
 
@@ -780,7 +785,7 @@ class Digest:
         f = dict(re.findall(r'\b(addr|pc|lr|sp)=(\S+)', rest))
         self.crash = {'line': n, 'text': line, 'sig': int(m.group(1)) if m else None, 'pc': f.get('pc'), 'lr': f.get('lr'), 'addr': f.get('addr'),
                       'before': [(bn, bl) for bn, bl in self.before if self.noise_rx.search(bl) < 0], 'bt': [], 'stack_scan': [],
-                      'fields': {k: (v, lib) for k, v, lib in ADDR_FIELD.findall(rest)}, 'fault': '-', 'access': '-'}
+                      'fields': {k: (v, lib) for k, v, lib in ADDR_FIELD.findall(rest)}, 'fault': '-', 'access': '-', 'guest': None}
         self.crash_wait = 80
 
     def _crash_more(self, n, line):
@@ -790,6 +795,7 @@ class Digest:
         if line.startswith('[dm] fault: ') and c['fault'] == '-':
             m = FAULT_RX.match(line)
             if m: c['fault'], c['access'] = (m.group(1).lower() if m.group(1) != 'other' else '-'), m.group(2)
+        if line.startswith(CRASH_THREAD) and c['guest'] is None: c['guest'] = line[len(CRASH_THREAD):]
         if line.startswith('[dm] bt:') and not c['bt']: c['bt'] = line[8:].split()[:8]
         elif line.startswith('[dm] stack scan') and not c['stack_scan']: c['stack_scan'] = re.findall(r'\[[+-]\d+\](\S+)', line)[:6]
         if c['bt'] and c['stack_scan']: self.crash_wait = 0
@@ -937,7 +943,7 @@ class Digest:
             game = next((f for f in [c['pc'], c['lr']] + bt if f and GAME_MOD.match(f)), None)
             crash = {'line': c['line'], 'signal': c['sig'], 'pc': c['pc'], 'lr': c['lr'], 'addr': c['addr'], 'first_game_frame': game, 'backtrace': bt,
                      'stack_scan': c['stack_scan'], 'text': redact(c['text']), 'before': [{'line': n, 'text': redact(t)} for n, t in c['before'][-3:]],
-                     'count': self.crash_n, 'thread': None}
+                     'count': self.crash_n, 'thread': None, 'guest': redact(c['guest']) if c['guest'] else None}
         if self.tomb:
             t = self.tomb
             crash = crash or {}
@@ -1003,6 +1009,7 @@ def render(d):
             for b in c['before']: o.append(f"  L{b['line']}: {b['text']}")
             o.append(f"  L{c['line']}: {c['text']}" + (f'  (+{c["count"] - 1} more CRASH lines)' if c['count'] > 1 else ''))
             if c['first_game_frame']: o.append(f"  first game frame: {c['first_game_frame']}")
+            if c.get('guest'): o.append(f"  guest: {c['guest']}")
             if c['backtrace']: o.append('  bt: ' + ' '.join(c['backtrace']))
             if c['stack_scan']: o.append('  stack scan: ' + ' '.join(c['stack_scan']))
             if c.get('thread'): o.append(f"  thread: {c['thread']} (logcat)")
