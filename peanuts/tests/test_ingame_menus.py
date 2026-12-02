@@ -205,6 +205,7 @@ class Bottom(unittest.TestCase):
         self.assertIn('PeanutsPrefs.menuLayoutAsked(a, PeanutsPrefs.menuLayoutAsked(a) + 1);', q, 'each time it shows')
         self.assertIn('if (!PeanutsPrefs.setupDone(a)) { setupRun = true; return; }', offer, "not in the run of the first start's setup: one question a start")
         self.assertIn('setupRun ||', offer)
+        self.assertIn('if (SmallerApp.asking()) return;', offer, 'the build kits question asked first: not two dialogs over each other')
         self.assertIn('View first = made[second ? count - 1 : 0];', q, 'two screens: the focus starts on the bottom screen\'s')
         self.assertIn('cards.setBaselineAligned(false);', q)
         self.assertIn('new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)', q, 'side by side, the cards are one size')

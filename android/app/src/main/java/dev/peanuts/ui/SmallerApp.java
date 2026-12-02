@@ -28,6 +28,9 @@ final class SmallerApp {
     static final int TIMES = 2;
     private static boolean asked;
 
+    /** Whether this start asks (its sizes are counted off the main thread first): the menu layout question waits for the next start (LayoutChoice.offer) */
+    static boolean asking() { return asked; }
+
     /** Whether to ask: built games that kept no build kit's files, downloads not allowed, not answered and not asked too often */
     static boolean due(boolean remote, boolean allowed, boolean answered, int times, Collection<File> packs) {
         if (!remote || allowed || answered || times >= TIMES) return false;
