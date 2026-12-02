@@ -5,7 +5,6 @@
 ```
 [dm] CRASH sig=11 addr=0 pc=main+0x373e04 lr=main+0x373dd8 sp=0x7066dd6370
 x0=… x28=…
-[dm] crash thread: thread 0x51 'MainThread', last svc 0x1d from main+0x31c10, last svcs 0x18 0x1c 0x1d; main build 0123…
 [dm] bt: main+0x373dd8 main+0x2ea2ac …          frame-pointer backtrace
 [dm] fp=…  0x100 bytes below sp: …                 the 32 words below sp (the frame that was just popped)
 [dm] stack scan sp=…: [-72]main+0x57a14 [+24]main+0x57618 …   every word near sp that resolves to a module or host symbol
@@ -15,7 +14,6 @@ x0=… x28=…
 - `pc` and `lr` are module-relative (`main+…`, `sdk+…`) or host symbols. Module offsets are the same as in the decompressed NSO and the ELF (Ghidra adds 0x100000).
 - Look at the registers before the code: a pointer that is a valid pointer plus garbage high bits, an index of `0xfffffffe`, or `pc == lr == 0x100000000` each tell a different story. a fault at `0x74a740e114 = 0x70a740c570 + 0xfffffffe·4 + 0x1bac` was an index of −2 widened as unsigned; `pc == lr` on a nonsense value is a `ret` through an overwritten saved LR (look at the zeroed frame below `sp`).
 - The handler takes SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGALRM (the run's time limit) and SIGABRT (`abort()`: an assertion or an uncaught exception in the host or a framework). A run that ends with exit 137 and no `CRASH` line was killed with SIGKILL: macOS does that after a trap in a system library (`_os_unfair_lock_corruption_abort` destroying a corrupted mutex, the movie decoder entry [Input indices returned by a flush while a client holds them](../reference/movies.md#input-indices-returned-by-a-flush-while-a-client-holds-them)), and its report is in `~/Library/Logs/DiagnosticReports/dmhost-*.ips`, a JSON document whose `faultingThread` names the thread whose `frames` to read.
-- `crash thread` names the guest thread that crashed (its `[dm] thread` line below has the same handle), the guest code that called the host last (the last SVC's return address) and its last eight SVCs, oldest first. With `pc` in `libnxhost.so` or a driver, that return address is the game code nearest the crash. `main build` is the build ID the `main+…` offsets belong to. A host thread that is no guest thread prints `not a guest thread`. The log digest's error line (`tech:`) carries it as `guest call`.
 - When the frame-pointer backtrace is empty, the stack scan's negative offsets (below `sp`) show the return addresses of the calls the crashing function made last.
 - `[dm] *xN:` lines show the first six words each register points at (read safely, so a bad pointer is skipped). A word inside a module prints as `main+…`: the first word of an object is its vtable, which names its class, and comparing it with the class's own vtable shows whether the object was destroyed (a base-class vtable) or rebuilt.
 

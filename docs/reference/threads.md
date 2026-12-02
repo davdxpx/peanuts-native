@@ -122,6 +122,12 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Fix:** `crash.c` lets only the first crashing thread print (`crash_gate`); the others stop in `pause()`, and a 15 s alarm ends the process if the dump itself stalls.
 - **Found on:** Unity titles in general.
 
+### A crash in host or driver code names no game code
+
+- **Symptom:** the `CRASH` line's `pc` and `lr` are in `libnxhost.so` or a GPU driver, and the thread dump after it does not say which guest thread crashed. Nothing names the game code that led there.
+- **Fix:** `crash.c` prints `[dm] crash thread: thread 0x51 'MainThread', last svc 0x1d from main+0x31c10, last svcs 0x18 0x1c 0x1d; main build 0123…`. That is the crashing guest thread (the same handle as its `[dm] thread` line), the return address of its last SVC (the game code that last called the host), its last eight SVCs (oldest first, `hle_thread.c`'s `svc_thread_crashed`) and the build ID that the `main+…` offsets belong to. A thread that is not a guest thread prints `not a guest thread`. The log digest puts it into the error's technical line as `guest call main+0x31c10 (svc 0x1d, thread 'MainThread')`.
+- **Found on:** host crashes on guest memory (#1334).
+
 ### The game's process ends and the player sees nothing (Android)
 
 - **Symptom:** on Android the game "crashes instantly with no error": its screen goes away and the launcher shows as if nothing happened. The game's log has no line about the end (a Java exception in `dev.nxnative.android:game` is only in logcat's crash buffer), or ends in `CRASH sig=`, `FATAL`, `GPU hang` lines nobody sees; Android's own kills (out of memory, not responding) leave nothing at all.
