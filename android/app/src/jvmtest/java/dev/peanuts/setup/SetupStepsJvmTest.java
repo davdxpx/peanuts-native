@@ -110,6 +110,16 @@ public final class SetupStepsJvmTest {
         eq(Step.GAMES, SetupSteps.of("games"));
         eq(Step.ACCESS, SetupSteps.of("access"));
         eq(null, SetupSteps.of("addons"));   // a key of the setup before this one: it starts again where something is missing
+
+        // when Home shows the setup: a fresh install, and one with a folder whose setup did not end; never over games the app lists already (an update
+        // from 0.1.9 with games added or built without a game folder, or without the old first-run card's Show my games)
+        eq(true, SetupSteps.needed(0, false, 0));
+        eq(true, SetupSteps.needed(1, false, 0));
+        eq(true, SetupSteps.needed(0, true, 0));
+        eq(false, SetupSteps.needed(1, true, 0));
+        eq(false, SetupSteps.needed(0, false, 2));
+        eq(false, SetupSteps.needed(0, true, 1));
+        eq(false, SetupSteps.needed(1, false, 1));
         System.out.println("ok " + n);
     }
 }

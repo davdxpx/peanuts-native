@@ -72,8 +72,19 @@ final class SetupPage {
     static boolean keysRejected;
     private static final java.util.Map<View, Boolean> HIDDEN = new java.util.WeakHashMap<>();
 
-    /** Whether Home shows the setup: no game folder yet, or the setup not ended */
-    static boolean needed(Activity a) { return PeanutsPrefs.gameDirs(a).isEmpty() || !PeanutsPrefs.setupDone(a); }
+    /** Whether Home shows the setup: no game folder yet, or the setup not ended, while the app lists no games yet (SetupSteps.needed) */
+    static boolean needed(Activity a) {
+        boolean done = PeanutsPrefs.setupDone(a);
+        if (SetupSteps.needed(PeanutsPrefs.gameDirs(a).size(), done, listedGames(a))) return true;
+        if (!done) PeanutsPrefs.setupDone(a, true);   // an install from before the setup that has games: set up, so what waits for the setup (the update page, the start questions) comes too
+        return false;
+    }
+
+    /** The games in the launcher's own list (added, or built here), read where FrontendFolder reads it; 0 when the list is damaged, as the launcher then starts it empty */
+    private static int listedGames(Activity a) {
+        try { return new org.json.JSONArray(a.getSharedPreferences("games", android.content.Context.MODE_MULTI_PROCESS).getString("list", "[]")).length(); }
+        catch (org.json.JSONException e) { return 0; }
+    }
 
     // ---- State ----
 

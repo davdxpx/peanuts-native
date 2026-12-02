@@ -73,6 +73,12 @@ public final class SetupSteps {
     /** Whether the setup can end (Show my games, and Continue on the games): a game folder is set */
     public static boolean canFinish(State st) { return st.gameFolders > 0; }
 
+    /**
+     * Whether Home shows the setup in place of the library: until a game folder is set and the setup ended, unless the app already lists games. An install
+     * from 0.1.9 or earlier may have games added or built without a game folder, or never pressed the old first-run card's Show my games: its library shows
+     */
+    public static boolean needed(int gameFolders, boolean setupDone, int listedGames) { return listedGames == 0 && (gameFolders == 0 || !setupDone); }
+
     /** Whether a step's Continue may go on: file access needs to be allowed and the games a folder; Keys and Firmware may be passed by Later (marked left) */
     public static boolean canGoOn(Step s, State st) {
         if (s == Step.ACCESS) return st.access;
