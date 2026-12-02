@@ -284,6 +284,7 @@ final class ExitWatch {
                 shown(a);
                 File dg = log == null ? null : digestOf(log);
                 Errors.Error err = v == null ? null : v.error;   // the catalogue's words for this end (dm/tools/errors.tsv), when the digest named one
+                if (err != null && Errors.fallback(err.id)) err = null;   // a fallback row: ExitNotice's sentence from Android's reason is more exact
                 String url = err != null && !err.doc.isEmpty() ? LogDigest.DOCS_BASE + err.doc : v == null ? null : v.docUrl();
                 String likely = LogDigest.likely(v, end.why);
                 FixFinder.Fix fix = FixOffer.find(a, v, rec);   // "Try: <row>" for this end (FixFinder), on the notice and on What it means
