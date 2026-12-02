@@ -207,6 +207,12 @@ int main(void) {
       uint64_t tg = vkgrid_next(&g, a, THOR, SIXTY, a + 1000, &late); g.last = tg + 100 * THOR;
       CHECK(vkgrid_next(&g, a, THOR, SIXTY, a + THOR, &late) == vkpanel_up(a, THOR, a + THOR + THOR / 2) && late, "a chain too far ahead starts again"); }
 
+    // local play: two panels measured at 121.80 and 118.76 Hz pace 60 fps at 16.42 and 16.84 ms apart; in local play both stay on the host's 16.667 ms
+    { const uint64_t odin3 = 8210181, odin2 = 8420344;
+      CHECK(vkpanel_tick(SIXTY, odin3, 1, 0) == 2 * odin3 && vkpanel_tick(SIXTY, odin2, 1, 0) == 2 * odin2, "alone: whole refreshes of each panel");
+      CHECK(vkpanel_tick(SIXTY, odin3, 1, 1) == SIXTY && vkpanel_tick(SIXTY, odin2, 1, 1) == SIXTY, "local play: the host's clock on both");
+      CHECK(vkpanel_tick(SIXTY, odin3, 0, 0) == SIXTY && vkpanel_tick(SIXTY, 0, 1, 0) == SIXTY, "switch off, or no panel measured: the period as given"); }
+
     // PEANUTS: the measured Thor grids and Android-reported queue deadlines at nominal 120/60 Hz.
     deadline_grid_cases(8437500, 11333333, "Thor 118.52 Hz");
     deadline_grid_cases(16710000, 16666666, "Thor 59.84 Hz");

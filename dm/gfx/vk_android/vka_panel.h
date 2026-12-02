@@ -67,6 +67,12 @@ static inline uint64_t vkpanel_fit(uint64_t period_ns, uint64_t panel_ns) {
     uint64_t n = (period_ns + panel_ns / 2) / panel_ns;
     return n >= 1 && vkpn_absdiff(n * panel_ns, period_ns) * 100 <= period_ns * 2 ? n * panel_ns : period_ns;
 }
+// The period the host's pacing clocks tick on: whole refreshes of the panel (vkpanel_fit) when the switch is on and the panel is measured, else the period as given.
+// In local play (a co-op node is up) always the period as given: Mario Kart 8 Deluxe's race keeps every player's frames in step, and two panels measured at
+// 121.80 and 118.76 Hz put the two games at 60.9 and 59.4 fps; the slower one fell behind and left the race. The host's clock is the same on every device
+static inline uint64_t vkpanel_tick(uint64_t period_ns, uint64_t panel_ns, int on, int local_play) {
+    return panel_ns && on && !local_play ? vkpanel_fit(period_ns, panel_ns) : period_ns;
+}
 // The grid point nearest to t, and the first one at or after t (the grid: anchor + i * r, on both sides of the anchor)
 static inline uint64_t vkpanel_near(uint64_t anchor, uint64_t r, uint64_t t) {
     if (t >= anchor) return anchor + (t - anchor + r / 2) / r * r;
