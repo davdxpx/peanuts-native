@@ -157,35 +157,52 @@ public final class ModImportUi {
             File root = port == null ? ModImporter.root(staging, titleId) : null;
             dev.peanuts.build.ModKits.Mod kitMod = root == null ? null : dev.peanuts.build.ModKits.of(a, titleId, root);
             if (kitMod != null) port = dev.peanuts.ui.ModKitGet.port(a, kitMod, s -> UI.post(() -> progress.onProgress(0, 0, s)));
+            else if (root != null) r = converted(a, titleId, root);
         } catch (dev.peanuts.ui.ModKitGet.NoKit e) { r = ModImporter.Result.fail(e.getMessage()); }
         if (r == null) r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, gameBuilds, port == null ? null : java.util.Collections.singletonList(port), gameFiles, throttled(progress));
         if (deleteStagingAfter) ModImporter.deleteTree(staging);
         String name = r.modName;
-        if (r.ok && port != null) {
-            // the same mod added before mod kits (it has no record), or as it is: this one takes its place
-            for (ModStore.Mod m : ModStore.list(modsRoot, titleId)) {
-                if (m.dir.getName().equals(r.modName) || PortInstall.receipt(m.dir) != null || !m.name.equals(port.name) && !port.matches(ModPort.files(m.dir).keySet())) continue;
-                UI.post(() -> progress.onProgress(0, 0, "Taking the place of the one added before…"));
-                try { name = ModStore.takePlace(modsRoot, titleId, r.modName, m.dir.getName(), port.name, null); replaced = m.name; }
-                catch (IOException | RuntimeException e) {
-                    // the new one is installed either way: say what was done before the stop (the old one gone, the new one's folder renamed)
-                    android.util.Log.w("peanuts", "mods: " + m.name + " not replaced: " + e);
-                    File game = ModStore.gameDir(modsRoot, titleId), renamed = new File(game, ModStore.sanitizeName(port.name));
-                    if (!new File(game, r.modName).isDirectory() && renamed.isDirectory()) name = renamed.getName();
-                    if (!m.dir.exists()) replaced = m.name;
-                }
-                break;
+        // installed with a record (its kit's, or the one of a port's install it was picked as): the same mod added before (before mod kits, as it is, or once
+        // more) gives way to this one, which takes its place (PortInstall.merge)
+        PortInstall.Receipt rc = r.ok ? PortInstall.receipt(new File(ModStore.gameDir(modsRoot, titleId), r.modName)) : null;
+        dev.peanuts.build.ModKits.Mod km = null;
+        if (rc != null) for (dev.peanuts.build.ModKits.Mod k : dev.peanuts.build.ModKits.mods(a, titleId)) if (k.port.equals(rc.port)) km = k;
+        if (km != null) {
+            dev.peanuts.build.ModKits.Mod k = km;
+            PortInstall.Merged merged = new PortInstall.Merged();
+            try { PortInstall.merge(modsRoot, titleId, k.port, k.name, k::is, r.modName, merged); }
+            catch (IOException | RuntimeException e) {
+                // the new one is installed either way: say what was done before the stop (the old one gone, the new one's folder renamed)
+                android.util.Log.w("peanuts", "mods: " + k.name + ": the one added before not replaced: " + e);
+                File game = ModStore.gameDir(modsRoot, titleId), renamed = new File(game, ModStore.sanitizeName(k.name));
+                if (merged.keep != null && !new File(game, merged.keep).isDirectory() && renamed.isDirectory()) merged.keep = renamed.getName();
             }
+            if (merged.keep != null) name = merged.keep;
+            if (!merged.gone.isEmpty()) replaced = merged.gone.get(merged.gone.size() - 1);
         }
         ModImporter.Result end = r;
         String installed = name, took = replaced;
         ModStore.Mod now = end.ok ? ModStore.read(new File(ModStore.gameDir(modsRoot, titleId), name)) : null;
         boolean off = now != null && !now.enabled;   // as the one it took the place of was
-        String with = port == null || port.version.isEmpty() ? "" : " with mod kit " + port.version;
+        String with = rc == null || rc.version.isEmpty() ? "" : " with mod kit " + rc.version;
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
         UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
                 + (took != null ? " It took the place of " + (took.equals(installed) ? "the one added before." : took + ".") : "")
                 + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error));
+    }
+
+    /**
+     * A folder that is a port's install as an app before mod kits left it (a mod's own folder: mod.json beside its romfs, named as a mod kit's mod, no record, no
+     * code), picked in place of the mod's download: no kit can convert it, and added it would be one more copy that never updates. Its refusal; null when the
+     * folder is not such a one
+     */
+    private static ModImporter.Result converted(Activity a, String titleId, File root) {
+        ModStore.Mod m = new File(root, "mod.json").isFile() && PortInstall.receipt(root) == null ? ModStore.read(root) : null;
+        if (m == null || m.hasCode()) return null;
+        for (dev.peanuts.build.ModKits.Mod k : dev.peanuts.build.ModKits.mods(a, titleId))
+            if (PortInstall.named(m.name, k.name)) return ModImporter.Result.fail("This folder is " + k.name + " as an earlier Peanuts Native converted it, not its download, "
+                    + "so its mod kit cannot update it. Add the download from the mod's own site, its zip or the folder it unpacks to. Nothing was installed.");
+        return null;
     }
 
     /** The names of a zip's entries, from its directory alone; none when it cannot be read that way (the mod is then known once it is extracted) */

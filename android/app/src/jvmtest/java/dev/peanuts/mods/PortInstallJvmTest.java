@@ -215,6 +215,85 @@ public final class PortInstallJvmTest {
         check(l.size() == 2 && l.get(0).name.equals("Pack") && !l.get(0).enabled && l.get(0).version.equals("2.0.0") && l.get(1).dir.getName().equals("Other") && seen(l.get(0).dir).equals(two), "its place and its switch");
         check(games.list().length == 2, "nothing of the old one is left");
 
+        // copies of one mod (PortInstall.merge): what an install keeps, and what the next look at the mods merges
+        ModPort pk = port("1.0.0");
+        java.util.function.Predicate<File> isRaw = d -> pk.matches(ModPort.files(d).keySet());
+        // a fresh install: its record is its port's, there is nothing to merge
+        File fresh = new File(work, "merge-fresh");
+        ModImporter.Result f1 = ModImporter.importFrom(download, fresh, ID, null, null, java.util.Collections.singletonList(pk), files, null);
+        ModStore.Mod fm = ModStore.list(fresh, ID).get(0);
+        check(PortInstall.receipt(fm.dir) != null && PortInstall.same(fm, "pack", "Pack", isRaw), "a fresh install is its port's, with its record");
+        PortInstall.Merged fx = PortInstall.merge(fresh, ID, "pack", "Pack", isRaw, null, new PortInstall.Merged());
+        check(f1.modName.equals(fx.keep) && fx.gone.isEmpty() && ModStore.list(fresh, ID).size() == 1, "a fresh install alone: nothing merged: " + f1.modName + " " + fx.keep + " " + fx.gone + " " + ModStore.list(fresh, ID).size());
+        // only a port's install from before mod kits: nothing to merge it with, its row asks for the download (Add again)
+        File before = new File(work, "merge-before");
+        ModImporter.Result b1 = ModImporter.importFrom(download, before, ID, null, null, java.util.Collections.singletonList(pk), files, null);
+        ModStore.deleteQuietly(new File(ModStore.gameDir(before, ID), b1.modName + "/.port"));
+        PortInstall.Merged bx = PortInstall.merge(before, ID, "pack", "Pack", isRaw, null, new PortInstall.Merged());
+        check(bx.keep == null && bx.gone.isEmpty() && ModStore.list(before, ID).size() == 1, "no record anywhere: nothing changes");
+        check(PortInstall.same(ModStore.list(before, ID).get(0), "pack", "Pack", isRaw), "known by its port's name");
+        // what an Add again left before this fix: the one from before mod kits (off, first) and the new one beside it, named "Pack (2)"; and what is not this mod:
+        // another mod, the rest of a delete and of an install that did not end
+        ModImporter.Result b2 = ModImporter.importFrom(download, before, ID, null, null, java.util.Collections.singletonList(port("2.0.0")), files, null);
+        check(b2.modName.equals("Pack (2)"), "beside it: " + b2.modName);
+        File bg = ModStore.gameDir(before, ID);
+        Files.createDirectories(new File(bg, "Other/romfs/Course/A").toPath());
+        Files.write(new File(bg, "Other/romfs/Course/A/x.bin").toPath(), new byte[] {1});
+        ModStore.Mod om = new ModStore.Mod(new File(bg, "Other")); om.name = "Other"; om.version = ""; om.kind = ModStore.KIND_FILES; om.enabled = true; ModStore.save(om);
+        new File(bg, ".deleting-Pack-1/romfs").mkdirs();
+        new File(bg, "Pack (3)").mkdirs();
+        Files.write(new File(bg, "Pack (3)/" + ModStore.INSTALLING).toPath(), new byte[0]);
+        ModStore.setOrder(before, ID, java.util.Arrays.asList(b1.modName, "Other", b2.modName));
+        ModStore.setEnabled(before, ID, b1.modName, false);
+        PortInstall.Merged mx = PortInstall.merge(before, ID, "pack", "Pack", isRaw, null, new PortInstall.Merged());
+        List<ModStore.Mod> ml = ModStore.list(before, ID);
+        check(mx.keep.equals("Pack") && mx.gone.equals(java.util.Arrays.asList("Pack")), "merged into the one with the record: " + mx.keep + " " + mx.gone);
+        check(ml.size() == 2 && ml.get(0).dir.getName().equals("Pack") && !ml.get(0).enabled && ml.get(0).version.equals("2.0.0") && PortInstall.receipt(ml.get(0).dir) != null
+                && ml.get(1).name.equals("Other") && seen(ml.get(0).dir).equals(two), "one row: the first one's place and switch, the new one's version and record");
+        check(new File(bg, "Pack (3)/" + ModStore.INSTALLING).isFile() && new File(bg, ".deleting-Pack-1").isDirectory(), "the rests are the sweep's, not the merge's");
+        check(PortInstall.merge(before, ID, "pack", "Pack", isRaw, null, new PortInstall.Merged()).gone.isEmpty(), "merged once");
+        // two installs with a record each, and the download added as it is: the one installed last stays, where the first was, with its switch
+        File twice = new File(work, "merge-twice");
+        File tg = ModStore.gameDir(twice, ID);
+        File asIs = new File(tg, "Pack as it is");
+        copy(raw("merge-asis"), asIs);
+        ModImporter.Result t1 = ModImporter.importFrom(download, twice, ID, null, null, java.util.Collections.singletonList(port("2.0.0")), files, null);
+        ModImporter.Result t2 = ModImporter.importFrom(download, twice, ID, null, null, java.util.Collections.singletonList(pk), files, null);
+        new File(tg, t1.modName + "/.port/port.tsv").setLastModified(System.currentTimeMillis() - 60_000);
+        ModStore.setOrder(twice, ID, java.util.Arrays.asList(t1.modName, "Pack as it is", t2.modName));
+        ModStore.setEnabled(twice, ID, t2.modName, false);
+        PortInstall.Merged tx = PortInstall.merge(twice, ID, "pack", "Pack", isRaw, null, new PortInstall.Merged());
+        List<ModStore.Mod> tl = ModStore.list(twice, ID);
+        check(tx.gone.size() == 2 && tl.size() == 1 && tl.get(0).dir.getName().equals("Pack") && tl.get(0).version.equals("1.0.0") && tl.get(0).enabled && seen(tl.get(0).dir).equals(one),
+                "the last install stays, with the first copy's switch: " + tx.gone + " " + tl.size());
+        check(tg.list().length == 1, "nothing of the copies is left");
+        // the one an install just made stays, whatever time its record has (a clock set back)
+        File just = new File(work, "merge-just");
+        ModImporter.Result j1 = ModImporter.importFrom(download, just, ID, null, null, java.util.Collections.singletonList(pk), files, null);
+        ModImporter.Result j2 = ModImporter.importFrom(download, just, ID, null, null, java.util.Collections.singletonList(port("2.0.0")), files, null);
+        new File(ModStore.gameDir(just, ID), j2.modName + "/.port/port.tsv").setLastModified(System.currentTimeMillis() - 3_600_000);
+        PortInstall.merge(just, ID, "pack", "Pack", isRaw, j2.modName, new PortInstall.Merged());
+        List<ModStore.Mod> jl = ModStore.list(just, ID);
+        check(jl.size() == 1 && jl.get(0).version.equals("2.0.0") && jl.get(0).dir.getName().equals("Pack"), "the new install stays");
+        // a port's install picked as it lies (another build folder's, a copy of it): its record and kept files come along, and its kit updates it without the download
+        File from = install("carried-src", "1.0.0"), to = new File(work, "carried");
+        ModImporter.Result c1 = ModImporter.importFrom(from, to, ID, "CTGP copy", null, null, files, null);
+        File cm = new File(ModStore.gameDir(to, ID), c1.modName);
+        TreeMap<String, String> had = all(from), got = all(cm);
+        for (TreeMap<String, String> t : java.util.Arrays.asList(had, got)) t.remove("mod.json");
+        check(c1.ok && got.equals(had) && ModStore.read(cm).version.equals("1.0.0") && !ModStore.read(cm).hasCode(), "taken with its record and kept files: " + got.keySet() + " vs " + had.keySet());
+        PortInstall.update(cm, port("2.0.0"), files, null);
+        check(seen(cm).equals(two) && version(cm).equals("2.0.0"), "and it updates");
+        // the same picked while a change of it is not finished there, or without its record: a plain mod, no record (the section refuses the latter, ModImportUi.converted)
+        Files.write(new File(from, ".port/journal.tsv").toPath(), "end\n".getBytes(StandardCharsets.UTF_8));
+        ModImporter.Result c2 = ModImporter.importFrom(from, to, ID, "CTGP copy", null, null, files, null);
+        check(c2.ok && PortInstall.receipt(new File(ModStore.gameDir(to, ID), c2.modName)) == null, "a half change is not taken");
+        ModStore.deleteQuietly(new File(from, ".port"));
+        ModImporter.Result c3 = ModImporter.importFrom(from, to, ID, "CTGP copy", null, null, files, null);
+        File c3m = new File(ModStore.gameDir(to, ID), c3.modName);
+        check(c3.ok && PortInstall.receipt(c3m) == null && ModStore.read(c3m).version.isEmpty(), "no record: none made up");
+        check(PortInstall.named("Pack", "Pack") && PortInstall.named("Pack (2)", "Pack") && !PortInstall.named("Pack 2", "Pack") && !PortInstall.named("Packs", "Pack"), "a port's name, and a second install's");
+
         // what cannot be updated says why and stays as it is
         File e = install("e", "1.0.0");
         check(refused(e, port("2.0.0"), null).startsWith("Build the game first"), "no game files");

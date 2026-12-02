@@ -226,8 +226,16 @@ Without a kit the mod is not installed, and nothing is left of the try.
   offers **Convert**, Mods & Cheats offers it once when it opens, and Play asks before it starts such a mod. The kit is got as above, and the mod is
   converted where it lies (`PortInstall.convert`): its files go to the port's places, its code goes, and what the mod then holds is what an install of it
   holds, record and kept files too. Nothing is added again, and about 330 MB of space is needed meanwhile.
-- **By a port before mod kits.** It works, but has no record. Its row offers **Add again**, and the mod that is added takes its place, with its switch
-  and its place in the order (`ModStore.takePlace`).
+- **By a port before mod kits.** It works, but has no record, and without the mod's own archives (`.port/src/`) a later version could not make its texts
+  and pictures. Its row offers **Add again**, and the mod that is added takes its place, with its switch and its place in the order (`ModStore.takePlace`).
+- **A converted folder added by hand.** A folder some app already converted is not the mod's download, so no kit knows it. With its record and archives
+  (`.port/`) it is taken over as it is, record and all, and its kit updates it (`PortInstall.carried`). Without them it is refused, with the way to the
+  download, since a mod added so could never be updated.
+
+A mod is never there twice. Every copy of a port's mod (its record names the port; or it has none and has the port's name, as `Name (2)` too, or the
+mod's own files) gives way to the one whose record was written last: at an install of the mod, and once a run when its game's Mods section opens, which
+merges copies an earlier app left beside each other (`PortInstall.merge`). The one that stays has the switch and the place of the first copy in the order.
+Copies without any record stay as they are: their row says what they need.
 
 ### The version and its text
 

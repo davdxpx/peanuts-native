@@ -81,6 +81,73 @@ public final class PortInstall {
         try { return Receipt.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { return null; }
     }
 
+    /** The record of a port's install in a folder that is picked to be added (a mod's own folder, as an install left it): null when it has none for this game,
+     *  or a change of it was not finished there */
+    static Receipt carried(File root, String titleId) {
+        Receipt r = receipt(root);
+        return r == null || !r.titleId.equalsIgnoreCase(titleId) || pending(root) ? null : r;
+    }
+
+    /** Copies such a folder's record and the mod's files it kept ({@code .port/src}) to the new install, as an install of it writes them */
+    static void carry(File root, File mod) throws IOException {
+        File from = dir(root), to = dir(mod);
+        for (Map.Entry<String, File> e : ModPort.files(new File(from, SRC)).entrySet()) {
+            File t = new File(new File(to, SRC), e.getKey());
+            Files.createDirectories(t.getParentFile().toPath());
+            Files.copy(e.getValue().toPath(), t.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.createDirectories(to.toPath());
+        write(new File(to, RECEIPT), new String(Files.readAllBytes(new File(from, RECEIPT).toPath()), StandardCharsets.UTF_8));
+    }
+
+    /** Whether a mod's name is the one its port gives it, or that name with the number a second install of it got (ModStore.freeName: "Name (2)") */
+    public static boolean named(String modName, String portName) {
+        String n = ModStore.sanitizeName(portName);
+        return modName.equals(portName) || modName.equals(n) || modName.matches(java.util.regex.Pattern.quote(n) + " \\(\\d+\\)");
+    }
+
+    /** Whether an installed mod is a copy of a port's mod: its record is that port's; or it has none and is named as the port names it (a port's install before mod
+     *  kits, which brings no code), or it still has the mod's own files (raw: added as it is) */
+    public static boolean same(ModStore.Mod m, String port, String portName, java.util.function.Predicate<File> raw) {
+        Receipt r = receipt(m.dir);
+        if (r != null) return r.port.equals(port);
+        return !m.hasCode() && named(m.name, portName) || raw.test(m.dir);
+    }
+
+    /** What {@link #merge} did: the folder of the mod that stays, and the names of the ones that went */
+    public static final class Merged {
+        public String keep;
+        public final List<String> gone = new ArrayList<>();
+    }
+
+    /**
+     * One mod of a port where there are several copies of it ({@link #same}): the one with the record written last (the install or change the player made last)
+     * stays, in the place and with the switch of the first copy in the order, and the others go: their files are the same mod's, and only that one can update.
+     * Nothing changes when no copy has a record (its row offers Convert or Add again) or there is one copy. Off the UI thread: a copy's files can be GBs.
+     * prefer: the folder of the copy that stays whatever the records' times say (the one just installed), null for none. out is filled as it goes, so a stop in
+     * the middle still says what was done
+     */
+    public static Merged merge(File modsRoot, String titleId, String port, String portName, java.util.function.Predicate<File> raw, String prefer, Merged out) throws IOException {
+        List<ModStore.Mod> copies = new ArrayList<>();
+        ModStore.Mod keep = null;
+        long at = Long.MIN_VALUE;
+        for (ModStore.Mod m : ModStore.list(modsRoot, titleId)) {
+            if (pending(m.dir) || !same(m, port, portName, raw)) continue;
+            copies.add(m);
+            long t = m.dir.getName().equals(prefer) ? Long.MAX_VALUE : new File(dir(m.dir), RECEIPT).lastModified();
+            if (receipt(m.dir) != null && t > at) { keep = m; at = t; }
+        }
+        if (keep == null) return out;
+        out.keep = keep.dir.getName();
+        copies.remove(keep);
+        // the first in the order last: the place and the switch the mod keeps are that one's (ModStore.takePlace)
+        for (int i = copies.size() - 1; i >= 0; i--) {
+            out.keep = ModStore.takePlace(modsRoot, titleId, out.keep, copies.get(i).dir.getName(), portName, null);
+            out.gone.add(copies.get(i).name);
+        }
+        return out;
+    }
+
     /** What of a mod's files a port keeps besides those it installs: data, as ModPort.data, with the mod's own root */
     private static boolean keeps(String rel) { return ModPort.data(rel); }
 
