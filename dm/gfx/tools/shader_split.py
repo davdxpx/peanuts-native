@@ -3668,6 +3668,7 @@ NEST = 16   # archives in archives scan_blob opens (SARC, PlatinumGames' DAT): r
             # that expands 9 times, which then added up to 18 times the file)
 def scan_blob(d, label, out, depth=0, left=None):
     if depth > NEST: red(f'{label}: archives nested more than {NEST} deep')
+    had = len(out)   # the shaders found before this blob: bigant_shaders reads it only when no reader below found one in it (the standalone SLCT scan included)
     if d[:8] == b'NNDXDHSC': out.append(nndx_shader(d, label)); return   # PEANUTS(upstream-candidate): a Level-5 single-stage object
     if d[:4] == b'SHN!': out.extend(shn_shaders(d, label)); return
     if d[:8] == SUMO_MUX:
@@ -3721,12 +3722,13 @@ def scan_blob(d, label, out, depth=0, left=None):
         if m.start() + 0x20 > len(d): continue   # too near the end for a BNSH header
         size = struct.unpack_from('<I', d, m.start() + 0x1c)[0]
         if m.start() + size <= len(d) and d[m.start() + 0x60:m.start() + 0x64] == b'grsc': out.extend(bnsh_shaders(d, m.start(), label))
-    had = len(out)   # PEANUTS(upstream-candidate): the shaders the readers above found in this blob
     if MGFX in d: out.extend(mgfx_shaders(d, label))
     if NEEDLE in d: out.extend(needle_shaders(d, label))
     if SUMO_NX in d or NVNSH in d: out.extend(sumo_shaders(d, label))
-    # PEANUTS(upstream-candidate): Big Ant Studios' shader blob (Tiebreak), read only where no other reader found a shader and the blob holds no BNSH file or GLSLC output, so other games' tables stay as they were
-    if len(out) == had and CTL_MAGIC in d and b'BNSH\0\0\0\0' not in d and b'\x91\x68\x86\x19' not in d: out.extend(bigant_shaders(d, label))
+    # PEANUTS(upstream-candidate): Big Ant Studios' shader blob (Tiebreak), read only where no other reader found a shader and the blob holds no BNSH file or GLSLC output, so other games' tables stay as they were.
+    # Never in main, which has its own readers after this one (raw_shaders, glslc_shaders): in Xenoblade Chronicles: Definitive Edition's main it paired one more control section
+    # beside the six of its SLCT, the split's table then differed from the profile's and every phone build stopped (#1381)
+    if len(out) == had and not label.startswith('main') and CTL_MAGIC in d and b'BNSH\0\0\0\0' not in d and b'\x91\x68\x86\x19' not in d: out.extend(bigant_shaders(d, label))
 
 def group(label):
     """source group (second half of the package file name)"""

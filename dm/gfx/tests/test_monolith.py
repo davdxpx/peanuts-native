@@ -101,6 +101,28 @@ class MonolithTests(unittest.TestCase):
         out = []; split.scan_blob(bytes(body), 'main', out)
         self.assertEqual([(s, ctl, code) for _, s, ctl, code in out], list(zip(['vs', 'ps'], ctls, codes)) * 2)
 
+    def test_bigant_reader_leaves_slct_blobs_and_main_alone(self):
+        # #1381: Big Ant's reader paired one more shader in Xenoblade DE's main beside its SLCT, so the table differed from the profile's
+        data, ctls, codes = program(['vs', 'ps'])
+        body = bytearray(data[80:])
+        struct.pack_into('<I', body, 4, 0x1003)
+        struct.pack_into('<I', body, 40, 192)
+        struct.pack_into('<I', body, 48, 192 + sum(map(len, ctls)) * 2)
+        calls = []
+        real = split.bigant_shaders
+        split.bigant_shaders = lambda d, label: calls.append(label) or []
+        try:
+            for label in ('main', '/chr/obj/oj030002.wimdo'):   # an SLCT read: no second reader
+                out = []; split.scan_blob(bytes(body), label, out)
+                self.assertEqual(len(out), 4)
+            loose = bytes(16) + split.CTL_MAGIC + bytes(12) + split.GFX_MAGIC   # loose control and code: no other reader finds a shader
+            split.scan_blob(loose, 'main', [])
+            self.assertEqual(calls, [])
+            split.scan_blob(loose, '/data/e4/blob', [])   # Tiebreak's RomFS blob still reaches it
+            self.assertEqual(calls, ['/data/e4/blob'])
+        finally:
+            split.bigant_shaders = real
+
     def test_effect_glslc_output_inside_xbc(self):
         _, controls, codes = program(['vs', 'ps'])
         data = bytearray(0x70) + controls[0] + codes[0]

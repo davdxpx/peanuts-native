@@ -365,6 +365,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [Xenoblade Chronicles 3](../../dm/games/010074F013262000/README.md#files-and-shaders), whose note records the census and runtime key checks; [Xenoblade Chronicles 2](../../dm/games/0100E95004038000/README.md#files-and-shaders), with the same archive and standalone SLCT layouts on SDK 3.5.0; [Xenoblade Chronicles: Definitive Edition](../../dm/games/0100FF500E34A000/README.md#files-and-shaders), with loose containers.
 - **Format references:** [ARH1 layout](https://github.com/roccodev/ard-tools/blob/master/docs/arh1.md), [xc3_lib shader structures](https://github.com/ScanMountGoat/xc3_lib/blob/main/xc3_lib/src/spch.rs). The reader's lengths and keys were checked against the supplied game files.
 
+### A standalone SLCT read twice by Big Ant's reader
+
+- **Symptom:** every phone build of a Monolith game stops at "Making shaders for this phone" with "The app could not read 18 of the game's files", the same files on every dump (`.wimdo#SLCT@… HCPS: shader exceeds program range`). The split log says `main: 1 of its 6 control sections paired with a code area` and finds 7 shaders in `main` where the profile has 6.
+- **Cause:** `bigant_shaders` (Big Ant's shader blob, Tiebreak) runs only on a blob where no other reader found a shader, but `scan_blob` counted from after the standalone SLCT scan, so in `main` it paired one more control section beside the SLCT's. The split's table then differed from the profile's, the targeted split was dropped, and the full scan's unreadable `.wimdo` SLCTs (files no profile reads) were named as the cause.
+- **Fix:** the count is taken where `scan_blob` starts, and `main` is never read by `bigant_shaders` (it has its own readers after `scan_blob`; Tiebreak's shaders are one RomFS file). `test_monolith.py` covers both.
+- **Found on:** [Xenoblade Chronicles: Definitive Edition](../../dm/games/0100FF500E34A000/README.md#files-and-shaders) 1.1.2 in 0.1.10 (issue #1381); Xenoblade Chronicles 2, 3 and X: Definitive Edition read standalone SLCTs the same way.
+
 ### Needle shader containers in main and GFD archives
 
 - **Symptom:** the split finds no shaders, although `main` contains NVN control sections; it reports that no data record or code-address pair identifies their code areas.
