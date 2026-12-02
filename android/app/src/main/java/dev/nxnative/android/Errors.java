@@ -57,6 +57,12 @@ final class Errors {
     }
 
     /** The first row whose regex is found in the fact, filled; null when none matches */
+    /**
+     * The fallback rows of a game's end ("killed": Android ended it, "unknown": no reason): ExitNotice's sentence from Android's exit reason says more there (a crash
+     * signal other than SIGKILL, a permission change, resource use), so ExitWatch keeps it and leaves the catalogue's words to the digest
+     */
+    static boolean fallback(String id) { return id.equals("killed") || id.equals("unknown"); }
+
     static Error match(List<Row> rows, String fact) {
         for (Row r : rows) {
             Matcher m = r.rx.matcher(fact);
