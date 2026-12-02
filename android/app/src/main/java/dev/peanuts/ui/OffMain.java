@@ -11,11 +11,11 @@ import java.util.function.Consumer;
  * the screen it was for is still there. A second tap while the first one's work runs starts nothing, so a slow folder opens one sheet, not two.
  * No Android class: OffMainJvmTest drives it with executors of its own (Android: a worker thread, and the main thread's Handler.post).
  */
-final class OffMain {
+public final class OffMain {   // public: GameSettings.shaderUpdateCard (dev.nxnative.android) uses it too
     private final Executor work, main;
     private boolean busy;   // read and written on the main thread only: set by run, cleared when the result is back
 
-    OffMain(Executor work, Executor main) {
+    public OffMain(Executor work, Executor main) {
         this.work = work;
         this.main = main;
     }
@@ -24,7 +24,7 @@ final class OffMain {
      * load on the worker, then done with its result on the main thread, while alive still says yes there. A load that throws hands its exception to
      * failed instead (on the main thread, by the same rule). False when the work of an earlier call has not come back yet: then nothing starts
      */
-    <T> boolean run(Callable<T> load, BooleanSupplier alive, Consumer<T> done, Consumer<Exception> failed) {
+    public <T> boolean run(Callable<T> load, BooleanSupplier alive, Consumer<T> done, Consumer<Exception> failed) {
         if (busy) return false;
         busy = true;
         work.execute(() -> {
