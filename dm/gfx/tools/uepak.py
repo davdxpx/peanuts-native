@@ -179,7 +179,7 @@ def magic_back(f):
     """(how far from the end the footer's magic is, the pak version): a legacy footer is the last 0x2d bytes (magic 0x2c from the end); version 11's magic is 0xc8 from the end in
     Octopath Traveler 0 (UE5) and 0xcc in Unreal Engine 4.27 (DRAGON QUEST VII Reimagined: five whole 32-byte compression method names after the SHA-1)"""
     size = f.seek(0, 2)
-    for back, foot in ((0x2c, 0x2d), (0xc8, 0xc8 + 21), (0xcc, 0xcc + 21), (0xcd, 0xcd + 21)):   # PEANUTS: 0xcd, version 9
+    for back, foot in ((0x2c, 0x2d), (0xc8, 0xc8 + 21), (0xcc, 0xcc + 21), (0xcd, 0xcd + 21), (0xac, 0xac + 21)):   # PEANUTS: version 9 at 0xcd; version 8 with four methods at 0xac
         if size < foot: continue   # shorter than this footer
         f.seek(-back, 2); m, ver = struct.unpack('<II', f.read(8))
         if m == PAK_MAGIC: return back, ver
@@ -192,7 +192,7 @@ def footer(f):
     """(encrypted index, index offset, index size, compression method names by number from 1, version); ValueError when the index does not lie inside the file"""
     back, ver = magic_back(f)
     # PEANUTS(upstream-candidate): v5, v6 and v7 use the legacy footer.
-    if ver in (4, 5, 6, 7, 11, 12) and (ver in (4, 5, 6, 7)) != (back == 0x2c) or ver == 8 and back == 0x2c or (ver == 9) != (back == 0xcd): raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')   # PEANUTS: version 9 only at 0xcd
+    if ver in (4, 5, 6, 7, 11, 12) and (ver in (4, 5, 6, 7)) != (back == 0x2c) or ver == 8 and back == 0x2c or (ver == 9) != (back == 0xcd) or back == 0xac and ver != 8: raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')   # PEANUTS: version 9 only at 0xcd
     if ver in (4, 5, 6, 7):
         f.seek(-0x2d, 2); ft = f.read(0x2d); ioff, isz = struct.unpack_from('<QQ', ft, 9)
         enc, methods = ft[0], [LEGACY_METHODS.get(i, f'flags {i}') for i in range(1, 8)]
@@ -201,7 +201,7 @@ def footer(f):
         f.seek(-(back + 21), 2); ft = f.read(back + 21); k = 21
         ioff, isz = struct.unpack_from('<QQ', ft, k + 8)
         n0 = k + 44 + (ver == 9)   # PEANUTS: version 9's frozen flag (ft[k + 44]) comes before the names
-        enc, methods = ft[k - 1], [ft[n0 + 32 * i:n0 + 32 + 32 * i].rstrip(b'\0').decode('latin1') for i in range(5)]
+        enc, methods = ft[k - 1], [ft[n0 + 32 * i:n0 + 32 + 32 * i].rstrip(b'\0').decode('latin1') for i in range(4 if back == 0xac else 5)]  # PEANUTS: early version 8 has four compression slots
     if ioff + isz > f.seek(0, 2): raise ValueError(f'the index ({isz:#x} bytes at {ioff:#x}) runs past the end of the pak')
     return enc, ioff, isz, methods, ver
 
@@ -353,10 +353,11 @@ class Pak:
             return
         if self.version in LEGACY:   # one FPakEntry per file, kept as parsed
             self.files = {}
+            compact = self.version == 8 and len(self.methods) == 4   # PEANUTS: early version 8 serializes the compression index as one byte
             for _ in range(self.count):
-                name = r.fstr(); off, size, raw, meth = r.take('<qqqi'); r.raw(20)
+                name = r.fstr(); off, size, raw, meth = r.take('<qqqB' if compact else '<qqqi'); r.raw(20)   # PEANUTS: early version 8
                 blocks = [r.take('<qq') for _ in range(r.take('<i'))] if meth else []
-                e, bsz = r.take('<BI'); head = 53 + (4 + 16 * len(blocks) if meth else 0)
+                e, bsz = r.take('<BI'); head = (50 if compact else 53) + (4 + 16 * len(blocks) if meth else 0)   # PEANUTS: early version 8
                 if self.version < 5: blocks = [(s - off, t - s) for s, t in blocks]
                 else: blocks = [(s, t - s) for s, t in blocks]
                 self.files[name] = dict(off=off, raw=raw, size=size, method=(LEGACY_METHODS.get(meth, f'flags {meth}') if self.version < 8 else self.methods[meth - 1] if 0 < meth <= len(self.methods) else f'method {meth}') if meth else '', encrypted=e, block_size=bsz, blocks=blocks or [(head, size)])
@@ -754,9 +755,9 @@ def inline_shaders(path, key=None):
     None: the pak names no shader archive, cooked export or global shader cache (including empty paks and movie paks)."""
     # PEANUTS: Movie-only and empty paks can have no shader payload.
     with open(path, 'rb') as f:
-        enc, ioff, isz, _, ver = footer(f)
+        enc, ioff, isz, methods, ver = footer(f)   # PEANUTS: early version 8 has four compression slots
         # PEANUTS: a version 9 pak (UE 4.25: One Piece Odyssey) may keep its shaders in shader code archives, which its index names (UTF-8 names, or UTF-16 in a frozen index)
-        if ver == 9 and not enc:
+        if (ver == 9 or ver == 8 and len(methods) == 4) and not enc:   # PEANUTS: early version 8 shader archives
             d = read_range(f, ioff, isz, path)
             if USB_A in d or USB_W in d: return False
             if b'.uexp\0' in d or '.uexp\0'.encode('utf-16-le') in d: return True

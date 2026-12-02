@@ -562,6 +562,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `uepak.py` `archive_v1_decoded` turns a version 1 archive into the version 2 layout with every shader inflated, and `v1_archives` finds them in the RomFS's legacy paks (a patch pak's copy over the others'); `shader_split.py` splits them when `DM_UE_SHADERS` has no decoded archives. No game decoder or Mac is needed, so the phone's Prepare splits them too. <!-- PEANUTS -->
 - **Found on:** Spyro Reignited Trilogy 1.01 (`010077B00E046000`): `ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode` (1,303 shaders) and `ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode` (56,353), 56,983 shaders after the split. <!-- PEANUTS -->
 
+### Read early Unreal version 8 pak archives
+
+**Symptom and cause.** Minecraft Dungeons stores its NVN libraries in an early Unreal version 8 pak. The existing pak reader skipped the archive.
+
+**Fix.** Read the four-method footer and byte-sized compression method, then pass the version 1 deflate shader archives through the existing decoder.
+
+**Found on.** The split produces 14,903 NVN shaders. Dungeons ran 613.7 seconds in Squid Coast at 60 fps on Turnip 27.0.0-R2.
+
 ### Unreal Engine 5.6 IoStore shader libraries
 
 - **How it is stored:** the desktop renderer (`SF_GLSL_SWITCH`) with the same `LSLG` records, but no archive in the pak: the two libraries are IoStore shader libraries in `FFRS-Switch.ucas`, whose shader groups are Oodle-compressed as a whole ([01](../agents/01-extract.md)). Each shader entry packs its frequency (bits 0–3), group (4–33) and offset in the group's decoded bytes (from bit 34), and a shader runs to the next one's offset.
