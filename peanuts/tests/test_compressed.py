@@ -149,7 +149,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('Importer.sizes(inputs, r.titleId, r.take)', svc)
         self.assertIn('Compressed.percent(step, done, total, unpackBytes + checkBytes, nupBytes, 1001)', svc)
         self.assertIn('BuildListener.FILE_DAMAGED', svc)
-        self.assertIn('String keys = Compressed.keys(why, name, !deleted);', svc)
+        self.assertIn('String missingKey = Compressed.keys(why, name, !deleted);', svc)
         self.assertIn('deleteUnpacked(tmp);', svc)
         lib = self.read('ui/Library.java')
         self.assertIn('case BuildListener.FILE_DAMAGED:', lib)
