@@ -120,6 +120,15 @@ final class ExitNotice {
         return n + ": " + cause + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + "\n\nShare log sends the log of that run, which says more.";
     }
 
+    /**
+     * The notice's text for an end the error catalogue names (dm/tools/errors.tsv through LogDigest's verdict): the game's name and what happened, what to do, and the
+     * error's id, which the log's digest and the issue it is reported in start with
+     */
+    static String errorMessage(String name, String player, String todo, String id) {
+        String n = name == null || name.isEmpty() || name.equals("null") ? "The game" : name;
+        return n + ": " + player + (todo == null || todo.isEmpty() ? "" : "\n\n" + todo) + "\n\nCode: " + id + ". Share log sends the log of that run, which says more.";
+    }
+
     /** The "What it means" dialog text: the plain-words meaning, with the technical cause below it */
     static String meaningMessage(String meaning, String cause) {
         if (meaning == null || meaning.isEmpty()) return cause == null ? "" : cause;

@@ -9,10 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -159,6 +161,20 @@ final class LogDigest {
     private static final Pattern GAME_MOD = Pattern.compile("^(main|sdk|subsdk\\d*|rtld)\\+0x[0-9a-f]+$", FLAGS);
     private static final Pattern JAVA_CRASH_RX = Pattern.compile("\\[RED\\] crash: uncaught exception on thread (.+?), the game process ends", FLAGS);
 
+    // ---------------------------------------------------------------- the error catalogue's facts (Errors; the tool's crash_fact / end_fact, same words)
+    private static final Pattern ADDR_FIELD = Pattern.compile("\\b(addr|pc|lr|sp)=(\\S+)(?: \\(([^()\\s+]+\\+0x[0-9a-f]+)\\))?", FLAGS);
+    private static final Pattern FAULT_RX = Pattern.compile("^\\[dm\\] fault: code -?\\d+ \\((?:SEGV_|BUS_)?(\\w+)[:)].*?, (read|write),", FLAGS);
+    private static final Pattern GUEST_AS_RX = Pattern.compile("^\\[dm\\] guest AS (0x[0-9a-f]+) \\+(0x[0-9a-f]+)", FLAGS);
+    private static final Pattern MODULE_RX = Pattern.compile("^\\[dm\\] (?:NRO (\\S+) loaded|(\\S+): (?:reloc |gates ))", FLAGS);
+    private static final Pattern MOD_MODULE_RX = Pattern.compile("^\\[dm\\] (\\S+) comes from a mod", FLAGS);
+    private static final Pattern READY_RX = Pattern.compile("\\[readiness\\] [0-9A-F]{16}: (PASS|WARN|FAIL)", FLAGS);
+    private static final Pattern SYM_RX = Pattern.compile("^([^+\\s]+)\\+0x[0-9a-f]+$", FLAGS);
+    private static final Pattern GAME_NAME = Pattern.compile("^(?:main|sdk|subsdk\\d*|rtld)$", FLAGS);
+    private static final Pattern HOST_LIB = Pattern.compile("nxhost|nxlaunch|dmhost|^Java_|^JNI_", FLAGS);
+    private static final Pattern DRIVER_LIB = Pattern.compile("(?i)vulkan|freedreno|turnip|adreno|gsl|glnext|vklayer|mali|xclipse|sgpu|^vk[A-Z]", FLAGS);
+    private static final String[] REASON_NAMES = {"unknown", "exit_self", "signaled", "low_memory", "crash", "crash_native", "anr", "initialization_failure", "permission_change",
+            "excessive_resource_usage", "user_requested", "user_stopped", "dependency_died", "other", "freezer", "package_state_change", "package_updated"};
+
     static boolean errorLine(String line) {
         return (line.contains("[RED]") || line.contains("FATAL") || line.contains("CRASH") || line.contains("terminating") || line.contains("Abort") || line.contains("Fatal"))
                 && ERROR_RX.matcher(line).find();
@@ -170,6 +186,8 @@ final class LogDigest {
     static final class Group { int count, first, last; String example; }
     static final class Crash {
         int line; String text; Integer sig; String pc, lr, addr;
+        final Map<String, String[]> fields = new HashMap<>();   // addr, pc, lr, sp: {as printed, the stripped library's lib+offset or null}
+        String fault = "-", access = "-";
         final List<Object[]> before = new ArrayList<>();   // {Integer line, String text}
         List<String> bt = new ArrayList<>(), stackScan = new ArrayList<>();
     }
@@ -179,12 +197,20 @@ final class LogDigest {
     static final class Verdict {
         String kind, label, sentence, rule, cause, meaning, doc;
         int line;
+        /** The end in the error catalogue's words (Errors), or null: stopped by the player, a normal exit, or no catalogue */
+        Errors.Error error;
         /** The rule's doc as a web link, or null */
         String docUrl() { return doc == null || doc.isEmpty() ? null : DOCS_BASE + doc; }
     }
 
     static final int HEAD_BYTES = 1 << 16;
     final List<Row> rules, noise;
+    /** The error catalogue (Errors.table of dm/tools/errors.tsv); empty: the verdict has no error */
+    List<Errors.Row> errors = new ArrayList<>();
+    // what a crash's facts need from the log's other lines (the tool's ctx)
+    final Set<String> mods = new HashSet<>(), gameMods = new HashSet<>();
+    long guestBase = -1, guestSize;
+    String ready = "-";
     String name = "";
     long bytes;
     int n;   // the line number of the last line read
@@ -229,6 +255,23 @@ final class LogDigest {
             java.trace.add(redact(line.substring(line.indexOf("[RED] crash: ") + 13)));
         before.addLast(new Object[] {ln, line});
         if (before.size() > 12) before.removeFirst();
+        context(line);
+    }
+
+    /** The lines a crash's facts need: the guest address space, the modules (the game's, a mod's) and the readiness check's result */
+    void context(String line) {
+        if (line.startsWith("[dm] ")) {
+            Matcher m = GUEST_AS_RX.matcher(line);
+            if (m.lookingAt()) { guestBase = Long.parseUnsignedLong(m.group(1).substring(2), 16); guestSize = Long.parseUnsignedLong(m.group(2).substring(2), 16); return; }
+            m = MOD_MODULE_RX.matcher(line);
+            if (m.lookingAt()) { mods.add(m.group(1)); return; }
+            m = MODULE_RX.matcher(line);
+            if (m.lookingAt()) { gameMods.add(m.group(1) != null ? m.group(1) : m.group(2)); return; }
+        }
+        if (line.contains("[readiness] ")) {
+            Matcher m = READY_RX.matcher(line);
+            if (m.find()) ready = m.group(1).toLowerCase(Locale.ROOT);
+        }
     }
 
     /** An [adv] line of the log: kept (redacted) unless it says none; a log without any has no block */
@@ -272,6 +315,8 @@ final class LogDigest {
                 default: break;
             }
         }
+        Matcher af = ADDR_FIELD.matcher(rest);
+        while (af.find()) c.fields.put(af.group(1), new String[] {af.group(2), af.group(3)});
         c.line = ln; c.text = line;
         for (Object[] b : before) if (search(noise, (String) b[1]) < 0) c.before.add(b);
         crash = c;
@@ -282,6 +327,10 @@ final class LogDigest {
         crashWait--;
         Crash c = crash;
         if (c == null) { crashWait = 0; return; }
+        if (line.startsWith("[dm] fault: ") && c.fault.equals("-")) {
+            Matcher m = FAULT_RX.matcher(line);
+            if (m.lookingAt()) { c.fault = m.group(1).equals("other") ? "-" : m.group(1).toLowerCase(Locale.ROOT); c.access = m.group(2); }
+        }
         if (line.startsWith("[dm] bt:") && c.bt.isEmpty()) {
             for (String s : line.substring(8).trim().split("\\s+")) if (!s.isEmpty() && c.bt.size() < 8) c.bt.add(s);
         } else if (line.startsWith("[dm] stack scan") && c.stackScan.isEmpty()) {
@@ -354,7 +403,116 @@ final class LogDigest {
         int last = -1;
         for (int i = 0; i < stage.length; i++) if (stage[i]) last = i + 1;
         if (v.kind.equals("cut_short") && last > 0 && last < 8) v.sentence += " It stopped before stage " + (last + 1) + ".";
+        v.error = error(v, reason, status, background);
         return v;
+    }
+
+    // ---------------------------------------------------------------- the error (Errors, dm/tools/errors.tsv; the tool's Digest.error)
+
+    /** What an address of the CRASH line is in (the tool's where): tok as crash.c prints it, lib the stripped library's lib+offset in its parentheses, or null */
+    String where(String tok, String lib, boolean addr, String fault, Long sp) {
+        if (tok == null || tok.isEmpty()) return "-";
+        Matcher m = SYM_RX.matcher(tok);
+        if (m.matches()) {   // a module (crash.c module_of) or a symbol (dladdr)
+            String n = m.group(1);
+            if (mods.contains(n)) return (addr ? "code:" : "mod:") + n;
+            if (gameMods.contains(n) || GAME_NAME.matcher(n).matches()) return (addr ? "code:" : "game:") + n;
+            lib = n;
+        }
+        if (lib != null) {
+            int plus = lib.indexOf('+');
+            if (plus >= 0) lib = lib.substring(0, plus);
+            if (addr) return "lib:" + lib;
+            return (HOST_LIB.matcher(lib).find() ? "host:" : DRIVER_LIB.matcher(lib).find() ? "driver:" : "system:") + lib;
+        }
+        Long v = hex(tok);
+        if (v == null) return "wild";
+        if (Long.compareUnsigned(v, 0x10000) < 0) return addr ? "null" : "zero";
+        if (addr) {
+            if (sp != null && Math.abs(v - sp) < 0x10000) return "stack";
+            if (guestBase >= 0 && Long.compareUnsigned(v, guestBase) >= 0 && Long.compareUnsigned(v - guestBase, guestSize) < 0) return fault.equals("maperr") ? "guest-unmapped" : "guest";
+        }
+        return "wild";
+    }
+
+    /** A hex number as Python's int(tok, 16) reads one ("0x" optional), or null */
+    private static Long hex(String tok) {
+        String t = tok.startsWith("0x") || tok.startsWith("0X") ? tok.substring(2) : tok;
+        try { return t.isEmpty() ? null : Long.parseUnsignedLong(t, 16); } catch (NumberFormatException e) { return null; }
+    }
+
+    private String whereOf(Crash c, String k, Long sp) {
+        String[] f = c.fields.get(k);
+        return f == null ? "-" : where(f[0], f[1], k.equals("addr"), c.fault, sp);
+    }
+
+    /** errors.tsv's fact line for the crash (the tool's crash_fact) */
+    String crashFact() {
+        Crash c = crash;
+        if (c == null) return "crash sig=- fault=- access=- pc=- lr=- addr=- ready=" + ready;
+        String[] s = c.fields.get("sp");
+        Long sp = s != null && s[0].matches("0x[0-9a-f]+") ? hex(s[0]) : null;
+        return "crash sig=" + (c.sig != null ? c.sig : "-") + " fault=" + c.fault + " access=" + c.access + " pc=" + whereOf(c, "pc", sp) + " lr=" + whereOf(c, "lr", sp)
+                + " addr=" + whereOf(c, "addr", sp) + " ready=" + ready;
+    }
+
+    static String reasonName(int reason) { return reason == ExitNotice.NONE ? "none" : reason >= 0 && reason < REASON_NAMES.length ? REASON_NAMES[reason] : String.valueOf(reason); }
+
+    /** errors.tsv's fact line for an end without a crash block (the tool's end_fact) */
+    static String endFact(String kind, String rule, int reason, int status, boolean background) {
+        return "end kind=" + kind + " rule=" + (rule == null ? "-" : rule) + " android=" + reasonName(reason) + " status=" + status + " bg=" + (background ? 1 : 0);
+    }
+
+    private static String sigName(Integer sig) {
+        if (sig == null) return "signal None";
+        switch (sig) {
+            case 4: return "SIGILL";
+            case 5: return "SIGTRAP";
+            case 6: return "SIGABRT";
+            case 7: return "SIGBUS";
+            case 11: return "SIGSEGV";
+            case 14: return "SIGALRM";
+            default: return "signal " + sig;
+        }
+    }
+
+    private Errors.Error error(Verdict v, int reason, int status, boolean background) {
+        if (errors.isEmpty() || v.kind.equals("stopped") || v.kind.equals("normal_exit")) return null;
+        boolean crashed = v.kind.equals("crashed");
+        Errors.Error e = Errors.match(errors, crashed ? crashFact() : endFact(v.kind, v.rule, reason, status, background));
+        if (e == null) return null;
+        StringBuilder t = new StringBuilder(e.id).append(": ");
+        if (crashed) {
+            Crash c = crash;
+            if (c == null) t.append("no CRASH line in the log");
+            else {
+                t.append(sigName(c.sig));
+                String[] a = c.fields.get("addr");
+                if (a != null) t.append(", ").append(c.access.equals("-") ? "address " + a[0] : c.access + " of " + a[0]).append(c.fault.equals("-") ? "" : " (" + c.fault + ")");
+                for (String k : new String[] {"pc", "lr"}) {
+                    String[] f = c.fields.get(k);
+                    if (f != null) t.append(", ").append(k).append(' ').append(f[1] != null ? f[1] : f[0]);
+                }
+                String game = null;
+                List<String> frames = new ArrayList<>();
+                frames.add(c.pc); frames.add(c.lr); frames.addAll(c.bt);
+                for (String f : frames) if (f != null && !f.isEmpty() && GAME_MOD.matcher(f).matches()) { game = f; break; }
+                String[] pc = c.fields.get("pc"), lr = c.fields.get("lr");
+                if (game != null && !game.equals(pc == null ? "" : pc[0]) && !game.equals(lr == null ? "" : lr[0])) t.append(", game frame ").append(game);
+            }
+        } else {
+            t.append(v.label);
+            if (reason != ExitNotice.NONE) t.append(", Android ").append(reasonName(reason)).append(" status ").append(status);
+            if (background) t.append(", in the background");
+            for (int i = 0; i < rules.size(); i++) {
+                if (!rules.get(i).id.equals(v.rule) || !hits.containsKey(i)) continue;
+                Hit h = hits.get(i);
+                t.append(", [").append(v.rule).append("]").append(h.first > 0 ? " L" + h.first : "").append(": ").append(redact(h.example, 160));
+                break;
+            }
+        }
+        e.tech = redact(t.toString(), 400);
+        return e;
     }
 
     private static void set(Verdict v, String kind, String label, String sentence) { v.kind = kind; v.label = label; v.sentence = sentence; }
@@ -371,6 +529,10 @@ final class LogDigest {
     String render(Verdict v) {
         StringBuilder o = new StringBuilder();
         o.append("== log digest: ").append(name).append(" (").append(n).append(" lines, ").append(String.format(Locale.ROOT, "%.1f", bytes / 1e6)).append(" MB)\n");
+        Errors.Error e = v.error;
+        if (e != null)
+            o.append("-- error\n  ").append(e.id).append(": ").append(e.player).append("\n  do: ").append(e.todo).append("\n  tech: ").append(e.tech)
+                    .append("\n  fact: ").append(e.fact).append('\n');
         if (advSeen) {
             if (adv.isEmpty()) o.append("-- ").append(ADV_TITLE).append(": none\n");
             else {
@@ -463,7 +625,7 @@ final class LogDigest {
             try (RandomAccessFile r = new RandomAccessFile(log, "r")) { r.readFully(h); }
             String head = new String(h, StandardCharsets.UTF_8);
             head = head.substring(0, head.lastIndexOf('\n') + 1);
-            for (String l : head.split("\n")) advLine(rstripNl(l));
+            for (String l : head.split("\n")) { advLine(rstripNl(l)); context(rstripNl(l)); }
         }
         feedText(new String(b, StandardCharsets.UTF_8));
     }

@@ -409,5 +409,78 @@ class Tables(unittest.TestCase):
             self.assertEqual(m.group(1), v, k)
 
 
+class ErrorCatalogue(unittest.TestCase):
+    """dm/tools/errors.tsv: stable ids, the texts a player sees, rows that can be reached, and the fact words the code builds"""
+    rows = L.load_errors()
+
+    def test_rows(self):
+        ids = [r['id'] for r in self.rows]
+        self.assertEqual(len(ids), len(set(ids)), 'an id twice')
+        for r in self.rows:
+            with self.subTest(id=r['id']):
+                self.assertRegex(r['id'], r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$')
+                self.assertRegex(r['when'], r'^\^(?:crash|end) ', 'a row matches a crash fact or an end fact')
+                for k in ('cause', 'player', 'do'):
+                    self.assertTrue(r[k].endswith('.'), f'{k} must be one sentence ending with a period')
+                    self.assertLessEqual(len(r[k]), 160, f'{k} is short')
+                self.assertTrue(not r['doc'] or (REPO / r['doc'].split('#')[0]).is_file(), r['doc'])
+
+    def test_every_row_is_reached(self):
+        """each row is the first match of at least one fact, so no row hides behind an earlier one"""
+        facts = {
+            'crash-mod': 'crash sig=11 fault=- access=- pc=game:main lr=mod:subsdk9 addr=null ready=pass',
+            'crash-try-anyway': 'crash sig=11 fault=- access=- pc=game:main lr=game:main addr=null ready=fail',
+            'crash-driver': 'crash sig=11 fault=- access=- pc=driver:vulkan.adreno.so lr=driver:vulkan.adreno.so addr=null ready=pass',
+            'crash-host-guest': 'crash sig=11 fault=accerr access=read pc=host:libnxhost.so lr=host:libnxhost.so addr=guest ready=pass',
+            'crash-host': 'crash sig=11 fault=- access=- pc=system:memcpy lr=host:libnxhost.so addr=null ready=pass',
+            'crash-stack': 'crash sig=11 fault=accerr access=write pc=game:main lr=game:main addr=stack ready=pass',
+            'crash-cpu': 'crash sig=4 fault=- access=- pc=game:main lr=game:main addr=code:main ready=pass',
+            'crash-storage': 'crash sig=7 fault=adrerr access=read pc=game:main lr=game:main addr=wild ready=pass',
+            'crash-abort': 'crash sig=6 fault=- access=- pc=system:abort lr=system:abort addr=wild ready=pass',
+            'crash-game-jump': 'crash sig=11 fault=maperr access=read pc=zero lr=game:main addr=null ready=pass',
+            'crash-game-null': 'crash sig=11 fault=maperr access=read pc=game:sdk lr=game:main addr=null ready=pass',
+            'crash-game-unmapped': 'crash sig=11 fault=maperr access=write pc=game:main lr=game:main addr=guest-unmapped ready=pass',
+            'crash-game': 'crash sig=11 fault=accerr access=write pc=game:main lr=game:main addr=code:main ready=warn',
+            'crash-system': 'crash sig=11 fault=- access=- pc=system:memcpy lr=system:libfoo.so addr=wild ready=pass',
+            'crash': 'crash sig=- fault=- access=- pc=- lr=- addr=- ready=-',
+            'gpu-lost': 'end kind=driver_lost rule=device-lost android=exit_self status=0 bg=0',
+            'gpu-hang': 'end kind=driver_lost rule=gpu-hang android=exit_self status=0 bg=0',
+            'app-crash': 'end kind=java_crash rule=java-crash android=crash status=0 bg=0',
+            'hang': 'end kind=hang rule=watchdog android=exit_self status=142 bg=0',
+            'oom-background': 'end kind=out_of_memory rule=- android=low_memory status=0 bg=1',
+            'oom-android': 'end kind=out_of_memory rule=- android=low_memory status=0 bg=0',
+            'oom-alloc': 'end kind=out_of_memory rule=scudo-oom android=crash_native status=6 bg=0',
+            'oom-android-log': 'end kind=out_of_memory rule=lmk-kill android=signaled status=9 bg=0',
+            'game-abort': 'end kind=host_fatal rule=game-abort android=crash_native status=6 bg=0',
+            'files-missing': 'end kind=host_fatal rule=fatal-open android=crash_native status=6 bg=0',
+            'pack-mismatch': 'end kind=host_fatal rule=missing-symbol android=crash_native status=6 bg=0',
+            'save-journal': 'end kind=host_fatal rule=save-journal android=crash_native status=6 bg=0',
+            'thread-slot': 'end kind=host_fatal rule=tls-slot android=crash_native status=6 bg=0',
+            'address-space': 'end kind=host_fatal rule=guest-block android=crash_native status=6 bg=0',
+            'not-supported': 'end kind=host_error rule=- android=exit_self status=1 bg=0',
+            'not-responding': 'end kind=anr rule=- android=anr status=0 bg=0',
+            'killed-unknown': 'end kind=killed rule=- android=signaled status=9 bg=0',
+            'killed': 'end kind=killed rule=- android=excessive_resource_usage status=0 bg=0',
+            'unknown': 'end kind=cut_short rule=- android=none status=0 bg=0',
+        }
+        self.assertEqual(set(facts), {r['id'] for r in self.rows}, 'one fact per row')
+        for want, fact in facts.items():
+            with self.subTest(want=want):
+                self.assertEqual(L.match_error(self.rows, fact)['id'], want)
+        self.assertEqual(L.match_error(self.rows, facts['crash-mod'])['player'], "A mod's code (subsdk9) crashed the game.")
+
+    def test_where(self):
+        ctx = {'mods': {'subsdk9'}, 'game': {'nro59'}, 'guest': (0x4000000000, 0x270000000), 'ready': 'pass'}
+        for tok, lib, addr, fault, want in (
+                ('main+0x10', '', False, '-', 'game:main'), ('nro59+0x10', '', False, '-', 'game:nro59'), ('subsdk9+0x10', '', False, '-', 'mod:subsdk9'),
+                ('main+0x10', '', True, '-', 'code:main'), ('0x714ca59f7c', 'libnxhost_0100.so+0x394f7c', False, '-', 'host:libnxhost_0100.so'),
+                ('0x7a1', 'libvulkan_freedreno.so+0x12', False, '-', 'driver:libvulkan_freedreno.so'), ('vkQueueSubmit+0x8', '', False, '-', 'driver:vkQueueSubmit'),
+                ('memcpy+0x8', '', False, '-', 'system:memcpy'), ('0', '', False, '-', 'zero'), ('0x7a1000000', '', False, '-', 'wild'), ('0x100', '', True, '-', 'null'),
+                ('0x4030001000', '', True, 'maperr', 'guest-unmapped'), ('0x4030001000', '', True, 'accerr', 'guest'), ('0x7000000000', '', True, '-', 'wild'),
+                ('0x70ee37f7c0', '', True, 'accerr', 'stack')):
+            with self.subTest(tok=tok, addr=addr):
+                self.assertEqual(L.where(tok, lib, ctx, addr, fault, 0x70ee3877c0), want)
+
+
 if __name__ == '__main__':
     unittest.main()

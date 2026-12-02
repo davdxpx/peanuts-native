@@ -31,6 +31,7 @@ from typing import Any, Optional
 REPO = Path(__file__).resolve().parents[2]
 RULES_TSV = REPO / 'dm/tools/log_rules.tsv'
 NOISE_TSV = REPO / 'dm/tools/log_noise.tsv'
+ERRORS_TSV = REPO / 'dm/tools/errors.tsv'
 SYMPTOMS_MD = REPO / 'docs/agents/symptoms.md'
 CUT = 200                 # printed line length
 MAX_GROUPS = 15           # [RED] / error groups shown
@@ -77,13 +78,14 @@ def read_tsv(path, cols):
             continue
         f += [''] * (len(cols) - len(f))
         r: dict = dict(zip(cols, f)); r['line'] = n
-        r['rx'] = re.compile(_java_safe(r['regex']))
+        r['rx'] = re.compile(_java_safe(r['regex'] if 'regex' in r else r['when']))
         rows.append(r)
     return rows
 
 
 def load_rules(path=RULES_TSV): return read_tsv(path, ('id', 'kind', 'regex', 'cause', 'meaning', 'doc'))
 def load_noise(path=NOISE_TSV): return read_tsv(path, ('id', 'regex', 'note'))
+def load_errors(path=ERRORS_TSV): return read_tsv(path, ('id', 'when', 'cause', 'player', 'do', 'doc'))
 
 
 def _skip_class(rx, k):
@@ -569,6 +571,99 @@ CRASH_RX = re.compile(r'^\[dm\] CRASH sig=(\d+)(.*)$')
 GAME_MOD = re.compile(r'^(main|sdk|subsdk\d*|rtld)\+0x[0-9a-f]+$')
 JAVA_CRASH_RX = re.compile(r'\[RED\] crash: uncaught exception on thread (.+?), the game process ends')
 
+# ---------------------------------------------------------------- the error catalogue (dm/tools/errors.tsv; LogDigest.java does the same, test_android_logdigest.py compares)
+# A crash's facts: the CRASH line's addresses with the library a stripped one is in, the fault line, the guest address space, the modules the log names
+ADDR_FIELD = re.compile(r'\b(addr|pc|lr|sp)=(\S+)(?: \(([^()\s+]+\+0x[0-9a-f]+)\))?')
+FAULT_RX = re.compile(r'^\[dm\] fault: code -?\d+ \((?:SEGV_|BUS_)?(\w+)[:)].*?, (read|write),')
+GUEST_AS_RX = re.compile(r'^\[dm\] guest AS (0x[0-9a-f]+) \+(0x[0-9a-f]+)')
+MODULE_RX = re.compile(r'^\[dm\] (?:NRO (\S+) loaded|(\S+): (?:reloc |gates ))')
+MOD_MODULE_RX = re.compile(r'^\[dm\] (\S+) comes from a mod')
+READY_RX = re.compile(r'\[readiness\] [0-9A-F]{16}: (PASS|WARN|FAIL)')
+SYM_RX = re.compile(r'^([^+\s]+)\+0x[0-9a-f]+$')
+GAME_NAME = re.compile(r'^(?:main|sdk|subsdk\d*|rtld)$')
+HOST_LIB = re.compile(r'nxhost|nxlaunch|dmhost|^Java_|^JNI_')
+DRIVER_LIB = re.compile(r'(?i)vulkan|freedreno|turnip|adreno|gsl|glnext|vklayer|mali|xclipse|sgpu|^vk[A-Z]')
+SIG_NAMES = {4: 'SIGILL', 5: 'SIGTRAP', 6: 'SIGABRT', 7: 'SIGBUS', 11: 'SIGSEGV', 14: 'SIGALRM'}
+REASON_NAMES = {-1: 'none', 0: 'unknown', 1: 'exit_self', 2: 'signaled', 3: 'low_memory', 4: 'crash', 5: 'crash_native', 6: 'anr', 7: 'initialization_failure',
+                8: 'permission_change', 9: 'excessive_resource_usage', 10: 'user_requested', 11: 'user_stopped', 12: 'dependency_died', 13: 'other', 14: 'freezer',
+                15: 'package_state_change', 16: 'package_updated'}
+
+
+def where(tok, lib, ctx, addr=False, fault='-', sp=None):
+    """What an address of the CRASH line is in (errors.tsv's fact words): tok as crash.c prints it, lib the stripped library in its parentheses"""
+    if not tok: return '-'
+    m = SYM_RX.match(tok)
+    if m:   # a module (crash.c module_of) or a symbol (dladdr)
+        n = m.group(1)
+        if n in ctx['mods']: return ('code:' if addr else 'mod:') + n
+        if n in ctx['game'] or GAME_NAME.match(n): return ('code:' if addr else 'game:') + n
+        lib = n
+    if lib:
+        lib = lib.split('+')[0]
+        if addr: return 'lib:' + lib
+        return ('host:' if HOST_LIB.search(lib) else 'driver:' if DRIVER_LIB.search(lib) else 'system:') + lib
+    try: v = int(tok, 16)
+    except ValueError: return 'wild'
+    if v < 0x10000: return 'null' if addr else 'zero'
+    if addr:
+        if sp is not None and abs(v - sp) < 0x10000: return 'stack'
+        g = ctx['guest']
+        if g and g[0] <= v < g[0] + g[1]: return 'guest-unmapped' if fault == 'maperr' else 'guest'
+    return 'wild'
+
+
+def crash_fact(c, ctx):
+    """errors.tsv's fact line for a crash (c: the digest's first CRASH block, or None)"""
+    if not c: return f"crash sig=- fault=- access=- pc=- lr=- addr=- ready={ctx['ready']}"
+    f = c['fields']
+    sp = int(f['sp'][0], 16) if 'sp' in f and re.match(r'^0x[0-9a-f]+$', f['sp'][0]) else None
+    w = {k: where(f[k][0], f[k][1], ctx, k == 'addr', c['fault'], sp) if k in f else '-' for k in ('pc', 'lr', 'addr')}
+    return f"crash sig={c['sig'] if c['sig'] is not None else '-'} fault={c['fault']} access={c['access']} pc={w['pc']} lr={w['lr']} addr={w['addr']} ready={ctx['ready']}"
+
+
+def exit_info(rec):
+    """Android's exit reason, status and whether the process was in the background, from the exit record (reason -1 without one)"""
+    try: reason = int(rec.get('android_reason', -1))
+    except ValueError: reason = -1
+    try: status = int(rec.get('android_status', 0))
+    except ValueError: status = 0
+    bg = int(rec.get('android_importance', '100') or 100) > 200 if rec.get('android_importance', '').isdigit() else False
+    return reason, status, bg
+
+
+def end_fact(kind, rule, reason, status, bg):
+    return f"end kind={kind} rule={rule or '-'} android={REASON_NAMES.get(reason, str(reason))} status={status} bg={1 if bg else 0}"
+
+
+def match_error(errors, fact):
+    """The first catalogue row whose when matches the fact, its {n} filled from the match: {id, cause, player, do, doc}, or None"""
+    for r in errors:
+        m = r['rx'].search(fact)
+        if m:
+            def fill(s): return re.sub(r'\{(\d)\}', lambda g: (m.group(int(g.group(1))) if int(g.group(1)) <= (m.re.groups or 0) else '') or '', s)
+            return {'id': r['id'], 'cause': fill(r['cause']), 'player': fill(r['player']), 'do': fill(r['do']), 'doc': r['doc']}
+    return None
+
+
+def at(f, k):
+    """A CRASH field for the technical line: a stripped library's address as library+offset"""
+    tok, lib = f[k]
+    return lib or tok
+
+
+def crash_tech(eid, c, game_frame):
+    if not c: return f'{eid}: no CRASH line in the log'
+    f = c['fields']
+    parts = [SIG_NAMES.get(c['sig'], f"signal {c['sig']}")]
+    if 'addr' in f:
+        a = f['addr'][0]
+        parts.append((f"{c['access']} of {a}" if c['access'] != '-' else f'address {a}') + (f" ({c['fault']})" if c['fault'] != '-' else ''))
+    for k in ('pc', 'lr'):
+        if k in f: parts.append(f'{k} {at(f, k)}')
+    if game_frame and game_frame not in (f.get('pc', ('',))[0], f.get('lr', ('',))[0]): parts.append(f'game frame {game_frame}')
+    return f'{eid}: ' + ', '.join(parts)
+
+
 # logcat
 LC_RX = re.compile(r'^(?:\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+)?(?:(\d+)\s+(\d+)\s+([VDIWEFA])\s+([^:]*?)\s*: |([VDIWEFA])/([^(]*?)\(\s*(\d+)\): )(.*)$')
 OURS = re.compile(r':game\b|dev\.nxnative\.android|dev\.bananative\.android|\[nxlaunch\]|\[dm\]')
@@ -596,6 +691,8 @@ class Digest:
         self.perf = Perf()
         self.gfx = Gfx()
         self.tomb = None
+        self.ctx = {'mods': set(), 'game': set(), 'guest': None, 'ready': '-'}   # what errors.tsv's crash facts need from the log's other lines
+        self.errors = load_errors()
 
     # -- the run log
     def feed(self, line):
@@ -643,6 +740,20 @@ class Digest:
         elif self.java is not None and len(self.java['trace']) < 8 and '[RED] crash: ' in line and n > self.java['line']:
             self.java['trace'].append(redact(line.split('[RED] crash: ', 1)[1]))
         self.before.append((n, line))
+        self.context(line)
+
+    def context(self, line):
+        """The lines a crash's facts need: the guest address space, the modules (the game's, a mod's) and the readiness check's result"""
+        if line.startswith('[dm] '):
+            m = GUEST_AS_RX.match(line)
+            if m: self.ctx['guest'] = (int(m.group(1), 16), int(m.group(2), 16)); return
+            m = MOD_MODULE_RX.match(line)
+            if m: self.ctx['mods'].add(m.group(1)); return
+            m = MODULE_RX.match(line)
+            if m: self.ctx['game'].add(m.group(1) or m.group(2)); return
+        if '[readiness] ' in line:
+            m = READY_RX.search(line)
+            if m: self.ctx['ready'] = m.group(1).lower()
 
     def _hit(self, i, n, line, src):
         h = self.rule_hits.get(i)
@@ -668,13 +779,17 @@ class Digest:
         rest = m.group(2) if m else ''
         f = dict(re.findall(r'\b(addr|pc|lr|sp)=(\S+)', rest))
         self.crash = {'line': n, 'text': line, 'sig': int(m.group(1)) if m else None, 'pc': f.get('pc'), 'lr': f.get('lr'), 'addr': f.get('addr'),
-                      'before': [(bn, bl) for bn, bl in self.before if self.noise_rx.search(bl) < 0], 'bt': [], 'stack_scan': []}
+                      'before': [(bn, bl) for bn, bl in self.before if self.noise_rx.search(bl) < 0], 'bt': [], 'stack_scan': [],
+                      'fields': {k: (v, lib) for k, v, lib in ADDR_FIELD.findall(rest)}, 'fault': '-', 'access': '-'}
         self.crash_wait = 80
 
     def _crash_more(self, n, line):
         self.crash_wait -= 1
         c = self.crash
         if c is None: self.crash_wait = 0; return
+        if line.startswith('[dm] fault: ') and c['fault'] == '-':
+            m = FAULT_RX.match(line)
+            if m: c['fault'], c['access'] = (m.group(1).lower() if m.group(1) != 'other' else '-'), m.group(2)
         if line.startswith('[dm] bt:') and not c['bt']: c['bt'] = line[8:].split()[:8]
         elif line.startswith('[dm] stack scan') and not c['stack_scan']: c['stack_scan'] = re.findall(r'\[[+-]\d+\](\S+)', line)[:6]
         if c['bt'] and c['stack_scan']: self.crash_wait = 0
@@ -728,12 +843,8 @@ class Digest:
     def verdict(self, rec):
         """ExitNotice.cause's order, with what the log, the logcat and the record give"""
         st = rec.get('state')
-        try: reason = int(rec.get('android_reason', -1))
-        except ValueError: reason = -1
-        try: status = int(rec.get('android_status', 0))
-        except ValueError: status = 0
+        reason, status, bg = exit_info(rec)
         desc = rec.get('android_description', '').lower()
-        bg = int(rec.get('android_importance', '100') or 100) > 200 if rec.get('android_importance', '').isdigit() else False
         gpu = self.first_rule(('driver',))
         oom = self.first_rule(('oom',))
         lmk = self.flags['logcat_lmk'] > 0 or reason == R_LOW_MEMORY or any(w in desc for w in ('lmk', 'low memory', 'lowmemory', 'oom'))
@@ -766,6 +877,24 @@ class Digest:
                'meaning': rule['meaning'] if rule else None, 'doc': rule['doc'] if rule else None, 'line': rule['first_line'] if rule and rule['first_line'] else None}
         if kind == 'cut_short' and last is not None and last < 8: out['sentence'] += f' It stopped before stage {last + 1}.'
         return out
+
+    def error(self, v, rec):
+        """The run's end in errors.tsv's words: {id, cause, player, do, doc, fact, tech}, or None (stopped by the player, a normal exit)"""
+        if v['kind'] in ('stopped', 'normal_exit'): return None
+        reason, status, bg = exit_info(rec)
+        c = self.crash
+        fact = crash_fact(c, self.ctx) if v['kind'] == 'crashed' else end_fact(v['kind'], v['rule'], reason, status, bg)
+        e = match_error(self.errors, fact)
+        if e is None: return None
+        if v['kind'] == 'crashed':
+            game = next((f for f in [c['pc'], c['lr']] + c['bt'] if f and GAME_MOD.match(f)), None) if c else None
+            tech = crash_tech(e['id'], c, game)
+        else:
+            tech = f"{e['id']}: {v['label']}" + (f', Android {REASON_NAMES.get(reason, str(reason))} status {status}' if reason != -1 else '') + (', in the background' if bg else '')
+            hit = next((i for i in self.rule_hits if self.rules[i]['id'] == v['rule']), None)
+            if hit is not None: tech += f", [{v['rule']}]" + (f" L{self.rule_hits[hit][1]}" if self.rule_hits[hit][1] else '') + f': {redact(self.rule_hits[hit][3], 160)}'
+        e.update(fact=fact, tech=redact(tech, 400))
+        return e
 
     def symptom_matches(self):
         texts = [(g[1], k) for k, g in ((k, self.groups[k]) for k in self.group_order)]
@@ -824,8 +953,9 @@ class Digest:
                   'lines': sum(g['count'] for g in groups) + self.untracked}
         if self.expected_n: errors['expected_stubs'] = {'lines': self.expected_n, 'groups': len(self.expected)}
         rules = sorted((self._rule(i) for i in self.rule_hits), key=lambda r: (r['first_line'] or 10 ** 12, r['id']))
+        v = self.verdict(rec)
         return {'file': name, 'bytes': size, 'lines': self.n, 'key_lines_dropped': self.dropped_keys, 'header': header, 'stage': stage,
-                'verdict': self.verdict(rec), 'crash': crash, 'errors': errors, 'symptoms': self.symptom_matches(), 'rules': rules,
+                'error': self.error(v, rec), 'verdict': v, 'crash': crash, 'errors': errors, 'symptoms': self.symptom_matches(), 'rules': rules,
                 'adv': self.adv if self.adv_seen else None, 'perf': self.perf.summary(), 'graphics': self.gfx.summary(), 'tail': [{'line': n, 'text': redact(t)} for n, t in self.tail]}
 
 
@@ -839,8 +969,15 @@ def adv_lines(adv):
     return [f'-- {ADV_TITLE} ({len(adv)})'] + [f'  {x}' for x in adv]
 
 
+def error_lines(e):
+    """The digest's first block: the error's id with what the player is told, then its technical line and fact (errors.tsv)"""
+    if not e: return []
+    return ['-- error', f"  {e['id']}: {e['player']}", f"  do: {e['do']}", f"  tech: {e['tech']}", f"  fact: {e['fact']}"]
+
+
 def render(d):
     o = [f"== log digest: {d['file']} ({d['lines']} lines, {d['bytes'] / 1e6:.1f} MB)"]
+    o += error_lines(d.get('error'))
     h = d['header']
     if h:
         o.append('-- header')
