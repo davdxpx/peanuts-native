@@ -37,8 +37,9 @@ public final class LibrarySettings {
     public static final int REQ_MOD_FOLDER = 69, REQ_MOD_ZIP = 70;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static String fontsState;   // "Reading the firmware…" and what came of it, while the rows show
-    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow;
+    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
     private static Activity rowsOf;
+    private static boolean rescanAsked;   // Rescan was tapped: its row says what the scan found
 
     private LibrarySettings() {}
 
@@ -55,8 +56,8 @@ public final class LibrarySettings {
         fontsRow = new PUi.Setting(a, "🔤", "Firmware", Haptics.on(Haptics.Word.TICK, v -> pickFirmwareSource(a))).chevron(a);
         card.addView(fontsRow.view);
         PUi.add(card, PUi.body(a, KEYS_FIRMWARE_GUIDANCE), 12);
-        card.addView(new PUi.Setting(a, "🔄", "Rescan", Haptics.on(Haptics.Word.CLICK, v -> { Library.rescan(a); Toast.makeText(a, "Looking in the folders again", Toast.LENGTH_SHORT).show(); }))
-                .value("Reads the folders again").chevron(a).view);
+        rescanRow = new PUi.Setting(a, "🔄", "Rescan", Haptics.on(Haptics.Word.CLICK, v -> { rescanAsked = true; Library.rescan(a); scanned(); })).value(rescanValue(a)).chevron(a);
+        card.addView(rescanRow.view);
         // Builds (SettingsSections): when a new build of the queue may start (BuildService.waitFor); the game that builds goes on either way
         PUi.Setting charge = new PUi.Setting(a, "🔌", "Only while charging", null).value("A new build starts only while the phone charges")
                 .toggle(a, PeanutsPrefs.buildOnlyCharging(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.buildOnlyCharging(a, on); dev.peanuts.build.BuildPipeline.lookAgain(a); });
@@ -324,6 +325,20 @@ public final class LibrarySettings {
                     : "The game's cover stays on the second screen while you play. A four-finger tap on the game hides or shows it. Tap to leave it to Android.");
         }
         ScreensCard.refresh();   // Settings › Screens' picture of the device follows these rows
+    }
+
+    /** Rescan's row follows the scan: Library calls this when one ends */
+    static void scanned() {
+        if (rescanRow != null && rowsOf != null) rescanRow.value(rescanValue(rowsOf));
+    }
+
+    /** What Rescan does; while the folders are read, Home's "Looking in 2 folders…"; after a Rescan, the games Home shows (its All) */
+    private static String rescanValue(Activity a) {
+        Library lib = Library.of(a);
+        if (lib != null && lib.scanningNow()) { int n = PeanutsPrefs.roots(a).size(); return "Looking in " + n + (n == 1 ? " folder…" : " folders…"); }
+        if (!rescanAsked || lib == null) return "Reads the folders again";
+        int n = lib.gamesShown();
+        return "Done: " + n + (n == 1 ? " game" : " games") + " in your library. Tap to read the folders again.";
     }
 
     static CharSequence keysValue(Activity a) {

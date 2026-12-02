@@ -44,6 +44,18 @@ class Page(unittest.TestCase):
         self.assertIn('no.requestFocus()', self.src, 'Cancel is the default, for a controller too')
         self.assertIn('finish()', self.src)
 
+    def test_counting_shows(self):
+        # the sizes took seconds with many saves or builds, on a page that stayed empty
+        on_create = self.src[self.src.index('protected void onCreate('):self.src.index('private AlertDialog counting()')]
+        self.assertLess(on_create.index('AlertDialog counting = counting();'), on_create.index('new Thread('), 'the sheet is there before the counting starts')
+        self.assertIn('if (isFinishing() || isDestroyed()) return;', on_create, 'Cancel, Back or a page made anew: nothing more from this count')
+        self.assertLess(on_create.index('counting.dismiss();'), on_create.index('ask(saves, backups, builds);'))
+        counting = self.src[self.src.index('private AlertDialog counting()'):self.src.index('/** What a clear deletes')]
+        self.assertIn('bar.setIndeterminate(true);', counting)
+        self.assertIn('.setNegativeButton("Cancel", (x, w) -> finish())', counting)
+        self.assertIn('d.setOnCancelListener(x -> finish());', counting, 'Back leaves as Cancel does')
+        self.assertNotIn('setOnDismissListener', counting, 'the dismiss before the question leaves the page open')
+
     def test_ui_rules(self):
         strings = ''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', self.src))
         for bad in ('·', '•', ' - ', '–', '—', '!', '…', 'Loading'):

@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 
 import dev.nxnative.android.R;
 
@@ -21,12 +22,31 @@ public final class ClearDataPage extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         File ext = getExternalFilesDir(null), root = ext != null ? ext : getFilesDir();   // AppStorage.root
+        AlertDialog counting = counting();
         new Thread(() -> {
             long saves = size(new File(root, "saves")) + size(new File(getFilesDir(), "save"));   // the first versions' private saves (GameActivity.saveDir)
             long backups = size(new File(root, "save-backups"));
             long builds = size(new File(root, "packs"));
-            runOnUiThread(() -> { if (!isFinishing()) ask(saves, backups, builds); });
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;   // Cancel or Back while it counted, or a page made anew that counts again
+                counting.dismiss();
+                ask(saves, backups, builds);
+            });
         }, "peanuts-clear-size").start();
+    }
+
+    /** Many saves or builds take seconds to count: the page says so, with Cancel, rather than staying empty */
+    private AlertDialog counting() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(box, PUi.body(this, "Counting what this app holds."), 0);
+        ProgressBar bar = Strip.card(this);
+        bar.setIndeterminate(true);
+        PUi.add(box, bar, 14);
+        AlertDialog d = PUi.sheet(this, "Delete the app's data?", box).setNegativeButton("Cancel", (x, w) -> finish()).create();
+        d.setOnCancelListener(x -> finish());
+        d.show();
+        return d;
     }
 
     /** What a clear deletes, in words; Delete all clears it, anything else leaves it */
