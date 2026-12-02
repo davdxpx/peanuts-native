@@ -122,6 +122,13 @@
 - **Fix:** `Pack.aocLinks` links a `.nup` only when it has an addon package of that index with a RomFS (`hasAddon`), else no link and a `[RED] [nxlaunch] DLC: add-on <index> … the game runs without it` line; a folder game's missing DLC folder gets the same line. In the host, `aoc_load` reports an index as owned only when `dm_aoc_usable` opens it (a folder, a complete RomFS image, or a `.nup` with that add-on); one that does not is a `[RED] aoc: add-on content <index> … the game runs without it` line, and the game sees it as not owned, as on hardware without the DLC. `h_fs_MountAoc` mounts softly: files that no longer open answer "target not found" (fs 2-1002) with a `[RED]` line, never a FATAL. Applies to folder dumps and `.nup` alike. Tests: `t_fs` (a `.nup` without the add-on, a link to nothing, a cut-off image), `t_pctl` (the owned list leaves out what does not open), `NupJvmTest` (`test_nup.py`).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game): a player's `.nup` on v0.2.3 (Forgejo #30, Poco F5 Pro). Applies to every game with an `aoc` row.
 
+### A DLC of a newer key generation stops the import with "Tap Retry" (Android)
+
+- **Symptom:** Import again with a DLC stops at once, every time: the build log has `import: the importer returned -1: <id>.cnmt.nca: prod.keys has no key_area_key_application_0c`, and the card says only `The import stopped. … Tap Retry.` The base and update import from the same keys.
+- **Cause:** the DLC's meta NCA is of a later key generation than the derived keys in the player's `prod.keys`. `nx_nca.c` `nximport_keys` read only the derived keys (`key_area_key_*_<nn>`, `titlekek_<nn>`), not `master_key_<nn>` and the sources they come from, and the message named the NCA, not the file, so `Compressed.failure` did not take it and the card fell back to Retry.
+- **Fix:** `nximport_keys` derives a missing key area key or title kek from `master_key_<nn>` and the sources, as Eden and hactool do; a key the file lists is kept. A meta NCA the keys cannot open is named with its file, and `Compressed.keys` gives the card the file, the missing key and what to do (new keys, then Retry). Tests: `dm/peanuts/import/tests/keys_test.c`, `test_compressed.py`.
+- **Found on:** Mario Kart 8 Deluxe (0100152000022000), its Booster Course Pass DLC, on 0.1.10 (issue #1427, POCO F7, Android 16). Applies to every game's DLC, update or base whose key generation the keys lack.
+
 ## Launcher metadata
 
 ### A Mac front end's default settings change Metal execution paths

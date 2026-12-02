@@ -84,6 +84,20 @@ public final class Compressed {
         return null;
     }
 
+    /**
+     * An importer error about a game file the player's prod.keys cannot open ("&lt;file&gt;: &lt;nca&gt;: prod.keys has no key_area_key_application_0c", issue #1427) in a
+     * player's words, or null when it is not one. The same keys stop the same way at every Retry: new keys mend it, then Retry
+     */
+    public static String keys(String message, String name, boolean unchanged) {
+        if (message == null) return null;
+        int k = message.indexOf("prod.keys has no ");
+        if (k < 0) return null;
+        String key = message.substring(k + 17).split("[\\s(]", 2)[0], game = name == null || name.isEmpty() ? "the game" : name;
+        return fileIn(message, "A game file") + " needs a key your prod.keys does not have (" + key + "), so " + game + " was not imported." + (unchanged ? " Nothing was changed." : "")
+                + " Your keys come from an older firmware than this file needs. Dump the keys again from your console after updating it, pick them in Settings › Console › Keys,"
+                + " then tap Retry.";
+    }
+
     /** The file an importer message names first (its messages start "<file name>: " or "<file name> is"), else "The compressed game file" */
     static String fileIn(String message) { return fileIn(message, "The compressed game file"); }
 

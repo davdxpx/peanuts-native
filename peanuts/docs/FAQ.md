@@ -98,9 +98,9 @@ What you should see: the message **Keys loaded**. The row then reads **prod.keys
 
 The file you picked is not a usable `prod.keys` (the app's log names what is missing, for example **has no header_key**). Nothing was changed: keys you added before stay as they were. Pick the `prod.keys` from your own console.
 
-### A build stops with "prod.keys has no titlekek_…". What now?
+### A build stops with "prod.keys has no titlekek_…" or "prod.keys has no key_area_key_…". What now?
 
-Your keys do not have the key this game or update needs. This usually means the keys were dumped on an older firmware than the game needs. Dump the keys again from your own console after updating it, then pick the new file in Settings › Console › **Keys**.
+Your keys do not have the key this game, update or DLC needs. The card names the file. This usually means the keys were dumped on an older firmware than that file needs. Dump the keys again from your own console after updating it, then pick the new file in Settings › Console › **Keys** and tap Retry. A `prod.keys` that lists `master_key_<nn>` and the key sources (as a full key dump does) also works when the derived keys of that generation are missing from it: the app derives them.
 
 ### How do I add the firmware?
 
