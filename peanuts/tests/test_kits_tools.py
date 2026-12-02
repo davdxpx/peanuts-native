@@ -7,6 +7,7 @@ small repository with a stand-in gh (skipped without sh and git)."""
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -655,12 +656,12 @@ class ReleaseDryRun(unittest.TestCase):
         for name, data in names.items():
             (self.gh / 'assets' / name).write_bytes(data if data is not None else (self.t.d / name).read_bytes())
 
-    def run_script(self, *args, dry=True, key=None):
+    def run_script(self, *args, dry=True, key=None, version=V):
         env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ.get('PATH', ''), FAKE_GH=self.gh.as_posix(), PN_KITS_REPO='owner/kits')
         env.pop('PN_KITS_KEY', None)
         if key:
             env['PN_KITS_KEY'] = str(key)
-        r = subprocess.run(['sh', 'peanuts/scripts/release-kits.sh', V, *(['--dry-run'] if dry else []), *args], cwd=self.t.root, env=env, capture_output=True, text=True)
+        r = subprocess.run(['sh', 'peanuts/scripts/release-kits.sh', version, *(['--dry-run'] if dry else []), *args], cwd=self.t.root, env=env, capture_output=True, text=True)
         log = (self.gh / 'log').read_text() if (self.gh / 'log').is_file() else ''
         self.assertNotRegex(log, r'gh release (upload|create|delete-asset)', 'a dry run writes nothing to the release')
         return r
@@ -823,6 +824,37 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertIn(f'would run: gh release delete-asset kits {gone} --repo owner/kits -y', r.stdout)
         self.assertNotIn(f'delete-asset kits {kept}', r.stdout)
         self.assertIn('1 old ones deleted', r.stdout)
+
+    def test_prune_counts_a_hotfix_as_a_version(self):
+        """0.1.9 and 0.1.9.1 are two of the last three versions: 0.1.8's kit goes, both of theirs stay"""
+        self.online({r['file']: None for r in self.t.rows.values()})
+        gone, k9, k91 = (f'kit-{C}-{c * 12}.zip' for c in 'abc')
+        row = lambda f: f'{C}\t1.0.0\t{f}\t9\t{"0" * 64}\t{"1" * 64}\t{"2" * 64}\n'
+        for v, f in (('0.1.8', gone), ('0.1.9', k9), ('0.1.9.1', k91)):
+            self.online({f'kits-{v}.tsv': f'# build kits\tformat 1\tapp {v}\tcommit 0\n{row(f)}'.encode(), f: b'old kit'})
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f'would run: gh release delete-asset kits {gone} --repo owner/kits -y', r.stdout)
+        for kept in (k9, k91):
+            self.assertNotIn(f'delete-asset kits {kept}', r.stdout)
+
+    def test_hotfix_publishes_its_own_manifest(self):
+        """A hotfix app (0.1.10.1) asks for kits-0.1.10.1.tsv: its first publish writes that manifest and index, the kits 0.1.10 published already stay"""
+        self.online({r['file']: None for r in self.t.rows.values()} | {f'kits-{V}.tsv': None, f'kits-index-{V}.tsv': None})
+        for f in (f'kits-{V}.tsv', f'kits-index-{V}.tsv'):
+            (self.t.d / f).unlink()   # kits.py build leaves one version's manifest in the build folder
+        self.t.version = H = f'{V}.1'
+        self.t.manifest()
+        self.t.index()
+        (self.t.root / 'peanuts/VERSION').write_text(H + '\n')
+        self.git('commit', '-qam', 'hotfix')
+        self.git('tag', f'v{H}')
+        r = self.run_script(version=H)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, rf'would run: gh release upload kits \S+/kits-{re.escape(H)}\.tsv \S+/kits-{re.escape(H)}\.tsv\.sig')
+        self.assertRegex(r.stdout, rf'would run: gh release upload kits \S+/kits-index-{re.escape(H)}\.tsv \S+/kits-index-{re.escape(H)}\.tsv\.sig')
+        self.assertIn('0 uploaded', r.stdout, 'the kits are the release\'s already')
+        self.assertNotIn('delete-asset', r.stdout)
 
 
 if __name__ == '__main__':

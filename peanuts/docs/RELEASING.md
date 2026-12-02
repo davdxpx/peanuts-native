@@ -39,6 +39,13 @@ A release is published as a GitHub pre-release first. After about a day without 
 - From 0.1.11 on, the app offers a pre-release only with Settings › App › **Beta updates** on (off by default). Drafts are never offered.
 - Apps up to 0.1.10 do not know the switch and offer a pre-release like a full release, at once.
 
+## Build kits of a hotfix
+
+A remote app reads only the signed manifest and index of its own version (`kits-<version>.tsv`, `kits-index-<version>.tsv`), never another version's.
+A hotfix therefore publishes its own, before its APK as every release does: `kits.py build --version X.Y.Z.W`, then `release-kits.sh X.Y.Z.W` from the
+hotfix branch. Kits that did not change keep their file names and are not uploaded again. The prune keeps the kits of the last three versions, and a
+hotfix counts as one of them.
+
 ## Without a new APK
 
 Game profiles, shader maps and build kits keep coming through the `kits` release (`peanuts/scripts/release-kits.sh`, [BUILD-KITS.md](BUILD-KITS.md)).

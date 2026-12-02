@@ -187,7 +187,7 @@ for f in $signed; do run gh release upload kits "$f" "$f.sig" --repo "$repo" --c
 
 # prune: the kits no manifest of the last three versions names (nor this one's)
 cp "$tmp/kits-$version.tsv" "$tmp/keep-$version.tsv"
-for v in $( { sed -n 's/^kits-\([0-9].*\)\.tsv$/\1/p' "$tmp/there"; echo "$version"; } | sort -u -t. -k1,1n -k2,2n -k3,3n | tail -3); do
+for v in $( { sed -n 's/^kits-\([0-9].*\)\.tsv$/\1/p' "$tmp/there"; echo "$version"; } | sort -u -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -3); do   # a hotfix X.Y.Z.W is a version of its own
     [ -f "$tmp/keep-$v.tsv" ] || { fetch "kits-$v.tsv" "$tmp/online" && cp "$tmp/online/kits-$v.tsv" "$tmp/keep-$v.tsv"; }
 done
 awk -F'\t' '!/^#/ { print $3 }' "$tmp"/keep-*.tsv | sort -u > "$tmp/keep"

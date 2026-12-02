@@ -133,7 +133,7 @@ A kit release must not become a second way to ship code to every player, outside
 verify` (every release game, or each `--only` game), `dm/games` and `peanuts/kits/games` as committed (a published kit must come back from the tag byte for byte), for a
 fix nothing changed outside `dm/games/<title ID>/` and `peanuts/kits/` and no `patches.py` against the tag `v<version>-1` (a hotfix's `v<version>` when it has no `-1`), and no published
 version changed or gone. Then it signs. `--only` publishes those games' kits and index rows into the published manifest and index of the version; the
-first publish of a version takes every game. Afterwards it deletes the kits no manifest of the last three versions names. `--dry-run` checks and downloads, but uploads,
+first publish of a version takes every game. Afterwards it deletes the kits no manifest of the last three versions names (a hotfix X.Y.Z.W is one). `--dry-run` checks and downloads, but uploads,
 deletes and writes nothing.
 
 ### Kits on a phone without GitHub
@@ -307,7 +307,8 @@ A remote APK installs over one that carried every game's tables, skipped version
 - A later bundled release always plays with its own files, and a build there removes what a remote app kept (`<pack>/kit/`).
 - Android installs no older version over a newer one. The app says so and never offers to uninstall, which can delete saves.
 
-For a release: the kits of the exact version are published before the APK, or every build stops until they are.
+For a release: the kits of the exact version are published before the APK, or every build stops until they are. A hotfix X.Y.Z.W is a version of its own
+with its own manifest and index ([RELEASING.md](RELEASING.md#build-kits-of-a-hotfix)); the app never falls back to another version's.
 
 ## Privacy
 
