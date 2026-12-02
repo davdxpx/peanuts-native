@@ -278,6 +278,8 @@ during play when a seed is absent.
 
 ### Checks of a release APK
 
+Version numbers, tags, version codes, hotfix branches and the beta channel: [RELEASING.md](RELEASING.md).
+
 Run both on the APK that is to be published, after it is built and signed:
 
 - `ANDROID_HOME=<the Android SDK> python3 peanuts/scripts/check-min-api.py <apk>` must print "nothing newer than API 33". It lists every platform method

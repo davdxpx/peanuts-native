@@ -94,6 +94,7 @@ public final class SettingsHelp {
         put(m, "Mods tab", "The quick menu's Cheats and Mods tabs: the game's cheats and mods while it runs, each tab when the game has some. A game's own Mods & Cheats page can hide them for that game.", "On");
         put(m, "App update", "A newer version of the app: what it brings, the download and the installation. Games, builds, saves, mods and settings stay.", null);
         put(m, "Check for updates", "Looks for a newer version of the app on GitHub.", null);
+        put(m, "Beta updates", "A new version is a pre-release on GitHub for about a day before it becomes a full release. On, Check for updates and the check at the start offer it already then. Off, only full releases.", null);
         put(m, "Changelog", "What the version of the app you have brought. It comes from the app's releases on GitHub once and is kept, so it shows without internet after that.", null);
         put(m, "Build kits", "A game's build kit holds its shader list and fixes. The app downloads it from its releases on GitHub to build the game, and keeps it. Ready ahead, a build starts at once and works without internet.", "For my games");
         put(m, "Mod kits", "A mod kit converts a whole mod, such as CTGP Deluxe, for your version of the game. The app brings mod kits. With downloads on, it looks for newer ones in its releases on GitHub, and an installed mod changes only when you update it in the game's Mods & Cheats.", "Off");

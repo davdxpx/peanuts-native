@@ -6,7 +6,7 @@ picks the release (`UpdateCheck`); everything after that is here, through marked
 
 ## What the player sees
 
-- Once a start the app asks GitHub for a newer version. A newer one opens its page once. After that a button in Home's header (its caption: **Update**, the percent,
+- Once a start the app asks GitHub for a newer version (a pre-release only with **Beta updates** on). A newer one opens its page once. After that a button in Home's header (its caption: **Update**, the percent,
   **Paused**, **Install**) and Settings › App › **App update** lead to it. **Skip** removes the button until the next version; **Check for updates** still finds it.
 - **Update** downloads, checks and hands the file to Android, which always asks. Leaving the page does not stop the download; the app closing pauses it.
 - Every failure says what happened, what is kept and what to do (`Problem`), with the button that does it. The installed app stays as it is, always.
@@ -56,13 +56,7 @@ says the same.
 ## For a release
 
 - One `.apk` in a release: every app up to 0.1.10 takes the first one in the list.
-- `-<number>` at the end of a tag is not part of the version, so `v0.1.11-2` is never offered to 0.1.11.
-- A release's tag keeps its `-<number>` (`v0.1.11-1`): 0.1.1 and 0.1.2 close when they see a release without one (`UpdateCheck.TAG`).
-- A hotfix is a fourth number: `v0.1.11.1` (versionName `0.1.11.1`, `-PnxVersion=0.1.11.1`) is above 0.1.11 and below 0.1.12. Only apps from 0.1.11 on read it.
-  Every app up to 0.1.10 matches a tag whole against three numbers and passes over a hotfix as if it were not there: no offer, no page, so 0.1.1 and 0.1.2 cannot
-  close on it either, with or without a `-<number>`. Those apps get the hotfix in two steps, through the `X.Y.Z-1` release, so that one stays published.
-- The version code rises with every release, a hotfix too: `MAJOR·10⁷ + MINOR·10⁵ + PATCH·10² + HOTFIX` (0.1.11 is 101100, 0.1.11.1 is 101101, 0.2.0 is
-  200000). Android and `ApkCheck` refuse a lower one.
+- Tags, hotfixes (`vX.Y.Z.W`, seen from 0.1.11 on), version codes and the beta channel (pre-releases only with Settings › App › **Beta updates**): [RELEASING.md](RELEASING.md).
 - A release's SHA-256 is GitHub's own digest of the file; without one the app does not install it.
 
 ## Trying it

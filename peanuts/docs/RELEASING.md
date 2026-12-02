@@ -1,0 +1,45 @@
+# Releasing
+
+Version numbers, tags, version codes, hotfix branches and the beta channel of the Peanuts Native app. How the app finds and installs an update is
+[UPDATES.md](UPDATES.md); build kits are [BUILD-KITS.md](BUILD-KITS.md).
+
+## Version numbers
+
+`X.Y.Z.W`, in `peanuts/VERSION` and `-PnxVersion`:
+
+- `Y` is a large release (0.2.0), `Z` a regular one (0.1.11).
+- `W` is a hotfix of `X.Y.Z` (0.1.11.1): fixes only, nothing new. A version without it is `W` = 0 and is written with three numbers.
+
+After a change to `peanuts/VERSION`, run `peanuts/scripts/games_catalog.py` and `peanuts/scripts/issue_forms.py` (CI checks both).
+
+## Tags
+
+- A regular or large release is tagged `vX.Y.Z-1`. 0.1.1 and 0.1.2 take only a bare `vX.Y.Z` and close on Android 13 and older when their update page opens,
+  so every release tag keeps a `-<number>`. The `-<number>` is not part of the version: `v0.1.11-2` is never offered to 0.1.11.
+- A hotfix is tagged `vX.Y.Z.W` (`v0.1.11.1`). Every app up to 0.1.10 matches a tag whole against three numbers and passes over a hotfix tag, with or
+  without a `-<number>`: no offer, no page, so 0.1.1 and 0.1.2 cannot close on it. Only apps from 0.1.11 on are offered a hotfix. Older apps get it in
+  two steps, through the `vX.Y.Z-1` release, so that release stays published.
+
+## Version code
+
+Without `-PnxVersionCode`, `android/app/build.gradle` computes it from `-PnxVersion`: `X·10⁷ + Y·10⁵ + Z·10² + W` (0.1.11 is 101100, 0.1.11.1 is 101101,
+0.2.0 is 200000). It rises with every release and hotfix, and Android and the updater (`ApkCheck`) refuse a lower one. `Y` up to 99, `Z` up to 999 and `W`
+up to 99 fit; another version stops the build unless `-PnxVersionCode` is given. A build without a version (`0.1-bringup`) keeps version code 1.
+
+## Branches
+
+- Every fix lands on `dev` first.
+- A hotfix is made on `hotfix-X.Y.Z.W`, branched from the release's tag (`vX.Y.Z-1`, or the previous hotfix's tag). It takes only the fixes, cherry-picked
+  from `dev` (`git cherry-pick -x`), and sets `peanuts/VERSION` to `X.Y.Z.W`. The hotfix is built and tagged from that branch.
+
+## Beta channel
+
+A release is published as a GitHub pre-release first. After about a day without a regression it is made a full release (the same tag and APK).
+
+- From 0.1.11 on, the app offers a pre-release only with Settings › App › **Beta updates** on (off by default). Drafts are never offered.
+- Apps up to 0.1.10 do not know the switch and offer a pre-release like a full release, at once.
+
+## Without a new APK
+
+Game profiles, shader maps and build kits keep coming through the `kits` release (`peanuts/scripts/release-kits.sh`, [BUILD-KITS.md](BUILD-KITS.md)).
+A change to the app's code, its tools or a profile's `patches.py` needs an app release or a hotfix.

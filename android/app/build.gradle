@@ -31,7 +31,18 @@ if (nxLive && (nxPlay || nxApp)) throw new GradleException('nxLive builds the re
 def nxRelease = providers.gradleProperty('nxRelease').getOrElse('false') == 'true'
 if (nxRelease && nxApp != 'peanuts') throw new GradleException('nxRelease builds the Peanuts Native release: give -PnxApp=peanuts')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
-def nxVersionCode = providers.gradleProperty('nxVersionCode').getOrElse('1') as int
+// PEANUTS: without -PnxVersionCode a version X.Y.Z or X.Y.Z.W (a "-<suffix>" after it ignored) gives X*10^7 + Y*10^5 + Z*10^2 + W, which rises with every release and
+// hotfix (peanuts/docs/RELEASING.md); any other version (the default 0.1-bringup) keeps 1, so a test app built without a version never goes down
+def nxVersionCode = providers.gradleProperty('nxVersionCode').orNull?.toInteger()
+if (nxVersionCode == null) {
+    def m = nxVersion =~ /^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-.*)?$/
+    nxVersionCode = 1
+    if (m.matches()) {
+        def (x, y, z, w) = (1..4).collect { (m.group(it) ?: '0') as long }
+        if (x > 200 || y > 99 || z > 999 || w > 99) throw new GradleException("nxVersion $nxVersion does not fit the version code formula (X up to 200, Y up to 99, Z up to 999, W up to 99): give -PnxVersionCode")
+        nxVersionCode = (x * 10000000 + y * 100000 + z * 100 + w) as int
+    }
+}
 def signStore = System.getenv('NX_SIGN_STORE'), signAlias = System.getenv('NX_SIGN_ALIAS'), signPass = System.getenv('NX_SIGN_PASS')
 if ((nxLive || nxRelease) && !(signStore && signAlias && signPass && new File(signStore).isFile()))   // PEANUTS: nxRelease too
     throw new GradleException('nxLive and nxRelease need the release key: NX_SIGN_STORE (an existing keystore), NX_SIGN_ALIAS and NX_SIGN_PASS')   // PEANUTS: nxRelease too

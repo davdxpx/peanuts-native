@@ -368,7 +368,7 @@ final class Updater {
                 }
                 if (got.isEmpty() && bad != null) throw bad;
                 if (got.isEmpty() && wrong != null) throw wrong;
-                UpdateCheck.Update u = UpdateCheck.pickAll(got, UpdateCheck.appVersion(version(app)));
+                UpdateCheck.Update u = UpdateCheck.pickAll(got, UpdateCheck.appVersion(version(app)), dev.peanuts.PeanutsPrefs.betaUpdates(app));
                 if (u != null) from = u.release.source;
                 return u == null ? null : offer(u);
             }

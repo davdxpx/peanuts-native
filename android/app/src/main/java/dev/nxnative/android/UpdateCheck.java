@@ -218,11 +218,14 @@ final class UpdateCheck {
      * vX.Y.Z or vX.Y.Z.W are skipped, and so is a release without an APK. The highest version wins whatever the list's order; on a tie the first in the list (Updater lists
      * the sources in SOURCES order).
      */
-    static Update pick(List<Release> releases, int[] current) {
+    static Update pick(List<Release> releases, int[] current) { return pick(releases, current, true); }
+
+    // PEANUTS: beta false leaves pre-releases out too (Settings › App › Beta updates off, the default): a Peanuts release is a pre-release for its first day
+    static Update pick(List<Release> releases, int[] current, boolean beta) {
         if (releases == null || current == null) return null;
         Update best = null;
         for (Release r : releases) {
-            if (r == null || r.draft) continue;
+            if (r == null || r.draft || r.prerelease && !beta) continue;
             int[] v = tagVersion(r.tag);
             if (v == null || compare(v, current) <= 0) continue;
             if (best != null && compare(v, best.version) <= 0) continue;
@@ -234,11 +237,13 @@ final class UpdateCheck {
     }
 
     /** The newest release across the sources' lists (null for a source that failed): pick on them all, in order, so a tie goes to the earlier source */
-    static Update pickAll(List<List<Release>> perSource, int[] current) {
+    static Update pickAll(List<List<Release>> perSource, int[] current) { return pickAll(perSource, current, true); }
+
+    static Update pickAll(List<List<Release>> perSource, int[] current, boolean beta) {   // PEANUTS: beta (pick)
         if (perSource == null) return null;
         List<Release> all = new ArrayList<>();
         for (List<Release> l : perSource) if (l != null) all.addAll(l);
-        return pick(all, current);
+        return pick(all, current, beta);
     }
 
     /** "12.3 MB" */

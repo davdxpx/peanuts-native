@@ -241,6 +241,16 @@ public final class UpdateCheckJvmTest {
         eq(null, pick(p111, rel("v0.1.11.1", false, true, apk("v0.1.11.1")), rel("v0.1.11-1", false, true, apk("v0.1.11-1"))), "PEANUTS: 0.1.11.1 is up to date");
         eq("v0.1.12-1", pick(p111, rel("v0.1.11.1", false, true, apk("v0.1.11.1")), rel("v0.1.12-1", false, true, apk("v0.1.12-1"))), "PEANUTS: and is offered 0.1.12");
         eq("v0.1.11.2", pick(UpdateCheck.appVersion("0.1.10"), rel("v0.1.11.2", false, true, apk("v0.1.11.2")), rel("v0.1.11-1", false, true, apk("v0.1.11-1"))), "PEANUTS: this code takes the highest, a hotfix too");
+        // PEANUTS: Beta updates (pick's beta): off, a pre-release is left out and the newest full release wins; on, it counts; a draft never does
+        List<UpdateCheck.Release> chan = Arrays.asList(rel("v0.1.12-1", false, true, apk("v0.1.12-1")), rel("v0.1.11.1", false, false, apk("v0.1.11.1")), rel("v0.1.13-1", true, false, apk("v0.1.13-1")));
+        UpdateCheck.Update b0 = UpdateCheck.pick(chan, p11, false), b1 = UpdateCheck.pick(chan, p11, true);
+        eq("v0.1.11.1", b0 == null ? null : b0.tag(), "PEANUTS: beta off: the full release, not the newer pre-release");
+        eq("v0.1.12-1", b1 == null ? null : b1.tag(), "PEANUTS: beta on: the pre-release");
+        eq(null, UpdateCheck.pick(chan.subList(0, 1), p11, false), "PEANUTS: beta off and only a pre-release: no update");
+        eq(null, UpdateCheck.pick(chan.subList(2, 3), p11, true), "PEANUTS: a draft not even with beta on");
+        UpdateCheck.Update all = UpdateCheck.pickAll(Arrays.asList(chan.subList(0, 1), chan.subList(1, 2)), p11, false);
+        eq("v0.1.11.1", all == null ? null : all.tag(), "PEANUTS: pickAll passes beta on");
+        eq("v0.1.12-1", pick(p11, chan.get(0)), "the two-argument pick (Banana Native's, every release a pre-release) still takes pre-releases");
         // PEANUTS: the released apps' own tag patterns (git show v0.1.1, v0.1.2: no suffix; v0.1.3-1 to v0.1.10-1: "-<number>"), each matched whole (matches()):
         // a hotfix tag is no release to any of them, so none offers it or opens its page (0.1.1 and 0.1.2 close on that page on Android 13 and older)
         java.util.regex.Pattern bare = java.util.regex.Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})"), dash = java.util.regex.Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:-\\d{1,4})?");
