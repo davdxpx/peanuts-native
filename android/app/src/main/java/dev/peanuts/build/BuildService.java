@@ -87,6 +87,7 @@ public final class BuildService extends Service {
     private volatile String logId;
     private long runStart;
     private String logKey = "";
+    private volatile boolean afterFailedPrepare;   // the companion installs after Prepare failed: the build stopped in Prepare, so its step stays Prepare's (#1442)
     private int logBucket = -1;
     // The wait between two games: the readings PackPolicy decides on, what the queue waits for now
     private final Object waitLock = new Object();
@@ -705,6 +706,7 @@ public final class BuildService extends Service {
             if (cancelled) throw new BuildListener.Failure("Build cancelled.", BuildListener.CANCELLED);
             GameEnv.ensureFonts(this, r.titleId);
             GameEnv.ensureBuildId(this, r.titleId, dump);
+            afterFailedPrepare = prepareFailed != null;
             try {
                 if (prepareFailed == null || r.companionPackage != null && !r.companionPackage.isEmpty()) stepCompanion(r, pack);   // a failed Prepare with no companion chosen is not recorded as stopped at the companion (#1442)
             } catch (IOException e) {
@@ -712,6 +714,8 @@ public final class BuildService extends Service {
                 if (e instanceof BuildListener.Failure || cancelled) throw e;
                 // the game is built: only its companion is not there. The installer's own words (a URL, a file, an exception) go to Details
                 throw new IOException("Installing the dual-screen companion stopped. " + name + " is ready to play without it. Tap Retry to try the companion again.\n" + e.getMessage(), e);
+            } finally {
+                afterFailedPrepare = false;
             }
             if (prepareFailed != null) throw prepareFailed;
             if (!Kits.remote()) GenericProfile.forget(pack);
@@ -1240,6 +1244,7 @@ public final class BuildService extends Service {
             logBucket = percent / 5;
             BuildLogShare.line(this, logId, "progress " + step + " " + percent + " %: " + detail + " (" + (System.currentTimeMillis() - runStart) / 1000 + " s)");
         }
+        if (afterFailedPrepare && "companion".equals(step)) step = "prepare";   // the queue and the Builds page keep the stop in Prepare, not "Ready, without its companion" (#1442)
         BuildPipeline.queue(this).step(id, step);   // kept for the build card of a game that stops in it
         lastPercent = percent;
         lastDetail = detail;
