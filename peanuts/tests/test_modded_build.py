@@ -195,6 +195,7 @@ public final class ModdedBuildTest {
         out = self.run_cmd('exlaunch_added', 'Lumi', 'true', 'false')
         self.assertIn('exlaunch-style hook module', out)
         self.assertIn('svcMapProcessMemory', out)
+        self.assertIn('a "hooks:" line for each change', out)   # how a player tells from the log whether the hooks ran
 
     def test_exlaunch_warning_fires_for_a_marker_even_when_replacing(self):
         out = self.run_cmd('exlaunch_added', 'Lumi', 'false', 'true')

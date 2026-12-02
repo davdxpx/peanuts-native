@@ -759,7 +759,7 @@ public final class ModsSection {
     /** The build with mods of the code mods that are on, as the rows show it and as {@link #autoBuild} decides on it */
     private static final class Variant {
         String stopTitle, stopText;   // why nothing can be built (a row of its own); null: it can
-        String warning;               // a module whose hooks will not run (a row of its own, and the build goes on); null: none
+        String warning;               // a hook module, and which of its hooks may not take effect (a row of its own, and the build goes on); null: none
         ModBuild.Plan plan;
         String id, problem;           // its variant id, and why its pack cannot be played (variantProblem); null: ready
         File pack;
@@ -794,7 +794,7 @@ public final class ModsSection {
      *  The build starts by itself ({@link #autoBuild}); the button is for a failed one, one that waits for a build this class does not see, and a rebuild */
     private void buildRows(List<ModStore.Mod> mods) {
         Variant v = variant(mods);
-        if (v.warning != null) explain("⚠️", "A module's hooks will not run", v.warning);
+        if (v.warning != null) explain("⚠️", "A hook module: it changes the game's code while the game runs", v.warning);
         if (v.stopTitle != null) { if (!v.stopTitle.isEmpty()) explain("⚠️", v.stopTitle, v.stopText); return; }
         String variantId = v.id;
         boolean ready = v.problem == null, built = !ModdedBuild.NOT_BUILT.equals(v.problem), building = buildTitle != null, mine = titleId.equals(buildTitle) && variantId.equals(buildVariant);

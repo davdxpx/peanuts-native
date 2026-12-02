@@ -252,7 +252,8 @@ public final class ModdedBuild {
             boolean added = name.equals("subsdk9") && (profileModules == null || !profileModules.contains(name));
             if (!added && !containsExlaunchMarker(new File(mod.exefs(), name))) continue;
             out.add(name + " (from " + mod.name + ") looks like an exlaunch-style hook module. It changes the game's code while the game runs. "
-                    + "A change to a part of the code this app converts differently does not take effect, and the game's log names it.\n"
+                    + "A change to a part of the code this app converts differently does not take effect, and the game's log names it. "
+                    + "The log (Share log) shows whether it ran: a \"hooks:\" line for each change; with none, the game started without this module.\n"
                     + "Technical: the host gives the module real writable views of the code (svcMapProcessMemory over memfd-backed modules); a hook on a word "
                     + "main.changed.tsv lists is a [RED] hooks line, and a far hook over such a word is written back (dm/host/hle_hooks.c).");
         }
