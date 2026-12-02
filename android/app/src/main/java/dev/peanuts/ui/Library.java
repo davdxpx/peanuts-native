@@ -3004,6 +3004,19 @@ public final class Library {
         }, "kits-fixes-home").start();
     }
 
+    /**
+     * What helps when a build stopped for a missing build kit (BuildListener.NO_KIT), on the build card and the Builds page: Try again, or before the player
+     * allowed downloads the yes itself, and Use a kit file…. Both go on with the build (resume). Retry alone stopped again while downloads were off (#1377)
+     */
+    static View[] kitButtons(Activity a, Runnable resume, String titleId) {
+        View left = dev.peanuts.build.Kits.allowed(a) ? PUi.button(a, "Try again", PUi.Kind.TONAL, v -> resume.run())
+                : PUi.button(a, "Allow build kit downloads", PUi.Kind.TONAL, v -> {   // the player's yes to downloads of build kits (Kits.allowed): then the build goes on
+                    if (dev.peanuts.build.Kits.allow(a, true)) dev.peanuts.build.KitsAhead.schedule(a);
+                    resume.run();
+                });
+        return new View[] {left, PUi.button(a, "Use a kit file…", PUi.Kind.SOFT, Haptics.on(Haptics.Word.CLICK, v -> kitFile(a, titleId, resume)))};
+    }
+
     /** Use a kit file…: which file it is and where it comes from, then the file picker (a phone without internet, or a player who does not want downloads) */
     private static void kitFile(Activity a, String titleId, Runnable taken) {
         String name = dev.peanuts.build.Kits.fileName(a, titleId);
@@ -3364,14 +3377,12 @@ public final class Library {
                     });
                     right = PUi.button(a, "Retry", PUi.Kind.SOFT, Haptics.on(Haptics.Word.CLICK, v -> openSheet.run()));
                     break;
-                case BuildListener.NO_KIT:   // the build kit was not there and not downloaded: nothing was started
-                    left = dev.peanuts.build.Kits.allowed(a) ? PUi.button(a, "Try again", PUi.Kind.TONAL, v -> resumeBuild(t))
-                            : PUi.button(a, "Allow downloads", PUi.Kind.TONAL, v -> {   // the player's yes to downloads of build kits (Kits.allowed): then the build goes on
-                                if (dev.peanuts.build.Kits.allow(a, true)) dev.peanuts.build.KitsAhead.schedule(a);
-                                resumeBuild(t);
-                            });
-                    right = PUi.button(a, "Use a kit file…", PUi.Kind.SOFT, Haptics.on(Haptics.Word.CLICK, v -> kitFile(a, t.titleId, () -> resumeBuild(t))));
+                case BuildListener.NO_KIT: {   // the build kit was not there and not downloaded: nothing was started
+                    View[] k = kitButtons(a, () -> resumeBuild(t), t.titleId);
+                    left = k[0];
+                    right = k[1];
                     break;
+                }
                 case BuildListener.STALLED:
                 case BuildListener.CANCELLED:
                     left = PUi.button(a, "Resume", PUi.Kind.TONAL, v -> resumeBuild(t));   // its haptic is resumeBuild's: the weighty word when it starts, the refusal when not

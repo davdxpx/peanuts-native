@@ -111,7 +111,7 @@ A kit release must not become a second way to ship code to every player, outside
 - **Who changes it.** Only igawa6 and davdxpx change `signing-key.pub`: it is one of the protected files in `.github/CODEOWNERS`, and
   `.github/workflows/protected-files.yml` fails and closes any other account's pull request that touches one.
 - **The player decides.** A remote APK fetches nothing, no manifest, no kit, no check in the background, until the player allows it: the build
-  card's **Allow downloads** when a kit is missing, or **Download build kits** in Settings › App › Build kits. Kits on the phone and kit files
+  card's or the Builds page's **Allow build kit downloads** when a kit is missing, or **Download build kits** in Settings › App › Build kits. Kits on the phone and kit files
   the player picks need no network and no yes. The answer is `files/peanuts/kits/allowed` (`Kits.allowed`).
 
 ## Making and checking kits
@@ -152,8 +152,8 @@ deletes and writes nothing.
 - **Build**: before anything is imported, `Kits.fetch` gets this version's newest manifest (four seconds at most, the one in hand
   otherwise), then the game's kit when the cache lacks it, from
   `https://github.com/igawa6/peanuts-native/releases/download/kits/<file>`. The SHA-256 must match the manifest's, or the file is not used.
-  A failure stops the build before anything is written (`BuildListener.NO_KIT`): the card offers **Try again** and **Use a kit file…**.
-  Before the player allowed downloads, a kit on the phone still builds, and a missing one stops the build with **Allow downloads** in place of
+  A failure stops the build before anything is written (`BuildListener.NO_KIT`): the card and the Builds page offer **Try again** and **Use a kit file…**.
+  Before the player allowed downloads, a kit on the phone still builds, and a missing one stops the build with **Allow build kit downloads** in place of
   **Try again**.
 - **The kit a build took stays pinned** (`pin-<title ID>.tsv` in the cache, a manifest of one row): the packer, the table readers and the pack's
   record use it even when a background check brings a newer manifest during the build, and pruning keeps it. Without internet a build stops at

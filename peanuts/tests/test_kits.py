@@ -73,7 +73,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(a.count('Kits.allowed(c)'), 3, 'the daily check, a check now and the check at the start wait for the yes')
         self.assertIn('if (!allowed(c))', read(BUILD / 'Kits.java'))
         lib = read(APP / 'src/main/java/dev/peanuts/ui/Library.java')
-        self.assertIn('"Allow downloads"', lib, 'the build card asks')
+        self.assertIn('"Allow build kit downloads"', lib, 'the build card asks')
         self.assertIn('Download build kits', read(APP / 'src/main/java/dev/peanuts/ui/KitsUi.java'), 'and Settings has the switch')
 
     def test_build_gets_the_kit_first(self):
@@ -95,6 +95,19 @@ class Wiring(unittest.TestCase):
         k = read(BUILD / 'Kits.java')
         self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/kits/";', k, 'only the app\'s own releases')
         self.assertNotIn('import android.util', k, 'Kits runs on a plain JVM in this test')
+
+    def test_no_dead_end_after_the_notification(self):
+        """The stop's notification opens the Builds page: a missing kit offers the yes there too, not a Retry that stops again (#1377)"""
+        ui = APP / 'src/main/java/dev/peanuts/ui'
+        lib, page = read(ui / 'Library.java'), read(ui / 'BuildsPage.java')
+        self.assertIn('View[] k = kitButtons(a, () -> resumeBuild(t), t.titleId);', lib, 'the build card')
+        case = page[page.index('case BuildListener.NO_KIT:'):]
+        self.assertIn('Library.kitButtons(a, () -> lib.resumeBuild(t), t.titleId)', case[:case.index('break;')], "the Builds page and the game's Build area")
+        helper = lib[lib.index('static View[] kitButtons('):]
+        helper = helper[:helper.index('\n    }\n')]
+        self.assertIn('Kits.allow(a, true)', helper[helper.index('"Allow build kit downloads"'):], 'the button allows downloads')
+        self.assertIn('resume.run();', helper[helper.index('Kits.allow(a, true)'):], 'and then the build goes on')
+        self.assertIn('Tap Allow build kit downloads', read(BUILD / 'Kits.java'), 'the message names the button')
 
     def test_player_words(self):
         """UI-RULES: no separator glyphs, no dashes, no emoji in what the kits code shows"""

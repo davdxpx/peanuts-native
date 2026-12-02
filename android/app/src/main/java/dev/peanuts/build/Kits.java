@@ -292,7 +292,7 @@ public final class Kits {
             if (beforeHere) return olderKit(c, before, log, allowed(c) ? "there is no internet" : "downloads are not allowed");
             if (!allowed(c))
                 throw new BuildListener.Failure("Building " + name + " needs its build kit (" + BuildLogBundle.size(k.size) + ") from Peanuts Native's releases on GitHub. "
-                        + "Nothing is downloaded until you allow it, so nothing was started.", BuildListener.NO_KIT);
+                        + "Nothing is downloaded until you allow it, so nothing was started. Tap Allow build kit downloads, or use a kit file.", BuildListener.NO_KIT);
             throw new BuildListener.Failure("Building " + name + " needs its build kit (" + BuildLogBundle.size(k.size) + ") once. There is no internet now, so nothing was started. "
                     + "Connect and tap Try again, or use a kit file.", BuildListener.NO_KIT);
         }
