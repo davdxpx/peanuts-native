@@ -298,7 +298,7 @@ public final class PlayersTab extends LinearLayout {
         d.setOnShowListener(x -> {   // one field: the keyboard comes with it, the dialog stays above it
             in.requestFocus();
             InputMethodManager im = c.getSystemService(InputMethodManager.class);
-            if (im != null) in.post(() -> im.showSoftInput(in, InputMethodManager.SHOW_IMPLICIT));
+            if (im != null) in.post(() -> im.showSoftInput(in, 0));
         });
         d.show();
     }
