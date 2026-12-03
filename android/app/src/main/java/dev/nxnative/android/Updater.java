@@ -142,7 +142,7 @@ final class Updater {
         URL u = new URL(url);
         if (!"https".equals(u.getProtocol())) throw new Failure("not an https link: " + url);
         HttpsURLConnection c = (HttpsURLConnection) u.openConnection();
-        c.setRequestProperty("User-Agent", "BananaNative-updater");
+        c.setRequestProperty("User-Agent", "PeanutsNative-updater");
         c.setRequestProperty("Accept", accept);
         if (fresh) {
             c.setRequestProperty("Cache-Control", "no-cache");
@@ -451,7 +451,7 @@ final class Updater {
         if (size > MAX_APK) throw new Failure("the APK is larger than 1 GB");
         File d = dir(c);
         if (!d.isDirectory() && !d.mkdirs()) throw new Failure("cannot make " + d);
-        String name = "banana-native-" + u.tag().replaceAll("[^A-Za-z0-9._-]", "_");
+        String name = "peanuts-native-" + u.tag().replaceAll("[^A-Za-z0-9._-]", "_");
         File part = new File(d, name + ".part"), apk = new File(d, name + ".apk");
         part.delete(); apk.delete();
         MessageDigest md;

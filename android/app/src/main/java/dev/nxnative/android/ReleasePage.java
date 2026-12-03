@@ -176,7 +176,7 @@ final class ReleasePage {
                 + "![A picture that is not there](https://raw.githubusercontent.com/github/explore/main/does-not-exist.png)\n\n"
                 + "![Refused host](https://example.org/x.png)\n\nThe end of the sample.";
         UpdateCheck.Source src = UpdateCheck.github(UpdateCheck.REPO);
-        UpdateCheck.Asset apk = new UpdateCheck.Asset("banana-native-v9.9.9.apk", "https://github.com/" + UpdateCheck.REPO + "/releases/download/v9.9.9/banana-native-v9.9.9.apk", 118_000_000L, null);
+        UpdateCheck.Asset apk = new UpdateCheck.Asset("peanuts-native-v9.9.9.apk", "https://github.com/" + UpdateCheck.REPO + "/releases/download/v9.9.9/peanuts-native-v9.9.9.apk", 118_000_000L, null);
         UpdateCheck.Release r = new UpdateCheck.Release("v9.9.9", false, true, body, Arrays.asList(apk), src);
         return new UpdateCheck.Update(r, new int[] {9, 9, 9}, apk, null);
     }

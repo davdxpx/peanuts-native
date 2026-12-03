@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream;
  * dm/tools/tests/test_android_packzip.py) runs it on the Mac.
  * <ul>
  * <li><b>Export</b> writes the pack folder (pack.tsv at the zip's root, the modules, shaders/…) as one zip, STORED (the library and the code do not compress, and a
- *     stored zip reads back fast), named banana-pack-&lt;title ID&gt;-&lt;version&gt;.zip, into &lt;name&gt;.partial first, which is read back (every entry's size and CRC
+ *     stored zip reads back fast), named peanuts-pack-&lt;title ID&gt;-&lt;version&gt;.zip, into &lt;name&gt;.partial first, which is read back (every entry's size and CRC
  *     against the pack's file) and only then gets its name. The pack is only read.</li>
  * <li><b>Import</b> takes such a zip (pack.tsv at its root, or in its one top folder) or a pack folder. The title in pack.tsv must be a game of this APK (Profile)
  *     and, from a game's sheet, that game's. The pack is unpacked (or copied) into &lt;packs&gt;/&lt;title ID&gt;.partial; an entry whose name would land outside it
@@ -39,8 +39,8 @@ final class PackZip {
 
     private PackZip() {}
 
-    /** banana-pack-&lt;title ID&gt;-&lt;version&gt;.zip */
-    static String exportName(Pack p) { return "banana-pack-" + p.titleId + "-" + p.version.replaceAll("[^0-9A-Za-z._-]", "_") + ".zip"; }
+    /** peanuts-pack-&lt;title ID&gt;-&lt;version&gt;.zip */
+    static String exportName(Pack p) { return "peanuts-pack-" + p.titleId + "-" + p.version.replaceAll("[^0-9A-Za-z._-]", "_") + ".zip"; }
 
     /** Every file under a folder by its relative path ("/" between names), sorted; a link or anything but files and folders is refused */
     static TreeMap<String, File> files(File dir) throws IOException {

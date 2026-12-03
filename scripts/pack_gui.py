@@ -39,7 +39,7 @@ def inspect(path):
 class App:
     def __init__(self, root, initial=None):
         self.root, self.proc, self.q, self.info, self.t0 = root, None, queue.Queue(), None, 0.0
-        root.title('Banana Native: prepare a game'); root.minsize(760, 560)
+        root.title('Peanuts Native: prepare a game'); root.minsize(760, 560)
         f = ttk.Frame(root, padding=10); f.pack(fill='both', expand=True)
         f.columnconfigure(1, weight=1)
 

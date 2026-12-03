@@ -16,7 +16,7 @@ class HttpWeb implements ApkDownload.Web {
         URL u = new URL(url);
         if (!scheme.equals(u.getProtocol())) throw new Problem(Problem.Why.HOST, u.getProtocol());
         HttpURLConnection h = (HttpURLConnection) u.openConnection();
-        h.setRequestProperty("User-Agent", "BananaNative-updater");
+        h.setRequestProperty("User-Agent", "PeanutsNative-updater");
         h.setRequestProperty("Accept", "application/octet-stream");
         h.setRequestProperty("Accept-Encoding", "identity");   // a part of the file's own bytes
         if (from > 0) {
