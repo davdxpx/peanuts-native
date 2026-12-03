@@ -11,7 +11,7 @@ import java.io.IOException;
 
 /**
  * PEANUTS: the CRT filter: the present draws the picture as a CRT shows it (dm/gfx/vk_android/vka_present.c crt_copy, DM_VK_CRT): scanlines, and for the CRT looks an
- * aperture-grille mask and a vignette, the last one curved as well. It takes the place of the present's scaling of the window to the screen, so it costs one
+ * aperture-grille mask and a vignette, the last one curved as well; or as a handheld LCD's dot matrix. It takes the place of the present's scaling of the window to the screen, so it costs one
  * full-screen pass. Settings › Graphics › Picture holds the default for every game, Game settings › Display › CRT filter each game's own, and the in-game panel's Display tab
  * changes it live (a DM_CTL line, as GameUpscaler sends its choice).
  */
@@ -19,7 +19,7 @@ final class CrtFilter {
     private CrtFilter() {}
 
     /** The choices in the order shown; the index is DM_VK_CRT's value. New choices go at the end: the stored choice is an index into this list */
-    static final String[] MODES = {"Off", "Scanlines", "CRT (scanlines, mask, vignette)", "Curved CRT (as CRT, with a curved screen)"};
+    static final String[] MODES = {"Off", "Scanlines", "CRT (scanlines, mask, vignette)", "Curved CRT (as CRT, with a curved screen)", "Dot matrix (a handheld LCD's dots)"};
     static final int OFF = 0;
 
     /** The default for every game (Settings › Graphics › Picture) */

@@ -467,11 +467,12 @@ static void onepass_draw(VkCommandBuffer cb, uint32_t idx, VkPipeline pipe, VkPi
 }
 
 // ---------- The CRT look: the picture drawn into the letterbox as a CRT shows it (vka_present_crt.h, crt/crt.frag) ---------- PEANUTS
-// DM_VK_CRT (live; the launcher's Display › CRT filter): 0 off, 1 scanlines, 2 a flat CRT (scanlines, an aperture-grille mask, a light vignette), 3 a curved CRT.
+// DM_VK_CRT (live; the launcher's Display › CRT filter): 0 off, 1 scanlines, 2 a flat CRT (scanlines, an aperture-grille mask, a light vignette), 3 a curved CRT,
+// 4 a handheld LCD's dot matrix (DM_VK_CRT_LINES is then its rows of dots).
 // It replaces the present's scaling step (the blit, the rotated copy or FSR), so it costs one full-screen pass with one bilinear sample per pixel. DM_VK_CRT_LINES (live,
 // 0 = the look's own) sets the number of scanlines over the picture's height; each look keeps its lines at least 3 screen pixels apart, so that they do not alias
 static struct { int state; VkFormat fmt; VkPipeline pipe; VkPipelineLayout lay; VkDescriptorSetLayout dsl; VkDescriptorPool pool; VkDescriptorSet set[NFRAME]; VkSampler samp; } g_crt;
-static int crt_mode(void) { int m = VKA_ENV("DM_VK_CRT", 0); return m >= 1 && m <= 3 ? m : 0; }
+static int crt_mode(void) { int m = VKA_ENV("DM_VK_CRT", 0); return m >= 1 && m <= 4 ? m : 0; }
 // The layout, sets and sampler once, the pipeline per swapchain format: 1 = ready. A failure is logged once and leaves the present's own scaling
 static int crt_ready(VkFormat fmt) {
     if (g_crt.state > 0 && g_crt.fmt == fmt) return 1;
@@ -512,8 +513,9 @@ static int crt_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, i
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_crt.set[k], .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
     vk.vkUpdateDescriptorSets(V.dev, 1, &w, 0, NULL);
     int m[6]; VkViewport v; letterbox_turn(dx, dy, dw, dh, &v, m);   // the swapchain pixel q to the letterbox's: as fsr_copy's RCAS pass
-    // The looks: scanlines over the height, scanline strength, mask strength, curvature; vignette, brightness (to make up for the dark between the lines and stripes)
-    static const float looks[4][6] = {{0}, {360, 0.55f, 0, 0, 0, 1.20f}, {270, 0.70f, 0.30f, 0, 0.20f, 1.40f}, {270, 0.70f, 0.30f, 0.035f, 0.40f, 1.45f}};
+    // The looks: scanlines over the height, scanline strength, mask strength, curvature; vignette, brightness (to make up for the dark between the lines and stripes);
+    // dot matrix (crt.frag's own dot look: only the rows and curvature count)
+    static const float looks[5][7] = {{0}, {360, 0.55f, 0, 0, 0, 1.20f}, {270, 0.70f, 0.30f, 0, 0.20f, 1.40f}, {270, 0.70f, 0.30f, 0.035f, 0.40f, 1.45f}, {270, 0, 0, 0, 0, 1, 1}};
     const float *L = looks[crt_mode()];
     float lines = (float)VKA_ENVF("DM_VK_CRT_LINES", 0); if (lines <= 0) lines = L[0];
     if (lines > dh / 3.0f) lines = dh / 3.0f;
@@ -523,7 +525,7 @@ static int crt_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, i
     if (vka_present_origin_ll()) { uv[1] = (cy + ch) / th; uv[3] = -uv[3]; }   // lower-left origin: the window texture is stored bottom-up (PEANUTS: the window's origin, vka_present_origin_ll)
     uint32_t pc[20];
     memcpy(&pc[0], m, sizeof m);
-    float f[14] = {(float)dw, (float)dh, uv[0], uv[1], uv[2], uv[3], lines, L[1], L[2], L[3], L[4], L[5], mask_pitch, 0};
+    float f[14] = {(float)dw, (float)dh, uv[0], uv[1], uv[2], uv[3], lines, L[1], L[2], L[3], L[4], L[5], mask_pitch, L[6]};
     memcpy(&pc[6], f, sizeof f);
     onepass_draw(cb, idx, g_crt.pipe, g_crt.lay, g_crt.set[k], pc, sizeof pc, &v);
     return 1;

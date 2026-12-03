@@ -38,6 +38,7 @@ Not every game shows every row. A row appears only when the game's profile has t
   - Scanlines
   - CRT (scanlines, mask, vignette): scanlines, an aperture-grille mask and a light vignette
   - Curved CRT (as CRT, with a curved screen)
+  - Dot matrix (a handheld LCD's dots): round dots in a grid, as on a handheld's LCD
 - **When to toggle:** for older games, and for newer 2D HD games drawn in a retro style, such as the Dragon Quest HD-2D remakes.
 - **What to expect:** it takes the place of the Upscaler's scaling to the screen, and costs one full-screen pass. Settings > Graphics > Picture sets it for every game, the game's page sets it for one game, and the in-game panel's Display tab changes it from the next frame and keeps it for that game.
 - **Default:** Off.
