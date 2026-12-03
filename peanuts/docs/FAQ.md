@@ -543,7 +543,7 @@ The game's page › **Graphics** › **Display** (the **Performance** tab on a n
 
 ### Is there a CRT look?
 
-Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette), **Curved CRT** or **Dot matrix** (a handheld LCD's round dots) for every game; each game can have its own in its page's **Graphics** area. The in-game panel's **Display** tab changes it while you play.
+Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette), **Curved CRT**, **Dot matrix** (a handheld LCD's round dots) or **LCD3x** (an LCD's red, green and blue subpixels) for every game; each game can have its own in its page's **Graphics** area. The in-game panel's **Display** tab changes it while you play.
 
 ### Can I play on a TV or monitor?
 

@@ -19,7 +19,7 @@ final class CrtFilter {
     private CrtFilter() {}
 
     /** The choices in the order shown; the index is DM_VK_CRT's value. New choices go at the end: the stored choice is an index into this list */
-    static final String[] MODES = {"Off", "Scanlines", "CRT (scanlines, mask, vignette)", "Curved CRT (as CRT, with a curved screen)", "Dot matrix (a handheld LCD's dots)"};
+    static final String[] MODES = {"Off", "Scanlines", "CRT (scanlines, mask, vignette)", "Curved CRT (as CRT, with a curved screen)", "Dot matrix (a handheld LCD's dots)", "LCD3x (an LCD's RGB subpixels)"};
     static final int OFF = 0;
 
     /** The default for every game (Settings › Graphics › Picture) */
