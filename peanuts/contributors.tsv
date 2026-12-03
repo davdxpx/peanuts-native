@@ -6,8 +6,8 @@
 #   text       what it is, as a sentence for players; empty for someone whose games say it all (peanuts/games.tsv)
 #   requests   the pull requests of an important contribution, as plain numbers (#711 to #713); empty otherwise
 intermission88	Tools	The builder for PC, Mac and Linux	With packs on every thread on Windows, and Oodle and Unreal shaders on macOS and Apple Silicon.	#13, #70, #72, #328, #481, #889
-intermission88	App	Stats on the bottom screen	Play time, the stats page, its console mode and frame rate cap, and its new look.	#282, #289, #523, #955 to #957
-intermission88	App	The overlay's pill	And an overlay that hides while the stats page shows.	#516, #538
+intermission88	App	Stats on the bottom screen	Play time, the stats page, its console mode and frame rate cap, and its new look.	#282, #289, #523, #955 to #957, #1410
+intermission88	App	The overlay's pill	And an overlay that hides while the stats page shows, the in-game menu's look, and its settings on one row each.	#516, #538, #1201, #1419
 intermission88	App	Sort on Home	By last played, name, recently added and play time.	#557
 intermission88	Project		The guide for adding a game (`peanuts/docs/NEW-GAME.md`).	#34
 intermission88	Graphics		Multisample resolves into a smaller texture, Resolution scale for integer targets, images viewed in the format the shader declares, and movie colours by the stream.	#629, #734, #962, #1094
@@ -124,6 +124,7 @@ darth0n3	Games
 Filip722	Speed		Attachment checks reused within a draw, and descriptor updates only for what was removed.	#1054, #1059
 ddagent	Graphics		Virtual-pool buffers across the GPU and CPU paths.	#883
 ddagent	Host		The two-part gesture call.	#912
+ddagent	Games		Mega Man Star Force Legacy Collection's launch crash in 0.1.10.	#1527
 ArchOwlen	Project		The first issue and discussion forms.	#5
 rossmessing	Import		Good dumps with unused hash levels are no longer called damaged.	#1149
 rossmessing	Host		Touch history as on the console, the window's origin, the .hvp shader reader (groundwork for Brotato), and a game's own error text that no longer keeps the log open.	#1062, #1274 to #1276
