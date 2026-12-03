@@ -1,7 +1,6 @@
 package dev.peanuts.build;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -46,7 +45,11 @@ public final class KitNotes {
     }
 
     /** Versions by their three numbers; a text that is no version is the oldest */
-    public static int compare(String a, String b) { return Arrays.compare(numbers(a), numbers(b)); }
+    public static int compare(String a, String b) {
+        int[] x = numbers(a), y = numbers(b);   // not Arrays.compare(int[], int[]): API 33, and the app runs from 31
+        for (int i = 0; i < 3; i++) if (x[i] != y[i]) return Integer.compare(x[i], y[i]);
+        return 0;
+    }
 
     private static int[] numbers(String v) {
         int[] out = {-1, -1, -1};
