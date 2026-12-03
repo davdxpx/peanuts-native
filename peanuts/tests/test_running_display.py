@@ -15,7 +15,11 @@ class RunningDisplay(unittest.TestCase):
         lsfg = (java / 'dev/nxnative/android/Lsfg.java').read_text()
         push = lsfg[lsfg.index('    static void push(Context c, String titleId) {'):lsfg.rfind('\n}')]
         sources = {
-            'android/content/Context.java': 'package android.content; public class Context {public boolean enabled;}',
+            'android/content/Context.java': 'package android.content; public class Context {public boolean enabled; public ContentResolver getContentResolver(){return new ContentResolver();}}',
+            'android/content/ContentResolver.java': 'package android.content; public class ContentResolver {}',
+            'android/provider/Settings.java': '''package android.provider;
+public class Settings {public static class System {public static float peak;
+    public static float getFloat(android.content.ContentResolver r,String name,float def){return "peak_refresh_rate".equals(name)&&peak>0?peak:def;}}}''',
             'android/app/Activity.java': '''package android.app;
 public class Activity extends android.content.Context {
     public final android.view.Window window=new android.view.Window();
@@ -83,6 +87,29 @@ public class DisplayTest {
         expect(RunningDisplayPolicy.mode(30,0,1920,1080,new Mode[]{MODES[2]}),3);
         expect(RunningDisplayPolicy.mode(30,0,1920,1080,new Mode[]{new Mode(8,1920,1080,59)}),0);
         expect(RunningDisplayPolicy.mode(30,0,1920,1080,new Mode[0]),0);
+        // a cap an engine limiter holds (its bit in the rates field) and one off the panel's refreshes: the fastest mode it falls on
+        expect(RunningDisplayPolicy.effectiveCap("45 16 60 0"),45); expect(RunningDisplayPolicy.effectiveCap("45 0 60 0"),0);
+        expect(RunningDisplayPolicy.effectiveCap("45 16 60 30"),30); expect(RunningDisplayPolicy.effectiveCap("45 16 0 0"),0);
+        Mode[] even={new Mode(1,1920,1080,120),new Mode(2,1920,1080,90),new Mode(3,1920,1080,60),new Mode(5,1280,720,90)};
+        expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,120,0,0,even),2);
+        expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,90,2,0,even),2);   // the request stays once the panel runs it
+        expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,90,0,0,even),0);
+        expect(RunningDisplayPolicy.evenMode(45,1,1920,1080,120,0,0,even),0);
+        expect(RunningDisplayPolicy.evenMode(40,0,1920,1080,120,0,0,even),0);
+        expect(RunningDisplayPolicy.evenMode(60,0,1920,1080,120,0,0,even),0);
+        expect(RunningDisplayPolicy.evenMode(30,0,1920,1080,120,0,0,even),0);
+        // a game at its own 60 (Rhythm Heaven Groove): the fastest even mode below a ceiling (a mode the display did not take)
+        expect(RunningDisplayPolicy.contentRate("0 0 60 0"),60); expect(RunningDisplayPolicy.contentRate("45 16 60 0"),45);
+        expect(RunningDisplayPolicy.contentRate("45 0 60 0"),60); expect(RunningDisplayPolicy.contentRate("0 0 0 0"),0);
+        expect(RunningDisplayPolicy.contentRate(null),0); expect(RunningDisplayPolicy.contentRate("bad"),0);
+        expect(RunningDisplayPolicy.evenMode(60,0,1920,1080,90,0,90,even),3);
+        expect(RunningDisplayPolicy.evenMode(60,0,1920,1080,60,3,90,even),3);   // kept once the panel runs it
+        expect(RunningDisplayPolicy.evenMode(30,0,1920,1080,60,3,90,even),3);   // the game's interval 2 keeps it
+        expect(RunningDisplayPolicy.evenMode(30,0,1920,1080,90,2,90,even),0);   // 90 is not a 60 mode: released to the 30 rule
+        expect(RunningDisplayPolicy.evenMode(60,0,1920,1080,120,0,120,even),0);
+        expect(RunningDisplayPolicy.evenMode(60,0,1920,1080,90,0,0,even),1);    // no peak known: the fastest
+        expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,120,0,60,even),0);  // nothing even below the ceiling
+        expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,120,0,0,new Mode[]{even[0],even[2]}),0);
         Activity activity=new Activity();
         android.view.Display.Mode high=new android.view.Display.Mode(1,1920,1080,120);
         activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,new android.view.Display.Mode(4,1920,1080,60)});
@@ -95,6 +122,24 @@ public class DisplayTest {
         window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,0);
         window.update(activity,"120 0 30 30",0); activity.display=null;
         window.update(activity,"120 0 30 30",0); expect(activity.window.attrs.preferredDisplayModeId,0);
+        android.view.Display.Mode ninety=new android.view.Display.Mode(2,1920,1080,90);
+        activity.display=new android.view.Display(ninety,new android.view.Display.Mode[]{high,ninety,new android.view.Display.Mode(4,1920,1080,60)});
+        // a game at its own 60 on a 90 Hz display: the fastest even mode (120) first; a display that does not take it within 4 updates (a peak refresh rate below it)
+        // gets the next slower even one (60); one that takes nothing even loses the request
+        activity.window.attrs.preferredDisplayModeId=0;
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);
+        for(int i=0;i<3;i++){window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);}
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,4);
+        for(int i=0;i<3;i++){window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,4);}
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,0);
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,0);
+        window.clear(activity); window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);   // a new start asks the fastest again
+        // a 45 cap the display follows (the tablet's per-app peak at 60 from an earlier 60 Hz request does not hold it): 90 Hz, kept once the panel runs it
+        android.view.Display.Mode sixty=new android.view.Display.Mode(4,1920,1080,60);
+        activity.display=new android.view.Display(sixty,new android.view.Display.Mode[]{high,ninety,sixty}); window.clear(activity);
+        window.update(activity,"45 16 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,2);
+        activity.display=new android.view.Display(ninety,new android.view.Display.Mode[]{high,ninety,sixty});
+        for(int i=0;i<6;i++){window.update(activity,"45 16 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,2);}
         activity.window.attrs.preferredDisplayModeId=4; window.clear(activity);
         expect(activity.window.attrs.preferredDisplayModeId,0);
         Native.activity=activity; activity.window.attrs.preferredDisplayModeId=4;

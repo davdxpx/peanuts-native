@@ -12,12 +12,63 @@ public final class RunningDisplayPolicy {
         }
     }
 
-    /** The fourth native status field is the held cap; a zero configured game rate means unavailable state. */
+    /** The rates of the second native status field's bits (hle_fpslock.c k_rates) */
+    private static final int[] RATES = {15, 20, 30, 40, 45, 60};
+
+    /**
+     * The held cap: the fourth native status field (the frame limit), else the first (the cap) when an engine limiter of the game holds it (its bit in the second field:
+     * Unreal's frame limit holds LEGO Horizon Adventures at 45 while the frame limit field stays 0). A zero configured game rate means unavailable state.
+     */
     public static int effectiveCap(String status) {
         if (status == null) return 0;
         String[] fields = status.trim().split("\\s+");
-        try { return fields.length >= 4 && Integer.parseInt(fields[2]) > 0 ? Integer.parseInt(fields[3]) : 0; }
+        try {
+            if (fields.length < 4 || Integer.parseInt(fields[2]) <= 0) return 0;
+            int held = Integer.parseInt(fields[3]), cap = Integer.parseInt(fields[0]), rates = Integer.parseInt(fields[1]);
+            if (held > 0) return held;
+            for (int i = 0; i < RATES.length; i++) if (RATES[i] == cap && (rates & (1 << i)) != 0) return cap;
+            return 0;
+        }
         catch (NumberFormatException e) { return 0; }
+    }
+
+    /** hz is a whole multiple of fps (within 1 %) */
+    static boolean evenFor(float hz, int fps) {
+        if (fps <= 0) return false;
+        float m = hz / fps;
+        return m >= 0.99f && Math.abs(m - Math.round(m)) < 0.01f;
+    }
+
+    /**
+     * The rate the game's frames come at: the held cap (effectiveCap), else the game's own (the third native status field, hle_nvn.c nvn_game_fps: 60, or 30 while
+     * the game presents at interval 2). A cap that no limiter holds leaves the game at its own rate, so that counts then. 0: unknown
+     */
+    public static int contentRate(String status) {
+        int cap = effectiveCap(status);
+        if (cap > 0 || status == null) return cap;
+        String[] fields = status.trim().split("\\s+");
+        try { return fields.length >= 4 ? Math.max(0, Integer.parseInt(fields[2])) : 0; }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    /**
+     * A rate other than 30 (mode below) that does not fall on whole refreshes of the display's rate: the fastest mode at this resolution it does fall on, below maxHz
+     * when that is set (0: none; RunningDisplayMode sets it when the display did not take the request, so the next slower even mode is asked). LEGO Horizon Adventures
+     * at 45 on a 120 Hz panel showed its frames for 2 and 3 refreshes in turn (16.7 / 25 ms); 90 Hz shows each for 2. The window's frame rate vote
+     * (ANativeWindow_setFrameRate 45) did not move the panel on a Lenovo tablet in its game mode. Rhythm Heaven Groove at its own 60 fps on that tablet at 90 Hz
+     * alternated 1 and 2 refreshes (11.1 / 22.2 ms). The system's peak refresh rate is not a ceiling here: the tablet's com.zui.pp writes each app's request into it
+     * (90 after a 45 fps game, 60 after a 60 Hz request) and keeps it per app, so a ceiling taken from it locked the next game of the app at that rate (LEGO at 45 on
+     * 60 Hz, 2026-12-03). A request already made that the rate falls on stays (the display then runs it), so there is no back and forth; so does one a game's own rate
+     * falling to 30 meets (a mode even for 60 is even for 30: a game that switches its interval 1 <-> 2 keeps the mode). Zero: no request.
+     */
+    public static int evenMode(int rate, int frameGenerationEnabled, int width, int height, float hz, int requested, float maxHz, Mode[] modes) {
+        if (rate <= 0 || frameGenerationEnabled != 0) return 0;
+        if (rate == 30) { for (Mode mode : modes) if (requested != 0 && mode.id == requested && evenFor(mode.hz, 60)) return requested; return 0; }
+        int id = 0; float best = 0;
+        for (Mode mode : modes)
+            if (mode.width == width && mode.height == height && evenFor(mode.hz, rate) && (maxHz <= 0 || mode.hz < maxHz) && mode.hz > best) { best = mode.hz; id = mode.id; }
+        if (id != 0 && id == requested) return id;   // this rule's own request, which the display now runs
+        return evenFor(hz, rate) ? 0 : id;
     }
 
     /**

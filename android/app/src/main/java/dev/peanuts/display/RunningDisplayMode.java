@@ -18,15 +18,36 @@ public final class RunningDisplayMode {
                 Display.Mode mode = supported[i];
                 modes[i] = new RunningDisplayPolicy.Mode(mode.getModeId(), mode.getPhysicalWidth(), mode.getPhysicalHeight(), mode.getRefreshRate());
             }
-            selected = RunningDisplayPolicy.mode(RunningDisplayPolicy.effectiveCap(status), frameGenerationEnabled,
-                    current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
+            int cap = RunningDisplayPolicy.effectiveCap(status);
+            selected = RunningDisplayPolicy.mode(cap, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
+            if (selected == 0) selected = even(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, current, activity.getWindow().getAttributes().preferredDisplayModeId, modes);
             if (selected == 0 && frameGenerationEnabled == 0) selected = tv(activity, display, modes);
         }
         apply(activity, selected);
     }
 
+    /** Below this rate (0: none) the even mode is looked for: the rate of an even mode the display did not take within WAIT updates of the request */
+    private float ceiling;
+    private int waited;
+    private static final int WAIT = 4;   // updates (500 ms each, GameActivity.fpsTick): a mode switch takes well under a second
+
+    /**
+     * The even mode for the game's rate (RunningDisplayPolicy.evenMode). A request the display has not followed after WAIT updates (a user's peak refresh rate below it
+     * outranks a window's request) gives way to the next slower even mode, so a 60 fps game under a 90 Hz limit gets 60 Hz instead of staying on 90.
+     */
+    private int even(int rate, int frameGenerationEnabled, Display.Mode current, int requested, RunningDisplayPolicy.Mode[] modes) {
+        int id = RunningDisplayPolicy.evenMode(rate, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), requested, ceiling, modes);
+        if (id == 0 || id != requested || RunningDisplayPolicy.evenFor(current.getRefreshRate(), rate)) { waited = 0; return id; }
+        if (++waited < WAIT) return id;
+        waited = 0;
+        for (RunningDisplayPolicy.Mode m : modes) if (m.id == id) ceiling = m.hz;
+        int lower = RunningDisplayPolicy.evenMode(rate, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), requested, ceiling, modes);
+        return lower;
+    }
+
     /** Released while the game is paused or in the background; on a TV the 60 Hz request stays, so the TV does not switch its mode back and forth (each switch is a moment of black) */
     public void clear(Activity activity) {
+        ceiling = 0; waited = 0;   // the next start asks the fastest even mode again
         Display display = activity.getDisplay();
         apply(activity, display == null || activity.isFinishing() ? 0 : tv(activity, display, null));
     }
