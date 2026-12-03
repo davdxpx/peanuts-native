@@ -48,7 +48,6 @@ public final class MainActivity extends Activity {
 
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
-    private View accessCard;
     private BananaBackgroundView bananas;   // the drifting bananas behind the screen
     private TextView poppedText;   // Settings › About: "Bananas Popped: n" (null when Settings is not shown)
     private Ui.Setting overlayRow, resRow, capRow, upsRow, sharpRow, drsRow, lsfgRow, gpuRow, updateRow, timeRow;
@@ -212,10 +211,10 @@ public final class MainActivity extends Activity {
         LinearLayout content = Ui.page(this, frame, settingsGame != null && !advancedOpen && wide ? 1040 : 900);   // PEANUTS: four covers per row on a handheld (upstream: 640)
         poppedText = null;
         if (settingsGame != null) for (Game x : Game.load(this)) if (x.gameDir.equals(settingsGame.gameDir)) { settingsGame = x; break; }   // its folders as they are now (Folders, Import pack)
-        if (advancedOpen) { accessCard = null; gameBox = null; overlayRow = null; AdvancedPage.build(this, content, advancedTitleId, advancedName, this::closeAdvanced); }
-        else if (settingsGame != null) { accessCard = null; gameBox = null; overlayRow = null; GameSettings.build(this, content, settingsGame, this::gameSettingsAgain, () -> page(false)); }
+        if (advancedOpen) { gameBox = null; overlayRow = null; AdvancedPage.build(this, content, advancedTitleId, advancedName, this::closeAdvanced); }
+        else if (settingsGame != null) { gameBox = null; overlayRow = null; GameSettings.build(this, content, settingsGame, this::gameSettingsAgain, () -> page(false)); }
         else if (settingsPage) buildSettings(content);
-        else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { accessCard = null; gameBox = null; overlayRow = null; }   // PEANUTS: the Builds page in Home's place while it is open (dev.peanuts.ui.BuildsPage)
+        else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { gameBox = null; overlayRow = null; }   // PEANUTS: the Builds page in Home's place while it is open (dev.peanuts.ui.BuildsPage)
         else buildHome(content);
         bananaTaps(frame);
         if (settingsGame != null || settingsPage || advancedOpen) frame.post(() -> {   // a controller (not touch mode): the focus starts on the page's selected tab, else its first row (Home: refresh puts it on the first tile)
@@ -305,8 +304,6 @@ public final class MainActivity extends Activity {
         // PEANUTS end
         content.addView(dev.peanuts.ui.Library.homeHeader(Ui.header(this, Ui.badge(this, 44), "Peanuts Native", Prefs.buildId(), trailing)));   // the build identifier under the title (Prefs.buildId, the part of the overlay's build tag after the app's name), so a screenshot of Home names its build; Settings › About has the full tag   // PEANUTS: rebrand; homeHeader: the build line is no focus stop
         dev.peanuts.ui.BottomScreen.home(this, () -> page(true));   // PEANUTS: bottom screen (dev.peanuts.ui.BottomScreen)
-        accessCard = accessCard();
-        Ui.add(content, accessCard, 16);
         Ondevice.attach(this, content, content.getChildCount());   // a game being prepared and its progress (hidden when there is none)
         fixGap(content, Ui.GAP);
         gameBox = new LinearLayout(this);
@@ -324,35 +321,9 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** One row over the games, not a card that pushed them half off the screen: the lock, what the access is for, and Allow */
-    private View accessCard() {
-        LinearLayout c = Ui.row(this);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(dp(14), dp(8), dp(8), dp(8));
-        c.setBackground(Ui.round(Ui.col(this, R.color.bn_warn_tint), dp(20), 0, 0));
-        android.graphics.drawable.Drawable icon = dev.peanuts.ui.Icons.get(this, "lock", dev.peanuts.ui.Icons.Ink.NORMAL);   // null in a build without the Peanuts icons
-        if (icon != null) {
-            ImageView lock = new ImageView(this);
-            lock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            lock.setImageDrawable(icon);
-            c.addView(lock, new LinearLayout.LayoutParams(dp(22), dp(22)));
-        }
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.addView(Ui.text(this, "Allow file access", 15, R.color.bn_text, 800));
-        words.addView(Ui.text(this, "Needed to read dump folders where they are. A .nup file works without it.", 13, R.color.bn_text_2, 500));
-        LinearLayout.LayoutParams wl = Ui.weight();
-        wl.setMarginStart(dp(icon != null ? 12 : 4));
-        wl.setMarginEnd(dp(8));
-        c.addView(words, wl);
-        c.addView(Ui.button(this, "Allow", Ui.Kind.PRIMARY, v -> openAccessSettings()), Ui.wrap());
-        return c;
-    }
-
     // ---- Settings page ----
 
     private void buildSettings(LinearLayout content) {
-        accessCard = null;
         gameBox = null;
         content.addView(Ui.header(this, Ui.back(this, v -> page(false)), "Settings", null));
 
@@ -591,7 +562,7 @@ public final class MainActivity extends Activity {
     }
 
     private void onResumeViews() {
-        if (accessCard != null) accessCard.setVisibility(Environment.isExternalStorageManager() || !listNeedsAccess() ? View.GONE : View.VISIBLE);
+        if (gameBox != null) dev.peanuts.ui.Library.accessNeeded(this, !Environment.isExternalStorageManager() && listNeedsAccess());   // Home: "Allow file access" over its tabs (Library.accessRow)
         bananas.setRunning(true);
         refreshSettings();
     }

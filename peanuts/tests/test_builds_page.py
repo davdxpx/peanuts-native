@@ -85,7 +85,7 @@ class Wiring(unittest.TestCase):
 
     def test_ways_in(self):
         main = read(UP / 'MainActivity.java')
-        self.assertIn('else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { accessCard = null; gameBox = null; overlayRow = null; }   // PEANUTS:', main)
+        self.assertIn('else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { gameBox = null; overlayRow = null; }   // PEANUTS:', main)
         self.assertIn('dev.peanuts.ui.BuildsPage.fromIntent(this, i);   // PEANUTS:', main)
         self.assertIn('if (BuildsPage.onBack(a)) return true;', read(UI / 'SettingsPage.java'), 'Back from the Builds page: Home')
         lib = read(UI / 'Library.java')
