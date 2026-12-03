@@ -154,7 +154,12 @@ public final class CompanionVersions {
 
     private void render() {
         box.removeAllViews();
-        if (loading) { PUi.add(box, PUi.body(act, "Loading versions…"), 0); return; }
+        if (loading) {   // the catalog from the network: shown with the app's sliding bar, not said in words
+            android.widget.ProgressBar bar = Strip.card(act);
+            bar.setIndeterminate(true);
+            PUi.add(box, bar, 8);
+            return;
+        }
         if (loadError != null && versions.isEmpty()) { PUi.add(box, PUi.body(act, "The catalog could not be loaded. Check the connection, then open it again."), 0); return; }
         if (root == null) { PUi.add(box, PUi.body(act, "Build the game first. Its companion is installed next to the build."), 0); return; }
         if (versions.isEmpty()) { PUi.add(box, PUi.body(act, "No dual-screen companion for this game yet."), 0); return; }
