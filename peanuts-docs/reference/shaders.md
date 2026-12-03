@@ -627,6 +627,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `uepak.py` reads every `.utoc` under the RomFS (`io_tocs`, in mount order: the base game's containers, then `_P` patches and numbered `_0_P`, `_1_P`, … patches, `mount_order`, case-insensitive `_P` marker) and resolves a group's chunk ID in any of them; a library chunk ID two containers share is taken from the later (patch) one, whose tables are the current set. TOC metadata is read without a key; `Toc.read` refuses encrypted data without a key only when the selected library or group needs it, so an encrypted group-only container is refused and a fully superseded encrypted library is never read.
 - **Found on:** LEGO Horizon Adventures (update v262144, Unreal Engine 5; provisional profile): the update's `Glow/Content/Paks/Glow-Switch_0_P.utoc` over the base's `Glow-Switch.utoc`; 20,889 shaders in its two libraries, 20,880 unique after the split.
 
+### IoStore shader libraries in an encrypted container
+
+- **Symptom:** `[RED] …/Blossom/Content/Paks/pakchunk0-Switch.utoc: the container is encrypted and no key was given` from the NSP script at `UE shader decode` (`decode_ue_shaders`), and the same stop in the phone's Unreal shader decode (`ue_ondevice.py`), which calls the same `uepak.job`.
+- **Cause:** the game's shader libraries are IoStore chunks of a container whose data the game encrypts (TOC flag 2), with the key that also encrypts the index of the pak beside it. `uepak.job` opened every container without a key (`io_tocs`), so `Toc.read` refused the library chunk. The shader split's reader of cooked packages already gave such a container that pak's key (`shader_split.py` `ue_legacy_jobs`, DRAGON BALL Sparking! ZERO); the library path did not.
+- **Fix:** `io_tocs` takes the game's `Keys`, and `job` opens an encrypted container with `container_key`'s key: the one that opens the pak beside it (`<name>.pak`, found in `main` as for any encrypted pak index), else the first key found. Without one, `Toc.read` refuses as before. Covered by `dm/tools/tests/test_uepak_iostore.py` (synthetic containers, no key).
+- **Found on:** DRAGON QUEST MONSTERS: The Withered World (`01000F1021FB0000`) 1.0.1 (Unreal Engine 5.6.1, mobile renderer): `pakchunk0-Switch.utoc` (52,405 chunks, Oodle) beside `pakchunk0-Switch.pak` (version 11, encrypted index, key found in `main` in about 2 s); its two libraries, 1,839 + 24,989 shaders, decode in 17 s on an Apple M5 Pro.
+
 ### A patch pak's deletion records stop the whole pak
 <!-- PEANUTS(upstream-candidate): version 11 patch pak deletion records. -->
 

@@ -710,15 +710,29 @@ def mount_order(path):
     m = re.search(r'(?:_(\d+))?_P\.utoc$', os.path.basename(path), re.IGNORECASE)
     return (1, int(m.group(1) or 0), path) if m else (0, 0, path)
 
-def io_tocs(romfs):
+def container_key(keys, toc):
+    """The AES key of an encrypted IoStore container: the key that opens the pak beside it (<name>.pak, whose index the game encrypts with the same key), else the first key keys has found,
+    else None. The same rule as shader_split.py ue_legacy_jobs (DRAGON BALL Sparking! ZERO); DRAGON QUEST MONSTERS: The Withered World keeps both of its shader libraries in such a container"""
+    beside = toc[:-len('.utoc')] + '.pak'
+    try: k = keys(beside) if os.path.exists(beside) else None
+    except (OSError, ValueError, struct.error): k = None
+    return k or next(iter(keys.found), None)
+
+def io_tocs(romfs, keys=None):
     """Every IoStore container under the RomFS, in mount order (mount_order): the base game's, then its patch chunks. A shader library's groups may live in any of them. TOC metadata needs no
-    key; Toc.read refuses encrypted data when a selected library or group would have to be read"""
+    key; with keys (the game's Keys) an encrypted container is opened with container_key's key; Toc.read refuses encrypted data without one when a selected library or group would have to be read"""
     out = []
     for dp, _, fs in os.walk(romfs):
         for f in fs:
             if not f.endswith('.utoc'): continue
-            try: out.append(Toc(os.path.join(dp, f)))
-            except (OSError, ValueError, struct.error): pass
+            p = os.path.join(dp, f)
+            try: t = Toc(p)
+            except (OSError, ValueError, struct.error): continue
+            k = container_key(keys, p) if t.encrypted and keys is not None else None
+            if k:
+                try: t = Toc(p, k)
+                except (OSError, ValueError, struct.error): pass
+            out.append(t)
     return sorted(out, key=lambda t: mount_order(t.path))
 
 def io_shader_tocs(romfs):
@@ -810,7 +824,7 @@ def job(romfs, main_nso, work, decode=None, pak_decode=None):   # PEANUTS: pak_d
     Oodle-compressed, two layers, so they need decode (OodleHost: the game's decoder over a pipe) rather than the job"""
     os.makedirs(os.path.join(work, 'archives'), exist_ok=True)
     keys = Keys([main_nso]); listing, recs = [], []
-    tocs = io_tocs(romfs)
+    tocs = io_tocs(romfs, keys)   # an encrypted container with the key of the pak beside it (container_key)
     libs = [t for t in tocs if t.of_type(IO_SHADER_LIBRARY)]
     if libs and not decode: raise ValueError(f'{libs[0].path}: IoStore shader libraries need the game\'s decoder (decode)')
     names = archive_names(romfs)
