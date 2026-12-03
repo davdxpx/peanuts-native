@@ -239,6 +239,14 @@ public final class PeanutsPrefs {
         return GAMES_COVER.equals(p.getString("bottom_screen_games_page", GAMES_STATS)) ? GAMES_COVER : GAMES_STATS;
     }
     public static void bottomScreenGamesPage(Context c, String page) { of(c).edit().putString("bottom_screen_games_page", page).apply(); }
+    /** A black bottom screen while the game runs (the quick menu's Peanuts tab only: one game's own choice, never the default above) */
+    public static final String GAMES_OFF = "off";
+    /** The page the running game shows there: its own (the quick menu's Peanuts tab, in the game's prefs file, which its process writes), else the default above */
+    public static String gamePage(Context c, String titleId) {
+        String p = c.getSharedPreferences("peanuts_panel", Context.MODE_PRIVATE).getString("page_" + titleId, null);
+        return GAMES_STATS.equals(p) || GAMES_COVER.equals(p) || GAMES_OFF.equals(p) ? p : bottomScreenGamesPage(c);
+    }
+    public static void gamePage(Context c, String titleId, String page) { c.getSharedPreferences("peanuts_panel", Context.MODE_PRIVATE).edit().putString("page_" + titleId, page).apply(); }
     /** The stats page's items (dev.peanuts.ui.StatsConfig.format; null: never set, every item) and its burn-in guards (StatsConfig.GUARDS, all on by default), for every game */
     public static String statsShown(Context c) { statsMigrate(c); return of(c).getString("stats_shown", null); }
     public static void statsShown(Context c, String items) { of(c).edit().putString("stats_shown", items).apply(); }

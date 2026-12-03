@@ -41,6 +41,17 @@ While Preparing shaders shows, during a shader preparation and while the game's 
 
 ## The quick menu's tabs
 
+### Peanuts
+The peanut at the top of the rail: what only Peanuts does, for the running game.
+- **This session**: how long you have played, the frame rate and its 1% low, the power in watts, the battery and the time left, the SoC's temperature, and the peanuts you have cracked.
+- **Battery target**: **Battery**, **Balanced** or **Max** sets the frame rate cap (as Performance does, and kept for the next start); **Play for** (30 minutes to 5 hours) moves the cap a step down or up every 30 seconds so the battery lasts that long. A game that changes its frame rate only at its next start says so.
+- **Bottom screen** (while the bottom screen shows Peanuts' own page): **Stats**, **Cover** or **Off** (black), for this game, at once.
+- **Save guard** (beta, off): a backup each time the game saves, beside your own backups, so **Restore saves** on the game's page brings one back. The newest 10 of its backups are kept; yours are never touched.
+- **Smoother next start** (experimental, off): learns the shaders the game uses, so its next start makes them before it begins and it stutters less. The line under it counts this session's stutters.
+- **Session report**: the frame rate over the session, the averages, the driver and the settings; **Export** (a file) and **Share** (text). Testers also get it with adb ([the session report](https://github.com/igawa6/peanuts-native/blob/main/peanuts/docs/SESSION-REPORT.md)).
+
+The live lines refresh once a second while the tab shows.
+
 ### Performance
 - **Frame rate cap**: the same choices as on the game page ([Settings: Performance](Settings-Performance#frame-rate-cap)), applied now. A game's frame limit list is 60, 45, 40, 30, 20 fps; other games: The game's own, 60, 30, 20, 15 fps.
 - **Full game speed at low frame rates** (games whose speed follows their frame rate) and **Hold 60 fps: never drop to 30, no frame holds** (Mario Kart World).
@@ -97,5 +108,5 @@ The app asks once which layout you want (twice if you pick **Later** the first t
 
 ## Sources
 
-`InGamePanel.java`, `dev/peanuts/ingame/` (`GameMenu`, `Rail`, `GameRows`, `BottomScreen`, `BottomMenu`), `SidePanel.java`, `PadPanel.java`, `TouchControls.java`, `PanelLook.java`, `Overlay.java`, `Lsfg.java`, `GameUpscaler.java`.
+`InGamePanel.java`, `InGamePeanuts.java`, `SaveGuard.java`, `dev/peanuts/ingame/` (`GameMenu`, `Rail`, `GameRows`, `BottomScreen`, `BottomMenu`, `PeanutsTab`, `Session`, `Power`), `SidePanel.java`, `PadPanel.java`, `TouchControls.java`, `PanelLook.java`, `Overlay.java`, `Lsfg.java`, `GameUpscaler.java`.
 <!-- PEANUTS end -->

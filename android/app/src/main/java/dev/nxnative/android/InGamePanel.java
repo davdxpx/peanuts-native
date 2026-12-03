@@ -111,6 +111,7 @@ public final class InGamePanel {
             Native.note("stopped by the user");
             ExitWatch.stopped();
             dev.peanuts.launch.PlayTime.stopped(a);   // PEANUTS: the kill skips onDestroy, so the play time and Last run are written here
+            dev.peanuts.ingame.Session.save();   // and the session report (the Peanuts tab)
             if (a instanceof GameActivity) ((GameActivity) a).backToFrontend();
             android.os.Process.killProcess(android.os.Process.myPid());
         });
@@ -127,6 +128,7 @@ public final class InGamePanel {
             @Override public void onActivityDestroyed(Activity x) { if (x == a && panelOf == panel) closeBottom(true); }   // not after a newer screen attached
         });
         dev.peanuts.ingame.BottomMenu.opener = () -> { if (bottomMode(a)) openBottom(a, true, false); };
+        InGamePeanuts.attach(a);   // the quick menu's Peanuts tab: this session measured, Battery target, Save guard
         // PEANUTS begin: amiibo (#582): the stand watched while the game is in front; its card and the quick menu's amiibo tab (dev.peanuts.amiibo.AmiiboWatch)
         dev.peanuts.amiibo.AmiiboWatch.attach(a, root, new dev.peanuts.amiibo.AmiiboWatch.Host() {
             @Override public boolean menuOpen() { SidePanel p = panel(a); return one() != null || p != null && p.isOpen() || menu != null && menu.isOpen(); }
@@ -153,7 +155,7 @@ public final class InGamePanel {
             if (b != null) UI.post(() -> { menu.cover(b); cover(b); });
         }, "peanuts-menu-cover").start();
         String game = a.getIntent().getStringExtra("game");
-        if (game != null) GameMeta.load(new File(game), m -> { if (m != null && m.icon != null && !dev.peanuts.ui.GamePictures.ownCover(a, id)) UI.post(() -> { menu.cover(m.icon); cover(m.icon); }); if (m != null) UI.post(() -> { menu.version(m.version); version(m.version); }); });   // PEANUTS: a cover the player chose stays (dev.peanuts.ui.GamePictures)
+        if (game != null) GameMeta.load(new File(game), m -> { if (m != null && m.icon != null && !dev.peanuts.ui.GamePictures.ownCover(a, id)) UI.post(() -> { menu.cover(m.icon); cover(m.icon); }); if (m != null) UI.post(() -> { menu.version(m.version); dev.peanuts.ingame.Session.version(m.version); version(m.version); }); });   // PEANUTS: a cover the player chose stays (dev.peanuts.ui.GamePictures)
 
         // A swipe in from the left edge opens the game menu: a strip as upstream's at the right, shown while that one shows (the on-screen controls)
         float dp = a.getResources().getDisplayMetrics().density;
@@ -254,7 +256,7 @@ public final class InGamePanel {
     private static GameMenu.Item quickRow;   // the game menu's Quick menu row: B from the quick menu comes back to it
 
     /** The running game as the launcher's pages see it (GameActivity.game's fields, from the start's extras) */
-    private static Game game(Activity a) {
+    static Game game(Activity a) {
         Intent i = a.getIntent();
         return new Game(String.valueOf(i.getStringExtra("title_id")), String.valueOf(i.getStringExtra("name")), String.valueOf(i.getStringExtra("game")), String.valueOf(i.getStringExtra("pack")));
     }
@@ -514,7 +516,7 @@ public final class InGamePanel {
      * only by that swap, and SaveStore checks the save and its markers around the copy, so a Commit in between fails the copy, which is tried again (3 times,
      * as is a copy that failed otherwise: a Commit may have moved a file away under it)
      */
-    private static boolean backingUp;   // UI thread: a backup runs; the row is ignored until it ends (a second one would take the same name and temp folder)
+    static boolean backingUp;   // UI thread: a backup runs (this row's or Save guard's); the row is ignored until it ends (a second one would take the same name and temp folder)
 
     private static void backup(Activity a) {
         if (backingUp) return;

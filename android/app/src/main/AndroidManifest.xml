@@ -143,6 +143,12 @@
             android:exported="false"
             android:grantUriPermissions="true" />
         <!-- PEANUTS end -->
+        <!-- The quick menu's Peanuts tab: the session report's Export, read-only (dev.peanuts.ingame.ReportProvider) -->
+        <provider
+            android:name="dev.peanuts.ingame.ReportProvider"
+            android:authorities="${applicationId}.reports"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- PEANUTS begin: the chosen theme on every process whose screens read bn_* (dev.peanuts.ui.ThemeStart); they serve nothing -->
         <provider android:name="dev.peanuts.ui.ThemeStart" android:authorities="${applicationId}.theme" android:exported="false" android:initOrder="100" />
         <provider android:name="dev.peanuts.ui.ThemeStart$Game" android:authorities="${applicationId}.theme.game" android:exported="false" android:initOrder="100" android:process=":game" />

@@ -18,7 +18,9 @@ class Wiring(unittest.TestCase):
     def test_game_screen(self):
         g = (UI / 'GameScreen.java').read_text()
         self.assertIn('new StatsView(getContext())', g)
-        self.assertIn('PeanutsPrefs.bottomScreenGamesPage(getContext()).equals(PeanutsPrefs.GAMES_STATS)', g)
+        self.assertIn('String page = PeanutsPrefs.gamePage(getContext(), iconOf);', g)   # the game's own page (the quick menu's Peanuts tab), else the setting's
+        self.assertIn('page.equals(PeanutsPrefs.GAMES_STATS)', g)
+        self.assertIn(': bottomScreenGamesPage(c);', (UI.parent / 'PeanutsPrefs.java').read_text())
         self.assertIn('stats.setRunning(false)', g)   # nothing is read while the game is away
 
     def test_setting(self):

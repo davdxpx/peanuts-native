@@ -155,7 +155,8 @@ In the test app:
 5. Screenshots: `adb exec-out screencap -p > top.png`, and for the second screen `adb exec-out screencap -d <physical display id> -p > bottom.png` (the ids are in `adb shell dumpsys display | grep uniqueId`, as `local:<id>`).
 6. Collect the pipeline keys of each driver's run: `adb pull /sdcard/Android/data/dev.nxnative.android.peanutstest/files/temp/<TITLE ID>/vk_pipelines.keys keys-<driver>.keys` after each run (delete that folder before the first run, for a fresh cache). They go in the pull request as attachments ([CONTRIBUTING.md](CONTRIBUTING.md#a-new-game-pull-request), "Prewarm seed").
 7. Measure each frame rate cap the profile offers: the median and slowest frame times and the game speed ([FPS-METHODS.md](FPS-METHODS.md)).
-8. Force-stop the test app afterwards (`adb shell am force-stop dev.nxnative.android.peanutstest`). Never delete or overwrite a save folder.
+8. The session report: after a few minutes of play, `adb pull /sdcard/Android/data/dev.nxnative.android.peanutstest/files/reports/latest.txt` (or the quick menu's Peanuts tab › Session report › Export). It says how long and how smoothly the game ran, on which driver and with which settings; put it in the pull request's device evidence ([SESSION-REPORT.md](SESSION-REPORT.md)).
+9. Force-stop the test app afterwards (`adb shell am force-stop dev.nxnative.android.peanutstest`). Never delete or overwrite a save folder.
 
 ## 8. The pull request
 

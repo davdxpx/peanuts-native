@@ -36,6 +36,7 @@ public final class GameScreen extends Presentation {
     private StartView start;
     private StatsView stats;
     private android.view.View grip;   // the in-game menu's grip on the Now playing page (the stats page has its own)
+    private FrameLayout root;
 
     private GameScreen(Activity game, Display d) { super(game, d, R.style.Theme_Banana); }
 
@@ -57,6 +58,13 @@ public final class GameScreen extends Presentation {
     }
 
     public static int mode() { return shown != null ? mode : -1; }
+
+    /** The game is playing with this screen up (the quick menu's Peanuts tab offers its page then) */
+    public static boolean playing() { return shown != null && mode == PLAYING; }
+    /** The page it shows for the running game (PeanutsPrefs.gamePage: Stats, Cover or Off) */
+    public static String page(android.content.Context c) { return PeanutsPrefs.gamePage(c, iconOf); }
+    /** Another page for this game, at once and from now on */
+    public static void page(android.content.Context c, String page) { PeanutsPrefs.gamePage(c, iconOf, page); if (shown != null) shown.apply(); }
 
     /** The game left the foreground */
     public static void away() { if (shown != null) { shown.pause(); try { shown.hide(); } catch (RuntimeException ignored) { } } }
@@ -109,7 +117,7 @@ public final class GameScreen extends Presentation {
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(PUi.col(getContext(), R.color.bn_bg)));
         boolean menuHere = dev.peanuts.ingame.BottomMenu.on(getContext());   // a swipe up from the bottom edge opens the in-game menu here (BottomMenu.edgeRoot)
-        FrameLayout root = menuHere ? dev.peanuts.ingame.BottomMenu.edgeRoot(getContext()) : new FrameLayout(getContext());
+        root = menuHere ? dev.peanuts.ingame.BottomMenu.edgeRoot(getContext()) : new FrameLayout(getContext());
         root.setBackgroundColor(PUi.col(getContext(), R.color.bn_bg));
         bg = new BananaBackgroundView(getContext());
         root.addView(bg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -134,14 +142,19 @@ public final class GameScreen extends Presentation {
         if (start == null) return;
         boolean starting = mode != LOADING && StartCover.waiting();   // Smooth Experience's start screen waits for the game's first frame on the top screen
         boolean loading = mode == LOADING || starting;
-        boolean live = !loading && PeanutsPrefs.bottomScreenGamesPage(getContext()).equals(PeanutsPrefs.GAMES_STATS);
-        start.setVisibility(live ? android.view.View.GONE : android.view.View.VISIBLE);
+        String page = PeanutsPrefs.gamePage(getContext(), iconOf);
+        boolean live = !loading && page.equals(PeanutsPrefs.GAMES_STATS), off = !loading && page.equals(PeanutsPrefs.GAMES_OFF);
+        int back = off ? android.graphics.Color.BLACK : PUi.col(getContext(), R.color.bn_bg);   // Off: black, which an OLED screen does not light
+        root.setBackgroundColor(back);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(back));
+        bg.setVisibility(off ? android.view.View.GONE : android.view.View.VISIBLE);
+        start.setVisibility(live || off ? android.view.View.GONE : android.view.View.VISIBLE);
         stats.setVisibility(live ? android.view.View.VISIBLE : android.view.View.GONE);
         if (live) stats.bind(name, icon, dev.peanuts.Companion.startedAt());
         stats.setRunning(live);
         start.bind(name, icon);
         start.status(starting ? "Starting the game" : loading ? "Starting the companion" : "Now playing");
-        if (grip != null) grip.setVisibility(!loading && !live ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (grip != null) grip.setVisibility(!loading && !live && !off ? android.view.View.VISIBLE : android.view.View.GONE);
         start.quiet(!loading);
         start.setAnimating(loading);
         bg.setRunning(loading);

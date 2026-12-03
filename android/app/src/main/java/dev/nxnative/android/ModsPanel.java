@@ -24,6 +24,7 @@ import dev.peanuts.mods.ModsTab;
  * <li>open: {@link #opening} gives the tabs (Performance, Display, Controls, Mods, General; Mods only when the game has cheats or mods and neither Settings ›
  *     App › Mods tab nor the game's Show in the game hides it) and the tab to open on (the last one shown, by name, kept across runs);</li>   <!-- PEANUTS: #827 -->
  * <li>build: {@link #build} builds the Mods tab when it is the one shown, and keeps which tab shows;</li>
+ * <li>the Peanuts tab (InGamePeanuts, dev.peanuts.ingame.PeanutsTab) first on the rail, Performance and Display after it;</li>
  * <li>Peanuts Local: the Players tab (dev.peanuts.ingame.PlayersTab) while the run has a co-op node, after Mods and before Controls;</li>
  * <li>General: its cheat switches only when there is no Mods tab ({@link #shows});</li>
  * <li>padKey: Y and X on the Mods tab ({@link #padKey});</li>
@@ -40,12 +41,12 @@ final class ModsPanel {
     /** SidePanel.open: the tabs (SidePanel.TAB_NAMES, TAB_GENERAL) and the tab to open on; tab: the one the panel has now */
     static int opening(SidePanel p, Activity a, String titleId, int tab) {
         String was = SidePanel.TAB_NAMES[Math.min(tab, SidePanel.TAB_NAMES.length - 1)];
-        // The quick menu's tabs (InGamePanel, dev.peanuts.ingame.Rail): Performance, Display, Cheats, Mods, Players, Controls, General (the menu's own
+        // The quick menu's tabs (InGamePanel, dev.peanuts.ingame.Rail): Peanuts (InGamePeanuts), Performance, Display, Cheats, Mods, Players, Controls, General (the menu's own
         // settings). Cheats and Mods each only when there is something to show (ModsTab.wanted, by half); Players only while the run has a co-op node
         String g = a.getIntent().getStringExtra("game"), pk = a.getIntent().getStringExtra("pack");
         shows = ModsTab.wanted(a, titleId, g, pk, ModsTab.CHEATS);
         boolean mods = ModsTab.wanted(a, titleId, g, pk, ModsTab.MODS);
-        java.util.List<String> names = new java.util.ArrayList<>(java.util.Arrays.asList("Performance", "Display"));
+        java.util.List<String> names = new java.util.ArrayList<>(java.util.Arrays.asList(InGamePeanuts.TAB, "Performance", "Display"));
         if (shows) names.add(CHEATS);
         if (mods) names.add(MODS);
         if (dev.peanuts.amiibo.AmiiboTab.wanted(a, titleId)) names.add(dev.peanuts.amiibo.AmiiboTab.NAME);   // PEANUTS: the amiibo tab for a game that uses amiibo (#582)
@@ -53,6 +54,8 @@ final class ModsPanel {
         names.add("Controls");
         names.add("General");
         SidePanel.TAB_NAMES = names.toArray(new String[0]);
+        SidePanel.TAB_PERF = names.indexOf("Performance");
+        SidePanel.TAB_DISPLAY = names.indexOf("Display");
         SidePanel.TAB_CONTROLS = names.indexOf("Controls");
         SidePanel.TAB_GENERAL = SidePanel.TAB_NAMES.length - 1;
         String want = dev.peanuts.amiibo.AmiiboTab.openOn(opened ? was : ModsTab.lastTab(a));   // the first opening of this run: the tab shown last, in this run or an earlier one; PEANUTS: the amiibo card's Choose opens on the amiibo tab
@@ -67,7 +70,7 @@ final class ModsPanel {
         ModsTab.lastTab(a, name);
         if (dev.peanuts.amiibo.AmiiboTab.NAME.equals(name)) { ModsTab.left(); dev.peanuts.amiibo.AmiiboTab.fill(a, box, host(p, a)); return true; }   // PEANUTS: the amiibo tab (#582)
         if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v)); return true; }
-        if (!MODS.equals(name) && !CHEATS.equals(name)) { ModsTab.left(); return false; }
+        if (!MODS.equals(name) && !CHEATS.equals(name)) { ModsTab.left(); return InGamePeanuts.build(a, box, name); }
         ModsTab.fill(a, box, new ModsTab.Host() {
             @Override public void close() { p.close(); }
             @Override public void style(View v) { ModsPanel.style(a, v); }

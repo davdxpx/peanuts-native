@@ -29,7 +29,7 @@ class Hooks(unittest.TestCase):
         for call in ('InGamePanel.frame(this, sh, tabs, scroll)', 'InGamePanel.rail(this, tab, this::showTab)', 'InGamePanel.railFocused()',
                      'InGamePanel.slideIn(this, sheet)', 'InGamePanel.slideOut(this, sheet,', 'InGamePanel.panelBack(this)', 'InGamePanel.laid(this, box, tab)'):
             self.assertTrue(marked(p, call), f'SidePanel: the marked hook {call}')
-        self.assertRegex(p, r'static int TAB_CONTROLS = 2, TAB_GENERAL = 3;\s+// PEANUTS', 'Controls moves behind Cheats and Mods')
+        self.assertRegex(p, r'static int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;\s+// PEANUTS', 'Peanuts comes first, Controls behind Cheats and Mods')
         self.assertNotIn('setDuration(180)', p, "upstream's open animation is the quick menu's (InGamePanel.slideIn)")
 
     def test_game_activity(self):
@@ -91,9 +91,10 @@ class Menus(unittest.TestCase):
     def test_the_rail(self):
         mp = (LAUNCHER / 'ModsPanel.java').read_text(encoding='utf-8')
         order = re.findall(r'names\.add\((\w+|"\w+")\)', mp)
-        self.assertEqual(order, ['CHEATS', 'MODS', 'PLAYERS', '"Controls"', '"General"'], 'Performance, Display, then Cheats, Mods, Players, Controls, the settings at the bottom')
+        self.assertIn('asList(InGamePeanuts.TAB, "Performance", "Display")', mp, 'Peanuts first, then Performance and Display')
+        self.assertEqual(order, ['CHEATS', 'MODS', 'PLAYERS', '"Controls"', '"General"'], 'then Cheats, Mods, Players, Controls, the settings at the bottom')
         rail = (INGAME / 'Rail.java').read_text(encoding='utf-8')
-        for tab, ic in (('Performance', 'bolt'), ('Display', 'display'), ('Cheats', 'cheats'), ('Mods', 'mods'), ('Players', 'players'), ('Controls', 'controller')):
+        for tab, ic in (('Peanuts', 'peanut'), ('Performance', 'bolt'), ('Display', 'display'), ('Cheats', 'cheats'), ('Mods', 'mods'), ('Players', 'players'), ('Controls', 'controller')):
             self.assertIn(f'case "{tab}": return "{ic}";', rail, f'{tab} has the solid {ic}')
         self.assertIn('"General".equals(tab) ? "Menu settings"', rail, "General is the menu's own settings")
 
@@ -224,7 +225,7 @@ class Bottom(unittest.TestCase):
         self.assertIn('dimTop((Activity) p.getContext(), false);', b, 'out with it')
         self.assertIn('topDim.setBackgroundColor(0x66000000);', b, "SidePanel's scrim")
         screen = (APP / 'main/java/dev/peanuts/ui/GameScreen.java').read_text(encoding='utf-8')
-        self.assertIn('grip.setVisibility(!loading && !live ?', screen, 'the grip on the Now playing page too')
+        self.assertIn('grip.setVisibility(!loading && !live && !off ?', screen, 'the grip on the Now playing page too (not on the black Off page of the Peanuts tab)')
 
     def test_one_menu_at_the_right(self):
         p = (LAUNCHER / 'SidePanel.java').read_text(encoding='utf-8')
