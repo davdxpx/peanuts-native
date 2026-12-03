@@ -87,7 +87,7 @@ final class CompanionPage {
         else { image = new ImageView(getContext()); image.setScaleType(ImageView.ScaleType.FIT_CENTER); page = image; }
         page.setVisibility(View.GONE);
         page.setOnTouchListener(this::onPageTouch);
-        page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { panelSet = false; tellPanel(); });
+        page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { panelSet = false; tellPanel(); crtKey = null; });
         page.setHapticFeedbackEnabled(true);
         root.addView(page, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         textRoot = new LinearLayout(getContext());
@@ -119,6 +119,19 @@ final class CompanionPage {
     }
 
     private android.database.ContentObserver brightnessObserver;
+
+    private String crtKey;   // the look and sizes last set on the page (CompanionCrt); null: set it again
+
+    /** The CRT filter on the page (Settings › Graphics › CRT filter on the bottom screen): the game's look, live. Only the ImageView page (a screen of its
+     * own): the page beside the game is a SurfaceView, whose picture a view's RenderEffect does not reach */
+    private void crt() {
+        if (image == null || !CompanionCrt.supported()) return;
+        int mode = dev.nxnative.android.CrtBridge.bottomMode(getContext(), Companion.runningTitleId());
+        String key = mode + " " + image.getWidth() + "x" + image.getHeight() + " " + pw + "x" + ph;
+        if (key.equals(crtKey)) return;
+        crtKey = key;
+        CompanionCrt.apply(image, mode);
+    }
 
     /** The system brightness as a window brightness: none (follow) in automatic mode, else the manual level over the panel's own full scale */
     private float systemBrightness() {
@@ -162,6 +175,7 @@ final class CompanionPage {
             boolean fresh;
             try { fresh = Bridge.frame(pixels, w, h); } catch (UnsatisfiedLinkError e) { fresh = false; }
             if (fresh) { pixels.rewind(); bitmap.copyPixelsFromBuffer(pixels); if (image != null) image.invalidate(); else surface.paint(); }
+            crt();
             if (page.getVisibility() != View.VISIBLE) { page.setVisibility(View.VISIBLE); textRoot.setVisibility(View.GONE); }
             pollHaptic();
             ui.postDelayed(this::poll, POLL_MS);

@@ -115,6 +115,8 @@ public final class Companion {
         tell(game, m == GameScreen.LOADING ? "loading" : m == GameScreen.PLAYING ? "playing" : otherwise);
     }
 
+    /** The running game's title ID (null between games): CompanionPage asks it for the game's CRT filter */
+    static String runningTitleId() { Activity g = decidingGame; return g != null ? titleId(g) : null; }
     private static String titleId(Activity game) { return String.valueOf(game.getIntent().getStringExtra("title_id")); }
 
     /** The game left the foreground (GameActivity.onStop): the companion's window is taken off the second display until {@link #back}. */

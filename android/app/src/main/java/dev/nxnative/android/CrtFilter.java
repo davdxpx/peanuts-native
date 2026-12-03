@@ -33,6 +33,9 @@ final class CrtFilter {
         if (m == null) Prefs.of(c).edit().remove(Prefs.gameKey("crt_mode", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("crt_mode", titleId), m).commit();
         push(c, titleId);
     }
+    /** Whether the look is drawn on the companion's page on the bottom screen too (every game; dev.peanuts.CompanionCrt reads it, live) */
+    static boolean bottom(Context c) { return Prefs.of(c).getBoolean("crt_bottom", false); }
+    static void bottom(Context c, boolean on) { Prefs.of(c).edit().putBoolean("crt_bottom", on).commit(); }
     static String label(int m) { return GameSettings.shortName(MODES[clamp(m)]); }
     private static int clamp(int m) { return m >= 0 && m < MODES.length ? m : OFF; }
 
@@ -53,5 +56,12 @@ final class CrtFilter {
         for (int i = 0; i < MODES.length; i++) { RadioButton b = new RadioButton(c); b.setText(MODES[i]); b.setId(3400 + i); g.addView(b); if (i == mode(c, titleId)) b.setChecked(true); }
         g.setOnCheckedChangeListener((gr, id) -> mode(c, titleId, id - 3400));
         box.addView(g);
+        if (dev.peanuts.CompanionCrt.supported()) {   // the bottom screen's companion page, live (dev.peanuts.CompanionPage follows it)
+            android.widget.CheckBox b = new android.widget.CheckBox(c);
+            b.setText("Also on the bottom screen (the companion)");
+            b.setChecked(bottom(c));
+            b.setOnCheckedChangeListener((v, on) -> bottom(c, on));
+            box.addView(b);
+        }
     }
 }
