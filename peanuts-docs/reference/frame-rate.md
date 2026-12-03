@@ -146,6 +146,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** `guest_ticks` (`hle_os.c`) gives the counter on the guest clock at the rate of the game's SDK: 32 ns a tick when the `sdk` module names its spec `Ounce` (`dm_sdk_ounce`), 19.2 MHz otherwise. Both the `cntpct` gate (`hle.c`) and `svc GetSystemTick` (`hle_svc.c`) read it. NVN's 614.4 MHz report timestamps ([Raw NVN timestamp units](#raw-nvn-timestamp-units)) are unchanged.
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md): its controller (`main+0x204c20`, called from `main+0x204a64` and `main+0x203718`) measures `ConvertToTick(nvnDeviceGetTimestampInNanoseconds(report))` minus a tick stamp taken at the frame's start (`main+0x204618`); a probe read 0x11d69767da4 against 0xaf5b673f04, a ratio of 1.6276 = 31.25 / 19.2. It set interval 3 and ran at 20 fps (50 ms frames); with the fix its first level runs at 60 fps (frame time p50 16.7 ms over 200 s, interval 1, raised only for a moment at loading hitches).
 
+### A frame rate the panel's refresh does not divide is shown unevenly (Android)
+
+- **Symptom:** steady game frames that judder on screen: a 45 fps cap on a 120 Hz panel shows frames for 2 and 3 refreshes in turn (16.7 / 25 ms), a game's own 60 fps on a 90 Hz panel for 1 and 2 (11.1 / 22.2 ms). The log's `[vk] panel up to frame` line counts frames by refreshes on screen.
+- **Cause:** the window's frame rate vote (`ANativeWindow_setFrameRate`) did not move the panel on a Lenovo tablet in its game mode, so the panel stayed at whatever rate the system had chosen. That tablet's `com.zui.pp` also writes each app's own mode request into the system's `peak_refresh_rate` and keeps it per app, so the peak setting reads back the previous game's request, not a user limit.
+- **Fix:** the launcher asks for a display mode the frame rate falls on (`RunningDisplayPolicy.evenMode`, `RunningDisplayMode.even`): the held cap or, without one, the game's own rate (`contentRate`), the fastest mode at the current resolution it divides (90 Hz for 45, 120 Hz for 40 and 60). The peak setting is not a ceiling; a mode the display has not taken within 2 s gives way to the next slower even mode (60 Hz for 60 fps under a 90 Hz limit). A request the panel runs stays, and a game that switches between 60 and 30 keeps its mode. The 30 fps rule (`mode`, 60 Hz) and the TV rule are unchanged; with frame generation on there is no request.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md) at its own 60 fps, and a local LEGO Horizon Adventures profile at caps of 45 and 40 (Lenovo TB520FU, Snapdragon 8 Gen 3, Android 17, Turnip).
+- **Check:** `peanuts/tests/test_running_display.py`; on the tablet 292 to 300 of 300 frames on whole refreshes at each rate (45 on 90 Hz, 40 and 60 on 120 Hz, 60 on 60 Hz under a 90 Hz limit).
+
 ## Engine frame limiters
 
 ### Unity's integer target frame rate
