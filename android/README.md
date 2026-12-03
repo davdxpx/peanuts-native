@@ -5,7 +5,7 @@ The Android port of the host: one launcher APK (`android/app`) that holds the ho
 | Folder | What |
 |---|---|
 | `android/host` | CMake build of `libnxhost.so` for arm64-v8a, API 33+ (`GAME=<title ID>` picks the profile; `NX_GAMES=<id>,<id>,…` builds `libnxhost_<id>.so` for each, as the APK does) |
-| `android/app` | the launcher: Gradle + CMake, Java, `dev.nxnative.android`, named "Peanuts Native test" (`-PnxPlay=true`: `dev.nxnative.android.play`, "Peanuts Native") |
+| `android/app` | the launcher: Gradle + CMake, Java, `dev.nxnative.android`, named "Peanuts Native test" (`-PnxApp=peanuts`: the Peanuts Native app, `dev.nxnative.android.peanuts`) |
 | `scripts/pack_android.py` | the packer (the Mac's, and the app's own: the same tools run in the app, ONDEVICE.md) |
 | `android/ondevice` | the app's packer, native side: embedded CPython (`libnxpack.so`), and `build.sh`, which makes the stage the APK takes |
 

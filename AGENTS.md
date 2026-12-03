@@ -6,7 +6,7 @@
 
   | Task | Read first |
   |---|---|
-  | A crash, abort, hang, `[RED]` line, wrong picture, player issue | [`issue_digest.py`](docs/agents/05-debugging.md#players-issues-and-logs) first, then [docs/agents/symptoms.md](docs/agents/symptoms.md): search it for the text in the log or what you see; it leads to the entry in [docs/reference](docs/reference/README.md) and the games it was found on. Recipes are in [05-debugging.md](docs/agents/05-debugging.md) |
+  | A crash, abort, hang, `[RED]` line, wrong picture, player issue | [`log_digest.py`](docs/agents/05-debugging.md#players-issues-and-logs) first, then [docs/agents/symptoms.md](docs/agents/symptoms.md): search it for the text in the log or what you see; it leads to the entry in [docs/reference](docs/reference/README.md) and the games it was found on. Recipes are in [05-debugging.md](docs/agents/05-debugging.md) |
   | A run on the phone, its log, switches, saves | [android/TESTING.md](android/TESTING.md) |
   | A game that does not reach its frame loop | [03-bringup.md](docs/agents/03-bringup.md), then the symptom index |
   | Rendering or shaders | [android/SHADERS.md](android/SHADERS.md), [04-graphics.md](docs/agents/04-graphics.md), then [rendering](docs/reference/rendering.md), [shaders](docs/reference/shaders.md) and [NVN objects](docs/reference/nvn-objects.md) |

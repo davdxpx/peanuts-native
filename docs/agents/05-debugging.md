@@ -160,7 +160,7 @@ The test app (`dev.nxnative.android`) takes switches from `env.txt` in its files
 
 ## Players' issues and logs
 
-`scripts/issue_digest.py <number>` (on Forgejo: `issue-digest.yml`) or `log_digest.py <log>`, then the raw log only around named lines.
+`dm/tools/log_digest.py <log>`, then the raw log only around named lines.
 
 ## On-device diagnostics (iOS)
 

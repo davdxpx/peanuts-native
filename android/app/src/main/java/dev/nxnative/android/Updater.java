@@ -88,7 +88,7 @@ final class Updater {
     /** The test app's override (update.txt): key → value; empty in the release app and without the file */
     private static java.util.Map<String, String> override(Context c) {
         java.util.Map<String, String> m = new java.util.HashMap<>();
-        if (BuildConfig.NX_LIVE || BuildConfig.NX_RELEASE) return m;   // PEANUTS: the Peanuts release reads no update.txt either: a file nobody checks would name where its updates come from
+        if (BuildConfig.NX_RELEASE) return m;   // PEANUTS: the Peanuts release reads no update.txt either: a file nobody checks would name where its updates come from
         File f = new File(c.getExternalFilesDir(null), "update.txt");
         try {
             if (!f.isFile()) return m;
@@ -109,7 +109,6 @@ final class Updater {
 
     /** The sources this app asks, in order: UpdateCheck.SOURCES in the release app, those update.txt names in a test app (none without it) */
     static List<UpdateCheck.Source> sources(Context c) {
-        if (BuildConfig.NX_LIVE) return UpdateCheck.SOURCES;
         java.util.Map<String, String> o = override(c);
         List<UpdateCheck.Source> l = new ArrayList<>();
         if (o.isEmpty() && !BuildConfig.NX_PEANUTS_ID.isEmpty() && BuildConfig.APPLICATION_ID.equals("dev.nxnative.android.peanuts")) { l.add(UpdateCheck.github(PEANUTS_REPO)); return l; }   // PEANUTS: official APKs update the standard package; side-by-side builds need update.txt

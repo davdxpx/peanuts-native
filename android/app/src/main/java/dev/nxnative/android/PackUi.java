@@ -72,7 +72,7 @@ final class PackUi {
      */
     static void fromIntent(MainActivity a, Intent i) {
         String id = i.getStringExtra("pack_title"), gp = i.getStringExtra("pack_game"), ex = i.getStringExtra("pack_export"), im = i.getStringExtra("pack_import");
-        if (BuildConfig.NX_PLAY || id == null || ex == null && im == null) return;
+        if (id == null || ex == null && im == null) return;
         for (Game g : Game.load(a)) {
             if (!g.titleId.equals(id) || gp != null && !g.gameDir.equals(gp)) continue;
             if (ex != null) exportRun(a, g, new File(ex));

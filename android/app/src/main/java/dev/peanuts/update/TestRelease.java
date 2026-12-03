@@ -26,7 +26,7 @@ public final class TestRelease implements ApkDownload.Web {
 
     /** The folder's list when update.txt (o) names one, null otherwise and always in the release */
     public static String list(Map<String, String> o) throws IOException {
-        on = BuildConfig.NX_RELEASE || BuildConfig.NX_LIVE || !o.containsKey("dir") ? null : new TestRelease(o);
+        on = BuildConfig.NX_RELEASE || !o.containsKey("dir") ? null : new TestRelease(o);
         if (on == null) return null;
         if (o.containsKey("offline")) throw new UnknownHostException("offline=1");
         return new String(Files.readAllBytes(new File(on.dir, "releases.json").toPath()), StandardCharsets.UTF_8);
