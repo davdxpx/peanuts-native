@@ -403,9 +403,22 @@ public final class AmiiboPage {
         if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
         if (uris.isEmpty()) return true;
+        // a folder of many files is read one by one through Android's picker: seconds with nothing on screen until the toast. A sheet with the
+        // sliding bar shows meanwhile; Back hides it, and the import goes on to its toast
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(box, PUi.body(a, "Reading the amiibo you picked."), 0);
+        android.widget.ProgressBar bar = dev.peanuts.ui.Strip.card(a);
+        bar.setIndeterminate(true);
+        PUi.add(box, bar, 14);
+        AlertDialog wait = PUi.sheet(a, "Import", box).create();
+        wait.show();
         new Thread(() -> {
             AmiiboImport.Result r = request == REQ_FOLDER ? AmiiboFiles.folder(a, uris.get(0)) : AmiiboFiles.files(a, uris);
-            a.runOnUiThread(() -> { Toast.makeText(a, r.words(), Toast.LENGTH_LONG).show(); query = ""; detail = null; build(); });
+            a.runOnUiThread(() -> {
+                if (wait.isShowing() && !a.isDestroyed()) wait.dismiss();
+                Toast.makeText(a, r.words(), Toast.LENGTH_LONG).show(); query = ""; detail = null; build();
+            });
         }, "peanuts-amiibo-import").start();
         return true;
     }

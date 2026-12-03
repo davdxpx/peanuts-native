@@ -787,17 +787,20 @@ public final class ModsTab {
         r.addView(sw, sl);
         String id = s.titleId;
         boolean[] reverting = {false};   // the switch set back after a failed write: not a flip of the user's to write again (that failed too: a loop)
-        sw.setOnCheckedChangeListener((v, on) -> { if (!reverting[0]) new Thread(() -> {
+        sw.setOnCheckedChangeListener((v, on) -> { if (reverting[0]) return;
+            v.setEnabled(false);   // until this write lands: a quick second flip wrote beside it, and whichever landed last won, maybe not the last flip
+            new Thread(() -> {
             String err = null;
             try { ModStore.setEnabled(modsRoot(c, id, gameDir, packDir), id, m.dir.getName(), on); } catch (IOException | RuntimeException e) { err = String.valueOf(e.getMessage()); }
             String ferr = err;
             UI.post(() -> {
+                v.setEnabled(true);
                 if (ferr != null) { android.util.Log.w("peanuts", "mods tab: " + m.name + ": " + ferr); reverting[0] = true; v.setChecked(!on); reverting[0] = false; return; }
                 modsChanged = true;
                 if (shown == s) s.restart.setVisibility(View.VISIBLE);
             });
         }, "peanuts-mod-switch").start(); });
-        r.setOnClickListener(v -> sw.toggle());
+        r.setOnClickListener(v -> { if (sw.isEnabled()) sw.toggle(); });
         return r;
     }
 
