@@ -1,5 +1,5 @@
 """Peanuts Local: the quick menu's Players tab (dev.peanuts.ingame.PlayersTab, its rows and texts in PlayersList) and the game's notification while this
-device hosts (dev.peanuts.GameHold, P8). Checks how the tab is added (ModsPanel while the run has a co-op node, its solid icon on the rail), that it reads
+device hosts (dev.peanuts.GameHold, P8). Checks how the tab is added (ModsPanel while the run has Peanuts Local, its solid icon on the rail), that it reads
 the room twice a second at most and only while it is in sight, the join times on the host's rows (T1), the notification's once-a-second read, the texts of
 CONTRACT C8, and on the JVM (PlayersListJvmTest) the row order, the marks, Remove, the text for each disconnect reason, the join times and the
 notification's line. With android.jar the tab's Android classes compile. The JVM parts are skipped without a JDK, the compile check without android.jar."""
@@ -43,11 +43,11 @@ class Wiring(unittest.TestCase):
     def test_the_tab_while_there_is_a_co_op_node(self):
         mp = MODS_PANEL.read_text(encoding='utf-8')
         opening = body(mp, 'static int opening(')
-        self.assertIn('if (dev.peanuts.Bridge.localRoomSafe().present) names.add(PLAYERS);', opening, 'only while the run has a co-op node')
+        self.assertIn('if (dev.peanuts.local.LocalStart.on() || dev.peanuts.Bridge.localRoomSafe().present) names.add(PLAYERS);', opening, 'only while the run has Peanuts Local')
         self.assertLess(opening.index('names.add(MODS)'), opening.index('names.add(PLAYERS)'), 'after Mods')
         self.assertLess(opening.index('names.add(PLAYERS)'), opening.index('names.add("Controls")'), 'before Controls')
         build = body(mp, 'static boolean build(')
-        self.assertIn('if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v)); return true; }', build)
+        self.assertIn('if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v), InGamePanel.keys(a)); return true; }', build)
         self.assertLess(build.index('PLAYERS.equals(name)'), build.index('if (!MODS.equals(name)'), 'built before the Mods tab test sends it to upstream')
 
     def test_its_icon(self):
@@ -87,7 +87,7 @@ class Wiring(unittest.TestCase):
         show = body(t, 'private void show(RoomState r)')
         self.assertLess(show.index('PlayersList.seen(r, now)'), show.index('PlayersList.rows(r)'), 'the room noted before its rows are made')
         self.assertIn('+ joined;', show, 'the tab is built again when a join time changes (once a minute)')
-        self.assertIn('else if (joined != null) col.addView(text(c, joined, 12, Look.QUIET, false));', t, 'under the name, never on this device\'s own row')
+        self.assertIn('LinearLayout r = entry(c, initial(name), w.name(), name.isEmpty(), w.self ? "This device" : joined);', t, 'under the name, never on this device\'s own row')
 
     def test_the_hosts_notification(self):
         g = HOLD.read_text(encoding='utf-8')
@@ -127,9 +127,9 @@ class Jvm(unittest.TestCase):
 @unittest.skipUnless(shutil.which('javac') and jar(), 'no JDK or android.jar')
 class Compiles(unittest.TestCase):
     def test_android_classes(self):
-        srcs = [TAB, LIST, INGAME / 'Look.java', PEA / 'Bridge.java', STATE, PEA / 'local/RoomCode.java', PEA / 'local/LanAddress.java']
+        srcs = [TAB, LIST, INGAME / 'Look.java', PEA / 'Bridge.java', STATE, PEA / 'local/RoomCode.java', PEA / 'local/LanAddress.java', PEA / 'local/LocalGame.java']
         with tempfile.TemporaryDirectory() as d:
-            c = subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-cp', str(jar()), '-d', d] + [str(s) for s in srcs], capture_output=True, text=True)
+            c = subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-implicit:none', '-sourcepath', str(APP / 'main/java'), '-cp', str(jar()), '-d', d] + [str(s) for s in srcs], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
 
 

@@ -41,7 +41,7 @@ final class ModsPanel {
     static int opening(SidePanel p, Activity a, String titleId, int tab) {
         String was = SidePanel.TAB_NAMES[Math.min(tab, SidePanel.TAB_NAMES.length - 1)];
         // The quick menu's tabs (InGamePanel, dev.peanuts.ingame.Rail): Performance, Display, Cheats, Mods, Players, Controls, General (the menu's own
-        // settings). Cheats and Mods each only when there is something to show (ModsTab.wanted, by half); Players only while the run has a co-op node
+        // settings). Cheats and Mods each only when there is something to show (ModsTab.wanted, by half); Players while the run has Peanuts Local
         String g = a.getIntent().getStringExtra("game"), pk = a.getIntent().getStringExtra("pack");
         shows = ModsTab.wanted(a, titleId, g, pk, ModsTab.CHEATS);
         boolean mods = ModsTab.wanted(a, titleId, g, pk, ModsTab.MODS);
@@ -49,7 +49,7 @@ final class ModsPanel {
         if (shows) names.add(CHEATS);
         if (mods) names.add(MODS);
         if (dev.peanuts.amiibo.AmiiboTab.wanted(a, titleId)) names.add(dev.peanuts.amiibo.AmiiboTab.NAME);   // PEANUTS: the amiibo tab for a game that uses amiibo (#582)
-        if (dev.peanuts.Bridge.localRoomSafe().present) names.add(PLAYERS);   // Peanuts Local: who is in the room (dev.peanuts.ingame.PlayersTab)
+        if (dev.peanuts.local.LocalStart.on() || dev.peanuts.Bridge.localRoomSafe().present) names.add(PLAYERS);   // Peanuts Local: who is in the room (dev.peanuts.ingame.PlayersTab); PEANUTS: from the start, not only once the game made its node
         names.add("Controls");
         names.add("General");
         SidePanel.TAB_NAMES = names.toArray(new String[0]);
@@ -66,7 +66,7 @@ final class ModsPanel {
         String name = SidePanel.TAB_NAMES[Math.min(tab, SidePanel.TAB_NAMES.length - 1)];
         ModsTab.lastTab(a, name);
         if (dev.peanuts.amiibo.AmiiboTab.NAME.equals(name)) { ModsTab.left(); dev.peanuts.amiibo.AmiiboTab.fill(a, box, host(p, a)); return true; }   // PEANUTS: the amiibo tab (#582)
-        if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v)); return true; }
+        if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v), InGamePanel.keys(a)); return true; }
         if (!MODS.equals(name) && !CHEATS.equals(name)) { ModsTab.left(); return false; }
         ModsTab.fill(a, box, new ModsTab.Host() {
             @Override public void close() { p.close(); }

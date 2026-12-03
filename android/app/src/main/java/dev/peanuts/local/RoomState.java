@@ -15,6 +15,7 @@ import java.util.TreeMap;
  * role=host|station
  * phase=none|open|joined|left
  * reason=&lt;n&gt;                  only with phase=left: the module's disconnect reason
+ * looking=1                    while the game looks for rooms (an auto node, from its OpenStation, between its scans too)
  * port=&lt;control port&gt;
  * max=&lt;NodeCountMax 1..8&gt;      0 while phase=none
  * count=&lt;connected nodes&gt;
@@ -37,9 +38,10 @@ public final class RoomState {
     }
 
     /** No co-op node in this run (or nothing the host said could be read) */
-    public static final RoomState NONE = new RoomState(false, 0, false, NONE_PHASE, 0, 0, 0, 0, -1, Collections.emptyList());
+    public static final RoomState NONE = new RoomState(false, 0, false, NONE_PHASE, 0, false, 0, 0, 0, -1, Collections.emptyList());
 
     public final boolean present;   // false: the run has no co-op node
+    public final boolean browsing;  // looking=1: the game looks for rooms
     public final int version;
     public final boolean host;      // role=host: this device hosts the room
     public final String phase;      // none, open, joined or left
@@ -47,13 +49,20 @@ public final class RoomState {
     public final int port, max, count, self;
     public final List<Node> nodes;  // by node index
 
-    private RoomState(boolean present, int version, boolean host, String phase, int reason, int port, int max, int count, int self, List<Node> nodes) {
-        this.present = present; this.version = version; this.host = host; this.phase = phase; this.reason = reason;
+    private RoomState(boolean present, int version, boolean host, String phase, int reason, boolean browsing, int port, int max, int count, int self,
+                      List<Node> nodes) {
+        this.present = present; this.version = version; this.host = host; this.phase = phase; this.reason = reason; this.browsing = browsing;
         this.port = port; this.max = max; this.count = count; this.self = self; this.nodes = nodes;
     }
 
     /** Whether a room exists that this device is in: the host's open network, or a station that joined one */
     public boolean inRoom() { return present && (phase.equals(OPEN) || phase.equals(JOINED)); }
+
+    /** Whether the game looks for a room (looking=1): from its OpenStation or Scan until it hosts, joins or ends its local play, between its scans too */
+    public boolean looking() { return present && browsing && !phase.equals(JOINED); }
+
+    /** Whether this device hosts an open room */
+    public boolean hosting() { return present && host && phase.equals(OPEN); }
 
     /** The node with this index, or null */
     public Node node(int index) {
@@ -65,7 +74,7 @@ public final class RoomState {
     public static RoomState parse(String text) {
         if (text == null || text.isEmpty()) return NONE;
         int version = 0, reason = 0, port = 0, max = 0, count = 0, self = -1;
-        boolean host = false, any = false;
+        boolean host = false, any = false, browsing = false;
         String phase = NONE_PHASE;
         TreeMap<Integer, Node> nodes = new TreeMap<>();
         for (String line : text.split("\n", -1)) {
@@ -77,6 +86,7 @@ public final class RoomState {
                 case "role": host = v.equals("host"); any = true; break;
                 case "phase": if (v.equals(NONE_PHASE) || v.equals(OPEN) || v.equals(JOINED) || v.equals(LEFT)) phase = v; break;
                 case "reason": reason = num(v, 0, 0, Integer.MAX_VALUE); break;
+                case "looking": browsing = v.equals("1"); break;
                 case "port": port = num(v, 0, 0, 65535); break;
                 case "max": max = num(v, 0, 0, MAX_NODES); break;
                 case "count": count = num(v, 0, 0, MAX_NODES); break;
@@ -94,7 +104,7 @@ public final class RoomState {
         }
         if (!any) return NONE;
         if (!phase.equals(LEFT)) reason = 0;
-        return new RoomState(true, version, host, phase, reason, port, max, count, self, Collections.unmodifiableList(new ArrayList<>(nodes.values())));
+        return new RoomState(true, version, host, phase, reason, browsing, port, max, count, self, Collections.unmodifiableList(new ArrayList<>(nodes.values())));
     }
 
     /** The number, or fallback when it is not one or lies outside lo..hi (a value that does not fit is skipped, not bent into range) */

@@ -1,13 +1,22 @@
 package dev.peanuts.ingame;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -17,6 +26,13 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 import dev.peanuts.Bridge;
+import dev.peanuts.local.LanAddress;
+import dev.peanuts.local.LocalGame;
+import dev.peanuts.local.LocalStart;
+import dev.peanuts.local.LocalText;
+import dev.peanuts.local.RoomBrowser;
+import dev.peanuts.local.RoomCode;
+import dev.peanuts.local.RoomCompat;
 import dev.peanuts.local.RoomState;
 
 /**
@@ -24,14 +40,17 @@ import dev.peanuts.local.RoomState;
  * marked, the names as the game set them. The host also sees the room code, when each other player joined (PlayersList.joined, T1), and Remove on every
  * other row, asked once inline (Bridge.localKick), with the
  * result under the list. While there is no room, a line in the list's place: waiting for the game's local play, or why the room was left (PlayersList).
- * dev.nxnative.android.ModsPanel adds the tab while the run has a co-op node (Bridge.localRoomSafe().present) and hands it the panel's box. The room is
- * read at most twice a second and only while the tab is in sight; the list is built again only when what it shows changed, the controller's focus
+ * dev.nxnative.android.ModsPanel adds the tab while the run has Peanuts Local (LocalStart.on, or a co-op node: Bridge.localRoomSafe().present) and hands it the panel's box. The room is
+ * read at most twice a second and only while the tab is in sight; in a run started without choosing (LocalGame), before a room, the tab shows in the same
+ * look a card (ready, or no Wi-Fi, or why the last room ended), the rooms nearby as rows with a mark whether each shows up in the game, and a row for a room
+ * code the list does not find, in the same words for every game; the list is built again only when what it shows changed, the controller's focus
  * staying on its row. No view of its own on the bottom screen (decided 2026-11-29): the tab is in the quick menu wherever the player put that menu.
  */
 public final class PlayersTab extends LinearLayout {
     static final long POLL_MS = 500;   // CONTRACT C2: readers poll at most twice a second
 
     private final Consumer<View> style;
+    private final int confirm, back;   // the controller's keys in the panel (the game's A and B, InGamePanel.keys), for the room code's dialog
     private final Runnable tick = this::tick;
     private RoomState room = RoomState.NONE;
     private String shownKey;
@@ -41,15 +60,19 @@ public final class PlayersTab extends LinearLayout {
     private RoomState.Node asking;   // the player Remove asks about, null when it does not ask
     private String result;           // what the last Remove did, under the list; null none
     private boolean resultBad;
+    private String codeLine;         // before a room: what the last typed room code did (LocalGame.join); null none
+    private boolean codeBad;
 
-    /** The tab into the panel's box; style: the panel's look over views added after the build (ModsPanel.style) */
-    public static void fill(Context c, LinearLayout box, Consumer<View> style) {
-        box.addView(new PlayersTab(c, style), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    /** The tab into the panel's box; style: the panel's look over views added after the build (ModsPanel.style); keys: the panel's confirm and back keys */
+    public static void fill(Context c, LinearLayout box, Consumer<View> style, int[] keys) {
+        box.addView(new PlayersTab(c, style, keys), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private PlayersTab(Context c, Consumer<View> style) {
+    private PlayersTab(Context c, Consumer<View> style, int[] keys) {
         super(c);
         this.style = style;
+        confirm = keys[0];
+        back = keys[1];
         setOrientation(VERTICAL);
         read();
         styled = true;
@@ -70,8 +93,14 @@ public final class PlayersTab extends LinearLayout {
     @Override public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
         visible = isVisible;
+        if (LocalStart.ready()) LocalGame.tab(isVisible);   // the rooms nearby are browsed while the tab shows
         removeCallbacks(tick);
         if (isVisible) post(tick);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (LocalStart.ready()) LocalGame.tab(false);   // the panel closed or another tab shows: no browsing for a tab out of sight
+        super.onDetachedFromWindow();
     }
 
     private void tick() {
@@ -102,7 +131,9 @@ public final class PlayersTab extends LinearLayout {
             for (PlayersList.Row w : rows) still |= w.removable && PlayersList.same(w.node, asking);
             if (!still) asking = null;
         }
-        String key = PlayersList.key(r) + "\n" + (asking != null ? asking.index : -1) + "\n" + result + "\n" + resultBad + "\n" + joined;
+        boolean before = LocalStart.ready() && !r.inRoom();   // a run started without choosing, no room yet: the game's own local play makes or finds it
+        boolean wifi = !before || LanAddress.of(getContext()) != null;
+        String key = (before ? nearbyKey() + "\n" + wifi + "\n" : "") + PlayersList.key(r) + "\n" + (asking != null ? asking.index : -1) + "\n" + result + "\n" + resultBad + "\n" + joined;
         if (key.equals(shownKey)) return;
         shownKey = key;
 
@@ -113,13 +144,15 @@ public final class PlayersTab extends LinearLayout {
         String code = r.host && r.inRoom() ? roomCode(c, r) : null;
         if (code != null) add(codeCard(c, code));
         String state = PlayersList.state(r);
-        if (state != null) {
+        if (before) {
+            nearby(c, r, wifi);
+        } else if (state != null) {
             TextView t = text(c, state, 15, Look.TEXT, true);
             t.setPadding(0, Look.dp(c, 14), 0, Look.dp(c, 6));
             t.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
             add(t);
         } else {
-            add(heading(c, PlayersList.heading(r), PlayersList.count(r)));
+            add(heading(c, PlayersList.heading(r), PlayersList.count(r), "players"));
             for (int i = 0; i < rows.size(); i++) {
                 PlayersList.Row w = rows.get(i);
                 add(row(c, w, joined.get(i)));
@@ -154,6 +187,131 @@ public final class PlayersTab extends LinearLayout {
     private View first() {
         ArrayList<View> all = getFocusables(FOCUS_DOWN);
         return all.isEmpty() ? null : all.get(0);
+    }
+
+    // ---- Before a room, in a run started without choosing (LocalGame): what to do in the game, the rooms nearby, a room code ----
+
+    /** What the nearby list shows, for the rebuild check */
+    private String nearbyKey() {
+        StringBuilder k = new StringBuilder(codeLine + "\n" + codeBad);
+        for (RoomBrowser.Found f : LocalGame.rooms()) k.append('\n').append(f.service).append(f.txt.name).append(f.txt.count).append('/').append(f.txt.max).append(LocalGame.compat(f));
+        return k.toString();
+    }
+
+    private void nearby(Context c, RoomState r, boolean wifi) {
+        String why = RoomState.LEFT.equals(r.phase) ? PlayersList.state(r) : null;   // why the last room ended
+        add(card(c, !wifi ? LocalText.NO_WIFI_TITLE_SHORT : why != null ? why : LocalText.READY_TITLE, !wifi ? LocalStart.NO_WIFI : LocalText.READY_LINE, !wifi));
+        List<RoomBrowser.Found> rooms = LocalGame.rooms();
+        add(heading(c, LocalText.ROOMS_NEARBY, rooms.isEmpty() ? null : String.valueOf(rooms.size()), rooms.size() == 1 ? "room" : "rooms"));
+        if (rooms.isEmpty()) {
+            add(entry(c, null, LocalText.NO_ROOMS, true, null));   // the list's place; the controller's focus goes to what it can press
+        }
+        for (RoomBrowser.Found f : rooms) add(nearbyRow(c, f));
+        LinearLayout code = entry(c, "#", LocalText.CODE_BUTTON, false, LocalText.CODE_SUB);   // a room the list does not find (some Wi-Fi networks hide them)
+        code.setFocusable(true);
+        code.setClickable(true);
+        code.setTag("code");
+        code.setOnClickListener(v -> askCode(c));
+        code.setContentDescription(LocalText.CODE_BUTTON + ". " + LocalText.CODE_SUB);
+        add(code);
+        if (codeLine != null) {
+            TextView l = text(c, codeLine, 13, codeBad ? Look.BAD : Look.TAN, false);
+            l.setPadding(0, Look.dp(c, 10), 0, 0);
+            l.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(l);
+        }
+        TextView n = text(c, LocalText.SAME_WIFI, 12, android.graphics.Color.LTGRAY, false);
+        n.setPadding(0, Look.dp(c, 12), 0, 0);
+        add(n);
+    }
+
+    /** The card on top before a room, in the room code card's look: where things stand, and what to do */
+    private View card(Context c, String title, String line, boolean bad) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(VERTICAL);
+        card.setPadding(Look.dp(c, 14), Look.dp(c, 12), Look.dp(c, 14), Look.dp(c, 12));
+        card.setBackground(Look.round(Look.PEANUT, Look.dp(c, 14)));
+        card.addView(text(c, title, 17, bad ? Look.BAD : Look.TEXT, true));
+        TextView l = text(c, line, 12, Look.TAN, false);
+        l.setPadding(0, Look.dp(c, 3), 0, 0);
+        card.addView(l);
+        card.setContentDescription(title + ". " + line);
+        card.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        card.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Look.dp(c, 6);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    /** A room nearby, as a player's row: the host's initial, the room, its players, and a mark whether it shows up in the game */
+    private View nearbyRow(Context c, RoomBrowser.Found f) {
+        String name = f.txt.name, room = LocalText.room(name), players = LocalText.players(f.txt.count, f.txt.max);
+        LinearLayout r = entry(c, initial(name), room, false, f.txt.max > 0 ? players : null);
+        RoomCompat k = LocalGame.compat(f);
+        boolean open = f.txt.max > 0, full = open && f.txt.count >= f.txt.max;
+        String mark = k == null ? null : k != RoomCompat.OK ? LocalText.mark(k) : !open ? LocalText.MARK_NOT_OPEN : full ? LocalText.MARK_FULL : LocalText.MARK_OPEN;
+        boolean go = k == RoomCompat.OK && open && !full;
+        if (mark != null) r.addView(pill(c, mark, go ? Look.YELLOW : Look.CHIP, go ? Look.ON_YELLOW : k == RoomCompat.OK ? Look.QUIET : Look.BAD));
+        r.setFocusable(true);   // the controller steps through the list
+        r.setTag("room:" + f.service);
+        r.setContentDescription(room + ", " + players + (mark != null ? ", " + mark : ""));
+        return r;
+    }
+
+    /**
+     * A room code or address typed: the game's room list shows that room from now on (LocalGame.join). The panel's keys work in the dialog as in the panel:
+     * confirm presses what has the focus (on the field: the keyboard), back cancels; the keyboard's Go is Join
+     */
+    private void askCode(Context c) {
+        EditText in = new EditText(c);
+        in.setHint(LocalText.CODE_FIELD);
+        in.setSingleLine(true);
+        in.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);   // a room code: no names or passwords offered over it
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        in.setImeOptions(EditorInfo.IME_ACTION_GO);   // in landscape the keyboard's own full-screen field: a dialog squeezed above the keyboard hides its field
+        FrameLayout pad = new FrameLayout(c);
+        pad.setPadding(Look.dp(c, 20), Look.dp(c, 4), Look.dp(c, 20), 0);
+        pad.addView(in);
+        AlertDialog d = new AlertDialog.Builder(c)
+                .setTitle(LocalText.CODE_BUTTON)
+                .setView(pad)
+                .setPositiveButton(LocalText.JOIN_BUTTON, (x, w) -> typed(in.getText().toString()))
+                .setNegativeButton("Cancel", null)
+                .create();
+        in.setOnEditorActionListener((v, action, e) -> {
+            if (action != EditorInfo.IME_ACTION_GO) return false;
+            d.dismiss();
+            typed(in.getText().toString());
+            return true;
+        });
+        d.setOnKeyListener((x, k, e) -> {
+            if (k != confirm && k != back) return false;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                if (k == back) x.cancel();
+                else { d.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)); d.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)); }
+            }
+            return true;
+        });
+        Window w = d.getWindow();
+        if (w != null) w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        d.setOnShowListener(x -> {   // one field: the keyboard comes with it, the dialog stays above it
+            in.requestFocus();
+            InputMethodManager im = c.getSystemService(InputMethodManager.class);
+            if (im != null) in.post(() -> im.showSoftInput(in, InputMethodManager.SHOW_IMPLICIT));
+        });
+        d.show();
+    }
+
+    private void typed(String text) {
+        String error = RoomCode.joinError(text);
+        RoomCode.Endpoint at = error == null ? RoomCode.join(text) : null;
+        if (at != null) LocalGame.join(at);
+        codeLine = at != null ? LocalText.codeAdded(RoomCode.encode(at.ip, at.port)) : error;
+        codeBad = at == null;
+        show(room);   // nearbyKey holds codeLine: the tab is built again
+        View again = findViewWithTag("code");
+        if (again != null && !isInTouchMode()) again.requestFocus();
     }
 
     // ---- Remove, asked once inline: Cancel (the safe choice, the controller's first) or Remove ----
@@ -221,14 +379,14 @@ public final class PlayersTab extends LinearLayout {
         t.setLetterSpacing(0.05f);
         t.setSingleLine(true);
         card.addView(t);
-        TextView hint = text(c, "Your room code. Others join from Join a room in Peanuts.", 12, Look.TAN, false);
+        TextView hint = text(c, LocalText.CODE_FOR, 12, Look.TAN, false);
         hint.setGravity(Gravity.END);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         hl.leftMargin = Look.dp(c, 12);
         card.addView(hint, hl);
         StringBuilder spelled = new StringBuilder("Room code");
         for (char ch : code.toCharArray()) spelled.append(' ').append(ch);   // read out one character at a time
-        card.setContentDescription(spelled + ". Others join from Join a room in Peanuts.");
+        card.setContentDescription(spelled + ". " + LocalText.CODE_FOR);
         card.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Look.dp(c, 6);
@@ -236,8 +394,8 @@ public final class PlayersTab extends LinearLayout {
         return card;
     }
 
-    /** The list's heading in the panel's section look (peanut tan, capitals) with the count at its right */
-    private View heading(Context c, String title, String count) {
+    /** A heading in the panel's section look (peanut tan, capitals) with the count at its right (unit: what it counts, for TalkBack) */
+    private View heading(Context c, String title, String count, String unit) {
         LinearLayout h = new LinearLayout(c);
         h.setOrientation(HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
@@ -250,49 +408,17 @@ public final class PlayersTab extends LinearLayout {
         t.setEllipsize(TextUtils.TruncateAt.END);
         h.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (count != null) h.addView(text(c, count, 12, Look.QUIET, true));
-        h.setContentDescription(count != null ? title + ", " + count + " players" : title);
+        h.setContentDescription(count != null ? title + ", " + count + " " + unit : title);
         h.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        h.setAccessibilityHeading(true);
         return h;
     }
 
     /** One player: the initial, the name (and This device, or when they joined), the Host mark, and for the host a Remove that asks first */
     private View row(Context c, PlayersList.Row w, String joined) {
-        LinearLayout r = new LinearLayout(c);
-        r.setOrientation(HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Look.dp(c, 10), Look.dp(c, 6), Look.dp(c, 8), Look.dp(c, 6));
-        r.setMinimumHeight(Look.dp(c, 50));
-        r.setBackground(Look.round(Look.ROW, Look.dp(c, 12)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Look.dp(c, 5);
-        r.setLayoutParams(lp);
-
         String name = w.node.name;
-        TextView initial = text(c, name.isEmpty() ? "" : name.substring(0, Character.charCount(name.codePointAt(0))).toUpperCase(Locale.ROOT), 14, Look.TEXT, false);
-        initial.setTypeface(Typeface.DEFAULT_BOLD);
-        initial.setGravity(Gravity.CENTER);
-        initial.setBackground(Look.round(Look.CHIP, Look.dp(c, 16)));
-        initial.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        r.addView(initial, new LinearLayout.LayoutParams(Look.dp(c, 32), Look.dp(c, 32)));
-
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(VERTICAL);
-        col.setPadding(Look.dp(c, 12), 0, Look.dp(c, 8), 0);
-        TextView n = text(c, w.name(), 15, name.isEmpty() ? Look.QUIET : Look.TEXT, true);
-        n.setSingleLine(true);
-        n.setEllipsize(TextUtils.TruncateAt.END);
-        col.addView(n);
-        if (w.self) col.addView(text(c, "This device", 12, Look.QUIET, false));
-        else if (joined != null) col.addView(text(c, joined, 12, Look.QUIET, false));
-        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        if (w.node.isHost()) {
-            TextView tag = text(c, "Host", 12, Look.ON_YELLOW, false);
-            tag.setTypeface(Typeface.DEFAULT_BOLD);
-            tag.setPadding(Look.dp(c, 8), Look.dp(c, 2), Look.dp(c, 8), Look.dp(c, 2));
-            tag.setBackground(Look.round(Look.YELLOW, Look.dp(c, 999)));
-            r.addView(tag);
-        }
+        LinearLayout r = entry(c, initial(name), w.name(), name.isEmpty(), w.self ? "This device" : joined);
+        if (w.node.isHost()) r.addView(pill(c, "Host", Look.YELLOW, Look.ON_YELLOW));
         StringBuilder desc = new StringBuilder(w.name());
         if (w.node.isHost()) desc.append(", host");
         if (w.self) desc.append(", this device");
@@ -312,6 +438,52 @@ public final class PlayersTab extends LinearLayout {
         r.setTag("node:" + w.node.index);
         r.setContentDescription(desc);
         return r;
+    }
+
+    /** A row of the list (a player, a room, the room code): the initial in its circle, a title and a line under it; marks and buttons go after */
+    private LinearLayout entry(Context c, String initial, String title, boolean quiet, String sub) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(Look.dp(c, 10), Look.dp(c, 6), Look.dp(c, 8), Look.dp(c, 6));
+        r.setMinimumHeight(Look.dp(c, 50));
+        r.setBackground(Look.round(Look.ROW, Look.dp(c, 12)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Look.dp(c, 5);
+        r.setLayoutParams(lp);
+        if (initial != null) {
+            TextView i = text(c, initial, 14, Look.TEXT, false);
+            i.setTypeface(Typeface.DEFAULT_BOLD);
+            i.setGravity(Gravity.CENTER);
+            i.setBackground(Look.round(Look.CHIP, Look.dp(c, 16)));
+            i.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            r.addView(i, new LinearLayout.LayoutParams(Look.dp(c, 32), Look.dp(c, 32)));
+        }
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(VERTICAL);
+        col.setPadding(Look.dp(c, initial != null ? 12 : 4), 0, Look.dp(c, 8), 0);
+        TextView n = text(c, title, 15, quiet ? Look.QUIET : Look.TEXT, true);
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(n);
+        if (sub != null) col.addView(text(c, sub, 12, Look.QUIET, false));
+        r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return r;
+    }
+
+    /** A mark at a row's right end (Host, Open, Other mods) */
+    private TextView pill(Context c, String s, int fill, int color) {
+        TextView t = text(c, s, 12, color, false);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(Look.dp(c, 8), Look.dp(c, 2), Look.dp(c, 8), Look.dp(c, 2));
+        t.setBackground(Look.round(fill, Look.dp(c, 999)));
+        t.setSingleLine(true);
+        return t;
+    }
+
+    /** A name's first character, upper case ("" for none) */
+    private static String initial(String name) {
+        return name == null || name.isEmpty() ? "" : name.substring(0, Character.charCount(name.codePointAt(0))).toUpperCase(Locale.ROOT);
     }
 
     /** Remove's question under the player's row */

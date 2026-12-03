@@ -40,6 +40,26 @@ public final class RoomStateJvmTest {
         eq(l.reason, 5, "reason");
         eq(l.inRoom(), false, "not in a room after leaving");
 
+        // looking (the game's station before a room: LocalGame hands the node the rooms found) and hosting (the beacon)
+        RoomState sta = RoomState.parse("v=1\nrole=station\nphase=none\nlooking=1\nport=0\nmax=0\ncount=0\nself=-1\n");
+        RoomState between = RoomState.parse("v=1\nrole=host\nphase=none\nlooking=1\nport=0\nmax=0\ncount=0\nself=-1\n");
+        RoomState idle = RoomState.parse("v=1\nrole=host\nphase=none\nport=0\nmax=0\ncount=0\nself=-1\n");
+        RoomState again = RoomState.parse("v=1\nrole=station\nphase=left\nreason=5\nlooking=1\nport=0\nmax=0\ncount=0\nself=-1\n");
+        eq(sta.looking(), true, "a station before a room looks");
+        eq(between.looking(), true, "between two scans (the station closed, role host) it still looks");
+        eq(again.looking(), true, "a station that left and looks again");
+        eq(l.looking(), false, "left, not looking (no looking line)");
+        eq(s.looking(), false, "a station in a room does not look");
+        eq(RoomState.parse("v=1\nrole=station\nphase=joined\nlooking=1\nself=1\n").looking(), false, "joined: not looking, whatever the line says");
+        eq(idle.looking(), false, "before OpenStation nothing looks");
+        eq(RoomState.parse("v=1\nrole=station\nphase=none\nlooking=yes\n").looking(), false, "only looking=1");
+        eq(h.looking(), false, "the host does not look");
+        eq(RoomState.NONE.looking(), false, "no node, nothing looks");
+        eq(h.hosting(), true, "the host's open room");
+        eq(idle.hosting(), false, "a host before the game opens a room");
+        eq(s.hosting(), false, "a station does not host");
+        eq(RoomState.NONE.hosting(), false, "no node, no room");
+
         // No co-op node, or nothing readable
         eq(RoomState.parse("") == RoomState.NONE, true, "empty is NONE");
         eq(RoomState.parse(null) == RoomState.NONE, true, "null is NONE");

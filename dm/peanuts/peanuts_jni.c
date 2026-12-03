@@ -93,6 +93,7 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_Bridge_haptic(JNIEnv *env, jclass cls) {
 // Peanuts Local (peanuts_local.h). The host's entry points are weak too: a host without them (an older libnxhost) has no room
 #pragma weak nxhost_peanuts_local_room
 #pragma weak nxhost_peanuts_local_kick
+#pragma weak nxhost_peanuts_local_hosts
 
 // The room's "key=value" lines; "" without a co-op node or without the host's entry point. Made from UTF-16 (pn_local_utf16): the names can hold any character
 JNIEXPORT jstring JNICALL Java_dev_peanuts_Bridge_localRoom(JNIEnv *env, jclass cls) {
@@ -108,4 +109,15 @@ JNIEXPORT jstring JNICALL Java_dev_peanuts_Bridge_localRoom(JNIEnv *env, jclass 
 JNIEXPORT jint JNICALL Java_dev_peanuts_Bridge_localKick(JNIEnv *env, jclass cls, jint node) {
     (void)env; (void)cls;
     return nxhost_peanuts_local_kick ? nxhost_peanuts_local_kick(node) : -1;
+}
+
+// The rooms the app found, for the station to dial (peanuts_local.h nxhost_peanuts_local_hosts): how many were kept, -1 without a node or the host's entry point
+JNIEXPORT jint JNICALL Java_dev_peanuts_Bridge_localHosts(JNIEnv *env, jclass cls, jstring spec) {
+    (void)cls;
+    if (!nxhost_peanuts_local_hosts || !spec) return -1;
+    const char *s = (*env)->GetStringUTFChars(env, spec, NULL);
+    if (!s) return -1;
+    int r = nxhost_peanuts_local_hosts(s);
+    (*env)->ReleaseStringUTFChars(env, spec, s);
+    return r;
 }

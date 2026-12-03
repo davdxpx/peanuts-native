@@ -126,7 +126,7 @@ class Wiring(unittest.TestCase):
 
     def test_beacon_in_the_game_process(self):
         s = src('LocalStart.java')
-        start = s[s.index('private static void beaconStart('):s.index('private static void wifiLock(')]
+        start = s[s.index('private static void beaconStart('):s.index('static void wifiLock(')]
         self.assertIn('RoomBrowser.local(app, host.titleId, false)', start)   # main's build and the display version read off the main thread
         self.assertIn('display = host.display != null ? host.display : here.display;', start)
         self.assertIn('RoomBeacon.start(app, host.titleId, build, display, host.mods, host.nickname);', start)

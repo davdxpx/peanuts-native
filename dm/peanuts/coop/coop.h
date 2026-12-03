@@ -76,6 +76,11 @@ coop_node *coop_env_node(const coop_hooks *hooks);
 // The Uid DM_UID names when DM_COOP is set: 1 and out filled, else 0 (the host keeps its constant).
 int coop_env_uid(uint8_t out[16]);
 
+// PEANUTS: hosts the app found, in place of the ones DNS-SD finds where the module has none (Android: NsdManager in the app, dev.peanuts.local.LocalGame).
+// An auto node's station dials them while the game scans, as DNS-SD's. names[i] tells hosts apart (the service name), ips host order; the set replaces the
+// last one, count 0 forgets them. Hosts outside the LAN scope and bad names are left out. Returns how many are kept (at most 16), -1 without a node
+int coop_disc_set(coop_node *n, const char *const *names, const uint32_t *ips, const uint16_t *ports, int count);
+
 coop_node *coop_create(const coop_cfg *c);
 void coop_destroy(coop_node *n);
 uint16_t coop_port(coop_node *n);   // host / auto: the port bound while the game hosts (0 otherwise)

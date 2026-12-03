@@ -74,6 +74,10 @@ public final class Bridge {
     public static native String localRoom();
     /** Peanuts Local: the host removes station node 1..7 (the module's KICK; the game sees "rejected"): 0 done, else the module's result */
     public static native int localKick(int node);
+    /** Peanuts Local: the rooms the app found, "&lt;name&gt; TAB &lt;a.b.c.d&gt; TAB &lt;port&gt;" lines, for the node to link to while the game looks (dm/peanuts/peanuts_local.h); kept, or -1 */
+    public static native int localHosts(String spec);
+    /** localHosts, -1 when the host has no such entry point (an older libnxhost, not loaded yet) */
+    public static int localHostsSafe(String spec) { try { return localHosts(spec); } catch (UnsatisfiedLinkError e) { return -1; } }
     /** localRoom() parsed; RoomState.NONE when there is no room or the host has no such entry point (an older libnxhost, not loaded yet) */
     public static dev.peanuts.local.RoomState localRoomSafe() {
         try { return dev.peanuts.local.RoomState.parse(localRoom()); } catch (UnsatisfiedLinkError e) { return dev.peanuts.local.RoomState.NONE; }

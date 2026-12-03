@@ -32,6 +32,23 @@ for the others.
 
 Using local wireless in its code does not always mean a game has a local multiplayer mode; such games do not get the tile.
 
+## Straight from Play
+
+You don't have to choose before the game starts. Start it with **Play** as always and open its local play (in Mario Kart 8 Deluxe:
+"Wireless Play"). Creating a room in the game makes your room, and the others on your Wi-Fi see it in their game's room list. Looking
+for rooms in the game lists the rooms on your Wi-Fi.
+
+The quick menu's **Players** tab is there from the start. Before you are in a room it says **Ready for local play** and lists the
+**Rooms nearby**: the host's room, how many play, and whether it shows up in your game (**Open**; **Other version** or **Other mods**
+keep a room out of it). **Join with code or address** takes the host's room code for a room the list does not show; the game's room
+list then shows that room as well.
+
+Once you are in a room the tab lists the players, and the host sees the room code there. If the device has no Wi-Fi, the tab says so
+first. Host a room and Join a room on the game's page work as before.
+
+The first start after you add or change a big mod takes longer: Peanuts reads the mod's files once to compare them with the other
+devices (**Checking this game's mods for local play**). Later starts reuse what it read.
+
 ## Host a room
 
 1. On the game's page, tap **Peanuts Local**, then **Host a room**.
@@ -58,9 +75,9 @@ have opened the game's room yet).
 
 ## During the game: Players
 
-The quick menu has a **Players** tab while you are in a room. It lists everyone, the host first and marked **Host**, your own row
-marked **This device**. The host also sees the room code and can **Remove** a player; that player sees **Removed by the host.** and
-can join again.
+The quick menu has a **Players** tab in every game that gets Play together. In a room it lists everyone, the host first and marked
+**Host**, your own row marked **This device**. The host also sees the room code and can **Remove** a player; that player sees
+**Removed by the host.** and can join again.
 
 ## When something goes wrong
 
@@ -78,7 +95,9 @@ can join again.
 - Wi-Fi and hotspot only; no internet play yet.
 - At most 8 players in a room.
 - Cheats you switch on or off in the quick menu after the start are not checked between the devices.
-- When the game page's **Link Play** is set for a game, it stays off for a game started from Play together.
+- When the game page's **Link Play** is set for a game, it stays off for a game started from Play together, and a plain **Play** keeps
+  Link Play instead of Peanuts Local.
+- To start a game without Peanuts Local, add the line `DM_COOP=off` to its environment lines (Game settings): the lines you type win.
 
 ## Privacy
 

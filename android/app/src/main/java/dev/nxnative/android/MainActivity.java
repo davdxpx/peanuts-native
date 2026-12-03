@@ -1410,6 +1410,7 @@ public final class MainActivity extends Activity {
 
     void launch(Game card) {
         final Game asked = card;   // PEANUTS: the card as asked for, before its edition switch: what Play without mods starts again (modsNotReady)
+        dev.peanuts.local.LocalStart.launching(this);   // PEANUTS: the device's player ID for Peanuts Local, made in the launcher before any start
         if (needAccess(new File(card.gameDir))) return;
         if (Edition.on(this, card.titleId) && Edition.offered(card)) {   // the card's edition switch: program 1 of its set, as a game of its own (Edition.forPlay)
             Game e = Edition.forPlay(this, card);

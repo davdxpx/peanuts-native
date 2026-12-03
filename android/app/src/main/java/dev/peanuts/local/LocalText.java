@@ -10,7 +10,8 @@ public final class LocalText {
     public static final String PLAY_TOGETHER = "Play together";
     /** The game page's tile (GamePage), after the game's areas, and what the bottom screen says about it */
     public static final String TILE = "Peanuts Local", TILE_LINE = "Play together on this Wi-Fi",
-            TILE_TEXT = "Play this game with others on the same Wi-Fi: host a room, or join one nearby. Every device plays its own copy with its own save.";
+            TILE_TEXT = "Play this game with others on the same Wi-Fi. Start it with Play and use the game's own local play, or host or join a room here. "
+                    + "Every device plays its own copy with its own save.";
     public static final String HOST = "Host a room", HOST_LINE = "Others on your Wi-Fi join you";
     public static final String JOIN = "Join a room";
     public static final String START = "Start game";
@@ -36,6 +37,9 @@ public final class LocalText {
 
     public static final String READY_NOTE = "Every device needs the game ready and its own save. Playing over the internet comes later.";
     public static final String LINK_PLAY = "Link Play stays off for a game started from here.";
+
+    /** Under the sheet's rows: Play alone is enough (a ready start, LocalGame); not said while Link Play is set, which then keeps the start */
+    public static final String PLAY_ALONE = "Or just press Play, then create or join a room in the game.";
     public static final String CLOSE = "Close", BACK = "Back", TRY_AGAIN = "Try again";
 
     /** The Join row's line: this title's rooms on the network (RoomBrowser.nearby), null for none */
@@ -64,6 +68,9 @@ public final class LocalText {
      */
     private static String mode(String[] play) { return play == null ? "its local play" : play[1]; }
 
+    /** "In Mario Kart, open Wireless Play"; "In the game, open its local play" */
+    private static String open(String[] play) { return play == null ? "In the game, open its local play" : "In " + play[0] + ", open " + play[1]; }
+
     /** P2: what the host does after Start game */
     public static String hostSteps(String[] play) {
         return "After the game starts, open its local play." + (play == null ? "" : " In " + play[0] + ": " + play[1] + ".")
@@ -81,7 +88,7 @@ public final class LocalText {
     public static final String OTHER_GAMES = "Other games";
     public static final String LOOKING = "Looking for more rooms";
     public static final String CODE_FIELD = "Room code or address";
-    public static final String CODE_HINT = "The host sees the code under Host a room and in the game's side panel.";
+    public static final String CODE_HINT = "The host sees the code in the game's quick menu under Players, and under Host a room.";
     public static final String JOIN_BUTTON = "Join", CODE_BUTTON = "Join with code or address", CODE_SHORT = "Code";
     public static final String NOT_OPEN = "Room not open yet";
 
@@ -160,7 +167,7 @@ public final class LocalText {
         String where = play == null ? "game" : play[2];
         return new String[] {
             HERE,
-            (play == null ? "In the game, open its local play" : "In " + play[0] + ", open " + play[1]) + " and look for rooms.",
+            open(play) + " and look for rooms.",
             "Pick " + (host == null ? "the host" : host) + "'s session. Your name in the " + where + " is " + me + "."};
     }
 
@@ -168,6 +175,39 @@ public final class LocalText {
     public static String joinNow(String[] play, String host) {
         return "After the game starts, open " + mode(play) + " and pick " + (host == null ? "the host" : host) + "'s session.";
     }
+
+    // ---- The quick menu's Players tab before a room, in a run started without choosing (LocalGame) ----
+
+    /** The start's toast while it reads the mods' files (the first start after a mod changed): local play compares them between the devices */
+    public static final String CHECKING_MODS = "Checking this game's mods for local play";
+
+    /** The card on top: ready, nothing to choose first; the game's own local play makes the room or finds one */
+    public static final String READY_TITLE = "Ready for local play", READY_LINE = "Create or join a room in the game's local play.";
+    public static final String NO_WIFI_TITLE_SHORT = "No Wi-Fi";
+    public static final String ROOMS_NEARBY = "Rooms nearby";
+    public static final String CODE_SUB = "For a room the list does not show";
+    public static final String SAME_WIFI = "Everyone needs the same Wi-Fi. If a room does not show up, a phone's hotspot works.";
+
+    /** A room's mark in the list: it shows up in the game (Open), or why not */
+    public static final String MARK_OPEN = "Open", MARK_FULL = "Full", MARK_NOT_OPEN = "Not open";
+
+    /** The mark of a room this device cannot join (RoomCompat other than OK) */
+    public static String mark(RoomCompat k) {
+        switch (k) {
+            case OTHER_MODS: return "Other mods";
+            case OTHER_VERSION: return "Other version";
+            case OTHER_PROTOCOL: return "Other Peanuts";
+            case OTHER_GAME: return "Other game";
+            case NOT_BUILT: return "Build first";
+            default: return null;
+        }
+    }
+
+    /** A room typed as its code or address: the game's room list shows it from now on */
+    public static String codeAdded(String code) { return codeRoom(code) + " added. It shows up when the game looks for rooms."; }
+
+    /** The host's room code in the tab: what it is for */
+    public static final String CODE_FOR = "Your room code. Others type it under Join a room.";
 
     // ---- P10: Play without Wi-Fi ----
 

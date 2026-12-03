@@ -42,10 +42,10 @@ static size_t clean_name(char *out, const uint8_t *in, size_t n) {
 // holds until the host's game has read a NetworkInfo listing the station (coop_mpnet.c:403, the JOIN case: "KTGL knows senders only from its member table", and the
 // station sends its first datagram as soon as Connect returns). An app that polls the room would let that ACCEPT go before the game knows the new node, and the
 // module would log "the game read the NetworkInfo" for a read the game never made
-typedef struct { int ls, reason, self, have; uint8_t info[LDN_NETINFO]; } room_snap;
+typedef struct { int ls, reason, self, have, browse; uint8_t info[LDN_NETINFO]; } room_snap;
 static void snap(coop_node *n, room_snap *s) {
     cnode_lock(n);
-    s->ls = n->ls; s->reason = n->reason; s->self = n->self;
+    s->ls = n->ls; s->reason = n->reason; s->self = n->self; s->browse = n->browse;
     s->have = (n->ls == COOP_LS_AP_CREATED || n->ls == COOP_LS_STATION_CONNECTED) && n->have_info;
     if (s->have) memcpy(s->info, n->info, LDN_NETINFO);
     cnode_unlock(n);
@@ -66,6 +66,9 @@ static size_t local_room(coop_node *n, char *out, size_t cap) {
     snprintf(line, sizeof line, "role=%s", station ? "station" : "host"); at = add_line(out, cap, at, line);
     snprintf(line, sizeof line, "phase=%s", phase); at = add_line(out, cap, at, line);
     if (!s.have && s.reason != COOP_DR_NONE) { snprintf(line, sizeof line, "reason=%d", s.reason); at = add_line(out, cap, at, line); }
+    // an auto node's game looks for rooms: from its first OpenStation or Scan to OpenAccessPoint or Finalize (coop_ldn.c browse), between its scans too
+    // (Mario Kart 8 Deluxe closes the station after each Scan), so the app hands it the rooms it found (local_hosts) the whole time
+    if (s.browse && s.ls != COOP_LS_STATION_CONNECTED) at = add_line(out, cap, at, "looking=1");
     snprintf(line, sizeof line, "port=%u", (unsigned)coop_port(n)); at = add_line(out, cap, at, line);
     snprintf(line, sizeof line, "max=%d", max); at = add_line(out, cap, at, line);
     snprintf(line, sizeof line, "count=%d", count); at = add_line(out, cap, at, line);
@@ -91,12 +94,36 @@ static int local_kick(coop_node *n, int node) {
     return (int)coop_ldn_reject(n, get32(node_at(&s, node)));   // an address the station had a moment ago: the module finds its link by it, or does nothing
 }
 
+// "<name>\t<a.b.c.d>\t<port>" lines into the module's host set (coop_disc_set); a line that does not fit is left out
+static int local_hosts(coop_node *n, const char *spec) {
+    if (!n) return -1;
+    enum { MAX = 16 };
+    char name[MAX][64]; const char *names[MAX]; uint32_t ips[MAX]; uint16_t ports[MAX]; int k = 0;
+    for (const char *p = spec ? spec : ""; *p && k < MAX;) {
+        size_t len = strcspn(p, "\n");
+        char l[128]; unsigned a, b, c, d, port; int end = 0;
+        if (len < sizeof l) {
+            memcpy(l, p, len); l[len] = 0;
+            char *tab = strchr(l, '\t');
+            if (tab && tab > l && tab - l < 64 && sscanf(tab + 1, "%3u.%3u.%3u.%3u\t%5u%n", &a, &b, &c, &d, &port, &end) == 5 && !tab[1 + end]
+                && a < 256 && b < 256 && c < 256 && d < 256 && port && port < 65536) {
+                memcpy(name[k], l, (size_t)(tab - l)); name[k][tab - l] = 0;
+                names[k] = name[k]; ips[k] = a << 24 | b << 16 | c << 8 | d; ports[k] = (uint16_t)port; k++;
+            }
+        }
+        p += len + (p[len] == '\n');
+    }
+    return coop_disc_set(n, names, ips, ports, k);
+}
+
 // dm_coop_node_made, never dm_coop_node: the app may ask before the start's environment holds DM_COOP (the room beacon's first poll, the game's
 // notification), and making the node then would leave the whole run without one
 size_t nxhost_peanuts_local_room(char *out, size_t cap) { return local_room(dm_coop_node_made(), out, cap); }
 int nxhost_peanuts_local_kick(int node) { return local_kick(dm_coop_node_made(), node); }
+int nxhost_peanuts_local_hosts(const char *spec) { return local_hosts(dm_coop_node_made(), spec); }
 #else
 // Built without the co-op module (NX_COOP_VENDOR=0): there is never a node
 size_t nxhost_peanuts_local_room(char *out, size_t cap) { if (cap) out[0] = 0; return 0; }
 int nxhost_peanuts_local_kick(int node) { (void)node; return (int)COOP_LDN_DEVICE_DISABLED; }
+int nxhost_peanuts_local_hosts(const char *spec) { (void)spec; return -1; }
 #endif

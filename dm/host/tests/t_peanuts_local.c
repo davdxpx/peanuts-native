@@ -65,6 +65,21 @@ int main(void) {
     R(H); CHECK(!strcmp(room, "v=1\nrole=host\nphase=none\nport=0\nmax=0\ncount=0\nself=-1\n"), "a host before the game hosts");
     R(S); CHECK(has("role=station") && has("phase=none") && has("self=-1"), "a station before it joins");
 
+    // the rooms the app found (local_hosts, coop_disc_set): a name, a LAN address and a port per line; each set replaces the last
+    char app_hosts[256];
+    snprintf(app_hosts, sizeof app_hosts, "Peanuts-a\t%d.%d.%d.%d\t47600\nPeanuts-b\t%d.%d.%d.%d\t47601\n\t%d.%d.%d.%d\t1\nPeanuts-c\t%d.%d.%d.%d\t47600\n"
+             "Peanuts-d\t%d.%d.%d.%d\t0\nPeanuts-e\t%d.%d.%d.%d\t47600x\nPeanuts-f\t1.2.3\t47600", 192, 168, 1, 20, 10, 0, 0, 7, 10, 0, 0, 8, 8, 8, 8, 8,
+             10, 0, 0, 9, 10, 0, 0, 9);
+    CHECK(local_hosts(NULL, app_hosts) == -1 && nxhost_peanuts_local_hosts(app_hosts) == -1, "no co-op node: no hosts");
+    CHECK(local_hosts(S, app_hosts) == 2, "two hosts kept: no name, a public address, port 0, a port with letters and a short address left out");
+    CHECK(S->disc.e[0].used && !strcmp(S->disc.e[0].name, "Peanuts-a") && S->disc.e[0].ip == 0xC0A80114u && S->disc.e[0].port == 47600 &&
+          S->disc.e[0].naddrs == 1 && S->disc.e[0].addrs[0] == 0xC0A80114u && !S->disc.e[0].has_txt, "the first host as DNS-SD would have app_hosts it, without a TXT");
+    CHECK(S->disc.e[1].used && S->disc.e[1].ip == 0x0A000007u && S->disc.e[1].port == 47601 && !S->disc.e[2].used, "the second, and nothing after it");
+    char one_host[64];
+    snprintf(one_host, sizeof one_host, "Peanuts-b\t%d.%d.%d.%d\t47601", 10, 0, 0, 7);
+    CHECK(local_hosts(S, one_host) == 1 && !strcmp(S->disc.e[0].name, "Peanuts-b") && !S->disc.e[1].used, "a new set replaces the last");
+    CHECK(local_hosts(S, "") == 0 && !S->disc.e[0].used, "an empty set forgets them");
+
     uint8_t netcfg[0x20] = {0}, sec[0x44] = {0}, uh[0x30] = {0}, us[0x30] = {0};
     netcfg[0x10] = 1; netcfg[0x12] = 8; netcfg[0x14] = 1;          // channel, NodeCountMax 8, LocalCommunicationVersion 1
     sec[0] = 1; sec[2] = 9; memcpy(sec + 4, "local-key", 9);         // security mode, passphrase size and passphrase
@@ -189,6 +204,25 @@ int main(void) {
 
     coop_ldn_finalize(S); coop_ldn_finalize(H);
     coop_destroy(S); coop_destroy(H);
+
+    // an auto node (a ready start): "looking=1" from the game's first OpenStation, between its scans too, until it hosts or finalizes
+    coop_cfg a;
+    assert(coop_cfg_parse(&a, "auto:47698", "55555555555555556666666666666666", err, sizeof err) > 0);
+    a.discovery = 0; a.hooks.log = quiet;
+    coop_node *A = coop_create(&a);
+    assert(A && coop_ldn_initialize(A) == 0);
+    R(A); CHECK(!strstr(room, "looking="), "initialized: not looking yet");
+    assert(coop_ldn_open_station(A) == 0);
+    R(A); CHECK(has("looking=1") && has("role=station"), "the station looks");
+    assert(coop_ldn_close_station(A) == 0);
+    R(A); CHECK(has("looking=1") && has("role=host"), "after CloseStation (between scans) it still looks");
+    assert(coop_ldn_open_ap(A) == 0);
+    R(A); CHECK(!strstr(room, "looking="), "OpenAccessPoint: it hosts, it does not look");
+    assert(coop_ldn_close_ap(A) == 0 && coop_ldn_open_station(A) == 0);
+    R(A); CHECK(has("looking=1"), "looking again");
+    coop_ldn_finalize(A);
+    R(A); CHECK(!strstr(room, "looking="), "finalized: not looking");
+    coop_destroy(A);
     printf("Peanuts Local room: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

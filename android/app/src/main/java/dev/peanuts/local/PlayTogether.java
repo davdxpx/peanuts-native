@@ -105,6 +105,7 @@ public final class PlayTogether {
         View join = PUi.add(box, row(a, "link", LocalText.JOIN, null, v -> { d[0].dismiss(); join(a, g); }), 10);
         TextView nearby = (TextView) join.getTag();
         if (LocalStart.linkPlaySet(a, titleId)) PUi.add(box, PUi.small(a, LocalText.LINK_PLAY), 14);
+        else PUi.add(box, PUi.small(a, LocalText.PLAY_ALONE), 14);   // Play is a ready start (LocalGame) unless Link Play keeps it
         PUi.add(box, PUi.small(a, LocalText.READY_NOTE), 14);
         d[0] = PUi.sheet(a, null, box).setNegativeButton(LocalText.CLOSE, null).create();
         Feel.dialog(d[0]);
@@ -243,6 +244,7 @@ public final class PlayTogether {
         code.addView(LocalPage.label(a, LocalText.CODE_FIELD));
         EditText field = new EditText(a);
         field.setSingleLine(true);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);   // a room code: no names or passwords offered over it
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImeOptions(EditorInfo.IME_ACTION_GO);
         field.setTypeface(Typeface.create(Typeface.MONOSPACE, 700, false));

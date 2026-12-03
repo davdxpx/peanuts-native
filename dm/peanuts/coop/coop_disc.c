@@ -181,6 +181,26 @@ static void lost(coop_node *n, const char *name, uint32_t ifi) {
     if (k) coop_logf(n, "disc: %s is gone", name);
 }
 static void clear_entries(coop_node *n) { cplat_lock(&n->dlk); memset(n->disc.e, 0, sizeof n->disc.e); cplat_unlock(&n->dlk); }
+// PEANUTS begin: coop_disc_set (coop.h). No TXT: the protocol, build and mods are checked when the station links, as for a configured host
+int coop_disc_set(coop_node *n, const char *const *names, const uint32_t *ips, const uint16_t *ports, int count) {
+    if (!n) return -1;
+    cdisc_entry e[DISC_MAX]; int k = 0, was = 0;
+    memset(e, 0, sizeof e);
+    for (int i = 0; i < count && k < DISC_MAX; i++) {
+        if (!names[i] || !cdisc_name_ok(names[i], sizeof e[0].name) || !ports[i] || !coop_addr_allowed(COOP_SCOPE_LAN, coop_addr4_class(ips[i]))) continue;
+        cdisc_entry *t = &e[k++];
+        t->used = 1; snprintf(t->name, sizeof t->name, "%s", names[i]);
+        t->ip = t->addrs[0] = ips[i]; t->naddrs = 1; t->port = ports[i];
+    }
+    cplat_lock(&n->dlk);
+    for (int i = 0; i < DISC_MAX; i++) was += n->disc.e[i].used;
+    int same = !memcmp(n->disc.e, e, sizeof e);
+    memcpy(n->disc.e, e, sizeof e);
+    cplat_unlock(&n->dlk);
+    if (!same) coop_logf(n, "disc: %d host(s) from the app (were %d)", k, was);
+    return k;
+}
+// PEANUTS end
 #if defined(__APPLE__) || defined(_WIN32)
 static int host_addrs(uint32_t *out, char *shown, size_t cap) {   // this host's LAN addresses for its record, best first, and as text for the log
     caddr mine[16]; uint32_t route = 0; int k = 0;
