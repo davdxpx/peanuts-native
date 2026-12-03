@@ -636,6 +636,14 @@ public final class GamePage {
             row.addView(t, lp);
             n++;
         }
+        int free = n % cols == 0 ? 0 : cols - n % cols;   // the last row's empty places
+        if (free > 0 && shown.contains(GameAreas.ADVANCED)) {   // Advanced takes them, so no gap stays beside the last tiles; a full row only after a full row
+            // width: the empty places' gaps as its base, their places as its weight, so the tiles beside it keep the width of the tiles above
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(PUi.dp(a, 8) * (free - 1), ViewGroup.LayoutParams.MATCH_PARENT, free);
+            lp.setMarginStart(PUi.dp(a, 8));
+            row.addView(tile(a, GameAreas.area(GameAreas.ADVANCED), got.line(GameAreas.ADVANCED), true, upright), lp);
+            return;
+        }
         for (int k = n % cols; row != null && k > 0 && k < cols; k++) {   // the last row's empty places keep the tiles' width
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
             lp.setMarginStart(PUi.dp(a, 8));

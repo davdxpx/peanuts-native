@@ -27,7 +27,7 @@ public final class GameAreas {
         Area(String key, String label, String icon, String line) { this.key = key; this.label = label; this.icon = icon; this.line = line; }
     }
 
-    /** The areas in the order of their tiles; Advanced last, as a quieter tile across the width */
+    /** The areas in the order of their tiles; Advanced last, as a quieter tile: in the last row's empty places, else across the width */
     public static final List<Area> ALL = Collections.unmodifiableList(Arrays.asList(
             new Area(GRAPHICS, "Graphics", "picture", "How the game is drawn and how fast it runs. What is not set here follows Settings."),
             new Area(MODS, "Mods & Cheats", "mods", "Cheats and mods you added from this device. A cheat works at once in the game, a mod from its next start."),
