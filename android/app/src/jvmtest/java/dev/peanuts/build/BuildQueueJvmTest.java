@@ -67,6 +67,7 @@ public final class BuildQueueJvmTest {
         damaged(root);
         buildAll(root);
         order2(root);   // PEANUTS: Builds › Up next
+        interrupted(root);
         night();   // PEANUTS: Settings › Library › Builds, Overnight
         System.out.println("ok");
     }
@@ -225,6 +226,26 @@ public final class BuildQueueJvmTest {
         one.start(only.id, now++);
         one.finish(only.id, false, BuildListener.OUT_OF_SPACE, "Not enough free space to import Link's Awakening", now++);
         same("The game is not ready. Link's Awakening stopped: Not enough free space to import Link's Awakening.", one.summary(), "a batch of one");
+    }
+
+    /** Stop interrupts the worker, which then writes the stopped game's end: the file is written all the same. It threw ClosedByInterruptException, the game
+     *  stayed "running" in the file, and after a restart it built again by itself */
+    private static void interrupted(File root) throws IOException {
+        File f = fresh(root, "interrupted");
+        BuildQueue q = new BuildQueue(f);
+        BuildQueue.Item a = q.add(req(A, "Mario Kart", root), false, now++);
+        q.start(a.id, now++);
+        Thread.currentThread().interrupt();
+        try {
+            q.finish(a.id, false, BuildListener.CANCELLED, "Build cancelled.", now++);
+            check(Thread.currentThread().isInterrupted(), "the interrupt is left for the worker's loop");
+        } finally {
+            Thread.interrupted();
+        }
+        same(null, q.saveFailed, "written on an interrupted thread");
+        BuildQueue r = new BuildQueue(f);
+        same(Arrays.asList(A), ids(r.stopped()), "stopped after a restart, not running");
+        check(r.next() == null, "nothing builds again by itself");
     }
 
     /** Remove, Cancel all, the daily limit's requeue */

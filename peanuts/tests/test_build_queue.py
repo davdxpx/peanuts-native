@@ -196,6 +196,19 @@ class Wiring(unittest.TestCase):
         answer = lib[lib.index('private void buildAllAnswer('):lib.index('/** "A", "A and B", "A, B and C" */')]
         self.assertEqual(answer.count('.setOnDismissListener(d -> buildAllRun = null)'), 2, 'each question frees the next Build all when it closes')
 
+    def test_written_after_a_stop(self):
+        # Stop interrupts the worker, which then writes the queue and the history: ART's Files.write threw ClosedByInterruptException there, the stopped
+        # game stayed "running" and built again after a restart, and "Stopped by you" never reached the history. The desktop JDK's Files.write does not
+        # throw, so the JVM tests' interrupted() pass either way: this pins the write that does not care
+        for name in ('BuildQueue.java', 'BuildHistory.java'):
+            src = read(APP / 'main/java/dev/peanuts/build' / name)
+            save = src[src.index('    private void save() {'):]
+            save = save[:save.index(chr(10) + '    }' + chr(10)) + 6]
+            self.assertIn('try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(s.toString().getBytes(StandardCharsets.UTF_8)); }', save, name)
+            self.assertNotIn('Files.write(', save, name)
+        self.assertIn('interrupted(root);', read(APP / 'jvmtest/java/dev/peanuts/build/BuildQueueJvmTest.java'))
+        self.assertIn('interrupted(root);', read(APP / 'jvmtest/java/dev/peanuts/build/BuildHistoryJvmTest.java'))
+
     def test_new_text_rules(self):
         # UI-RULES: no separator glyphs and no dashes in the queue's own words
         for f in (BUILD / 'BuildQueue.java', BUILD / 'BuildService.java'):

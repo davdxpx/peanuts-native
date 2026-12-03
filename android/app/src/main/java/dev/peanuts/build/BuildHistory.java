@@ -1,6 +1,7 @@
 package dev.peanuts.build;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -173,7 +174,9 @@ public final class BuildHistory {
         try {
             File dir = file.getAbsoluteFile().getParentFile();
             if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
-            Files.write(tmp.toPath(), s.toString().getBytes(StandardCharsets.UTF_8));
+            // a FileOutputStream, not Files.write: on Android that writes through a channel, which throws on a thread a Stop interrupted
+            // (ClosedByInterruptException), and the stopped game's end was never written
+            try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(s.toString().getBytes(StandardCharsets.UTF_8)); }
             try { Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
             catch (IOException | UnsupportedOperationException e) { Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING); }
             saveFailed = null;

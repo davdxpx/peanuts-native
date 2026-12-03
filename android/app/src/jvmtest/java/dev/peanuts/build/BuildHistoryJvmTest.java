@@ -57,8 +57,24 @@ public final class BuildHistoryJvmTest {
         file(root);
         rules(root);
         damaged(root);
+        interrupted(root);
         estimate();
         System.out.println("ok");
+    }
+
+    /** Stop interrupts the worker, which then adds the stopped build: the file is written all the same (it threw ClosedByInterruptException, and the
+     *  history kept only an empty .part file, without "Stopped by you") */
+    private static void interrupted(File root) throws IOException {
+        File f = fresh(root, "interrupted");
+        BuildHistory h = new BuildHistory(f);
+        Thread.currentThread().interrupt();
+        try {
+            h.add(rec(1, A, "Mario Kart", false, 5_000_000));
+        } finally {
+            Thread.interrupted();
+        }
+        same(null, h.saveFailed, "written on an interrupted thread");
+        same(1, new BuildHistory(f).list().size(), "the stopped build is there after a restart");
     }
 
     /** Every field comes back from the file as it was written; newest first; the oldest go past KEEP */
