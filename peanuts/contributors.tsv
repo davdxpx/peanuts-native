@@ -33,13 +33,15 @@ davdxpx	Builds	Building from .nsz and .xcz	Compressed files in the app and in th
 davdxpx	Builds	Share build log	One zip with everything a build left.	#139
 davdxpx	Builds	Import pack	A pack made on a computer or another phone, before the first build.	#260, #404
 davdxpx	Builds		One packer job at a time, XCI files read from their secure partition (Hyrule Warriors: Age of Calamity), damaged files named at the import, one progress bar for every build, about 10 MB less app, and the pack's pairs made on the phone.	#151, #404, #764, #1089
-davdxpx	Builds		The 0.1.11 hotfix: Hogwarts Legacy and other big games find their shaders without running out of memory, Xenoblade Chronicles: Definitive Edition and Hades build on the phone again, DLC of a newer key generation imports, a stopped build offers the kit download and says where and why it stopped, and a game's page no longer stalls.	#1474, #1475, #1477, #1478, #1484, #1506, #1508, #1510
-davdxpx	Storage		Clear storage says what goes first, and backups leave out the keys.	#1485
+davdxpx	Builds		The 0.1.11 hotfix: Hogwarts Legacy and other big games find their shaders without running out of memory, Xenoblade Chronicles: Definitive Edition and Hades build on the phone again, DLC of a newer key generation imports, a stopped build offers the kit download and says where and why it stopped, and a game's page no longer stalls. Sparking! ZERO's code rewrite runs first and alone again, a stopped build stays stopped after a restart, Pause and Build all say what they do, and the build kit download shows how far it is, with Hide and Cancel.	#1474, #1475, #1477, #1478, #1484, #1506, #1508, #1510, #1514, #1518, #1523, #1528, #1529
+davdxpx	Storage		Clear storage says what goes first and shows that it counts, Free up space says that it deletes, and backups leave out the keys.	#1485, #1520, #1530
+davdxpx	Builds		A build that fails says why, with an ID of its own and Retry only where a retry can help; a game that closes is told by where it happened, and crash logs name the game's thread and the code it was in.	#1498, #1500, #1501
+davdxpx	App		Allow file access as one row on Home, and a companion's Remove, its versions list, a mod's switch and an amiibo import that show they are working.	#1522, #1531, #1532
 davdxpx	Mods	Cheats for every game	Code cheats on Android, live status and reload, import of zip, txt and folders in every common layout, the Mods & Cheats page, the in-game tab and number fields.	#436 to #441
 davdxpx	Mods	Cheats after a game update	A cheat file keeps working on a newer version of the game: each place is found again by the code around it and checked before a cheat writes there.	#677
 davdxpx	Mods	Save cheats as a ZIP	The cheats you added leave the app again, byte for byte, in the folders a Switch with Atmosphère reads.	#1330
 davdxpx	Mods	Mod kits	A ported mod's conversion as a signed kit with versions, What's new, Update and Go back, CTGP Deluxe first.	#1343
-davdxpx	Mods	Code mods with hooks	exlaunch modules start and their hooks work (Pokémon Compass), and Cobalt for Fire Emblem Engage gets an SD card and its plugins.	#1101, #1133
+davdxpx	Mods	Code mods with hooks	exlaunch modules start, their hooks work and the Mods card says so (Pokémon Compass), and Cobalt for Fire Emblem Engage gets an SD card and its plugins.	#1101, #1133, #1497
 davdxpx	Mods	.pchtxt patches	Applied as they are, no PC and no IPS, and Ryujinx zips install as they are packed.	#1092
 davdxpx	Mods	A mod's own shaders	Models and effects a mod brings draw completely, its shaders are translated once.	#1147
 davdxpx	Mods	DLC mods and the order of mods	A mod for a DLC changes that DLC, and you choose which mod wins.	#1091, #1253
@@ -103,6 +105,7 @@ gerdguerrero	Games		Fire Emblem Engage 2.0.0's memory alignment.	#540
 thehobbit85	Import		Games with more than 64 add-on files, files cut off in the copy named on the card, shaders on a microSD card, and solid .nsz files on every shared storage.	#689, #692, #697, #877
 thehobbit85	App		Home-screen shortcuts with the whole cover, Fill only where it works, and the console's own controls that stay connected.	#701, #874, #875
 thehobbit85	Tools		Shader libraries only with the package they were built from, and the upstream marker check.	#690, #708
+thehobbit85	Builds		Hades and the other games without shader_groups build again, Polish and Thai only for a game that can list them, and each version once in the issue forms.	#1465, #1467, #1468
 zelkibuilds	Tools		The importer and large .nup files on macOS.	#549, #1053
 zelkibuilds	Speed		A game's own default frame rate at its start.	#1052
 Tauburn42	Games		Trails in the Sky 1st Chapter out of its lowest resolution.	#822
