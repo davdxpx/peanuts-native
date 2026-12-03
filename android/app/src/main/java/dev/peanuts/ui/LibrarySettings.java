@@ -650,10 +650,20 @@ public final class LibrarySettings {
         refreshRows();
         new Thread(() -> {
             File tmp = new File(a.getCacheDir(), "firmware_import.zip");
+            long size = sizeOf(a, u);   // 0: the provider does not say
             try (InputStream in = a.getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(tmp)) {
                 if (in == null) throw new IOException("the picker gave no file");
-                byte[] buf = new byte[1 << 20]; int n; long total = 0;
-                while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (total > 8L << 30) throw new IOException("that file is too large for a firmware zip"); }
+                byte[] buf = new byte[1 << 20]; int n; long total = 0, shown = 0;
+                while ((n = in.read(buf)) > 0) {
+                    o.write(buf, 0, n); total += n;
+                    if (total > 8L << 30) throw new IOException("that file is too large for a firmware zip");
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (now - shown >= 500) {   // from a cloud app a zip of 300 MB takes a while: the row says how far, twice a second
+                        shown = now;
+                        String line = "Copying the firmware zip, " + (total >> 20) + (size > 0 ? " of " + (size >> 20) : "") + " MB";
+                        UI.post(() -> { if (fontsState != null && fontsState.startsWith("Copying the firmware zip")) { fontsState = line; refreshRows(); } });
+                    }
+                }
             } catch (IOException | RuntimeException e) {   // RuntimeException: a SecurityException or a provider's own failure, off the main thread
                 tmp.delete();
                 UI.post(() -> { fontsState = "Firmware not added: could not copy the zip (" + e.getMessage() + ")"; refreshRows(); });
@@ -662,6 +672,14 @@ public final class LibrarySettings {
             String name = displayName(a, u);
             UI.post(() -> { PeanutsPrefs.firmwareDir(a, name != null ? name : "a firmware zip"); extractFonts(a, tmp.getPath(), tmp); });
         }, "peanuts-firmware-copy").start();
+    }
+
+    /** The picked file's size from its provider, 0 when it does not say */
+    private static long sizeOf(Activity a, Uri u) {
+        try (android.database.Cursor c = a.getContentResolver().query(u, new String[] {android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return Math.max(0, c.getLong(0));
+        } catch (Exception ignored) { /* no size: the line counts up without one */ }
+        return 0;
     }
 
     private static String displayName(Activity a, Uri u) {
@@ -703,9 +721,15 @@ public final class LibrarySettings {
                 if (!s.file.isFile() || protectedDirect.contains(dev.peanuts.build.NspDirect.canon(s.file))) continue;
                 File f = s.file;
                 String size = String.format(java.util.Locale.ROOT, "%.1f GB", f.length() / 1e9);
-                box.addView(new PUi.Setting(a, "🗑️", t.name.isEmpty() ? t.titleId : t.name, v -> PUi.confirmDanger(a, "Delete the original dump?",
+                PUi.Setting[] row = new PUi.Setting[1];
+                row[0] = new PUi.Setting(a, "🗑️", t.name.isEmpty() ? t.titleId : t.name, v -> PUi.confirmDanger(a, "Delete the original dump?",
                         f.getName() + " (" + size + ") is deleted. " + (t.name.isEmpty() ? "The game" : t.name) + " keeps playing from its built copy, with its saves. "
-                                + "To add a later game update you will need this file again.", "Delete", () -> new Thread(() -> {
+                                + "To add a later game update you will need this file again.", "Delete", () -> {
+                            // seconds for a large file on an SD card: the row says so and takes no second tap, which asked again and then could not delete
+                            row[0].value("Deleting " + f.getName() + "…");
+                            row[0].view.setEnabled(false);
+                            row[0].view.setAlpha(0.6f);
+                            new Thread(() -> {
                             LibraryScanner.icon(a, t);   // the icon with the .nup first, while its source is still there (a .nup made before issue #158 carries none)
                             boolean ok = f.isFile() && t.base.file.isFile() && t.base.file.length() > 0 && f.delete();   // the built copy checked again just before
                             UI.post(() -> {
@@ -714,8 +738,10 @@ public final class LibrarySettings {
                                 if (d[0] != null) d[0].dismiss();
                                 Library.rescan(a);
                             });
-                        }, "peanuts-free-space").start()))
-                        .value(PUi.joined("Original " + size, f.getName())).view);
+                        }, "peanuts-free-space").start();
+                        }))
+                        .value(PUi.joined("Original " + size, f.getName()));
+                box.addView(row[0].view);
             }
         }
         d[0] = PUi.sheet(a, "Free up space", box).setPositiveButton("Done", null).show();
