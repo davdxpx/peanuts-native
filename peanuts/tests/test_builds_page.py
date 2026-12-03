@@ -132,6 +132,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('long wait = BuildQueue.startsIn(BuildPipeline.waitReason(), java.util.Calendar.getInstance());', page, "Up next's time counts the night's wait")
         self.assertIn('if (wait >= 0) head.addView(PUi.small(a, "All done at about "', page, 'no time while the queue waits for the charger')
 
+    def test_pause_says_what_it_does(self):
+        # Pause stops the running step at once (BuildService's ACTION_PAUSE: Prepare.cancel, the packer's job paused) and holds the queue; the toast said
+        # "The build pauses after its step", and on the Thor the step stopped within a second. Two lines at most: Android cuts a toast after them
+        page = read(UI / 'BuildsPage.java')
+        self.assertNotIn('pauses after its step', page)
+        self.assertIn('"The build stops now. Resume goes on where it stopped."', page)
+
     def test_only_while_charging_and_overnight(self):
         """Settings › Library › Builds: two waits of the queue the player sets; a new build waits for them, the one that builds goes on"""
         svc = read(BUILD / 'BuildService.java')
