@@ -26,10 +26,10 @@ romfs_marker	re_chunk_000.pak
 zip_store	.pak
 
 # ---- Memory ----
-# the NPDM declares 20 MB of system resource (virtual address memory) and RE Engine allocates a 16 GB alias region
-# mem_reserve sized to hold the 16 GB alias + heap + stack (address space only on Android)
-mem_reserve	0x428000000
-mem_alias	0x400000000
+# the NPDM declares 20 MB of system resource (virtual address memory); RE Engine reserves 32 GB + 2 GB in alias (mapped up to +34.18 GB)
+# mem_reserve sized to hold the 64 GB alias + heap + stack (address space only on Android)
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 20 MB of system resource

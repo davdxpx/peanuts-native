@@ -30,7 +30,7 @@ From the `v65536` (`1.0.1`) survey:
 
 ## Memory
 
-The NPDM declares 20 MB of system resource (`sys_resource 0x1400000`) and RE Engine reserves a 16 GB alias region (`mem_alias 0x400000000`, `mem_reserve 0x428000000`).
+The NPDM declares 20 MB of system resource (`sys_resource 0x1400000`) and RE Engine reserves 32 GB + 2 GB in the alias region (mapped up to `+34.18 GB`), so the profile uses a 64 GB alias region (`mem_alias 0x1000000000`, `mem_reserve 0x1028000000`).
 
 ## Host fixes found on this game
 
