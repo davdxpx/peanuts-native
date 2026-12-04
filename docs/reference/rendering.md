@@ -1445,6 +1445,12 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** the game indexes its per-frame arrays (command pools, command buffers) with the acquired image index and has as many entries as the `minImageCount` it asked for. The Switch gives exactly that many images; Android's swapchain adds the compositor's buffers (4 images for 3), so image 3 read past the arrays.
 - **Fix:** the swapchain is made again with a lower `minImageCount` until it has as many images as the game asked for (`guest swapchain: 3 images for minImageCount 2 (game asked 3)`).
 
+### At least four images on Android 17 (guest Vulkan)
+
+- **Symptom:** the same crash on Android 17 (seen on Adreno 750 and 840, with Qualcomm's driver and with Turnip): `guest vkResetCommandPool: handle … is a command buffer: reset as one` after presents #0 to #2, then `CRASH sig=11 addr=0x71 pc=main+0x4b41ac` on Hades' `RenderThread`.
+- **Cause:** Android 17's surface says at least 4 images (`guest surface caps: … images 4..64`; the Thor's Android 13 says 3). The game then asks for 4 (`game asked 4`), but its per-frame arrays still have 3 entries, so image 3 reads past them. Android gives no fewer than 4, so the fix above cannot help.
+- **Fix:** the guest's images are the host's own, so the game is told at most 3 (`guest surface caps for the guest: images from 3 (Android 4)`). The Android swapchain keeps the surface's minimum; the guest gets its images in turn, and each present goes to the Android image its acquire took.
+
 ### SUBOPTIMAL presents (guest Vulkan)
 
 - **Symptom:** after a few frames the game tears its frame objects down and crashes in the driver; every `guest vkQueuePresentKHR` returned `1000001003`.
