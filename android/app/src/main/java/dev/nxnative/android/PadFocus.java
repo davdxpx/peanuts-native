@@ -19,7 +19,7 @@ import java.util.ArrayList;
  * the dialogs through {@link Builder}), L1 / R1 switch a game page's tabs. The focus is drawn as a frame in the app's accent colour (not touch mode, where nothing has the
  * focus): {@link #watch} for a window, the list of a choice dialog through {@link Builder}. Touch is unchanged.
  */
-final class PadFocus {
+public final class PadFocus {
     private PadFocus() {}
 
     /** The focus frame: a two-tone ring (white outside, dark inside) over a faint accent fill, rounded. Two tones so it shows on anything, the yellow primary buttons
@@ -44,7 +44,7 @@ final class PadFocus {
     static int tabStep(int keyCode) { return keyCode == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : keyCode == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0; }
 
     /** Puts the frame on whatever has the focus in this window, and takes it off the one that lost it */
-    static void watch(Window w) {
+    public static void watch(Window w) {
         final View[] lit = new View[1];
         final Drawable[] old = new Drawable[1];
         dev.peanuts.ui.FocusFrame.watch(w.getDecorView(), (was, now) -> {   // PEANUTS: one watcher per window: a relaunch that keeps the window (a chosen theme) left two, which put each other's frames back (dev.peanuts.ui.FocusFrame)

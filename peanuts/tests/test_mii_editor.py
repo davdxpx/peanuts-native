@@ -34,7 +34,7 @@ class Editor(unittest.TestCase):
         """onSaveInstanceState keeps the Mii, the Mii as it was, the Undo steps and the tab"""
         m = re.search(r'protected void onSaveInstanceState\(Bundle out\) \{(.*?)\n    \}', self.src, re.S)
         self.assertIsNotNone(m)
-        for key in ('"mii"', '"original"', '"undo"', '"tab"', '"group"', '"more"'):
+        for key in ('"mii"', '"original"', '"undo"', '"tab"', '"view"', '"group"', '"more"'):
             self.assertIn(key, m.group(1))
 
     def test_state_is_restored_before_the_page_is_built(self):
@@ -42,6 +42,13 @@ class Editor(unittest.TestCase):
         body = self.src[self.src.index('protected void onCreate(Bundle saved)'):]
         self.assertLess(body.index('original = MiiStore.charInfo(m);'), body.index('restore(saved);'))
         self.assertLess(body.index('restore(saved);'), body.index('build();'))
+
+    def test_controller_focus_frame(self):
+        """The editor and the pages that open it draw the controller's focus frame (it vanished there), and no picked ring takes the frame's place,
+        the view's foreground"""
+        for page in (EDITOR, MII / 'MiiActivity.java', MII.parent / 'users/PictureActivity.java', MII.parent / 'users/WhoPlaysActivity.java'):
+            self.assertIn('PadFocus.watch(getWindow());', page.read_text(encoding='utf-8'), page.name)
+        self.assertNotIn('setForeground', self.src)
 
     def test_no_android_classes(self):
         self.assertNotIn('import android.', (MII / 'MiiEditState.java').read_text(encoding='utf-8'))
