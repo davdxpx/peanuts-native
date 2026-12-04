@@ -51,6 +51,8 @@ public final class SettingsSectionsJvmTest {
         eq("graphics/Picture", SettingsSections.place("Upscaler", "Performance and picture"));
         eq("graphics/Speed", SettingsSections.place("Overlay", "Display"));
         eq("screens/Second screen", SettingsSections.place("Swap screens", "Library"));
+        eq("screens/Second screen", SettingsSections.place("Match main screen brightness", "Library"));   // #1666
+        eq("sun", SettingsSections.place("Match main screen brightness", "Library").icon);
         eq("screens/Display", SettingsSections.place("Keep the screen on while preparing", "System"));
         // PEANUTS: the Xbox button label swap row is removed (owner 2026-11-26)
         eq("users/Users", SettingsSections.place("Users", "System"));

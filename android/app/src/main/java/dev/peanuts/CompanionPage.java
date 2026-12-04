@@ -71,15 +71,18 @@ final class CompanionPage {
         // display then loses the controller (seen on the AYN Thor: after a tap on Screen-2 the game ignored its buttons). Touches still arrive.
         if (window != null) {   // beside the game it is the game's window, which keeps its own
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-            // The two panels are lit independently: Screen-2 follows the system brightness (as Eden Duo's), instead of sitting at full while the main screen dims
-            applyBrightness(systemBrightness());
-            brightnessObserver = new android.database.ContentObserver(ui) {
-                @Override public void onChange(boolean selfChange) { applyBrightness(systemBrightness()); }
-            };
-            try {
-                getContext().getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.SCREEN_BRIGHTNESS), false, brightnessObserver);
-                getContext().getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE), false, brightnessObserver);
-            } catch (RuntimeException e) { android.util.Log.w("peanuts", "companion: cannot watch brightness: " + e); }
+            // Settings › Screens › Match main screen brightness, off by default (#1666): on, Screen-2 follows the system brightness (as Eden Duo's)
+            // instead of sitting at full while the main screen dims; off, the window sets none, so the panel keeps the brightness Android gives it
+            if (dev.peanuts.PeanutsPrefs.companionBrightness(getContext())) {
+                applyBrightness(systemBrightness());
+                brightnessObserver = new android.database.ContentObserver(ui) {
+                    @Override public void onChange(boolean selfChange) { applyBrightness(systemBrightness()); }
+                };
+                try {
+                    getContext().getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.SCREEN_BRIGHTNESS), false, brightnessObserver);
+                    getContext().getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE), false, brightnessObserver);
+                } catch (RuntimeException e) { android.util.Log.w("peanuts", "companion: cannot watch brightness: " + e); }
+            }
         }
         FrameLayout root = new FrameLayout(getContext());
         root.setBackgroundColor(Color.BLACK);

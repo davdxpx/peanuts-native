@@ -143,6 +143,6 @@ public final class DeviceScreens {
     /** The line at the end of Screens about the rows a device without a second screen does not show; null on a device with one */
     public static String missing(Kind k) {
         if (k == Kind.TWO_SCREENS) return null;
-        return "Bottom screen, Games without a companion and Swap screens are for a second screen built into the device. This " + k.noun + " has none.";
+        return "Bottom screen, Games without a companion, Swap screens and Match main screen brightness are for a second screen built into the device. This " + k.noun + " has none.";
     }
 }

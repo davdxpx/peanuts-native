@@ -146,6 +146,12 @@ public final class LibrarySettings {
                 refreshRows();
             });
             card.addView(gamesRow.view);
+            // Match main screen brightness (#1666): off by default, so the second screen keeps its own brightness; on, the companion follows the main
+            // screen's slider (dev.peanuts.CompanionPage). From the next game start
+            PUi.Setting bright = new PUi.Setting(a, "", "Match main screen brightness", null).value("The companion's screen follows the main screen's brightness")
+                    .toggle(a, PeanutsPrefs.companionBrightness(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.companionBrightness(a, on); });
+            bright.view.setOnClickListener(v -> bright.toggle.toggle());
+            card.addView(bright.view);
         }
         // Companion on a TV (#1087): while a game plays on this device, a connected TV or monitor shows its companion (dev.peanuts.Companion.companionDisplay).
         // No emoji: its tile is Peanuts' "tv-companion" icon, "tv" while it is off (SettingsSections)

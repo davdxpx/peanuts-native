@@ -119,7 +119,7 @@ public final class DeviceScreensJvmTest {
 
         // the line for the rows a device without a second screen leaves out
         eq("null", String.valueOf(DeviceScreens.missing(TWO)));
-        eq("Bottom screen, Games without a companion and Swap screens are for a second screen built into the device. This phone has none.", DeviceScreens.missing(PHONE));
+        eq("Bottom screen, Games without a companion, Swap screens and Match main screen brightness are for a second screen built into the device. This phone has none.", DeviceScreens.missing(PHONE));
 
         System.out.println("ok " + n);
     }

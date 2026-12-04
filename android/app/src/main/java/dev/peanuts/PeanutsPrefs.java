@@ -217,6 +217,11 @@ public final class PeanutsPrefs {
     public static boolean developerReadout(Context c) { return of(c).getBoolean("developer_readout", false); }
     public static void developerReadout(Context c, boolean on) { of(c).edit().putBoolean("developer_readout", on).apply(); }
 
+    /** Settings › Screens › Match main screen brightness (CompanionPage), off by default: off, Android lights each screen as its own settings say (#1666);
+     *  on, the companion's screen follows the main screen's brightness slider */
+    public static boolean companionBrightness(Context c) { return of(c).getBoolean("companion_brightness", false); }
+    public static void companionBrightness(Context c, boolean on) { of(c).edit().putBoolean("companion_brightness", on).apply(); }
+
     /** Settings > Library > Bottom screen, on by default */
     public static boolean bottomScreen(Context c) { return of(c).getBoolean("bottom_screen", true); }
     public static void bottomScreen(Context c, boolean on) { of(c).edit().putBoolean("bottom_screen", on).apply(); }
