@@ -12,8 +12,6 @@ program_id	01004AB00A260000
 name	DARK SOULS: REMASTERED
 ipa	DarkSoulsRemastered.ipa
 app_category	public.app-category.role-playing-games
-# the right stick turns the camera and the D-pad switches spells and items; the game maps its buttons by position (B confirms, A goes back)
-pad_layout	full
 
 # ---- Versions ----
 # only the merged 1.0.3 copy is extracted
@@ -25,7 +23,7 @@ shader_versions	v196608
 # every module main imports from
 modules	main subsdk0 sdk
 romfs_marker	dvdbnd0.bdt
-zip_store	.bdt:.mp4:.metallib
+zip_store	.bdt:.mp4
 
 # ---- Memory ----
 # no system resource: the game sets a 3.10 GB heap (pool − used) in the 4 GB layout; about 1.6 GB resident in the Asylum on the Mac
