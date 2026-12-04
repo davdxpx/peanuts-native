@@ -963,6 +963,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Open:** per-vertex streams of indexed draws, indirect draws and the batched geometry captures are not bounded (their last element is not known on the CPU without scanning the indices or reading the arguments).
 - **Found on:** [Super Mario Odyssey](../../dm/games/0100000000010000/README.md) (GitHub issue #558): the composite of agl's half-resolution translucent pass (`alProgramShader`, vertex `40cc99352976d0ff`, pixel `934386ce027e72be`), every frame the half-resolution effects draw.
 
+### Vertex inputs no attribute feeds
+
+- **Symptom:** (Android) a model that should be lit and coloured is drawn nearly black (a dark grey with only a thin rim of light), while the rest of the scene is right; its textures scan as filled (`DM_VK_TEX_STATS`). Kirby and the Forgotten Land: the overworld's round trees.
+- **Cause:** a vertex shader reads a generic attribute that the game leaves disabled (format 0 in `nvnVertexAttribState`) or that lies past the bound attribute count. Maxwell gives such an input (0, 0, 0, 1). The Vulkan replay bound it to the zero buffer, (0, 0, 0, 0), so a shader that multiplies a colour by the input's w got 0. Kirby's tree material (vertex `7acb21c3ebf5bbe5`, pixel `5bc1397b80b10675`, a G-buffer writer) passes attribute 7's w through and multiplies its albedo by `pow(w, 2.2)`; the draw enables attributes 0, 1, 6, 9 and 13 only (`DM_VK_RT_LOG` on the G-buffer pass lists them). The game's code always reads it, and the trees are green on the Switch, so the hardware's w is 1.
+- **Fix:** `vin_build` / `vin_bind` (`dm/gfx/vk_android/vka_draw.c`) bind every input no attribute feeds to `g_vdef`, 16 bytes holding (0, 0, 0, 1.0f), through a stride-0 binding, for every input type (the translator declares each input a float `vec4` and bitcasts, so an integer input sees the bits of 1.0f as through a float declaration). A stream with no buffer still reads zeros, as Maxwell's fetch past a stream's size. Before the change, a vertex module edited to write 1.0 in place of attribute 7's w (`DM_VK_SPV_OVERRIDE`) drew the trees green on Turnip. `dm/tools/tests/test_vk_vertex_default.py` runs `vin_build` and `vin_bind` from the production file.
+- **Open:** the Metal backend (`nvn_mtl.m`, `ZERO_ATTR`) still binds such inputs to its zero buffer; not changed or tested here.
+- **Found on:** [Kirby and the Forgotten Land](../../dm/games/01004D300C5AE000/README.md) (the overworld's `WmTree`).
+
 ### Programs bound per stage
 
 - **Symptom:** scenes and characters black, only foliage, light shafts and the HUD drawn; pass dumps full of `Z … draw skipped: no program bound`.
