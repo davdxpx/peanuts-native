@@ -110,9 +110,11 @@ class View(unittest.TestCase):
 
     def test_probe_before_pick(self):
         v = src('RoomsView.java')
-        self.assertEqual(v.count('onPick.accept('), 1)
+        self.assertEqual(v.count('onPick.accept('), 2)   # an open room that answered, and one not open yet
         self.assertIn('boolean ok = RoomBrowser.reachable(room.host, room.port);', v)
         self.assertIn('if (ok) onPick.accept(room);', v)
+        self.assertIn('if (!room.open()) { onPick.accept(room); return; }', v)   # nothing answers before the host's game opens the room: no probe
+        self.assertIn('public boolean open() { return max > 0; }', v)
         self.assertIn('if (room.joinable()) pick(room, mark, wait);', v)
         self.assertIn('else if (onFocus == null) LocalPage.explain(a, why(room), null);', v)   # P6: a room that cannot be joined says why
 

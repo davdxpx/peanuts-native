@@ -109,7 +109,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('RoomsView.create(a, g.titleId, picked, details::show)', join)   # T3: the details beside the list
         self.assertIn('RoomsView.create(a, g.titleId, picked)', join)                 # C7's entry point on a phone
         self.assertLess(join.index('p.main.addView(list[0]'), join.index('LocalText.CODE_FIELD'), 'the list above the code field')
-        self.assertIn('else room(a, g, list[0], room, to, p::close);', join)            # P7: a room picked and reached opens its page
+        self.assertIn('else room(a, g, list[0], room, room.open(), to, p::close);', join)   # P7: a room picked opens its page (reached when open)
         self.assertNotIn('PL-ROOMS MERGE', p)
 
     def test_p1_counts_this_titles_rooms(self):
@@ -185,6 +185,22 @@ class Controller(unittest.TestCase):
         v = src('RoomsView.java')
         self.assertIn('else if (onFocus == null) LocalPage.explain(a, why(room), null);', v)   # P6 instead of nothing
         self.assertIn('else LocalPage.explain(a, LocalText.unreached(room.name), () -> pick(room, mark, wait));', v)   # P6's Try again
+
+    def test_room_not_open_yet_starts_without_probe(self):
+        """The host takes connections only once its game opens the room: a room not open yet is never probed, never shown as reached, and A starts"""
+        p = src('PlayTogether.java')
+        details = body(p, 'private static final class Details', '\n    }\n')
+        show = body(details, 'void show(', '\n        }\n')
+        self.assertLess(show.index('if (r.open()) {'), show.index('RoomBrowser.reachable(r.host, r.port)'))   # T3's focus probe only for an open room
+        self.assertIn('} else PUi.add(box, PUi.small(a, LocalText.notOpen(LdnGames.play(g.titleId), r.name)), 8);', show)
+        pick = body(p, 'void pick() {', '\n        }\n')
+        self.assertLess(pick.index('if (!r.open()) {'), pick.index('p.busy(true);'))   # T3's A: no probe, no wait
+        self.assertIn('if (to != null) start(a, p, g, to, p::close);', pick)
+        room = body(p, 'private static void room(', '\n    }\n')
+        self.assertIn('if (reached) PUi.add(card, LocalPage.check(a, LocalText.REACHED, LocalText.JUST_NOW), 12);', room)
+        self.assertIn('else PUi.add(card, PUi.small(a, LocalText.notOpen(LdnGames.play(g.titleId), r.name)), 12);', room)
+        self.assertIn('room(a, g, list, RoomsView.find(list, to.host(), to.port), true, to, closeJoin)', p)   # a code that answered is reached
+        self.assertIn('.setNeutralButton("Start anyway", (x, w) -> start(a, p, g, to, closeJoin))', p)   # a code that does not answer keeps its choice
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

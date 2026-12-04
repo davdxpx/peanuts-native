@@ -235,7 +235,7 @@ public final class PlayTogether {
             RoomCode.Endpoint to = RoomCode.address(room.host + ":" + room.port);
             if (to == null || !p.d.isShowing()) return;
             if (p.wide) start(a, p, g, to, p::close);   // T3: A starts and joins; the details beside the list said what was checked
-            else room(a, g, list[0], room, to, p::close);
+            else room(a, g, list[0], room, room.open(), to, p::close);   // RoomsView probed an open room; one not open yet comes without a probe
         };
         list[0] = p.wide ? RoomsView.create(a, g.titleId, picked, details::show) : RoomsView.create(a, g.titleId, picked);
         p.main.addView(list[0], PUi.fill());
@@ -339,13 +339,15 @@ public final class PlayTogether {
                 String version = r.display != null ? r.display : r.here.display;
                 if (version != null) PUi.add(box, LocalPage.check(a, LocalText.SAME_VERSION, version), 12);
                 PUi.add(box, LocalPage.check(a, LocalText.SAME_MODS, LocalText.modsOn(r.here.modsOn)), 8);
-                LinearLayout reached = PUi.add(box, LocalPage.check(a, LocalText.REACHED, LocalText.JUST_NOW), 8);
-                reached.setVisibility(View.GONE);
+                if (r.open()) {
+                    LinearLayout reached = PUi.add(box, LocalPage.check(a, LocalText.REACHED, LocalText.JUST_NOW), 8);
+                    reached.setVisibility(View.GONE);
+                    new Thread(() -> {   // "Room reached": a probe while the room has the focus (A probes again before the start)
+                        boolean ok = RoomBrowser.reachable(r.host, r.port);
+                        UI.post(() -> { if (ok && shown == r) { reached.setVisibility(View.VISIBLE); Feel.appeared(reached); } });
+                    }, "pn-local-reach").start();
+                } else PUi.add(box, PUi.small(a, LocalText.notOpen(LdnGames.play(g.titleId), r.name)), 8);   // no probe: nothing answers before it opens
                 PUi.add(box, PUi.small(a, LocalText.joinNow(LdnGames.play(g.titleId), r.name)), 12);
-                new Thread(() -> {   // "Room reached": a probe while the room has the focus (A probes again before the start)
-                    boolean ok = RoomBrowser.reachable(r.host, r.port);
-                    UI.post(() -> { if (ok && shown == r) { reached.setVisibility(View.VISIBLE); Feel.appeared(reached); } });
-                }, "pn-local-reach").start();
             } else if (why != null) {
                 PUi.add(box, PUi.text(a, why.title, 15, R.color.bn_text, 600), 12);
                 PUi.add(box, PUi.small(a, why.text), 6);
@@ -354,10 +356,15 @@ public final class PlayTogether {
             code(false);
         }
 
-        /** A: the shown room, probed first (RoomsView's own tap does the same on the row) */
+        /** A: the shown room, probed first when it is open (RoomsView's own tap does the same on the row); one not open yet starts at once */
         void pick() {
             RoomsView.Room r = shown;
             if (r == null || !r.joinable()) return;
+            if (!r.open()) {
+                RoomCode.Endpoint to = RoomCode.address(r.host + ":" + r.port);
+                if (to != null) start(a, p, g, to, p::close);
+                return;
+            }
             p.busy(true);
             new Thread(() -> {
                 boolean ok = RoomBrowser.reachable(r.host, r.port);
@@ -383,7 +390,7 @@ public final class PlayTogether {
             UI.post(() -> {
                 if (a.isFinishing() || !p.d.isShowing()) return;
                 p.busy(false);
-                if (reached) { room(a, g, list, RoomsView.find(list, to.host(), to.port), to, closeJoin); return; }
+                if (reached) { room(a, g, list, RoomsView.find(list, to.host(), to.port), true, to, closeJoin); return; }
                 AlertDialog q = new AlertDialog.Builder(a).setTitle("Couldn't reach the room").setMessage(LocalText.REACH)
                         .setPositiveButton(LocalText.TRY_AGAIN, Feel.confirm((x, w) -> probe(a, p, g, to, list, closeJoin)))
                         .setNeutralButton("Start anyway", (x, w) -> start(a, p, g, to, closeJoin))
@@ -395,10 +402,13 @@ public final class PlayTogether {
         }, "pn-probe").start();
     }
 
-    // ---- P7: a room picked and reached ----
+    // ---- P7: a room picked (reached, or not open yet) ----
 
-    /** The room's page: what was checked (the list's room), or what is known (a code), the three steps with the player's name, Start game */
-    private static void room(Activity a, Game g, View list, RoomsView.Room r, RoomCode.Endpoint to, Runnable closeJoin) {
+    /**
+     * The room's page: what was checked (the list's room), or what is known (a code), the three steps with the player's name, Start game. reached: the room
+     * answered just now; false for a room of the list the host's game has not opened yet (nothing answers there before)
+     */
+    private static void room(Activity a, Game g, View list, RoomsView.Room r, boolean reached, RoomCode.Endpoint to, Runnable closeJoin) {
         String title = r != null ? LocalText.room(r.name) : LocalText.codeRoom(RoomCode.encode(to.ip, to.port));
         String sub = r != null ? (r.game != null ? r.game : g.name) + ", " + LocalText.players(r.count, r.max).toLowerCase(java.util.Locale.ROOT) : g.name;
         LocalPage p = new LocalPage(a, title, sub, false);
@@ -408,7 +418,8 @@ public final class PlayTogether {
             String version = r.display != null ? r.display : r.here.display;
             if (version != null) PUi.add(card, LocalPage.check(a, LocalText.SAME_VERSION, version), 12);
             PUi.add(card, LocalPage.check(a, LocalText.SAME_MODS, LocalText.modsOn(r.here.modsOn)), 12);
-            PUi.add(card, LocalPage.check(a, LocalText.REACHED, LocalText.JUST_NOW), 12);
+            if (reached) PUi.add(card, LocalPage.check(a, LocalText.REACHED, LocalText.JUST_NOW), 12);
+            else PUi.add(card, PUi.small(a, LocalText.notOpen(LdnGames.play(g.titleId), r.name)), 12);
         } else {   // a code: only that the room answered (and what the list knows against it); the game checks the rest at the join
             PUi.add(card, LocalPage.check(a, LocalText.REACHED, LocalText.JUST_NOW), 0);
             LocalText.Why why = r == null ? null : RoomsView.why(list, r);

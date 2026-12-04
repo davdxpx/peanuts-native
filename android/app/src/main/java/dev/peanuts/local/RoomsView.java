@@ -31,15 +31,15 @@ import java.util.function.Consumer;
  * the game's cover, "Lena's room", "2 of 8 players", and on the right a check when it can be joined, else what stands in the way ("Other version: 4.0.0.
  * Yours: 4.0.1", "Different mods", "Build first", "Not in your games"). This game's rooms first under its name, other games' rooms after them under "Other
  * games"; a room of a game that is not in the library, or of another Peanuts protocol, greyed. Browses while the view is attached to a window. A tap on a
- * room that can be joined probes it (RoomBrowser.reachable) and hands it to onPick only when it answers; a tap on any other room says why it cannot be
- * joined (P6). "Join with code or address" is the page's own.
+ * room that can be joined probes it (RoomBrowser.reachable) and hands it to onPick only when it answers, a room not open yet at once; a tap on any other
+ * room says why it cannot be joined (P6). "Join with code or address" is the page's own.
  */
 public final class RoomsView {
     private RoomsView() {}
 
     private static final long EMPTY_AFTER_MS = 2000;   // the empty state only after a first look, so it does not flash before the first room shows
 
-    /** A room the player picked: it answered on host:port just before onPick got it */
+    /** A room the player picked: an open one answered on host:port just before onPick got it */
     public static final class Room {
         public final String name;       // the host's nickname
         public final String host;       // IPv4 on this network
@@ -58,9 +58,12 @@ public final class RoomsView {
 
         /** Whether a tap may join it: compatible, and a free place (or a room the game has not opened yet) */
         public boolean joinable() { return compat == RoomCompat.OK && !(max > 0 && count >= max); }
+
+        /** Whether the host's game has opened it. Before, the host takes no connections (the co-op module listens from CreateNetwork on) */
+        public boolean open() { return max > 0; }
     }
 
-    /** The list for this title's page; onPick runs on the main thread with a room that answered */
+    /** The list for this title's page; onPick runs on the main thread with a room that answered, or one not open yet */
     public static View create(Activity a, String titleId, Consumer<Room> onPick) {
         return new Rooms(a, titleId, onPick).root;
     }
@@ -326,8 +329,12 @@ public final class RoomsView {
             }, "peanuts-rooms-cover").start();
         }
 
-        /** A tap: the room must answer on its port first (the beacon may be stale), then onPick; else P6's card, with Try again */
+        /**
+         * A tap: an open room must answer on its port first (the beacon may be stale), then onPick; else P6's card, with Try again. A room not open yet
+         * goes to onPick at once: nothing answers there before the host's game opens it, and the joining game keeps dialling until it does
+         */
         void pick(Room room, View mark, ProgressBar wait) {
+            if (!room.open()) { onPick.accept(room); return; }
             if (probing) return;
             probing = true;
             mark.setVisibility(View.INVISIBLE);

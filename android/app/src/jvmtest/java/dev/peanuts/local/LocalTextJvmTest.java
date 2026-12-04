@@ -82,6 +82,10 @@ public final class LocalTextJvmTest {
         eq(s[1], "In the game, open its local play and look for rooms.", "step 2, any game");
         eq(s[2], "Pick the host's session. Your name in the game is Mia.", "step 3, a room by its code");
         eq(LocalText.joinNow(mk, "Lena"), "After the game starts, open Wireless Play and pick Lena's session.", "T3");
+        eq(LocalText.notOpen(mk, "Lena"), "Lena has not created the room in Wireless Play yet. You can start now: it shows up in your game as soon as Lena does.",
+                "P7 and T3, a room not open yet, Mario Kart");
+        eq(LocalText.notOpen(null, "Lena"), "Lena has not created the room in the game's local play yet. You can start now: it shows up in your game as soon as "
+                + "Lena does.", "the same, any game");
         eq(LocalText.codeRoom("C008M"), "Room C008M", "a room by its code");
 
         // the Players tab before a room (a start without choosing)

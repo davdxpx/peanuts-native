@@ -155,6 +155,12 @@ public final class LocalText {
 
     public static final String SAME_GAME = "Same game", READY = "Ready", SAME_VERSION = "Same version", SAME_MODS = "Same mods";
     public static final String REACHED = "Room reached", JUST_NOW = "Just now";
+
+    /** In place of "Room reached" for a room the host's game has not opened: nothing answers there yet, and the start does not wait for it */
+    public static String notOpen(String[] play, String host) {
+        return host + " has not created the room in " + (play == null ? "the game's local play" : play[1]) + " yet. You can start now: it shows up in your "
+                + "game as soon as " + host + " does.";
+    }
     public static final String START_AND_JOIN = "Start game and join";
     public static final String CHECKED_AT_JOIN = "The game checks the version and the mods when you join.";
     public static final String HERE = "Start the game here.";
