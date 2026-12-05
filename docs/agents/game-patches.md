@@ -1497,6 +1497,7 @@ Profile keys (`game.tsv`) whose value changes what the host does, set away from 
 | `core_preempt lock` | [Xenoblade Chronicles: Definitive Edition](../../dm/games/0100FF500E34A000/README.md) | `game` → `host`, gap | Horizon's semantics (two threads of one core never run at the same moment), but the lock's waits cost hitches when held for good: a lock cheap enough for every game, checked with `regress.py check` on the games |
 | `enc_thread on` | [Need For Speed™ Hot Pursuit Remastered](../../dm/games/010029B0118E8000/README.md) | `game` → `host`, gap | what iOS does for every game: a default for every game after `regress.py check` on the games |
 | `fps_modes 20,30,45,60` | [Yoshi's Crafted World](../../dm/games/01006000040C2000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
+| `fps_modes 30` | [INSIDE](../../dm/games/0100D2D009028000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
 | `fps_modes 30,40,45,60` | [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../dm/games/0100B8E016F76000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
 | `fps_modes 30,60,120` | [Xenoblade Chronicles X: Definitive Edition](../../dm/games/0100453019AA8000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
 | `fps_target 30` | [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md) | `game`, at goal | a choice per game |
