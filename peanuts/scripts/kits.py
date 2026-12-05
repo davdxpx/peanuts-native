@@ -5,8 +5,8 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
   kits.py build [--only <title ID>...] [--version V]
       ./gradlew nxKits for the release's games (android/app/gradle.properties' nxGames, as the release APK) or these, with the fake pack engine (no stage).
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
-      each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules; --twice runs
-      nxKits twice first and wants the same bytes both times.
+      each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules, and each kit's
+      baseline within the release's gate epochs (docs/env_switches.tsv); --twice runs nxKits twice first and wants the same bytes both times.
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
   kits.py diff <old manifest> <new manifest> [--kits <dir>...]
@@ -15,7 +15,7 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       the kits and the manifest into the test app's cache over adb (dev.nxnative.android.test.peanuts only), for a test without GitHub.
   kits.py next [--only <title ID>...] [<dir>] [--date YYYY-MM-DD]
       a new version on top of the notes (peanuts/kits/games/<title ID>.tsv) of each release game, or these, that changed since its newest one: a draft with the
-      authors and pull requests from the commits. Put its sentence in better words before you commit it.
+      authors and pull requests from the commits, and a changed row when its baseline rose. Put its sentences in better words before you commit it.
   kits.py stamp [<dir>] [--only <title ID>...] [--again]
       the digest of each game's kit into its newest version, so that verify sees a kit that changed without a new version.
   kits.py history [<file>]
@@ -63,7 +63,7 @@ BAKED_INDEX = 'android/app/build/generated/nxkits/assets/kits/index.tsv'   # and
 GAME_NOTES = 'peanuts/kits/games'   # each game's versions and what each changed
 NOTES_HEAD = '# kit notes\tformat 1'
 HISTORY_HEAD = '# build kit history\tformat 1'
-MANIFEST_COLUMNS = '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'
+MANIFEST_COLUMNS = '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'   # and baseline from 0.2.0 on (has_baselines)
 SIGNING_KEY = 'peanuts/kits/signing-key.pub'   # the releases' public key a remote APK carries (build.gradle NX_KITS_KEY, Kits.signed)
 MAX_KIT = 64 << 20   # Kits.MAX_KIT: the app takes no manifest with a larger kit, so one would stop every game's kits
 TEST_APP = 'dev.nxnative.android.test.peanuts'   # never the Peanuts Native release (dev.nxnative.android.peanuts): players' data
@@ -201,17 +201,18 @@ def read_manifest(path):
         if line.startswith('#'):
             continue
         c = line.split('\t')
-        if (len(c) != 7 or not ID.fullmatch(c[0]) or not VERSION.fullmatch(c[1]) or not re.fullmatch(r'kit-[0-9A-F]{16}-[0-9a-f]{12}\.zip', c[2])
-                or not re.fullmatch(r'[1-9][0-9]{0,9}', c[3]) or not all(re.fullmatch('[0-9a-f]{64}', x) for x in c[4:])):
-            raise Problem(f'{path}:{n}: not a manifest row (title ID, version, file, size, SHA-256, build digest, play digest)')
+        if (len(c) not in (7, 8) or not ID.fullmatch(c[0]) or not VERSION.fullmatch(c[1]) or not re.fullmatch(r'kit-[0-9A-F]{16}-[0-9a-f]{12}\.zip', c[2])
+                or not re.fullmatch(r'[1-9][0-9]{0,9}', c[3]) or not all(re.fullmatch('[0-9a-f]{64}', x) for x in c[4:7]) or c[7:] and not EPOCH.fullmatch(c[7])):
+            raise Problem(f'{path}:{n}: not a manifest row (title ID, version, file, size, SHA-256, build digest, play digest, and from 0.2.0 on the baseline)')
         if c[0] in rows:
             raise Problem(f'{path}:{n}: {c[0]} has a row already')
-        rows[c[0]] = dict(id=c[0], version=c[1], file=c[2], size=int(c[3]), sha256=c[4], build=c[5], play=c[6])
+        rows[c[0]] = dict(id=c[0], version=c[1], file=c[2], size=int(c[3]), sha256=c[4], build=c[5], play=c[6], **({'baseline': int(c[7])} if c[7:] else {}))
     return dict(app=m[1], commit=m[2], line=lines[0]), rows
 
 
 def manifest_text(line, rows):
-    return '\n'.join([line, MANIFEST_COLUMNS] + ['\t'.join(str(r[k]) for k in ('id', 'version', 'file', 'size', 'sha256', 'build', 'play')) for r in rows.values()]) + '\n'
+    columns = MANIFEST_COLUMNS + ('\tbaseline' if any('baseline' in r for r in rows.values()) else '')
+    return '\n'.join([line, columns] + ['\t'.join(str(r[k]) for k in ('id', 'version', 'file', 'size', 'sha256', 'build', 'play', 'baseline') if k in r) for r in rows.values()]) + '\n'
 
 
 def one_manifest(d):
@@ -359,6 +360,7 @@ def verify(repo, d, complete=False, only=(), allow_dev_seeds=False):
     for row in rows.values():
         out += check_kit(repo, d, row, r, seeds, repo / GENERATED if default else None, allow_dev_seeds)
     out += stale(repo, d, rows)
+    out += check_baselines(repo, d, head['app'], rows)
     named = {row['file'] for row in rows.values()}
     out += [f'{z.name}: a kit no manifest row names' for z in sorted(d.glob('kit-*.zip')) if z.name not in named]
     if complete:
@@ -678,15 +680,17 @@ def next_versions(repo, d, games, date=None):
             last = version_key(versions[0]['version'])
             kind, text = change(changed, show(since), new)
             v = (last[0] + 1, 0, 0) if kind == 'not' else (last[0], last[1] + 1, 0) if kind == 'game' else (last[0], last[1], last[2] + 1)
+            notes = baseline_notes(g, changed, show(since), new, (kind, text))
         else:
             names = list(builds(new).values())
             kind, text, v = 'new', f'Builds version{"s" if len(names) > 1 else ""} {" and ".join(names)}.', (1, 0, 0)
+            notes = [(kind, text)]
         authors, prs = people(repo, commits)
-        head = ['\t'.join(['version', '.'.join(map(str, v)), date, version_of(repo)]), '\t'.join([kind, text, ','.join(authors), ','.join(prs)]).rstrip('\t')]
+        head = ['\t'.join(['version', '.'.join(map(str, v)), date, version_of(repo)])] + ['\t'.join([k, t, ','.join(authors), ','.join(prs)]).rstrip('\t') for k, t in notes]
         old = p.read_text(encoding='utf-8').split('\n', 1)[1] if versions else ''
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('\n'.join([NOTES_HEAD, *head]) + '\n' + old, encoding='utf-8', newline='\n')
-        out.append(f'{g} {head[0].split(chr(9))[1]}: {text} ({", ".join(authors) or "no author found"})')
+        out.append(f'{g} {head[0].split(chr(9))[1]}: {" ".join(t for _, t in notes)} ({", ".join(authors) or "no author found"})')
     return out
 
 
@@ -704,6 +708,71 @@ def published(new, old, history=None, repo=REPO):
         out += [f'{x.split(chr(9))[1]}: {x.split(chr(9))[3]} is published and not in {GAME_NOTES}' for x in Path(history).read_text(encoding='utf-8').split('\n')
                 if x.startswith('version\t') and tuple(x.split('\t')[1:4]) not in have]
     return out
+
+
+# ----- baselines: the gate epoch each game's kit was checked at (BUILD-KITS.md, "Baselines")
+
+sys.path.insert(0, str(REPO / 'dm/tools'))
+import env_switches  # noqa: E402  the gates' table and the window F to E (docs/development.md "Gates")
+
+EPOCH = re.compile('0|[1-9][0-9]{0,5}')   # a baseline, as game.py takes it
+
+
+def game_baseline(game_tsv, where='game.tsv'):
+    """A game.tsv's (bytes) baseline as game.py reads the key: its first baseline row, 0 without one; Problem when that is not an epoch"""
+    for line in game_tsv.decode('utf-8', 'replace').splitlines():
+        c = line.split('\t')
+        if line.strip() and not line.lstrip().startswith('#') and c[0].strip() == 'baseline':
+            v = '\t'.join(x.strip() for x in c[1:])
+            if not EPOCH.fullmatch(v):
+                raise Problem(f'{where}: baseline {v!r} is not an epoch, a whole number from 0')
+            return int(v)
+    return 0
+
+
+def has_baselines(app):
+    """Whether a manifest of this app version names each kit's baseline (build.gradle nxKits): from 0.2.0 on, whose lines have kits releases of their own. A 0.1.x
+    manifest keeps its seven columns, since the 0.1.x kits.py (release-kits.sh of a fix) reads every manifest of the kits release and takes no other row"""
+    m = re.match(r'(\d+)\.(\d+)', app)
+    return bool(m) and (int(m[1]), int(m[2])) >= (0, 2)
+
+
+def check_baselines(repo, d, app, rows):
+    """What is wrong with the kits' baselines: one outside the release's window F to E (each kit's game.tsv's, every version), and from 0.2.0 on a manifest row
+    without one or with another than its kit's"""
+    (floor, top), out = env_switches.window(repo), []
+    for g, row in rows.items():
+        b = row.get('baseline')
+        if (b is None) == has_baselines(app):
+            out.append(f'{g}: its manifest row has no baseline: run kits.py build again (nxKits writes it from game.tsv)' if b is None else
+                       f'{g}: its manifest row has a baseline, which a manifest of {app} has not (the tools of {app} read seven columns)')
+        try:
+            files = read_kit(Path(d) / row['file'])[1]
+        except Problem:
+            continue   # no kit, or not a zip: check_kit says so
+        try:
+            kit = game_baseline(files.get(f'dm/games/{g}/game.tsv', b''), f'{g}: its kit\'s game.tsv')
+        except Problem as e:
+            out.append(str(e))
+            continue
+        if b is not None and b != kit:
+            out.append(f'{g}: the manifest says baseline {b}, its kit\'s game.tsv {kit}')
+        if kit > top:
+            out.append(f'{g}: baseline {kit} is above this release\'s newest epoch {top} (docs/env_switches.tsv): the kit needs a newer app')
+        elif kit < floor:
+            out.append(f'{g}: baseline {kit} is below this release\'s floor {floor} ({env_switches.RETIRED}): the old defaults it keeps are gone, raise its baseline in a new version')
+    return out
+
+
+def baseline_notes(g, changed, old_game, new_game, note):
+    """The notes of a game's next version: note, and a changed row when its baseline rose (it takes the newer default of each gate in between that it does not
+    hold); that row in note's place when the rise is all that changed"""
+    was, now = game_baseline(old_game, f'{g}: game.tsv before'), game_baseline(new_game, f'{g}: game.tsv')
+    if now <= was:
+        return [note]
+    rest = lambda b: [line for line in b.decode('utf-8', 'replace').splitlines() if line.split('\t')[0].strip() != 'baseline']
+    row = ('changed', 'Takes the app\'s newer defaults.')
+    return [row] if note[0] == 'fixed' and set(changed) == {'game.tsv'} and rest(old_game) == rest(new_game) else [note, row]
 
 
 # ----- signing
@@ -768,6 +837,8 @@ def merge(published, new, only):
         if g not in rn:
             raise Problem(f'{g}: not in {new}')
         rp[g] = rn[g]
+    if len({'baseline' in r for r in rp.values()}) > 1:
+        raise Problem(f'{published} and {new}: rows with and without a baseline, which no manifest has (build the fix from the release\'s tree)')
     return manifest_text(hn['line'], rp)
 
 

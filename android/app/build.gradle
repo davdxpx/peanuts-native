@@ -817,6 +817,8 @@ if (nxGenericHost) {
     // the game index, kits-index-<version>.tsv: each game's NX_PROFILES row as Profile.parse reads it (the same rows, real tabs and line ends), so a fix on the kits
     // release can change what the launcher knows of a game, a build row for one, without an app update. A remote APK carries it and the history as assets/kits/
     def kitIndex = "# build kit index\tformat 1\tapp $nxVersion\n" + nxProfiles.replace('\\t', '\t').replace('\\n', '\n') + '\n'
+    def kitLine = nxVersion =~ /^(\d+)\.(\d+)/
+    def kitBaselines = kitLine.find() && (kitLine.group(1).toInteger() > 0 || kitLine.group(2).toInteger() >= 2)   // the manifest's baseline column, from 0.2.0 on
     def kits = tasks.register('nxKits') {
         dependsOn genProfiles
         inputs.files(nxGames.collect { new File(repo, "dm/games/$it") })
@@ -861,9 +863,15 @@ if (nxGenericHost) {
                 new File(out, name).bytes = zip
                 def notes = new File(kitNotes, "${g}.tsv")
                 def version = notes.isFile() ? notes.readLines('UTF-8').find { it.startsWith('version\t') }.split('\t')[1] : '1.0.0'
-                rows << [g, version, name, zip.length, h, build, play].join('\t')
+                // the gate epoch the game was checked at: game.tsv's baseline as game.py reads it, 0 without one. From 0.2.0 on the manifest names it
+                // (kits.py has_baselines); a 0.1.x manifest keeps the seven columns its own kits.py wants. Apps before 0.2.0 read seven columns only (Kits.parse)
+                def game = new String(files["dm/games/$g/game.tsv".toString()] ?: new byte[0], 'UTF-8').readLines().findAll { it.trim() && !it.trim().startsWith('#') }
+                def row = game.collect { it.split('\t', -1) }.find { it[0].trim() == 'baseline' }
+                def baseline = row == null ? '0' : row.drop(1).collect { it.trim() }.join('\t')
+                if (!(baseline ==~ /0|[1-9][0-9]{0,5}/)) throw new GradleException("dm/games/$g/game.tsv: baseline '$baseline' is not an epoch, a whole number from 0")
+                rows << ([g, version, name, zip.length, h, build, play] + (kitBaselines ? [baseline] : [])).join('\t')
             }
-            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'] + rows).join('\n') + '\n'
+            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay' + (kitBaselines ? '\tbaseline' : '')] + rows).join('\n') + '\n'
             new File(out, "kits-${nxVersion}.tsv").text = manifest
             new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, 'UTF-8')
             def baked = new File(kitsAssets.get().asFile, 'kits')

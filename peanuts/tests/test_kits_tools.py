@@ -83,16 +83,21 @@ class Tree:
                 (self.root / n).write_bytes(b)
 
     def kit(self, g, version='1.0.0', files=None, **kw):
-        data, build, play = kit_zip(g, files if files is not None else in_kit(g, self.files[g]), **kw)
+        files = files if files is not None else in_kit(g, self.files[g])
+        data, build, play = kit_zip(g, files, **kw)
         h = sha(data)
         (self.d / f'kit-{g}-{h[:12]}.zip').write_bytes(data)
-        self.rows[g] = dict(id=g, version=version, file=f'kit-{g}-{h[:12]}.zip', size=len(data), sha256=h, build=build, play=play)
+        game = files.get(f'dm/games/{g}/game.tsv', b'')
+        baseline = next((int(line.split(b'\t')[1]) for line in game.splitlines() if line.startswith(b'baseline\t')), 0)
+        self.rows[g] = dict(id=g, version=version, file=f'kit-{g}-{h[:12]}.zip', size=len(data), sha256=h, build=build, play=play, baseline=baseline)
         return self.rows[g]
 
     def manifest(self, rows=None, name=None):
+        """As nxKits writes it: the baseline column from 0.2.0 on"""
         rows = self.rows if rows is None else rows
-        text = '\n'.join([f'# build kits\tformat 1\tapp {self.version}\tcommit 0123456789ab', '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay']
-                         + ['\t'.join(str(r[k]) for k in ('id', 'version', 'file', 'size', 'sha256', 'build', 'play')) for r in rows.values()]) + '\n'
+        keys = ('id', 'version', 'file', 'size', 'sha256', 'build', 'play') + (('baseline',) if tuple(map(int, re.match(r'(\d+)\.(\d+)', self.version).groups())) >= (0, 2) else ())
+        text = '\n'.join([f'# build kits\tformat 1\tapp {self.version}\tcommit 0123456789ab', '# title ID\t' + '\t'.join(keys[1:])]
+                         + ['\t'.join(str(r[k]) for k in keys if k in r) for r in rows.values()]) + '\n'
         p = self.d / (name or f'kits-{self.version}.tsv')
         p.write_bytes(text.encode())
         return p
@@ -151,6 +156,38 @@ class Verify(unittest.TestCase):
             with self.subTest(change=change):
                 self.t.manifest({**self.t.rows, A: {**r, **change}})
                 self.assertProblem(part)
+
+    def with_baseline(self, g, b):
+        """The game's profile with this baseline row, its kit built again and its version stamped again"""
+        files = dict(self.t.files[g])
+        files[f'dm/games/{g}/game.tsv'] = re.sub(rb'(?m)^baseline\t.*\n', b'', files[f'dm/games/{g}/game.tsv']) + f'baseline\t{b}\n'.encode()
+        self.t.profile(g, files)
+        (self.t.d / self.t.rows[g]['file']).unlink()
+        self.t.kit(g)
+        self.t.manifest()
+        kits.stamp(self.t.root, self.t.d, again=True)
+
+    def test_seven_columns_before_0_2(self):
+        m = self.t.manifest()
+        self.assertEqual({len(line.split('\t')) for line in m.read_text().splitlines() if not line.startswith('#')}, {7}, 'what the kits.py of 0.1.x reads')
+        head, rows = kits.read_manifest(m)
+        m.write_text(kits.manifest_text(head['line'], {g: dict(r, baseline=0) for g, r in rows.items()}))
+        self.assertProblem(f'{A}: its manifest row has a baseline, which a manifest of {V} has not')
+
+    def test_baseline_window(self):
+        self.assertEqual(self.problems(), [], 'no gates: every kit is at 0 and in the window')
+        (self.t.root / 'docs').mkdir()
+        (self.t.root / 'docs/env_switches.tsv').write_text(kits.env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
+        self.with_baseline(A, 2)
+        self.assertEqual(self.problems(), [])
+        self.with_baseline(A, 3)
+        self.assertEqual(self.problems(), [f"{A}: baseline 3 is above this release's newest epoch 2 (docs/env_switches.tsv): the kit needs a newer app"])
+        (self.t.root / kits.env_switches.RETIRED).write_text('name\tepoch\nDM_VK_OLD\t3\n', encoding='utf-8')
+        self.assertEqual(self.problems(), [f"{B}: baseline 0 is below this release's floor 3 ({kits.env_switches.RETIRED}): the old defaults it keeps are gone, "
+                                           'raise its baseline in a new version'])
+        self.with_baseline(A, 7)
+        self.assertIn(f"{A}: its kit's game.tsv: baseline '07' is not an epoch, a whole number from 0", kits.check_baselines(self.t.root, self.t.d, V, {
+            A: dict(self.t.rows[A], file=self.t.kit(A, files={**in_kit(A, self.t.files[A]), f'dm/games/{A}/game.tsv': b'baseline\t07\n'})['file'])}))
 
     def test_name_is_its_hash(self):
         r = self.t.rows[A]
@@ -294,6 +331,48 @@ class Verify(unittest.TestCase):
             self.problems()
 
 
+class Baselines(unittest.TestCase):
+    """A 0.2.0 manifest, whose rows name each kit's baseline"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = Tree(self.tmp.name, version='0.2.0')
+        self.m = self.t.build()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_right(self):
+        self.assertEqual(kits.verify(self.t.root, self.t.d, complete=True), [])
+        self.assertEqual({len(line.split('\t')) for line in self.m.read_text().splitlines() if not line.startswith('#')}, {8})
+
+    def test_columns(self):
+        head, rows = kits.read_manifest(self.m)
+        self.assertEqual(rows[A]['baseline'], 0)
+        self.assertEqual(kits.manifest_text(head['line'], rows), self.m.read_text(), 'written back as nxKits writes it')
+        for bad in ('x', '-1', '', '07', '1000000', '1\tmore'):
+            self.t.manifest({**self.t.rows, A: {**self.t.rows[A], 'baseline': bad}})
+            with self.assertRaises(kits.Problem, msg=bad):
+                kits.read_manifest(self.m)
+
+    def test_row_and_kit(self):
+        r = self.t.rows[A]
+        self.t.manifest({**self.t.rows, A: {k: v for k, v in r.items() if k != 'baseline'}})
+        self.assertIn(f'{A}: its manifest row has no baseline: run kits.py build again (nxKits writes it from game.tsv)', kits.verify(self.t.root, self.t.d))
+        self.t.manifest({**self.t.rows, A: {**r, 'baseline': 1}})
+        self.assertIn(f"{A}: the manifest says baseline 1, its kit's game.tsv 0", kits.verify(self.t.root, self.t.d))
+
+    def test_merge_takes_no_mix(self):
+        published = self.t.manifest({g: {k: v for k, v in r.items() if k != 'baseline'} for g, r in self.t.rows.items()}, name='published.tsv')
+        with self.assertRaises(kits.Problem):
+            kits.merge(published, self.t.manifest(), [A])
+        self.assertIn('\tbaseline\n', kits.merge(self.t.manifest(name='published.tsv'), self.t.manifest(), [A]))
+
+    def test_has_baselines(self):
+        for app, want in (('0.1.10', False), ('0.1.11.1', False), ('0.1-bringup', False), ('bringup', False), ('0.2.0', True), ('0.2.3-test', True), ('1.0.0', True)):
+            self.assertEqual(kits.has_baselines(app), want, app)
+
+
 class Equivalence(unittest.TestCase):
     def test_every_profile(self):
         """Every profile in dm/games, not only the release's: a remote tools.zip with the game's kit placed holds what a bundled tools.zip holds"""
@@ -308,6 +387,7 @@ class Equivalence(unittest.TestCase):
         x = lambda p: any(e.match(p) for e in r['exclude'])
         self.assertTrue(x(f'dm/games/{A}/README.md') and x(f'dm/games/{A}/vk_prewarm.bin') and x(f'dm/games/{A}/obj/a.tsv') and x(f'dm/games/{A}/a/.gitignore'))
         self.assertFalse(x(f'dm/games/{A}/docs/README.md') or x(f'dm/games/{A}/shader_map.tsv'))
+        self.assertIn("'" + kits.MANIFEST_COLUMNS.replace('\t', '\\t') + "'", (REPO / 'android/app/build.gradle').read_text(encoding='utf-8'), 'nxKits writes the columns kits.py reads')
 
     def test_a_difference_is_found(self):
         """nxKits walks the folder itself, so a file Gradle leaves out of tools.zip by default (.gitignore) would reach the kit only"""
@@ -414,6 +494,22 @@ class Notes(unittest.TestCase):
                 self.assertEqual(kits.change(changed, old, new), want)
                 self.assertEqual(kits.player_text(want[1]), '')
 
+    def test_a_raised_baseline(self):
+        game, more = b'name\tX\nbuild\tv0\t1.0.0\tmain=00\n', b'name\tX\nbuild\tv0\t1.0.0\tmain=00\nbuild\tv65536\t1.1.0\tmain=11\n'
+        changed = ('changed', "Takes the app's newer defaults.")
+        self.assertEqual(kits.player_text(changed[1]), '')
+        for files, old, new, note, want in ((['game.tsv'], game, game + b'baseline\t2\n', ('fixed', 'Updated build files.'), [changed]),
+                                            (['game.tsv'], game + b'baseline\t1\n', game + b'baseline\t3\n', ('fixed', 'Updated build files.'), [changed]),
+                                            (['game.tsv'], game, more + b'baseline\t2\n', ('game', 'Builds version 1.1.0 too.'), [('game', 'Builds version 1.1.0 too.'), changed]),
+                                            (['game.tsv'], game, game + b'option\tX\nbaseline\t2\n', ('fixed', 'Updated build files.'), [('fixed', 'Updated build files.'), changed]),
+                                            (['game.tsv', 'shader_map.tsv'], game, game + b'baseline\t2\n', ('shaders', 'New shader list.'), [('shaders', 'New shader list.'), changed]),
+                                            (['game.tsv'], game + b'baseline\t2\n', game + b'baseline\t1\n', ('fixed', 'Updated build files.'), [('fixed', 'Updated build files.')]),
+                                            (['game.tsv'], game, game + b'# baseline\t2\n', ('fixed', 'Updated build files.'), [('fixed', 'Updated build files.')])):
+            with self.subTest(new=new):
+                self.assertEqual(kits.baseline_notes(A, files, old, new, note), want)
+        with self.assertRaises(kits.Problem):
+            kits.baseline_notes(A, ['game.tsv'], game, game + b'baseline\ttwo\n', ('fixed', 'Updated build files.'))
+
     def test_player_text(self):
         for bad in ('Faster shaders \u2013 and more.', 'Fixed!', 'No full stop', 'A \u00b7 B.', 'A - B.', ''):
             self.assertNotEqual(kits.player_text(bad), '', bad)
@@ -478,6 +574,11 @@ class Versions(unittest.TestCase):
         self.t.kit(A, files=in_kit(A, {**self.t.files[A], f'profiles/{A}.seed': b'T' * 16}))
         self.t.manifest()
         self.assertEqual(self.next(), [f'{A} 1.0.1: Changes to how the game runs. (no author found)'])
+
+    def test_a_raised_baseline(self):
+        self.change({f'dm/games/{A}/game.tsv': self.t.files[A][f'dm/games/{A}/game.tsv'] + b'baseline\t1\n'}, 'Takes epoch 1 (#14)')
+        self.assertEqual(self.next(), [f"{A} 1.0.1: Takes the app's newer defaults. (igawa6)"])
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('changed', "Takes the app's newer defaults.", 'igawa6', '14')])
 
     def test_a_new_game(self):
         (self.t.root / kits.GAME_NOTES / f'{B}.tsv').unlink()
@@ -626,9 +727,9 @@ class ReleaseDryRun(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name) / 'repo'
         self.t = Tree(root)
-        for f in ('kits.py', 'release-kits.sh'):
-            (root / 'peanuts/scripts').mkdir(parents=True, exist_ok=True)
-            shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
+        for f in ('peanuts/scripts/kits.py', 'peanuts/scripts/release-kits.sh', 'dm/tools/env_switches.py'):   # env_switches.py: the gates kits.py checks baselines against
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / f, root / f)
         (root / '.gitignore').write_text('android/app/build/\n')
         self.m = self.t.build()
         self.git('init', '-q')
@@ -735,7 +836,6 @@ class ReleaseDryRun(unittest.TestCase):
 
     def test_fix_outside_the_profiles(self):
         self.published()
-        (self.t.root / 'dm/tools').mkdir(parents=True)
         (self.t.root / 'dm/tools/tool.py').write_text('# a tool\n')
         self.git('add', '-A')
         self.git('commit', '-qm', 'a tool')

@@ -78,6 +78,9 @@ public final class KitsJvmTest {
         String good = manifest("0.1.10", row(ID, 1, kit), row(OTHER, 2, other));
         Map<String, Kits.Kit> m = Kits.parse(good, "0.1.10");
         check(m != null && m.size() == 2 && m.get(OTHER).version.equals("1.2.0") && m.get(ID).size == kit.length, "a good manifest");
+        String digest = "ab".repeat(32);
+        Map<String, Kits.Kit> wider = Kits.parse(manifest("0.1.10", row(ID, 1, kit) + "\t" + digest + "\t" + digest + "\t3"), "0.1.10");
+        check(wider != null && wider.get(ID).build.equals(digest) && wider.get(ID).play.equals(digest) && wider.get(ID).size == kit.length, "a later manifest's further column (the baseline) is left out");
         check(Kits.parse(good, "0.1.11") == null, "another app version's manifest");
         check(Kits.parse(good.replace("format 1", "format 2"), "0.1.10") == null, "a format this app does not know");
         check(Kits.parse(good.replace(sha(kit), "nothex"), "0.1.10") == null, "a damaged row makes the whole manifest unused");
