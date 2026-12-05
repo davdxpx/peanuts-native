@@ -18,7 +18,7 @@ upstream edit rows are needed for new changes. Leave the `PEANUTS` comments alre
 - `peanuts/` — companion packages, docs, tests, scripts.
 - A change to a file that came from Banana Native is fine where it belongs. Keep it to what the change needs; never
   reformat, restyle, or "fix" anything else in the file as part of an unrelated change.
-- A new default for a `DM_VK_*` switch ships as a gate ([docs/development.md, Gates](../../docs/development.md#gates)): games keep the
+- A new default for a `DM_VK_*` switch ships as a gate (`docs/development.md`, Gates): games keep the
   default they were checked with until their profile's `baseline` takes the new one.
 - A fix that's true for every title belongs in the core (`dm/peanuts/`, or the shared host code). A fix true only
   for one title's own code goes in that title's profile (`dm/games/<title ID>/patches.py`, gated by build ID), never
