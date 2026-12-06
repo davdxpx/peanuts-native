@@ -1,53 +1,45 @@
 # INSIDE (`0100D2D009028000`)
 
+Base 1.0.0 (v0) and update 1.0.3 (v196608); the shader tables are built against 1.0.3. SDK 3.5.2. Unity (IL2CPP), NVN graphics. Modules `main`, `subsdk0` and `sdk`.
+
 ## Status
 
-Initial Android bring-up profile. Limited gameplay was observed; this is not an end-to-end playthrough or a claim of locked frame pacing.
+Boots and plays on Android with a Turnip driver: two runs from a new save into player control, about 8 and 9 minutes each (2026-12-05). No shader was missing from the library in any run. The Qualcomm system driver draws coloured blocks and lost the GPU after about 80 s (below).
+
+- **Frame rate.** The game asks for present interval 2 itself (`WindowInitialize ... interval 2`), so it runs at 30 fps on a 60 Hz panel, and the profile sets no frame-rate key: the game keeps its own pacing ([FPS-METHODS.md](../../../peanuts/docs/FPS-METHODS.md), method J). In the 9-minute run at that pacing: 36 frame-rate readings, median 30.0 fps; frame time median 33.3 ms, the slowest 300-frame window's p95 51.3 ms; 45 of 15,888 frames dropped, 18 of them in the window up to frame 600, after the first level load. Game speed was not measured.
+- **60 fps is not offered.** A run with `DM_PRESENT_INTERVAL=display` (interval 1) reached 60 fps (median 59.9, readings 44.2 to 63.1), but dropped 2,007 of 25,906 frames, with p95 up to 51.2 ms per 300-frame window. Whether the game steps by elapsed time at 60 was not measured, so no cap is offered.
+- **Load.** Both runs have one frame of about 4.9 s at 14 to 19 s (a load: over 5 s of CPU time across the game's threads and about 134,000 page faults).
+- **Memory.** The footprint peaked at 1,992 MiB. The memory keys were not measured.
+- **Heat.** Thermal status 2 in every run (the phone slowed its CPU or GPU).
 
 ## Tested on
 
-- Device: vivo V2404, Qualcomm SM7550, Adreno 720, Android 16.
-- Custom driver for the gameplay captures: Turnip 27.0.0-R2-Oneui (Mesa 27.0.0-devel, Vulkan 1.4.367).
-- Game build: INSIDE 1.0.3 (`v196608`); launcher build shown in the logs: `sadnative-1.0.0`.
-- Readiness checks passed for the listed Android/Vulkan features on the Turnip driver.
-
-## Gameplay logs (2026-12-05)
-
-Both original gameplay logs were reviewed. These are measurements from separate runs, not proof of uninterrupted frame pacing.
-
-- **60 Hz / interval-1 run:** `0100D2D009028000-20261205-110558.log`. The log records `DM_FPS_LIMIT=60` and `DM_PRESENT_INTERVAL=display`. Across 33 FPS summary samples, the median was 59.9 FPS (range 44.2-63.1). Five-second pace samples ranged from 16.8 to 60.2 FPS (median 58.6). The 300-frame timing windows report p95 frame times as high as 51.19 ms and a maximum frame time of 4,916.65 ms. Some windows report substantial dropped frames (up to 84 in a 300-frame window); later windows return to approximately 59-60 FPS, including windows with no drops. This shows that 60 FPS was reached, but not maintained throughout the run.
-- **30 FPS / game interval-2 run:** `0100D2D009028000-20261205-111622.log`. The launcher cap remained at its 60 FPS default; the game selected present interval 2 on a 60 Hz display, producing a 30 FPS cadence. Across 36 FPS summary samples, the median was 30.0 FPS (range 0.6-33.6); five-second pace samples ranged from 6.0 to 30.5 FPS (median 30.0). The 300-frame timing windows report p95 frame times as high as 51.29 ms and a maximum frame time of 4,905.34 ms. The window ending at frame 600 reports 18 dropped frames. Later windows are mostly around 30 FPS, with occasional long-frame spikes.
-- These results do not establish a locked 30 or 60 FPS experience. The second run is a game-selected interval-2 run, not an explicit launcher 30 FPS cap test.
-
-## System-driver screenshots and crash (2026-12-05)
-
-Two screenshots (`1000360173.jpg` and `1000360174.jpg`) show widespread multicolour rendering corruption in INSIDE while using the Qualcomm system Adreno Vulkan driver (the on-screen overlay identifies the Qualcomm driver). These are separate from the Turnip gameplay captures above.
-
-The separate system-driver crash log is `0100D2D009028000-20261205-113043.log` (inside `0.zip`). It identifies the Vivo V2404 / Adreno 720 and the Qualcomm system Adreno Vulkan driver (Vulkan 1.3.128). The log's verdict is a driver loss: at frame 2108, a Vulkan submission returned `-4` (device lost) and fence 2110 was not reached. The log also records thermal status 2 and CPU caps before the GPU hang. That thermal warning is relevant context, but the log does not establish whether heat contributed to the hang. The system-driver run did crash; it is not described as a successful gameplay run.
-
-The original gameplay logs, crash log and screenshots are retained as separate evidence files for the PR discussion rather than added as binary files to the source tree.
+- vivo V2404: Snapdragon 7 Gen 3 (Adreno 720), 7.1 GiB of RAM reported, Android 16.
+- Drivers: Turnip 27.0.0-R2 (Mesa 27.0.0-devel, git-2648b2059f, Vulkan 1.4.367) for both gameplay runs; the Qualcomm system driver (Vulkan 1.3.128, version `0x802a4001`, built 2025-11-28) for one run.
+- An app built from source (host commit not recorded, shader chain `cdcf140b1558`), with the game's update 1.0.3 imported as a `.nup`. Build ID from the log: `AC413CB004FE9940` (1.0.3).
+- **System driver:** coloured blocks over the fog and the light shafts (two screenshots on the pull request), then a GPU hang at frame 2,108, about 78 s in (`vk: GPU hang: a submission returned -4`), under the same thermal status 2. Whether heat played a part is not known.
 
 ## Builds
-
-Initial Android bring-up for base 1.0.0 (`v0`) and update 1.0.3 (`v196608`). Unity IL2CPP; SDK 3.5.2.
 
 | Version | `main` | `subsdk0` | `sdk` |
 |---|---|---|---|
 | 1.0.0 (`v0`) | `257ff7eddedd1e46a72518fabe401eda` | `3db21e02d97a3ffaaae2ee0053a1bfb0` | `2c478941dc5a7fb745c31b92bc1f7ddf` |
 | 1.0.3 (`v196608`) | `ac413cb004fe9940b127b59fbb2c65d8` | `3db21e02d97a3ffaaae2ee0053a1bfb0` | `2c478941dc5a7fb745c31b92bc1f7ddf` |
 
-## Shader evidence
+Only 1.0.3 was run.
 
-The supplied profile data records 2,250 distinct shader keys across the two registered builds (1,151 vertex, 1,087 pixel, 12 compute). Four keys are base-build-only. The update 1.0.3 targeted split found 2,246 shaders (1,149 vertex, 1,085 pixel, 12 compute). The Android translation log reports 2,246/2,246 translated and Vulkan 1.3 validation passed; it records 12 compute facts, one BNSH variation pair and 1,142 supplemental PSO pairs.
+## Shaders
 
-The committed profile includes `shader_map.tsv`, `pso_pairs.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `shader_optional.tsv`, the empty `shader_map.tsv.conflicts.tsv` and `bf_want.tsv` tables, and `pso_manifest.tsv`. The prewarm manifest currently contains only its required header: no Mac `DM_PSO_RECORD` run has been made, so no render-pipeline seed rows are claimed. The attached Android Vulkan `.keys` capture is separate from that Mac PSO manifest. `shader_files.tsv` is optional and was not generated because a full-split file inventory was not supplied.
-
-A Turnip pipeline-key list was captured locally (`vk_pipelines.keys`, NXVKPW2 format, 307,584 bytes) and attached to the pull request discussion as `INSIDE-vk_pipelines-capture.zip`. The compiled cache/library is intentionally excluded.
+- The shaders come from the game's files: Unity's shader data in the RomFS (`/Data/`) and in `main`. `shader_map.tsv` has 2,250 keys over both builds (1,151 vertex, 1,087 pixel, 12 compute); 4 are in 1.0.0 only (`shader_optional.tsv`). The tester's split of 1.0.3 found 2,246, all translated by its log, with 12 compute facts, one variation pair and 1,142 pipeline pairs.
+- `pso_manifest.tsv` has no rows: no Mac recording was made. A Turnip run's `vk_pipelines.keys` is attached to the pull request for the prewarm seed.
 
 ## Open
 
-- The profile still exposes only the reviewed 30 FPS choice. The new 60 FPS evidence shows 60 FPS can be reached, but not sustained throughout the run; this is not enough to claim 60 FPS support as stable.
-- Other Android devices have not been tested.
-- Mac/iOS have not been tested.
-- The requested gameplay/crash logs and system-driver screenshots still need to be uploaded as PR discussion attachments; their evidence is summarized above.
-- The requested upstream commands `python3 peanuts/scripts/pr_ready.py --base upstream/dev` and `sh peanuts/scripts/check-publish.sh upstream/dev` have not yet been run in a complete checkout.
+- No `shader_files.tsv` yet, so a phone's Prepare scans every game file (CONTRIBUTING.md, "Fast Prepare").
+- No smoke route (`smoke.tsv`) yet.
+- Game speed not measured, at 30 or 60 fps.
+- The base build 1.0.0 was not run.
+- The Qualcomm system driver: the coloured blocks and the GPU hang are not looked into.
+- Memory layout not measured.
+- Not run on the AYN Thor or on another Android phone, on the Mac or on an iPhone.
+- No dual-screen companion.

@@ -16,10 +16,7 @@ romfs_marker	Data/globalgamemanagers
 zip_store	.assets:.dat:.png:.resource:.ress
 mem_reserve	0x100000000
 mem_alias	0x10000000
-mem_stack	0x10000000
-app_pool	0xCD500000
 mem_used	0x5400000
 depth_mode	zero
-fps_modes	30
 shader_groups	/Data/=data
 shader_note	INSIDE shaders
