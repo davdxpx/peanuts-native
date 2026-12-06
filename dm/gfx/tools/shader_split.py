@@ -1038,7 +1038,7 @@ def linkdata_shaders(path, rel, rng, out):
     index = linkdata_entries(path)   # PEANUTS(upstream-candidate): beside the file or inside it
     if not index: return red(f'{path}: the LINKDATA index its scan jobs were planned from is gone')
     ents, inflate = index   # PEANUTS(upstream-candidate)
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#1821): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
         for i in range(*rng):
             off, n, stored, comp = ents[i]   # PEANUTS(upstream-candidate): ents[i]
             if n and comp and inflate: kt_shaders(inflate(d[off:off + stored], n) or red(f'{path}: entry {i} does not inflate'), f'/{rel}#{i}', out); continue   # PEANUTS(upstream-candidate)
@@ -2198,7 +2198,7 @@ def bdt_shaders(path, rel, ents, out):
     """Dark Souls Remastered's shaders: GLSLC outputs, one per BND3 entry ('.vpo' vertex, '.fpo' pixel; 3,225 in six DCX-compressed BND3 archives in dvdbnd0.bdt, 3,088 of them the
     FLVER material shaders). The engine combines vertex and pixel shaders per draw, so they are paired as single-stage programs (separable_pairs)"""
     from romfs import mmap
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+    with open(path, 'rb') as f, mmap.whole(f) as m:   # PEANUTS (#1821): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
         for h, off, n in ents:
             label = f'/{rel}#{h:08x}'; d = m[off:off + n]
             if d[:4] == DCX: d = undcx(d, label)
@@ -2907,7 +2907,7 @@ def smash_arc_shaders(path, rel, ents, out):
     layout archives (SARC). Labels name the file by its format (an SSBH resource by its type, 'SHDR') and its path's hash40: /data.arc/SHDR#<hash40>"""
     from romfs import mmap
     import smash_arc
-    with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+    with open(path, 'rb') as f, mmap.whole(f) as d:   # PEANUTS (#1821): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
         for e in ents:
             if not e[3]: continue
             b = smash_arc.read(d, e)

@@ -98,4 +98,36 @@ class ReadImage(unittest.TestCase):
         self.assertEqual(romfs_image.read_index(flagged(file_k, 1)), romfs_image.read_index(self.image))
 
 
+
+class ReadsBySlices(unittest.TestCase):
+    """PEANUTS (#1821): romfs._Reads, what romfs.mmap.whole gives for a direct NSP or XCI's file: the slices a map would give, read from the file as they are asked for"""
+    def test_slices_and_indexes_equal_the_bytes(self):
+        import io
+        data = bytes(range(256)) * 300
+        d = romfs._Reads(io.BytesIO(data))
+        self.assertEqual((len(d), d.size()), (len(data), len(data)))
+        for a, b in ((0, 4), (0, len(data)), (100, 9000), (len(data) - 3, len(data) + 99), (500, 500), (900, 10), (-64, None), (None, 16), (-len(data) - 5, 3)):
+            self.assertEqual(d[a:b], data[a:b], (a, b))
+        for i in (0, 1, 255, len(data) - 1, -1, -len(data)):
+            self.assertEqual(d[i], data[i], i)
+        for i in (len(data), -len(data) - 1):
+            with self.assertRaises(IndexError): d[i]
+        with self.assertRaises(ValueError): d[0:10:2]
+        with d as same: self.assertIs(same, d)
+
+    def test_a_short_read_is_an_error(self):   # a file that ends before its length: no short slice taken for data
+        import io
+        class Short(io.BytesIO):
+            def read(self, n=-1): return super().read(n)[:-1]
+        with self.assertRaises(OSError): romfs._Reads(Short(b'x' * 100))[10:20]
+
+    def test_an_indexed_archive_entry_reads_from_slices(self):   # smash_arc.read, as smash_arc_shaders and nro_collect.py use it, stored and zstd
+        import io, smash_arc
+        body = b'HBSS' + bytes(range(200)) * 50
+        frame = smash_arc.zstd_mod().compress(body)
+        data = b'\0' * 64 + body + b'\0' * 7 + frame + b'\0' * 3
+        d = romfs._Reads(io.BytesIO(data))
+        self.assertEqual(smash_arc.read(d, (1, 64, len(body), len(body))), body)
+        self.assertEqual(smash_arc.read(d, (2, 64 + len(body) + 7, len(frame), len(body))), body)
+
 if __name__ == '__main__': unittest.main()

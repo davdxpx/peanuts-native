@@ -138,7 +138,7 @@ def main():
                 # an archive with an index (Super Smash Bros. Ultimate's data.arc): the .nro files among its current files. Its superseded copies, which every older release's NRR still
                 # registers (764 hashes in 14 NRRs, 98 current), are never loaded and are left out
                 indexed += 1; nro = smash_arc.hash40('nro')
-                with open(p, 'rb') as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as m:
+                with open(p, 'rb') as fh, mmap.whole(fh) as m:   # PEANUTS (#1821): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
                     for e in smash_arc.files(p):
                         if e[4] != nro: continue
                         body = smash_arc.read(m, e); h = hashlib.sha256(body).digest()
