@@ -10,6 +10,7 @@ Boots and plays on Android with a Turnip driver: two runs from a new save into p
 - **60 fps is not offered.** A run with `DM_PRESENT_INTERVAL=display` (interval 1) reached 60 fps (median 59.9, readings 44.2 to 63.1), but dropped 2,007 of 25,906 frames, with p95 up to 51.2 ms per 300-frame window. Whether the game steps by elapsed time at 60 was not measured, so no cap is offered.
 - **Load.** Both runs have one frame of about 4.9 s at 14 to 19 s (a load: over 5 s of CPU time across the game's threads and about 134,000 page faults).
 - **Memory.** The footprint peaked at 1,992 MiB. The memory keys were not measured.
+- **Smoke route.** `smoke.tsv` plays back a recording (`DM_REC`) of a run from a new save through the title and the opening into player control. It must reach frame 17,100 by 585 s of a 600 s run.
 - **Heat.** Thermal status 2 in every run (the phone slowed its CPU or GPU).
 
 ## Tested on
@@ -31,12 +32,12 @@ Only 1.0.3 was run.
 ## Shaders
 
 - The shaders come from the game's files: Unity's shader data in the RomFS (`/Data/`) and in `main`. `shader_map.tsv` has 2,250 keys over both builds (1,151 vertex, 1,087 pixel, 12 compute); 4 are in 1.0.0 only (`shader_optional.tsv`). The tester's split of 1.0.3 found 2,246, all translated by its log, with 12 compute facts, one variation pair and 1,142 pipeline pairs.
+- `shader_files.tsv` names the five RomFS files the full split found shaders in, so a phone's Prepare reads only those.
 - `pso_manifest.tsv` has no rows: no Mac recording was made. A Turnip run's `vk_pipelines.keys` is attached to the pull request for the prewarm seed.
 
 ## Open
 
-- No `shader_files.tsv` yet, so a phone's Prepare scans every game file (CONTRIBUTING.md, "Fast Prepare").
-- No smoke route (`smoke.tsv`) yet.
+- No targeted split (`DM_SPLIT_TARGETED=1`) compared with the full split yet.
 - Game speed not measured, at 30 or 60 fps.
 - The base build 1.0.0 was not run.
 - The Qualcomm system driver: the coloured blocks and the GPU hang are not looked into.
