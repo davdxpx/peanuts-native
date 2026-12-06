@@ -453,6 +453,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Open:** `nfp` answers as a console with NFC on and no amiibo ([SDK 20 six-axis sensor and amiibo (`nfp`) calls](#sdk-20-six-axis-sensor-and-amiibo-nfp-calls)), so a game that asks both libraries gets two different consoles, and the game's message points to a System Settings switch the host does not have. Answering `IsNfcEnabled` true would match `nfp`, but the game's amiibo path after it has not been run.
 - **Found on:** [Hyrule Warriors: Definitive Edition](../../dm/games/0100AE00096EA000/README.md) 1.0.1 (SDK 3.5.1), entering amiibo from the title screen (GitHub issue #708). With the fix, the message opens, closes and opens again.
 
+### An imported amiibo comes without the game data saved on the figure
+
+- **Symptom:** with amiibo on, a figure imported from a `.bin` behaves as a new one: Wolf Link comes with 3 hearts though the figure has 20 saved. The log has `amiibo: <ID>-<UID> placed (the game was searching)` and no `amiibo: area <access ID> written` after it; from the fix on, `amiibo: no area <access ID> on it`.
+- **Cause:** the import (`AmiiboBin`) read only a dump's ID (0x54) and UID. The game data on a figure (its application area) is encrypted in a dump as a reader takes it from the figure, and Peanuts reads no keys, so the stand (`dm/peanuts/peanuts_amiibo.c`) kept no area for the game's access ID and `OpenApplicationArea` answered "no area" (nfp 128). A decrypted dump, which holds the area in the clear, was refused as "no amiibo".
+- **Fix:** `AmiiboBin` knows a decrypted dump by the tag's fixed bytes at 4 and 0x28 and reads its UID (0x1D4), ID (0x1DC) and area (access ID at 0xB6, 0xD8 bytes at 0xDC, when bit 5 of 0x2C says there is one); the import keeps it as `area-<access ID>.bin`, which the stand hands to a game that opens that access ID. An encrypted dump still gives only ID and UID, and the import's line and the amiibo's page say its game data stays behind. No keys are read; nothing is written back to the file ([peanuts/docs/AMIIBO.md](../../peanuts/docs/AMIIBO.md)). Tests: `AmiiboJvmTest` (`peanuts/tests/test_amiibo.py`).
+- **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) 1.6.0, a Wolf Link figure with hearts from Twilight Princess HD, on 0.1.11 (issue #2014, Poco F6). Applies to every game that reads data a figure carries.
+
 ### Vibration values flushed by the SDK's vibration graph
 
 - **Symptom:** abort in `nn::sm::Initialize` under `nn::hid::VibrationNode::Update`.

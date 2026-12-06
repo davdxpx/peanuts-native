@@ -452,8 +452,8 @@ PN_FORCE("_ZN2nn3nfp19OpenApplicationAreaERKNS0_12DeviceHandleEj", "open this ga
     if (r == RES_OK) {
         int i = area_of(&g_on, id);
         g_last_access = id;
-        if (i < 0) r = NFP_RES(R_AREA_NONE);
-        else { g_open = i; memcpy(g_buf, g_on.area[i].data, AREA); g_dirty = 0; }
+        if (i < 0) { r = NFP_RES(R_AREA_NONE); LOG("amiibo: no area %08x on it (the game may create one)", id); }
+        else { g_open = i; memcpy(g_buf, g_on.area[i].data, AREA); g_dirty = 0; LOG("amiibo: area %08x opened", id); }
     }
     pthread_mutex_unlock(&g_mu);
     return r;

@@ -15,7 +15,8 @@ import java.util.zip.ZipInputStream;
 
 /**
  * The player's own amiibo from files: .bin dumps picked one by one, a folder of them (with its subfolders), or ZIP packs of them. Each file is read as
- * {@link AmiiboBin} reads it (ID and UID, no keys); one that is no amiibo is counted and left out. The same amiibo twice (ID and UID) is kept once.
+ * {@link AmiiboBin} reads it (ID and UID, no keys); one that is no amiibo is counted and left out. The same amiibo twice (ID and UID) is kept once. A
+ * decrypted dump also brings the game data it carries (AmiiboStore.takeArea); an encrypted one is counted, and the line says its game data stays behind.
  */
 public final class AmiiboImport {
     private AmiiboImport() {}
@@ -24,15 +25,18 @@ public final class AmiiboImport {
 
     /** What an import did */
     public static final class Result {
-        public int added, known, skipped;
+        public int added, known, skipped, data, encrypted;
         public final List<String> keys = new ArrayList<>();   // the amiibo added or found, in the files' order
-        /** One line for the player: "3 amiibo added. 1 was already there. 2 files are no amiibo." */
+        /** One line for the player: "3 amiibo added. 1 was already there. 2 files are no amiibo. Game data came along from 1 file." */
         public String words() {
             List<String> s = new ArrayList<>();
             if (added > 0) s.add(added == 1 ? "1 amiibo added." : added + " amiibo added.");
             if (known > 0) s.add(known == 1 ? "1 was already there." : known + " were already there.");
             if (skipped > 0) s.add(skipped == 1 ? "1 file is no amiibo." : skipped + " files are no amiibo.");
             if (s.isEmpty()) s.add("No amiibo found there.");
+            if (data > 0) s.add(data == 1 ? "Game data came along from 1 file." : "Game data came along from " + data + " files.");
+            if (encrypted > 0) s.add(encrypted == 1 ? "1 file is encrypted: game data on the figure stays behind."
+                    : encrypted + " files are encrypted: game data on the figures stays behind.");
             return String.join(" ", s);
         }
     }
@@ -44,8 +48,10 @@ public final class AmiiboImport {
         if (a == null) { r.skipped++; return; }
         try {
             java.util.Map.Entry<AmiiboStore.Own, Boolean> e = AmiiboStore.add(filesDir, a.id, a.uid, "file", name);
+            boolean took = a.plain && AmiiboStore.takeArea(AmiiboStore.plain(e.getKey()), a.access, a.area);
             if (e.getValue()) r.added++; else r.known++;
             r.keys.add(e.getKey().key);
+            if (!a.plain) r.encrypted++; else if (took) r.data++;
         } catch (IOException e) { r.skipped++; }
     }
 

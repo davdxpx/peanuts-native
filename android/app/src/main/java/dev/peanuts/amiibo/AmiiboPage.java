@@ -307,9 +307,13 @@ public final class AmiiboPage {
         LinearLayout data = PUi.add(info, PUi.card(a), 12);
         data.addView(PUi.section(a, "Game data on it"));
         boolean has = own != null && AmiiboStore.hasData(own, titleId), keeps = db.keepsData(titleId, id);
+        boolean fromFile = own != null && !has && AmiiboStore.dumpData(own);
         String words = has ? game + " keeps its data on this amiibo."
+                : fromFile ? "It came with game data from its file. " + game + " reads it when it shares that data, as on a console."
                 : own == null ? (keeps ? game + " keeps data on an amiibo. It starts once you place this one." : game + " keeps no data on an amiibo.")
                 : game + " keeps no data on this amiibo.";
+        if (own != null && !has && !fromFile && own.encryptedDump())
+            words += " Its file was encrypted, so game data on the figure stayed behind. A decrypted dump of it brings that data along.";
         PUi.add(data, PUi.body(a, words), 6);
         if (own != null) {
             View reset = PUi.button(a, "Reset game data", PUi.Kind.TONAL, Feel.button(v -> resetData(a, own)));

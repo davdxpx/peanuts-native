@@ -39,6 +39,22 @@ public final class AmiiboJvmTest {
         return b;
     }
 
+    /**
+     * A decrypted dump (the plain form: the tag's fixed bytes at 4 and 0x28, UID at 0x1D4, ID at 0x1DC) with game data of this access ID when area is
+     * not null; the rest made-up
+     */
+    static byte[] plain(byte[] uid, String id, int access, byte[] area) {
+        byte[] b = new byte[540];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) (i * 17 + 3);
+        b[4] = (byte) 0xf1; b[5] = 0x10; b[6] = (byte) 0xff; b[7] = (byte) 0xee; b[0x28] = (byte) 0xa5;
+        System.arraycopy(dump(uid, id, 540), 0, b, 0x1d4, 8);
+        System.arraycopy(dump(uid, id, 540), 0x54, b, 0x1dc, 8);
+        b[0x2c] = (byte) (area != null ? 0x30 : 0x10);                  // registered, and an area when there is one
+        for (int i = 0; i < 4; i++) b[0xb6 + i] = (byte) (access >>> (24 - 8 * i));
+        if (area != null) System.arraycopy(area, 0, b, 0xdc, 0xd8);
+        return b;
+    }
+
     public static void main(String[] args) throws Exception {
         AmiiboDb db;
         try (Reader r = new InputStreamReader(new FileInputStream(args[0]), StandardCharsets.UTF_8)) { db = AmiiboDb.parse(r); }
@@ -75,6 +91,19 @@ public final class AmiiboJvmTest {
         check(AmiiboBin.read(dump(uid1, madeUp, 500)) == null, "another size is no amiibo");
         check(AmiiboBin.read(dump(new byte[] {0x05, 1, 2, 3, 4, 5, 6}, madeUp, 540)) == null, "not an NXP tag");
         check(AmiiboBin.read(dump(uid1, "0a0b0c0d0e0f1004", 540)) == null, "an ID that does not end in 02 or 03");
+        check(!rd.plain && rd.access == null && rd.area == null, "a reader's dump is encrypted: no game data from it");
+        // a decrypted dump: its game data comes along
+        byte[] gameData = new byte[0xd8]; gameData[0] = 0x14; gameData[0xd7] = 0x41;
+        byte[] uid4 = {0x04, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46};
+        AmiiboBin.Read pd = AmiiboBin.read(plain(uid4, madeUp, 0x0e0f1011, gameData));
+        check(pd != null && pd.plain && pd.id.equals(madeUp) && pd.uid.equals("04414243444546"), "ID and UID from a decrypted dump");
+        check("0e0f1011".equals(pd.access) && java.util.Arrays.equals(pd.area, gameData), "and its game data, by its access ID");
+        AmiiboBin.Read none = AmiiboBin.read(plain(uid4, madeUp, 0x0e0f1011, null));
+        check(none != null && none.plain && none.access == null && none.area == null, "a decrypted dump without an area brings none");
+        byte[] zeroAccess = plain(uid4, madeUp, 0, gameData);
+        check(AmiiboBin.read(zeroAccess).access == null, "nor one with access ID 0");
+        byte[] notPlain = plain(uid4, madeUp, 0x0e0f1011, gameData); notPlain[0x28] = 0;
+        check(AmiiboBin.read(notPlain) == null, "without the tag's fixed bytes it is read as a reader's dump, and this one is none");
 
         // ---- imports ----
         File files = new File(work, "files");
@@ -92,7 +121,9 @@ public final class AmiiboJvmTest {
         AmiiboImport.Result pack = new AmiiboImport.Result();
         AmiiboImport.zip(files, new ByteArrayInputStream(zb.toByteArray()), pack);
         check(pack.added == 1 && pack.known == 1 && pack.skipped == 1, "a pack: one new, one already there, one no amiibo: " + pack.words());
-        check(pack.words().equals("1 amiibo added. 1 was already there. 1 file is no amiibo."), "its line: " + pack.words());
+        check(pack.words().equals("1 amiibo added. 1 was already there. 1 file is no amiibo. 2 files are encrypted: game data on the figures stays behind."),
+                "its line: " + pack.words());
+        check(one.encrypted == 1 && one.words().equals("1 amiibo added. 1 file is encrypted: game data on the figure stays behind."), "one: " + one.words());
         check(new AmiiboImport.Result().words().equals("No amiibo found there."), "nothing found");
         // a folder by its path (the folder registry's): its subfolders, a pack in it, other files left alone
         File tree = new File(work, "tree"), deep = new File(tree, "a/b");
@@ -106,6 +137,31 @@ public final class AmiiboJvmTest {
         AmiiboImport.Result walked = AmiiboImport.folder(treeFiles, tree);
         check(walked.added == 3 && walked.known == 1 && walked.skipped == 1, "a folder: three new, one twice (its pack has it too), one no amiibo: " + walked.words());
         check(AmiiboImport.folder(treeFiles, new File(work, "missing")).words().equals("No amiibo found there."), "a folder that is not there");
+
+        // a decrypted dump: the amiibo and its game data; Peanuts' own data of that game stays when the file comes again
+        File plainFiles = new File(work, "files-plain");
+        AmiiboImport.Result enc = new AmiiboImport.Result();
+        AmiiboImport.bytes(plainFiles, "wolf.bin", dump(uid4, madeUp, 540), enc);
+        AmiiboStore.Own wolf = AmiiboStore.find(plainFiles, madeUp + "-04414243444546");
+        check(wolf != null && wolf.encryptedDump() && AmiiboStore.areas(wolf).isEmpty(), "first from an encrypted file: no game data");
+        AmiiboImport.Result dec = new AmiiboImport.Result();
+        AmiiboImport.bytes(plainFiles, "wolf-plain.bin", plain(uid4, madeUp, 0x0e0f1011, gameData), dec);
+        wolf = AmiiboStore.find(plainFiles, madeUp + "-04414243444546");
+        check(dec.known == 1 && dec.data == 1 && dec.encrypted == 0, "the same amiibo, decrypted: its game data taken: " + dec.words());
+        check(dec.words().equals("1 was already there. Game data came along from 1 file."), "its line: " + dec.words());
+        check(!wolf.encryptedDump() && AmiiboStore.dumpData(wolf), "no longer only from an encrypted file; the data came with it");
+        List<AmiiboStore.Area> wa = AmiiboStore.areas(wolf);
+        check(wa.size() == 1 && wa.get(0).access.equals("0e0f1011") && wa.get(0).titleId == null && java.util.Arrays.equals(wa.get(0).data, gameData),
+                "kept as the host keeps a game's area, without a game");
+        check(AmiiboTag.describe(wolf, db.get(madeUp), null, smo, 1764000000000L).contains("area=0e0f1011:14000000"), "handed to the host's stand");
+        byte[] newer = gameData.clone(); newer[0] = 0x20;
+        Files.write(new File(wolf.dir, "area-0e0f1011.bin").toPath(), newer);
+        AmiiboImport.Result again = new AmiiboImport.Result();
+        AmiiboImport.bytes(plainFiles, "wolf-plain.bin", plain(uid4, madeUp, 0x0e0f1011, gameData), again);
+        check(again.data == 0 && AmiiboStore.areas(wolf).get(0).data[0] == 0x20, "a game's later writes are not replaced by the file");
+        AmiiboImport.Result bare = new AmiiboImport.Result();
+        AmiiboImport.bytes(plainFiles, "fresh.bin", plain(uid1, wedding, 0, null), bare);
+        check(bare.added == 1 && bare.data == 0 && bare.encrypted == 0 && bare.words().equals("1 amiibo added."), "a decrypted dump without game data: " + bare.words());
 
         // ---- the player's amiibo ----
         List<AmiiboStore.Own> own = AmiiboStore.list(files);
