@@ -587,6 +587,7 @@ DM_VK_TEXU_ELEM	developer	Diagnostics			text			both
 DM_VK_TEX_DYN	developer	Diagnostics			text		the proof, for every game	both						
 DM_VK_TEX_FOLLOW	developer	Graphics			text		1: on for every game; 0 the profile keys alone	both						
 DM_VK_TEX_LINGER	developer	Graphics			text			both						
+DM_VK_TEX_LINGER_FRESH	developer	Graphics			text			both						
 DM_VK_TEX_MEMO	developer	Memory			text			both						
 DM_VK_TEX_PEEK	developer	Diagnostics			text			both						
 DM_VK_TEX_SOFT	advanced	Memory	Soft textures	the game runs out of memory; large textures lose their finest level and look a little softer	toggle	Off=0;On=1	The game's profile decides	game	Textures look slightly softer. Not measured on every game.				lmk-kill;killed;out of memory	

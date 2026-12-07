@@ -440,6 +440,15 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 
 ## Render targets, passes and clears
 
+### Render targets finalized before the replay drew them (Android)
+
+- **Symptom:** (Android) for one frame the world is black and the HUD is drawn over it, every minute or two while moving (Cult of the Lamb, issue #1499: most when rolling and turning around the cult's grounds).
+- **Cause:** Unity's dynamic resolution finalizes and initializes again the texture objects of its scene targets (about 1344x756 to 1361x766, a new size most frames) in the frame that draws them, over the same storage. The image of a finalized texture object outlives it for two frames so the next texture of that storage and shape takes it over (`linger_keep`, the fix for Mario Kart 8 Deluxe's black races), but only once the GPU had drawn it (`gpu_owned`). The game thread runs ahead of the replay, so here the object was finalized before the replay recorded the draws into it: the image went with its object, the texture initialized again got a new, empty image (`ST_ZERO`), and the pass that composes the frame read that one.
+- **Fix:** general, in the Vulkan replay: an image whose content is the GPU's (made `ST_ZERO`) used this frame or the last lingers too (`vka_linger.h` `vkln_keep`). `DM_VK_TEX_LINGER_FRESH=0` (restart) puts back the old rule.
+- **Check:** `t_android_linger`. On the phone (AYN Thor, Adreno 740, Turnip 27.0.0-R2, Cult of the Lamb 01002E7016C46000, 10 minutes of a scripted route rolling in circles, the same save restored before each run): 0 one-frame black flashes in the recording with the fix, 15 with `DM_VK_TEX_LINGER_FRESH=0`, and 9, 22, 22, 12 and 16 in five runs before it. Image memory stayed about the same (464 MiB of images at the end, 355-526 MiB without the fix).
+- **Finding the next one:** a black frame with the HUD still drawn is a scene target read while empty. A diagnostic build that copies a few pixels of each presented frame into a host buffer names the black frames exactly (frame numbers, not times); in each of them here a texture serial had its image made twice in the frame (`first_use` twice), and `mtl_tex_release` of that serial, with `gpu_owned` 0, came between. Ruled out on the way: `DM_VK_IMG_DEAD=0`, `DM_VK_ZSHARE=0`, `DM_VK_EAGER_TEX=1` (fewer flashes, 1.7 GiB of images), texture pool reads of a null slot (none), and new images at the storage of a same-size GPU-drawn one (none).
+- **Found on:** [Cult of the Lamb](../../dm/games/01002E7016C46000/README.md) (GitHub issue igawa6/peanuts-native #1499).
+
 ### Transient render targets shared by storage
 
 - **Symptom:** ≈13 MB/frame leak.
