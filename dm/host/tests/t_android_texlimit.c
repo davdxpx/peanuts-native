@@ -320,6 +320,16 @@ int main(void) {
             "a prune is due over the limit, or while a spread one is above its target"); }
       CHECK(!vktl_budget_spent(0, 8, ~0ull) && !vktl_budget_spent(5, 0, 9) && !vktl_budget_spent(5, 7, 9) && vktl_budget_spent(5, 8, 5) && !vktl_budget_spent(5, 8, 4),
             "the budget: none at 0, the first eviction always, the clock every 8"); }
+    // PEANUTS: dead GPU-written images (vktl_dead_kind, issue #1499): only GPU-written ones, only after VKTL_GPU_FRAMES unused frames, never busy or in flight; superseded first
+    { uint64_t f = 1000, old = f - VKTL_GPU_FRAMES, recent = f - VKTL_GPU_FRAMES + 1;
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 0) == 2, "a GPU-written image a newer image over its storage outlived: superseded");
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 0, 1) == 1, "one whose texture object no longer holds it: orphaned");
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 1) == 2, "both: superseded");
+      CHECK(!vktl_dead_kind(f, old, 1, 0, 0, 0, 0), "neither: live, whatever its age");
+      CHECK(!vktl_dead_kind(f, recent, 1, 0, 0, 1, 1), "used within VKTL_GPU_FRAMES: live");
+      CHECK(!vktl_dead_kind(f, old, 0, 0, 0, 1, 1), "an image that can be uploaded again is the limit's business, not this rule's");
+      CHECK(!vktl_dead_kind(f, old, 1, 1, 0, 1, 1) && !vktl_dead_kind(f, old, 1, 0, 1, 1, 1), "held / busy or still in flight: live");
+      CHECK(!vktl_dead_kind(f, 0, 1, 0, 0, 1, 1) && !vktl_dead_kind(5, 9, 1, 0, 0, 1, 1), "never used, or a frame counter behind it: live"); }
     if (!fails) printf("t_android_texlimit: ok\n");
     return fails != 0;
 }
