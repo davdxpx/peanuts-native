@@ -14,9 +14,11 @@ sys_resource	0
 modules	main subsdk0 sdk
 romfs_marker	Data/globalgamemanagers
 zip_store	.assets:.dat:.png:.resource:.ress
+# Survey estimate: no system resource + SetMemoryHeapSize -> 4 GiB guest block, 256 MiB alias. Not runtime-measured.
 mem_reserve	0x100000000
 mem_alias	0x10000000
-mem_used	0x5400000
+# profile_guess.mem_used on the app's rewritten 1.0.3 Android pack: 68 MiB rounded modules + 4 MiB.
+mem_used	0x4800000
 depth_mode	zero
 shader_groups	/Data/=data
 shader_note	INSIDE shaders
