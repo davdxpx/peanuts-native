@@ -1,0 +1,100 @@
+# PEANUTS: once a night, a report on the open pull requests on dev against dev as it is now. A pull request is checked when it is pushed, and dev moves on after that.
+# Report only: the findings go to the run's summary, and nothing on a pull request changes (no labels, no comments; a read-only token).
+# - git merge-tree on every open head: whether it still merges with dev (well under a second a head).
+# - dev's peanuts/scripts/pr_ready.py (the rules the Game rules check holds it to, game-lane.yml) only on the pull requests opened, pushed or edited
+#   since the last successful run (peanuts/scripts/pr_nightly.py), about 5 s a head; a run by hand with 'full' checks every one. Only dev's code runs: the heads are fetched as
+#   git objects and read by pr_ready.py, which runs a branch's own scripts only when that branch is checked out, and nothing is checked out of them.
+name: nightly-rules
+
+on:
+  schedule:
+    - cron: '41 2 * * *'   # nightly, 02:41 UTC
+  workflow_dispatch:
+    inputs:
+      full:
+        description: pr_ready.py on every open pull request, not only the ones opened, pushed or edited since the last successful run
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: nightly-rules
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+# Actions are pinned to commit SHAs (the tag in the comment), as in game-lane.yml.
+jobs:
+  report:
+    name: Report on the open pull requests
+    if: github.repository == 'igawa6/peanuts-native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60   # about 130 changed a day (2026-12-10), so about 12 min a night; a full run (395 open) about 35 min
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read   # when the last successful run started
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: dev   # pr_ready.py and pr_nightly.py from the branch the pull requests target, never from a pull request
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Install the packages the tools import
+        run: python -m pip install -r .github/requirements/lint.txt
+      - name: The open pull requests on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FULL: ${{ inputs.full }}
+        run: |
+          set -euo pipefail
+          since=''
+          # when the last successful run started; none yet, or the lookup fails: a full run
+          [ "$FULL" = true ] || since=$(gh run list -R "$REPO" --workflow nightly-rules.yml --status success -L1 --json createdAt -q '.[0].createdAt // ""') || since=''
+          echo "$since" > "$RUNNER_TEMP/since"
+          gh api graphql --paginate -F owner="${REPO%/*}" -F name="${REPO#*/}" --jq '.data.repository.pullRequests.nodes[]' -f query='
+            query($owner: String!, $name: String!, $endCursor: String) {
+              repository(owner: $owner, name: $name) {
+                pullRequests(states: OPEN, baseRefName: "dev", first: 20, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes {
+                    number body createdAt lastEditedAt
+                    labels(first: 50) { nodes { name } }
+                    commits(last: 1) { nodes { commit { committedDate } } }
+                    timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { nodes { ... on HeadRefForcePushedEvent { createdAt } } }
+                  }
+                }
+              }
+            }' > "$RUNNER_TEMP/prs.jsonl"
+          jq -r '"+refs/pull/\(.number)/head:refs/pull/\(.number)/head"' "$RUNNER_TEMP/prs.jsonl" | xargs -r git fetch -q --no-tags origin
+          python3 peanuts/scripts/pr_nightly.py "$RUNNER_TEMP/prs.jsonl" "$since" > "$RUNNER_TEMP/check"
+          echo "$(wc -l < "$RUNNER_TEMP/prs.jsonl") open pull requests on dev, $(wc -l < "$RUNNER_TEMP/check") changed since ${since:-ever}"
+      - name: git merge-tree on each head, pr_ready.py on the changed ones
+        run: |
+          set +e -uo pipefail   # a failing head is reported, the rest still run
+          since=$(cat "$RUNNER_TEMP/since")
+          { echo "$(wc -l < "$RUNNER_TEMP/prs.jsonl") open pull requests on dev; pr_ready.py on the $(wc -l < "$RUNNER_TEMP/check") changed since ${since:-ever}."
+            echo; echo '| PR | merges with dev | pr_ready.py |'; echo '|---|---|---|'; } >> "$GITHUB_STEP_SUMMARY"
+          for n in $(jq -r '.number' "$RUNNER_TEMP/prs.jsonl"); do
+            head="refs/pull/$n/head"
+            # not --quiet: git 2.55 then exits 0 for some content conflicts (57 of 404 open heads on 2026-12-07)
+            git merge-tree --write-tree origin/dev "$head" > /dev/null; rc=$?
+            case $rc in 0) m=yes ;; 1) m='no, conflicts' ;; *) m='not known' ;; esac
+            if ! grep -qx "$n" "$RUNNER_TEMP/check"; then echo "| #$n | $m | not rerun, unchanged |" >> "$GITHUB_STEP_SUMMARY"; continue; fi
+            # the body and labels as files and arguments, never as script text: "Depends on: #<n>", a maintainer's migration
+            jq -r --argjson n "$n" 'select(.number == $n) | .body // ""' "$RUNNER_TEMP/prs.jsonl" > "$RUNNER_TEMP/body"
+            labels=$(jq -r --argjson n "$n" 'select(.number == $n) | [.labels.nodes[].name] | join(",")' "$RUNNER_TEMP/prs.jsonl")
+            echo "::group::#$n"
+            python3 peanuts/scripts/pr_ready.py --base origin/dev --body "$RUNNER_TEMP/body" --labels "$labels" "$head"; r=$?
+            echo "::endgroup::"
+            case $r in 0) p=ready ;; 1) p='must fix' ;; *) p='did not run' ;; esac
+            echo "| #$n | $m | $p |" >> "$GITHUB_STEP_SUMMARY"
+          done
+

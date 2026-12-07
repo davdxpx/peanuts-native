@@ -559,4 +559,6 @@ next release.
 
 CI runs on every pull request (`.github/workflows/peanuts.yml`): the Peanuts tests, the catalog and issue-form checks,
 the profile checks, the docs checks and the publishing rules, reporting what your change makes fail. A pull request that touches a game also gets
-the Game rules check (`.github/workflows/game-lane.yml`, [The game lane](#the-game-lane)). Still run the checks yourself and say in the PR description what ran, on what device and driver, and what was not checked.
+the Game rules check (`.github/workflows/game-lane.yml`, [The game lane](#the-game-lane)). Once a night `.github/workflows/nightly-rules.yml` reports,
+in its run summary, which open pull requests no longer merge with dev, and reruns `pr_ready.py` against dev as it is then on the ones opened, pushed or edited
+since its last run. It only reports: it changes nothing on a pull request. Still run the checks yourself and say in the PR description what ran, on what device and driver, and what was not checked.
