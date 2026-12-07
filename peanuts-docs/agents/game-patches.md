@@ -260,11 +260,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### DARK SOULS: REMASTERED
 
-[DARK SOULS: REMASTERED](../../dm/games/01004AB00A260000/README.md), `01004AB00A260000`, [patches.tsv](../../dm/games/01004AB00A260000/patches.tsv), [patches.py](../../dm/games/01004AB00A260000/patches.py).
+[DARK SOULS: REMASTERED](../../dm/games/01004AB00A260000/README.md), `01004AB00A260000`, [patches.tsv](../../dm/games/01004AB00A260000/patches.tsv).
 
 - **`build` → `game`**, frame rate, blocked: frame-step stubs have no function-matched form yet, judgement: frame limiter 30 / 60 fps and its 1/30 or 1/60 update step. The game's own limiter constant and fixed step
 
-- **1.0.3 `main`** `df3766a2…` ([patches.py:38](../../dm/games/01004AB00A260000/patches.py#L38))
+- **1.0.3 `main`** `df3766a2…` ([patches.tsv:11](../../dm/games/01004AB00A260000/patches.tsv#L11))
   - frame step `+0x667904`: frame update step: s8 = 1/60 when target > 30 fps else 1/30 (state page target fps)
   - frame step `+0x706fa4`: frame limiter target: w1 = 60 when host-paced else 30 (state page target fps)
 
