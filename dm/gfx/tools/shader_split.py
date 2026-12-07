@@ -1746,19 +1746,62 @@ def pg_sized_shader(d, label):
     return [(f'{label}#PGSO', st, ctl, code)]
 
 MTARC, MTSPK = b'ARC\0', b'SPK\0'
-# PEANUTS(upstream-candidate) begin: detect both ARC v7 entry widths and stream SPK records.
+# PEANUTS(upstream-candidate) begin: detect both ARC v7 entry widths, ARC v9, and stream SPK records.
+def _zlib_header(d):
+    return len(d) >= 2 and (d[0] & 0xf) == 8 and (d[0] >> 4) <= 7 and (d[0] * 256 + d[1]) % 31 == 0
+
 def mtarc_members(d, label):
-    """Capcom MT Framework ARC v7: magic, u16 version, u16 count, then a table.
-    Entries are 0x90 bytes in The Great Ace Attorney Chronicles (128-byte path)
+    """Capcom MT Framework ARC: magic, u16 version, u16 count, then a table.
+    Version 7 entries are 0x90 bytes in The Great Ace Attorney Chronicles (128-byte path)
     and 0x50 bytes in Resident Evil 6 (64-byte path). Four little-endian u32s
     follow the path: type hash, stored size, size (low 29 bits) with flags, offset.
     A member is stored if its sizes match, and zlib-compressed otherwise.
+    Version 9 (Resident Evil HD Remaster: 3,899 archives) has 0x54-byte entries:
+    a 64-byte path, type hash, stored size, size, flags (2 in every entry) and offset;
+    the first member starts at 0x8000. Every member there is a zlib stream, even when
+    the stored size equals the size (a 0x10-byte member is stored in 0x18 bytes).
     """
     import zlib
     if len(d) < 8: red(f'{label}: truncated ARC header')
     ver, n = struct.unpack_from('<HH', d, 4)
-    if ver != 7: red(f'{label}: ARC version {ver}: only version 7 is known')
+    if ver not in (7, 9): red(f'{label}: ARC version {ver}: only versions 7 and 9 are known')
     if not n: return
+
+    def inflate(data, usz, path):
+        dec = zlib.decompressobj()
+        try: out = dec.decompress(data, usz + 1)
+        except zlib.error as e: red(f'{label}#{path}: invalid ARC zlib stream: {e}')
+        if not dec.eof or len(out) != usz:
+            red(f'{label}#{path}: incomplete ARC zlib stream or {len(out):#x} bytes, the entry says {usz:#x}')
+        return out
+
+    if ver == 9:
+        stride, table_end = 0x54, 8 + 0x54 * n
+        if table_end > len(d): red(f'{label}: ARC v9 has no complete directory with in-bounds members')
+        rows = []
+        for i in range(n):
+            o = 8 + stride * i
+            path = d[o:o + 64].split(b'\0', 1)[0].decode('latin-1')
+            stored, size, _flags = struct.unpack_from('<3I', d, o + 68)
+            off, = struct.unpack_from('<I', d, o + 80)
+            if not stored and not size and not off:
+                rows.append((path, 0, 0, 0)); continue   # an empty member needs no offset
+            if off < table_end or off + stored > len(d):
+                red(f'{label}: ARC v9 has no complete directory with in-bounds members')
+            rows.append((path, stored, size, off))
+        for path, stored, size, off in rows:
+            data = d[off:off + stored]
+            if stored != size:
+                data = inflate(data, size, path)
+            elif _zlib_header(data):
+                # A stored-looking v9 member may still be a complete zlib stream of the same length.
+                dec = zlib.decompressobj()
+                try: inflated = dec.decompress(data, size + 1)
+                except zlib.error: inflated = None
+                if inflated is not None and dec.eof and not dec.unused_data and len(inflated) == size: data = inflated
+            if len(data) != size: red(f'{label}#{path}: {len(data):#x} bytes, the entry says {size:#x}')
+            yield path.replace('\\', '/'), data
+        return
 
     def strict(path_size):
         """The table at this width, or None unless every path is printable and non-empty and every entry lies inside the file, after the table and after the entry before it"""
@@ -1812,16 +1855,52 @@ def mtarc_members(d, label):
         if len(data) != usz: red(f'{label}#{path}: {len(data):#x} bytes, the entry says {usz:#x}')
         yield path.replace('\\', '/'), data
 
+def mtspk_headed(d, c):
+    """Whether the control section at c has Resident Evil HD Remaster's 0x20-byte shader header directly in front of it:
+    {the package hash (SPK +4), control + code length, two u32, 0, control length, code length, control length}."""
+    if c < 0x28 or c + 0x708 > len(d): return False
+    h, total, _, _, zero, nctl, ncode, nctl2 = struct.unpack_from('<4s7I', d, c - 0x20)
+    return h == d[4:8] and zero == 0 and nctl >= 0x708 and nctl == nctl2 and total == nctl + ncode \
+        and nctl == struct.unpack_from('<I', d, c + 0x20)[0] and ncode == struct.unpack_from('<I', d, c + 0x704)[0]
+
+def mtspk_headed_shaders(d, label):
+    """Resident Evil HD Remaster's shader packages (sc\\NX_64\\root, Title and Game, each the only member of sa/NX_64/<name>.arc, ARC version 9: 1,726, 56 and 17,322 shaders): every shader is a
+    record of variable-length binding data, then a 0x20-byte header (mtspk_headed), then the control section (0x850 bytes on SDK 5) and directly after it the code area. The records are not
+    back to back, so each control section is found by its magic and accepted only with that header in front of it; every control magic in the package must belong to one. Paired as
+    single-stage programs (separable_pairs), as the other SPK forms. Records are yielded one at a time, as in mtspk_shaders."""
+    c, end, n, read = d.find(CTL_MAGIC), 8, d.count(CTL_MAGIC), 0
+    while c >= 0:
+        if c < end + 0x20 or not mtspk_headed(d, c): red(f'{label} SPK: control section at {c:#x} without a shader header')
+        nctl, ncode = struct.unpack_from('<2I', d, c - 0x0c)
+        g = c + nctl
+        if ncode < 0x34 or g + ncode > len(d) or d[g:g + 4] != GFX_MAGIC: red(f'{label} SPK: no graphics code area after the control at {c:#x}')
+        ctl, code = d[c:g], d[g:g + ncode]
+        st = sph_stage(code)
+        why = check(label, st, ctl, code) if st else 'no stage in the SPH'
+        if why: red(f'{label} SPK @{c:#x}: {why}')
+        yield f'{label}#MTSPK@{c:#x}', st, ctl, code
+        read += 1
+        end = g + ncode
+        c = d.find(CTL_MAGIC, end)
+    if read != n: red(f'{label} SPK: {n} control magics, {read} shaders read')
+
 def mtspk_shaders(d, label):
     """MT Framework's shader package ('SPK\\0'; The Great Ace Attorney Chronicles keeps its only one, sc\\NX_64\\root, in sa/NX_64/root.arc): after the package's tables every shader is a
     code area followed directly by its control section, back to back to the end of the file (230 vertex shaders, then 230 pixel shaders). Each control section names its code length (+0x704),
     so the code area is the bytes right before it, and every block must start where the previous one ended. The tables that say which vertex and pixel shaders the engine combines are not
     read, so the shaders are paired as single-stage programs (separable_pairs).
     Resident Evil 6 (SDK 6.5.0) uses the same control and code layout in its four
-    packages. Records are yielded one at a time, so mtarc_shaders adds them to its
-    list without first building a second list of the package (GameStage is 424 MB).
+    packages. Resident Evil HD Remaster's packages carry a header in front of each
+    control section instead (mtspk_headed_shaders). Records are yielded one at a time,
+    so mtarc_shaders adds them to its list without first building a second list of the
+    package (GameStage is 424 MB).
     """
-    end, c = None, d.find(CTL_MAGIC)
+    c = d.find(CTL_MAGIC)
+    if c < 0: red(f'{label} SPK: no shader control section')
+    if mtspk_headed(d, c):
+        yield from mtspk_headed_shaders(d, label)
+        return
+    end = None
     while c >= 0:
         nctl, ncode = struct.unpack_from('<I', d, c + 0x20)[0], struct.unpack_from('<I', d, c + 0x704)[0]
         a = c - ncode

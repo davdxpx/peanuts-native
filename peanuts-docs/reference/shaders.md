@@ -322,6 +322,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Note:** `CustomShaderPackage.mfx` (`MFX\0`, the effect descriptions) holds no shader code, and neither `main` nor any other ARC entry does.
 - **Found on:** [The Great Ace Attorney Chronicles](../../dm/games/010036E00FB20000/README.md) (Capcom's MT Framework): all 460 build, with Mario's binding layout; every binding decodes.
 
+<!-- PEANUTS(upstream-candidate): ARC v9 and headed SPK records -->
+### ARC version 9 and headed SPK records
+
+- **Symptom:** Shader extraction stops on MT Framework archives whose directory is version 9, and on SPK packages whose records are not back to back.
+- **Cause:** `mtarc_members` accepted only version 7. Version 9 entries are 0x54 bytes: a 64-byte path, the type hash, the stored length, the length, a separate flags word (2 in every entry) and the offset; the first member starts at 0x8000, and every member is a zlib stream, even when the stream is longer than or equal to the data (a 0x10-byte member stored in 0x18 bytes). Separately, `mtspk_shaders` assumed every shader is a code area directly followed by its control section. Resident Evil HD Remaster's packages put variable-length binding data and a 0x20-byte header in front of each control section instead, so the records are not contiguous.
+- **Fix:** `mtarc_members` accepts version 9 alongside version 7 and bounds each zlib inflation to the entry's declared length. `mtspk_headed` accepts a control section only with its 0x20-byte header (the package hash at SPK +4, control and code lengths, and a zero word) directly in front of it, without overlapping the previous record; `mtspk_headed_shaders` then follows the control section and the code area after it, and requires every control magic in the package to belong to one. `mtspk_shaders` dispatches to it and keeps yielding records one at a time. Synthetic version 7, version 9 and headed-package fixtures cover it in `dm/gfx/tests/test_mt_framework.py`.
+- **Found on:** Resident Evil HD Remaster (`010050F00BC1A000`): 3,899 version 9 archives, and 19,104 shaders in three headed packages (1,726, 56 and 17,322); all build.
+
 <!-- PEANUTS(upstream-candidate): ARC v7 entry widths -->
 ### ARC v7 archives with short paths
 
