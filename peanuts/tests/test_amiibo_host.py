@@ -298,6 +298,9 @@ class Host(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, mode + ': ' + run.stdout + run.stderr[-4000:])
                 self.assertIn(line, run.stdout)
                 self.assertIn('0 failed', run.stdout)
+                if mode == 'on':   # the placed line names the game data it brings, so a report's log shows whether it came along
+                    self.assertIn('placed (the game was searching); game data on it: 00000001', run.stderr)
+                    self.assertIn("placed (ready for the game's next search); no game data on it", run.stderr)
 
 
 if __name__ == '__main__':

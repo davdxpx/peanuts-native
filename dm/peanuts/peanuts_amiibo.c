@@ -246,7 +246,9 @@ int nxhost_peanuts_amiibo_place(const char *desc) {
     pthread_mutex_unlock(&g_mu);
     if (deact) hle_signal_system_event_binding(db);
     if (act) hle_signal_system_event_binding(ab);
-    LOG("amiibo: %s placed (%s)", t->key[0] ? t->key : "?", r == 1 ? "the game was searching" : "ready for the game's next search");
+    char on[AREAS * 9 + 24] = "no game data on it";   // the access IDs of the areas it brings: a report's log shows whether its data came along
+    if (t->nareas) { int n = snprintf(on, sizeof on, "game data on it:"); for (int i = 0; i < t->nareas; i++) n += snprintf(on + n, sizeof on - (size_t)n, " %08x", t->area[i].access); }
+    LOG("amiibo: %s placed (%s); %s", t->key[0] ? t->key : "?", r == 1 ? "the game was searching" : "ready for the game's next search", on);
     free(t);
     return r;
 }

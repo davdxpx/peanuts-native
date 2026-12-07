@@ -62,7 +62,8 @@ and the amiibo's page say so. A decrypted dump (the plain form other emulators r
 0x28) also brings its game data: its area (0xD8 bytes at 0xDC) is kept as `area-<access ID>.bin` (its access ID at 0xB6), with no `.title`, and a game
 that opens that access ID reads it, as it reads the figure on a console. Peanuts' own data for that access ID is never replaced by a file imported again;
 removing the amiibo and importing it again starts over from the file. Nothing is written back to the player's file. No keys of any kind are asked for, read or shipped.
-The host logs each area a game opens or does not find (`amiibo: area <access ID> opened`, `amiibo: no area <access ID> on it`).
+The host logs the game data an amiibo brings when it is placed (`amiibo: <key> placed (...); game data on it: <access IDs>`, or `no game data on it`)
+and each area a game opens or does not find (`amiibo: area <access ID> opened`, `amiibo: no area <access ID> on it`).
 
 ## The game page
 
