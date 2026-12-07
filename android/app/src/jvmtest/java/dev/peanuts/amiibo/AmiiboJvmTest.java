@@ -121,9 +121,9 @@ public final class AmiiboJvmTest {
         AmiiboImport.Result pack = new AmiiboImport.Result();
         AmiiboImport.zip(files, new ByteArrayInputStream(zb.toByteArray()), pack);
         check(pack.added == 1 && pack.known == 1 && pack.skipped == 1, "a pack: one new, one already there, one no amiibo: " + pack.words());
-        check(pack.words().equals("1 amiibo added. 1 was already there. 1 file is no amiibo. 2 files are encrypted: game data on the figures stays behind."),
+        check(pack.words().equals("1 amiibo added. 1 was already there. 1 file is no amiibo. 2 encrypted, without game data."),
                 "its line: " + pack.words());
-        check(one.encrypted == 1 && one.words().equals("1 amiibo added. 1 file is encrypted: game data on the figure stays behind."), "one: " + one.words());
+        check(one.encrypted == 1 && one.words().equals("1 amiibo added. 1 encrypted, without game data."), "one: " + one.words());
         check(new AmiiboImport.Result().words().equals("No amiibo found there."), "nothing found");
         // a folder by its path (the folder registry's): its subfolders, a pack in it, other files left alone
         File tree = new File(work, "tree"), deep = new File(tree, "a/b");
@@ -148,7 +148,7 @@ public final class AmiiboJvmTest {
         AmiiboImport.bytes(plainFiles, "wolf-plain.bin", plain(uid4, madeUp, 0x0e0f1011, gameData), dec);
         wolf = AmiiboStore.find(plainFiles, madeUp + "-04414243444546");
         check(dec.known == 1 && dec.data == 1 && dec.encrypted == 0, "the same amiibo, decrypted: its game data taken: " + dec.words());
-        check(dec.words().equals("1 was already there. Game data came along from 1 file."), "its line: " + dec.words());
+        check(dec.words().equals("1 was already there. 1 with game data."), "its line: " + dec.words());
         check(!wolf.encryptedDump() && AmiiboStore.dumpData(wolf), "no longer only from an encrypted file; the data came with it");
         List<AmiiboStore.Area> wa = AmiiboStore.areas(wolf);
         check(wa.size() == 1 && wa.get(0).access.equals("0e0f1011") && wa.get(0).titleId == null && java.util.Arrays.equals(wa.get(0).data, gameData),

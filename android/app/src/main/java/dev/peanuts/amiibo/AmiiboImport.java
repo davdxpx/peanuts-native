@@ -27,16 +27,18 @@ public final class AmiiboImport {
     public static final class Result {
         public int added, known, skipped, data, encrypted;
         public final List<String> keys = new ArrayList<>();   // the amiibo added or found, in the files' order
-        /** One line for the player: "3 amiibo added. 1 was already there. 2 files are no amiibo. Game data came along from 1 file." */
+        /**
+         * One line for the player: "3 amiibo added. 1 was already there. 2 files are no amiibo. 1 with game data. 1 encrypted, without game data." Short: the
+         * toast shows two lines (the amiibo's page says more)
+         */
         public String words() {
             List<String> s = new ArrayList<>();
             if (added > 0) s.add(added == 1 ? "1 amiibo added." : added + " amiibo added.");
             if (known > 0) s.add(known == 1 ? "1 was already there." : known + " were already there.");
             if (skipped > 0) s.add(skipped == 1 ? "1 file is no amiibo." : skipped + " files are no amiibo.");
             if (s.isEmpty()) s.add("No amiibo found there.");
-            if (data > 0) s.add(data == 1 ? "Game data came along from 1 file." : "Game data came along from " + data + " files.");
-            if (encrypted > 0) s.add(encrypted == 1 ? "1 file is encrypted: game data on the figure stays behind."
-                    : encrypted + " files are encrypted: game data on the figures stays behind.");
+            if (data > 0) s.add(data + " with game data.");
+            if (encrypted > 0) s.add(encrypted + " encrypted, without game data.");
             return String.join(" ", s);
         }
     }
