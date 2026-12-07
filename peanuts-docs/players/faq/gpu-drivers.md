@@ -133,8 +133,12 @@ stays where it is.
 ### Can a Mali or other non-Adreno device use a custom driver?
 
 Turnip and Qualcomm's drivers are for Adreno GPUs only. A Mali or Immortalis GPU can use PanVK, the Mesa driver for Arm
-GPUs, from **PanVK for Mali** or **PanVK faux123** under **Add a driver**. On an Xclipse or PowerVR GPU the system driver
-is the only one.
+GPUs, from **PanVK for Mali** or **PanVK faux123** under **Add a driver**. An Xclipse GPU (Samsung Exynos, AMD's RDNA
+design) can use RADV, the Mesa driver for AMD GPUs, added the same way: on a Galaxy S25 FE (Exynos 2400, Xclipse 940,
+Android 17) a RADV Xclipse build (Mesa 27.0.0-devel, `cc87fdf`) passed the app's readiness check on release 0.1.11 and
+ran Crash Bandicoot N. Sane Trilogy at 60 fps (log median) and The Legend of Zelda: Breath of the Wild 1.6.0 in handheld
+mode at 48 fps: 60 for its first minute, then 40 to 58 as the phone grew hot and lowered its clocks. On a PowerVR GPU the
+system driver is the only one.
 
 On a Mali or Immortalis GPU, the device's own driver has no placed memory maps. Games need them to show their picture:
 without them the screen stays black while the game runs. So on these devices **System** is no way out, and not every
