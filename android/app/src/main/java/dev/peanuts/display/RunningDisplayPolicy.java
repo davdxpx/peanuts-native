@@ -16,8 +16,8 @@ public final class RunningDisplayPolicy {
     private static final int[] RATES = {15, 20, 30, 40, 45, 60};
 
     /**
-     * The held cap: the fourth native status field (the frame limit), else the first (the cap) when an engine limiter of the game holds it (its bit in the second field:
-     * Unreal's frame limit holds LEGO Horizon Adventures at 45 while the frame limit field stays 0). A zero configured game rate means unavailable state.
+     * The held cap: the fourth native status field (the frame limit), else the first (the cap) when an engine limiter of the game holds it (its bit in the second
+     * field; the frame limit field then stays 0). Both the 30 fps rule (mode) and the even rule (evenMode) take it. A zero game rate (third field) means no state yet.
      */
     public static int effectiveCap(String status) {
         if (status == null) return 0;
@@ -53,13 +53,10 @@ public final class RunningDisplayPolicy {
 
     /**
      * A rate other than 30 (mode below) that does not fall on whole refreshes of the display's rate: the fastest mode at this resolution it does fall on, below maxHz
-     * when that is set (0: none; RunningDisplayMode sets it when the display did not take the request, so the next slower even mode is asked). LEGO Horizon Adventures
-     * at 45 on a 120 Hz panel showed its frames for 2 and 3 refreshes in turn (16.7 / 25 ms); 90 Hz shows each for 2. The window's frame rate vote
-     * (ANativeWindow_setFrameRate 45) did not move the panel on a Lenovo tablet in its game mode. Rhythm Heaven Groove at its own 60 fps on that tablet at 90 Hz
-     * alternated 1 and 2 refreshes (11.1 / 22.2 ms). The system's peak refresh rate is not a ceiling here: the tablet's com.zui.pp writes each app's request into it
-     * (90 after a 45 fps game, 60 after a 60 Hz request) and keeps it per app, so a ceiling taken from it locked the next game of the app at that rate (LEGO at 45 on
-     * 60 Hz, 2026-12-03). A request already made that the rate falls on stays (the display then runs it), so there is no back and forth; so does one a game's own rate
-     * falling to 30 meets (a mode even for 60 is even for 30: a game that switches its interval 1 <-> 2 keeps the mode). Zero: no request.
+     * when that is set (0: none; RunningDisplayMode sets it when the display did not take the request, so the next slower even mode is asked). The system's peak
+     * refresh rate is not a ceiling. A request already made that the rate falls on stays (the display then runs it), so there is no back and forth; so does one a game's
+     * own rate falling to 30 meets (a mode even for 60 is even for 30). Zero: no request. Why and what was measured: docs/reference/frame-rate.md, "A frame rate the
+     * panel's refresh does not divide is shown unevenly"
      */
     public static int evenMode(int rate, int frameGenerationEnabled, int width, int height, float hz, int requested, float maxHz, Mode[] modes) {
         if (rate <= 0 || frameGenerationEnabled != 0) return 0;

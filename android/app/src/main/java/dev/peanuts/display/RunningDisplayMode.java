@@ -5,7 +5,10 @@ import android.content.Context;
 import android.view.Display;
 import android.view.WindowManager;
 
-/** Platform mitigation for uneven 30 fps presentation observed in a high-refresh display mode; its cause remains open. */
+/**
+ * The running game's display mode request: 60 Hz for a held 30 fps cap (RunningDisplayPolicy.mode), else on the device's own screen a mode the game's frame rate falls
+ * on evenly (even, RunningDisplayPolicy.evenMode), else on a TV or monitor 60 Hz when it runs 30 or 50 Hz (tv). With frame generation on there is no request.
+ */
 public final class RunningDisplayMode {
     public void update(Activity activity, String status, int frameGenerationEnabled) {
         Display display = activity.getDisplay();
@@ -20,7 +23,8 @@ public final class RunningDisplayMode {
             }
             int cap = RunningDisplayPolicy.effectiveCap(status);
             selected = RunningDisplayPolicy.mode(cap, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
-            if (selected == 0) selected = even(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, current, activity.getWindow().getAttributes().preferredDisplayModeId, modes);
+            if (selected == 0 && !dev.peanuts.Screens.onTv(activity))   // a TV keeps its own rule: its mode switches are slow and each is a moment of black
+                selected = even(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, current, activity.getWindow().getAttributes().preferredDisplayModeId, modes);
             if (selected == 0 && frameGenerationEnabled == 0) selected = tv(activity, display, modes);
         }
         apply(activity, selected);

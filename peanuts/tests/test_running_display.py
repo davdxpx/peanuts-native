@@ -15,11 +15,7 @@ class RunningDisplay(unittest.TestCase):
         lsfg = (java / 'dev/nxnative/android/Lsfg.java').read_text()
         push = lsfg[lsfg.index('    static void push(Context c, String titleId) {'):lsfg.rfind('\n}')]
         sources = {
-            'android/content/Context.java': 'package android.content; public class Context {public boolean enabled; public ContentResolver getContentResolver(){return new ContentResolver();}}',
-            'android/content/ContentResolver.java': 'package android.content; public class ContentResolver {}',
-            'android/provider/Settings.java': '''package android.provider;
-public class Settings {public static class System {public static float peak;
-    public static float getFloat(android.content.ContentResolver r,String name,float def){return "peak_refresh_rate".equals(name)&&peak>0?peak:def;}}}''',
+            'android/content/Context.java': 'package android.content; public class Context {public boolean enabled;}',
             'android/app/Activity.java': '''package android.app;
 public class Activity extends android.content.Context {
     public final android.view.Window window=new android.view.Window();
@@ -90,6 +86,8 @@ public class DisplayTest {
         // a cap an engine limiter holds (its bit in the rates field) and one off the panel's refreshes: the fastest mode it falls on
         expect(RunningDisplayPolicy.effectiveCap("45 16 60 0"),45); expect(RunningDisplayPolicy.effectiveCap("45 0 60 0"),0);
         expect(RunningDisplayPolicy.effectiveCap("45 16 60 30"),30); expect(RunningDisplayPolicy.effectiveCap("45 16 0 0"),0);
+        // the 30 fps rule takes a 30 an engine limiter holds too (frame limit field 0, the cap's bit set): 60 Hz; not without the bit
+        expect(mode("30 4 60 0",0),4); expect(mode("30 0 60 0",0),0);
         Mode[] even={new Mode(1,1920,1080,120),new Mode(2,1920,1080,90),new Mode(3,1920,1080,60),new Mode(5,1280,720,90)};
         expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,120,0,0,even),2);
         expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,90,2,0,even),2);   // the request stays once the panel runs it
@@ -166,6 +164,12 @@ public class DisplayTest {
         window.update(tv,"60 0 60 60",0); expect(tv.window.attrs.preferredDisplayModeId,2);
         window.clear(tv); expect(tv.window.attrs.preferredDisplayModeId,2);
         window.update(tv,"60 0 60 60",1); expect(tv.window.attrs.preferredDisplayModeId,0);   // frame generation decides its own rate
+        // on a TV the even rule does not ask: a 60 fps game on a TV at 50 Hz that lists 120 gets the TV rule's 60 Hz, not 120
+        android.view.Display.Mode h50=new android.view.Display.Mode(3,1920,1080,50), h120=new android.view.Display.Mode(5,1920,1080,120);
+        tv.display=new android.view.Display(h50,new android.view.Display.Mode[]{h50,p60,h120}); tv.window.attrs.preferredDisplayModeId=0;
+        window.update(tv,"0 0 60 0",0); expect(tv.window.attrs.preferredDisplayModeId,2);
+        window.update(tv,"45 16 60 0",0); expect(tv.window.attrs.preferredDisplayModeId,2);   // nor for a 45 cap: 90 Hz is not asked of a TV
+        tv.display=new android.view.Display(p60,new android.view.Display.Mode[]{k30,p60}); tv.window.attrs.preferredDisplayModeId=0;
         dev.peanuts.Screens.tv=false;
         window.update(tv,"60 0 60 60",0); expect(tv.window.attrs.preferredDisplayModeId,0);
     }
