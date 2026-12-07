@@ -555,6 +555,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [DRAGON QUEST VII Reimagined](../../dm/games/0100A9D01C446000/README.md) (Unreal Engine 4.27): 62,901 unique shaders (10,114 vertex, 50,756 pixel, 1,968 compute, 63 geometry).
 - **Note:** its fragment shaders carry no output types either: one global shader writes integers bit-cast into a float output to an `R8Uint` target, listed in the profile's `shader_facts_manual.tsv` ([Integer fragment outputs declared by hand](#integer-fragment-outputs-declared-by-hand)).
 
+### A shared Unreal shader pak is also scanned as a loose file
+
+- **Symptom:** A shader split fails on a control header inside a code area, after the Unreal libraries decoded successfully.
+- **Cause:** A pak containing shared shader archives was decoded by the Unreal path and then scanned as a loose file. Container bytes can resemble an unwrapped NVN record.
+- **Fix:** Keep recognized shared shader paks out of the loose-file scan. The shared libraries still come from the Unreal decoder, and paks with inline shaders still have member jobs.
+- **Found on:** [Pikmin 4](../../dm/games/0100B7C00933A000/README.md) 2.0.0.
+
 ### Unreal Engine 4.20 shader code archives (version 1, zlib)
 
 - **Symptom:** the split of an Unreal Engine 4.20 game ends with 0 shaders and no red line: its paks read, but nothing in them is taken.
