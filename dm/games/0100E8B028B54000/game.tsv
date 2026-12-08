@@ -12,19 +12,17 @@ shader_versions	v327680
 # main imports NintendoSDK_movie from subsdk0; the host supplies rtld.
 modules	main subsdk0 sdk
 romfs_marker	multilang_resource_list.json
-zip_store	.mp4:.nxopus:.metallib
+zip_store	.mp4:.nxopus
 
 # The NPDM declares 16 MiB of system resources; main calls SetMemoryHeapSize.
 # PEANUTS: Start-up requests 0x81200000 bytes of heap and reserves an 11.27 GiB sparse allocator region after the SDK's 1 GiB node area.
 mem_reserve	0x4b0000000
 mem_alias	0x400000000
-mem_stack	0x10000000
-app_pool	0xCD500000
 sys_resource	0x1000000
 
 shader_groups	/asset/=asset /scene/=scene /system_nx/=systemnx
 shader_note	Trails in the Sky 2nd Chapter shaders
 
-# PEANUTS: Pocket S2 measured 20–60 fps in the opening courtyard. Keep the available caps within that tested range.
+# PEANUTS: Pocket S2 measured 20 to 60 fps in the opening courtyard. Keep the available caps within that tested range.
 fps_limit_max	60
 fps_limit_present	1
