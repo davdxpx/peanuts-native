@@ -6,19 +6,23 @@ format	1
 # The 30 is a constant at the only call (main+0x706fa4). The game does not step by the time that passed: the main thread's frame update (main+0x6a337c, on the manager at GOT 0x2287be0)
 # takes a fixed step, the float 1/30 at main+0x167a6ec loaded at main+0x667904, while rodata holds 1/60 at main+0x167a834. Climbing ladders still misplays at 60 (known with the community 60 fps cheat too).
 # The limiter's frame-skip mode only starts above 36.4 ms a frame, so neither 30 nor 60 reaches it.
-# Limiter stub uses 30 only when state +0 is 0 (Game owned); when host-paced (30 or 60) it keeps 60 so Acquire paces 30 fps without double-sleeping in main+0x707090.
+# Limiter stub: when state +0 is 0 (Game owned) runs the original mov w1, #30; otherwise copies dm_movie_playing() ([state + 4]) to fixed-step ([state + 0x24])
+# so pre-rendered movies keep 60 Hz presentation (interval 1, 2 presents per 30 fps movie frame -> 1.0x speed and clean audio) even at a 30 fps cap, while
+# gameplay returns to host pacing (30 or 60 fps) with w1 = 60 so Acquire paces 30 fps without double-sleeping in main+0x707090.
 # Step stub uses 1/60 when state +0 > 30 else 1/30 (0 / 30 -> 1/30, > 30 -> 1/60). x16, x17 and NZCV are dead at both sites.
 step_site	df3766a2bb651a3e822828abf10b6f7b	0x706fa4	e10f1f32
 step_site	df3766a2bb651a3e822828abf10b6f7b	0x667904	08ed46bd
 step_label	df3766a2bb651a3e822828abf10b6f7b	limiter
 step_adrp	df3766a2bb651a3e822828abf10b6f7b	x16	state	adrp x16, frame-step state page
-step_word	df3766a2bb651a3e822828abf10b6f7b	b9400210	ldr w16, [x16] (target fps: 0.0 -> game owned 30, 30.0 / 60.0 -> host paces)
-step_word	df3766a2bb651a3e822828abf10b6f7b	34000070	cbz w16, +3 (use 30)
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9400201	ldr w1, [x16] (target fps float bits: 0.0 -> game owned 30, 30.0 / 60.0 -> host paced)
+step_word	df3766a2bb651a3e822828abf10b6f7b	340000a1	cbz w1, +5 (Game owned -> use 30)
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9400611	ldr w17, [x16, #4] (dm_movie_playing: 1 during movie, 0 in gameplay)
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9002611	str w17, [x16, #0x24] (fixed step = 1 vsync / 60 Hz during movie, 0 -> host cap in gameplay)
 step_word	df3766a2bb651a3e822828abf10b6f7b	52800781	mov w1, #60
 step_b	df3766a2bb651a3e822828abf10b6f7b	0x706fa8	return after 0x706fa4
 step_word	df3766a2bb651a3e822828abf10b6f7b	321f0fe1	orr w1, wzr, #30
 step_b	df3766a2bb651a3e822828abf10b6f7b	0x706fa8	return after 0x706fa4
-step_put	df3766a2bb651a3e822828abf10b6f7b	0x706fa4	b:limiter	frame limiter target: w1 = 60 when host-paced else 30 (state page target fps)
+step_put	df3766a2bb651a3e822828abf10b6f7b	0x706fa4	b:limiter	frame limiter target: w1 = 60 when host-paced else 30, mirroring [state+4] to [state+0x24] for 60 Hz movies
 step_label	df3766a2bb651a3e822828abf10b6f7b	step
 step_adrp	df3766a2bb651a3e822828abf10b6f7b	x16	state	adrp x16, frame-step state page
 step_word	df3766a2bb651a3e822828abf10b6f7b	b9400210	ldr w16, [x16] (target fps float bits: 0.0 / 30.0 / 60.0)
