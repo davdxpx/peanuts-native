@@ -9,7 +9,6 @@ program_id	01005E9023A14000
 name	Atelier Ryza 2: Lost Legends & the Secret Fairy DX (Asia)
 ipa	AtelierRyza2LostLegendsTheSecretFairyDxAsia.ipa
 app_category	public.app-category.role-playing-games
-pad_layout	full
 
 # ---- Versions ----
 build	v65536	1.1.0	main=f068840af53733324308ce7e0c4c29ce	subsdk0=14765b1d77b12d8654ea87a61c65e2b1	sdk=f118ae1c2e7728471aaf1a0d58484968
@@ -19,14 +18,12 @@ shader_versions	v65536
 # ---- Files ----
 modules	main subsdk0 sdk
 romfs_marker	Data/NX/Sound/pack01.ktsl2stbin
-zip_store	.ktsl2asbin:.ktsl2stbin:.mp4:.pdat:.trmd:.metallib
+zip_store	.ktsl2asbin:.ktsl2stbin:.mp4:.pdat:.trmd
 
 # ---- Memory ----
 # No system resource in main.npdm. The game uses the 4 GiB layout without virtual address memory.
 mem_reserve	0x100000000
 mem_alias	0x10000000
-mem_stack	0x10000000
-app_pool	0xCD500000
 sys_resource	0x0
 
 # ---- Frame rate ----
