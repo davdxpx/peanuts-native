@@ -642,6 +642,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `find_key` first tries the keys the code builds that way (`code_keys`: each `stp qA, qB, [x0]` with both registers loaded by `ldr q` from an `adrp` page within the 8 instructions before it, a register written by anything else in between dropped), then the windows as before. The right key is the one that decrypts the index start to a short mount point, as for a window. Covered by `dm/tools/tests/test_uepak_key.py` (a synthetic `main` and pak, no game files).
 - **Found on:** [DRAGON QUEST III HD-2D Remake](../../dm/games/01003E601E324000/README.md) (Unreal Engine 4.27): 8 candidate pairs in `main`, the key found in about 2 s.
 
+### The split stops on a key from an Unreal pak read as another studio's blob
+
+- **Symptom:** a full split of an Unreal game stops with `[RED] key f99089ceda54d2d9: the control magic appears in the code area`, after `[RED] ... Biomutant-Switch_0_P.pak: 1 of its 4355 control sections paired with a code area`.
+- **Cause:** `scan_blob` offers a blob that no reader took to Big Ant's blob reader (`bigant_shaders`), and an Unreal pak reached it.
+- **Fix:** a blob that ends in a pak footer is not offered to that reader (`ue_pak_footer`). Test: `test_bigant_ue_pak.py`.
+- **Found on:** Biomutant (`01004BA017CD6000`).
+
 ### Unreal Engine 4.18 shaders inline in cooked packages
 
 - **How it is stored:** legacy version 4 paks with LZ5-compressed blocks ([01](../agents/01-extract.md)) and no shader code archive. Each material's shader map is serialized in its `.uexp` (38 to 87 shaders in the ones looked at) and the engine's global shaders in `Engine/GlobalShaderCache-GLSL_SWITCH.bin` (945: 597 pixel, 104 vertex, 241 compute, 3 geometry). Each shader's code is a byte array (`i32` length, then the bytes) holding one zlib stream that inflates to the same `LSLG` record as Unreal Engine 5's.
