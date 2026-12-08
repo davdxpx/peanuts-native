@@ -311,6 +311,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Tiebreak: Official Game of the ATP and WTA](010008301AA96000/README.md) | `010008301AA96000` | 1.5.0 | 19.3.3 | Big Ant Studios' engine | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Tomodachi Life: Living the Dream](010051F0207B2000/README.md) | `010051F0207B2000` | 1.0.4 | 20 | Nintendo | NVN |
 | [Trails in the Sky 1st Chapter](01002C9022770000/README.md) | `01002C9022770000` | 1.0.7, 1.0.8 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
+| [Trails in the Sky 1st Chapter, Asian release](01001E9023920000/README.md) | `01001E9023920000` | 1.0.6.1 | 19.3.13 | Nihon Falcom | NVN |
 | [Trails in the Sky 2nd Chapter](01007A2027548000/README.md) | `01007A2027548000` | 1.0.3 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [TRIANGLE STRATEGY](0100CC80140F8000/README.md) | `0100CC80140F8000` | 1.1.1 | 12.3.2 | Unreal Engine 4.27 | NVN |
 | [TUNIC](0100DA801624E000/README.md) | `0100DA801624E000` | 1.0.3 | 14.3.0 | Unity 2020.3.36f1 IL2CPP, FMOD | NVN |
