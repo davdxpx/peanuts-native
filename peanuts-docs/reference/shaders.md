@@ -497,6 +497,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [Ace Attorney Investigations Collection](../../dm/games/010005501E68C000/README.md) (Unity 2022.3.17f1): 4,951 stage shaders: 2,475 vertex / pixel pairs (4,294 in the player's files, 517 built-ins, 140 in bundles) and one geometry shader, which Metal cannot express (its build fails).
 - **Note:** armyja's issue #17 proposed UnityPy and a reader of its own; neither was needed.
 
+### Unity 5.5 Shader objects, and a DirectX compute variant
+
+- **Symptom:** the split stops with `Unity serialized file without type trees, and no bundle has a Shader type tree of the same hash to borrow`; with the layouts in, it left a whole file out with `[RED] ... KEyeHistogram.0 vs: block out of bounds`.
+- **Cause:** Unity 5.5.0p1 has type hashes of its own. Its one compute shader also carries a D3D11 (`DXBC`) variant, which the reader tried to unpack as NVN code.
+- **Fix:** the 5.5 `Shader` hash `4496e93f…` reads with `SHADER_5_6` and the `ComputeShader` hash `781bfaa6…` with `COMPUTE_2017_4` (all 112 and the one object read to their last byte); a `DXBC` compute variant is skipped. Test: `test_unity_55.py`.
+- **Found on:** Ben 10 (`01006E1004404000`).
+
 ### Unity Shader layouts written out for players without bundles
 
 - **Symptom:** the split stopped with `no bundle has a Shader type tree of the same hash to borrow`.

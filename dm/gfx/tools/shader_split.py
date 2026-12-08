@@ -3759,6 +3759,9 @@ def unity_compute(x, base, trees):
                         # PEANUTS(upstream-candidate): a kernel variant with 0 bytes of code is no program (My Time at Sandrock's `shader` bundle: SkyboxCompute's
                         # CubemapFilteringSecondPassCS). unity_program raised on it, and the whole file went as unreadable, its 152 Shader objects with it
                         if not u['code']: empty.append(where); continue
+                        # PEANUTS(upstream-candidate): a DirectX program (Unity 5.5, Ben 10: EyeHistogram also carries its D3D11 variant) is another platform's, never NVN's.
+                        # unity_program raised on it, and the whole file went as unreadable, its Shader objects with it
+                        if bytes(u['code'][:4]) == b'DXBC': continue
                         out.extend((where, st, ctl, cd) for st, ctl, cd in unity_program(u['code'], where, 'cs'))
         if empty: print(f'unity compute: {len(empty)} kernel variant(s) without code left out (first: {empty[0]})', flush=True)   # PEANUTS(upstream-candidate): counted, not silent
     except unityfs.NoTree as e:

@@ -461,6 +461,7 @@ COMPUTE_6000_3 = COMPUTE_2022_3.replace('int texDimension', 'int texDimension; i
     'vector<data:unsigned int>~ threadGroupSize', 'staticvector<data:unsigned int>~ threadGroupSize')
 CLASS_COMPUTE_SHADER = 72
 KNOWN_TREES = {(CLASS_SHADER, bytes.fromhex('a70f7abc6586fb35b3a0641aa81e9375')): ('Shader', SHADER_5_6),
+               (CLASS_SHADER, bytes.fromhex('4496e93f2179252104401c8dda0a1751')): ('Shader', SHADER_5_6),   # PEANUTS(upstream-candidate): Unity 5.5.0p1 (Ben 10): the 5.6 layout reads its 112 Shader objects to their last byte
                (CLASS_SHADER, bytes.fromhex('ea424a5fc1e48db62144df956f9e1005')): ('Shader', SHADER_2022_3),
                (CLASS_SHADER, bytes.fromhex('d8236c9bd87d85edb203acf352348124')): ('Shader', SHADER_2021_2),
                (CLASS_SHADER, bytes.fromhex('f0c184272a05e54447e36366ec4876a6')): ('Shader', SHADER_2021_3),   # PEANUTS(upstream-candidate): Unity 2021.3.26f1 (above)
@@ -474,6 +475,7 @@ KNOWN_TREES = {(CLASS_SHADER, bytes.fromhex('a70f7abc6586fb35b3a0641aa81e9375'))
                (CLASS_COMPUTE_SHADER, bytes.fromhex('abd9135b8ce83d043fef4e9ec7f53366')): ('ComputeShader', COMPUTE_2021_3),
                (CLASS_COMPUTE_SHADER, bytes.fromhex('d0171b849bb064b2424893e7d4809be5')): ('ComputeShader', COMPUTE_2020_3),
                (CLASS_COMPUTE_SHADER, bytes.fromhex('1a95529ac2eb1a97cd9d2a4356bd722f')): ('ComputeShader', COMPUTE_2019_4),
+               (CLASS_COMPUTE_SHADER, bytes.fromhex('781bfaa64a7e305b5de35905f0292fca')): ('ComputeShader', COMPUTE_2017_4),   # PEANUTS(upstream-candidate): Unity 5.5.0p1 (Ben 10): its one ComputeShader reads to its last byte
                (CLASS_COMPUTE_SHADER, bytes.fromhex('20291e020d10074c35d8286f5191593f')): ('ComputeShader', COMPUTE_2017_4)}
 
 def _split_top(s, sep):   # s split at sep outside <> and ()
