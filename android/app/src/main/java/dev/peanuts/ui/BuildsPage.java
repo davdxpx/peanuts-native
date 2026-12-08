@@ -767,6 +767,7 @@ public final class BuildsPage {
             case BuildListener.FILE_DAMAGED:
             case BuildListener.WRONG_VERSION:
             case BuildListener.INVALID_DUMP:
+            case BuildListener.VERSION_UNPLAYABLE:   // PEANUTS: not Retry, which would resume the job and stop the same way (#2184)
                 if (!inArea) main.add(PUi.button(a, "Open the game page", PUi.Kind.TONAL, Haptics.on(Haptics.Word.CLICK, v -> GameSheet.open(a, t.titleId))));
                 break;
             default:

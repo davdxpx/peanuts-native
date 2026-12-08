@@ -325,6 +325,8 @@ final class Prepare {
                 String fix = o.optString("fix"), cause = o.optString("cause");
                 // a game file the split found damaged (issue #561): the same file stops the same way again, so the card offers the game's sheet, not Retry
                 if (dev.nxnative.android.PrepareText.CAUSE_DAMAGED.equals(cause)) throw new BuildListener.Failure(err, BuildListener.FILE_DAMAGED);
+                // PEANUTS: a guest Vulkan game's other version (#2184): every try stops the same way, so the card offers the game's sheet (add the update it names), not Retry
+                if (dev.nxnative.android.PrepareText.CAUSE_GUEST_VULKAN.equals(cause)) throw new BuildListener.Failure(err, BuildListener.VERSION_UNPLAYABLE);
                 // Not pressed for the player when the cause is theirs to mend (add-on content that was not imported): the build stops with the card's words,
                 // and the card offers Import again with the DLC, and Try anyway as a choice
                 if (AutoRelax.asks(fix, cause, o.optBoolean("try_anyway"))) {

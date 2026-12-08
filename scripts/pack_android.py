@@ -55,12 +55,31 @@ def write_lf(path, text):   # a text file with '\n' line ends in UTF-8 on every 
     with open(path, 'w', encoding='utf-8', newline='\n') as f: f.write(text)
 
 
+# PEANUTS begin: a guest Vulkan game (guest_vulkan <main build>) plays only from that main build: the launcher passes the game's Vulkan calls to the phone's
+# driver for it alone (GameActivity, Pack.embeddedShaders), so a pack of another version cannot draw. The check runs before the rewrite: on a phone that took
+# 13 minutes for Hades' base game, and the pack then stopped at its end with a card that asked for Retry (GitHub issue #2184). The launcher's card
+# (PrepareText.GUEST_VULKAN_ONLY) reads the words after GUEST_VULKAN_ONLY up to the ';'
+GUEST_VULKAN_ONLY = 'draws with its own Vulkan shaders, which this app passes to the phone only for'
+
+
+def guest_vulkan_main(g, main_id):
+    """The main build a guest_vulkan row names (None without the row). Error when the row is not one build, or when main_id (the main being packed) is
+    another build: the error names the version of the profile's build row with that main"""
+    vk = g.values('guest_vulkan')   # SPIR-V from RomFS files (Hades): the main build alone identifies the guest Vulkan build
+    if not vk: return None
+    if len(vk) != 1 or len(vk[0]) != 1 or not vk[0][0]: raise Error('guest_vulkan does not name one main build')
+    want = vk[0][0]
+    if main_id != want:
+        vers = [f'{b["display"]} ({v})' for v, b in g.builds().items() if b.get('main') == want]
+        raise Error(f'{g.get("name", "this game")} {GUEST_VULKAN_ONLY} version {" or ".join(vers) or "of main build " + want}; '
+                    f'the main build packed here is {main_id or "none"}, so this version cannot be played: build the game with that version')
+    return want
+# PEANUTS end
+
+
 # PEANUTS: direct Vulkan titles supply shader modules themselves, not an NVN library.
 def verified_guest_bank(g, out, main_id):
-    vk = g.values('guest_vulkan')   # PEANUTS: SPIR-V from RomFS files (Hades): the main build alone identifies the guest Vulkan build
-    if vk:
-        if len(vk) != 1 or len(vk[0]) != 1 or vk[0][0] != main_id:
-            raise Error('guest_vulkan does not identify the rewritten main build')
+    if guest_vulkan_main(g, main_id):   # PEANUTS: SPIR-V from RomFS files (Hades): the main build alone identifies the guest Vulkan build
         print(f'guest Vulkan: main build {main_id} draws with its own SPIR-V (RomFS), no NVN shader library')
         return True
     rows = g.values('guest_spirv')
@@ -1550,6 +1569,7 @@ def main():
         # PEANUTS end
         print(f'{app:016X} {g.get("name", "?")} version {ver}: {vdir}', flush=True)
         for m, known in unregistered(g, ids).items(): print(f'[RED] {m} build {ids[m]} is none of the profile\'s builds ({", ".join(known)}): build-gated cuts do not apply')
+        guest_vulkan_main(g, ids.get('main'))   # PEANUTS: a version a guest Vulkan game cannot play stops here, before the rewrite (#2184)
         if a.keep_code:
             stage('checking the converted code')  # PEANUTS: build text in the player's words (0.1.8)
             # each module needs its rewritten code and, written last by the rewrite, its key: a module without the key is a rewrite that did not finish (or one from before keys)
