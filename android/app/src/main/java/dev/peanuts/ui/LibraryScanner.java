@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Log;
 
+import dev.nxnative.android.DumpLayout;
 import dev.peanuts.PeanutsPrefs;
 
 import org.json.JSONArray;
@@ -71,7 +72,9 @@ final class LibraryScanner {
         /** From the probe (issue #149): the title's content as the .nup will hold it (the CNMT's sizes; -1 unknown: an older cache entry, no keys, a .nup or
          *  a dump), and of a compressed file what unpacking (solid) and checking (block) it takes */
         long size = -1, unpack, check;
-        boolean isNup() { return file.getName().toLowerCase(Locale.ROOT).endsWith(".nup"); }
+        boolean plainNsp;   // A plaintext NSP verified by the package reader.
+        boolean isNup() { return plainNsp || file.getName().toLowerCase(Locale.ROOT).endsWith(".nup"); }
+        boolean canReimport() { return !plainNsp && isNup() && file.isFile(); }
         boolean isDump() { return file.isDirectory(); }
         /** Direct NSP/XCI ExeFS folder holding nsp-direct.tsv (zero RomFS copy) */
         boolean isDirect() { return dev.peanuts.build.NspDirect.isDirect(file); }
@@ -112,7 +115,7 @@ final class LibraryScanner {
         /** The newest update's version, else the base's */
         long version() { long v = base != null ? base.version : 0; for (Source u : updates) v = Math.max(v, u.version); return v; }
         /** The version in words: the Switch form when it is one (upper 16 bits = release), else the number */
-        String versionText() { long v = version(); return v == 0 ? "" : (v & 0xFFFF) == 0 ? "v" + (v >> 16) : "v" + v; }
+        String versionText() { long v = version(); return v <= 0 ? "" : (v & 0xFFFF) == 0 ? "v" + (v >> 16) : "v" + v; }
         File workDir() { return home == null ? null : new File(home, titleId + "-work"); }
         /** Where the title's companions live: <work>/peanuts (beside android-pack) */
         File companionRoot() { return packDir != null ? new File(packDir.getParentFile(), "peanuts") : workDir() == null ? null : new File(workDir(), "peanuts"); }
@@ -123,6 +126,9 @@ final class LibraryScanner {
     private final Map<String, JSONArray> cache = new HashMap<>();
     private boolean cacheDirty;
 
+    // Upstream's Add game has already identified these plaintext NSPs as usable in place.
+    private final Set<String> directNsps = new HashSet<>();
+
     LibraryScanner(Context c) { ctx = c.getApplicationContext(); }
 
     /** The whole library, titles sorted by name (reads files and the network for names: off the main thread) */
@@ -130,6 +136,12 @@ final class LibraryScanner {
         loadCache();
         List<Source> sources = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();   // a folder inside another of the lists (Switch and Switch/Updates): each file once
+        List<Upstream.Entry> list = Upstream.games(ctx);
+        directNsps.clear();
+        for (Upstream.Entry entry : list) {
+            File game = new File(entry.gameDir);
+            if (DumpLayout.plainNsp(game)) directNsps.add(canonical(game.getPath()));
+        }
         for (File root : PeanutsPrefs.roots(ctx)) walk(root, sources, seen);
         // the user's own picks (the sheet's Choose… / Add…), probed like the scan's files
         for (Title t : groupPreview(sources)) {
@@ -139,9 +151,13 @@ final class LibraryScanner {
         }
         saveCache();
         Map<String, Title> titles = group(sources);
+        for (Title t : titles.values()) {   // a plaintext NSP builds with its own game version (BuildService.stepImport): only what it holds itself
+            if (t.base == null || !t.base.plainNsp) continue;
+            t.updates.removeIf(x -> !samePath(x.file.getPath(), t.base.file.getPath()));
+            t.dlcs.removeIf(x -> !samePath(x.file.getPath(), t.base.file.getPath()));
+        }
         Map<String, String> profiles = Upstream.profiles();
         Map<String, String> catalogNames = CompanionPort.names(ctx);
-        List<Upstream.Entry> list = Upstream.games(ctx);
         for (Title t : titles.values()) {
             // the home folder and what to launch
             if (t.base != null && t.base.isDirect()) { t.home = t.base.file.getParentFile(); t.launch = t.base.file; }
@@ -195,7 +211,7 @@ final class LibraryScanner {
         for (Source s : sources) {   // a .nup base: the NSPs/XCIs of the same title it was made from (see Title.originals)
             if (s.kind != BASE || !s.needsImport() || !s.file.isFile()) continue;
             Title t = titles.get(s.appId);
-            if (t != null && t.base != null && t.base.isNup() && t.base.titleId.equals(s.titleId)) t.originals.add(s);
+            if (t != null && t.base != null && t.base.isNup() && !t.base.plainNsp && t.base.titleId.equals(s.titleId)) t.originals.add(s);
         }
         for (Source s : sources) {
             if (s.kind == BASE) continue;
@@ -248,6 +264,10 @@ final class LibraryScanner {
         }
     }
 
+    private static String canonical(String path) {
+        try { return new File(path).getCanonicalPath(); } catch (IOException e) { return path; }
+    }
+
     private static boolean samePath(String a, String b) {
         try { return new File(a).getCanonicalPath().equals(new File(b).getCanonicalPath()); } catch (IOException e) { return a.equals(b); }
     }
@@ -259,6 +279,7 @@ final class LibraryScanner {
     /** The update a build of this title takes: the player's choice on its page (its version, else the last entry with its file), else the newest found; null
      *  when there is none, or none goes in (issue #867) */
     static Source update(Context c, Title t) {
+        if (t.base != null && t.base.plainNsp) return null;
         long take = takeUpdate(c, t);
         if (take == dev.peanuts.build.FileChoice.NONE) return null;
         String picked = PeanutsPrefs.chosenUpdate(c, t.titleId);
@@ -390,11 +411,17 @@ final class LibraryScanner {
     /** The titles in a file: a .nup's packages, or an NSP/XCI's probe (cached), or its name's title ID */
     List<Source> probe(File f) {
         String l = f.getName().toLowerCase(Locale.ROOT);
-        if (l.endsWith(".nup")) {
+        boolean plainNsp = DumpLayout.plainNsp(f) && directNsps.contains(canonical(f.getPath()));
+        if (l.endsWith(".nup") || plainNsp) {
             List<Source> out = new ArrayList<>();
             String app = Upstream.titleIdOf(f);
             boolean hasBase = false;
             long standaloneVersion = -1;
+            if (plainNsp && app != null) {
+                Source snapshot = new Source(f, BASE, app, app, DumpLayout.snapshotBuild(f), "", "");
+                snapshot.plainNsp = true;
+                return Collections.singletonList(snapshot);
+            }
             List<Upstream.NupPkg> pkgs = Upstream.nupPackages(f);
             for (Upstream.NupPkg p : pkgs) if (p.kind == BASE && app == null) app = p.titleId;
             Map<String, String> profiles = app != null && !Upstream.profiles().containsKey(app) ? Upstream.profiles() : null;   // a collection: program 0 has no profile
@@ -414,6 +441,7 @@ final class LibraryScanner {
             } else if (out.isEmpty() && app != null) {
                 out.add(new Source(f, BASE, app, app, 0, "", ""));
             }
+            for (Source source : out) source.plainNsp = plainNsp;
             return out;
         }
         String key = f.getPath() + "|" + f.length() + "|" + f.lastModified();

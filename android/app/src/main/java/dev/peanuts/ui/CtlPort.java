@@ -144,7 +144,7 @@ public final class CtlPort {
         if (t == null) return new String[] {"unknown_title", titleId + " is not in the library (scan first)."};
         if (t.status == LibraryScanner.Status.NO_PROFILE) return new String[] {"not_in_app", String.valueOf(Upstream.profileMissing(t.titleId, t.name))};
         if (lib.building(titleId)) return new String[] {"busy", t.name + " is being built now. Wait for it to finish."};   // another game that builds: this one goes into the build queue (issue #348)
-        if (t.base == null || !t.base.isNup()) return new String[] {"not_a_nup", "Import again makes a game's .nup anew: " + t.name + " has none (" + (t.base == null ? "no base game found" : t.base.file.getName()) + ")."};
+        if (t.base == null || !t.base.canReimport()) return new String[] {"not_a_nup", "Import again makes a game's .nup anew: " + t.name + " has none (" + (t.base == null ? "no base game found" : t.base.file.getName()) + ")."};
         if (!PeanutsPrefs.hasKeys(a)) return new String[] {"no_keys", "Add your keys first (Settings › Console), then import."};
         if (!PeanutsPrefs.hasFonts(a)) return new String[] {"no_firmware", "Add your firmware first (Settings › Console), then import."};
         dev.peanuts.build.Reimport.Plan p = GameSheet.plan(a, t);

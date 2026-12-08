@@ -24,6 +24,7 @@ public final class BuildRequest {
     public File replaceNup;
     /** Import again's second choice, when the new file does not fit beside the old one: the old .nup is deleted before the import (the player was told the risk) */
     public boolean deleteOldFirst;
+    public boolean plainNsp;   // Plaintext NSP used directly as the dump.
 
     public BuildRequest() {}
 
@@ -90,7 +91,7 @@ public final class BuildRequest {
 
     /** Whether base needs the importer (an NSP/XCI); a .nup or a dump folder passes through */
     public boolean needsImport() {
-        if (base == null || base.isDirectory()) return false;
+        if (base == null || plainNsp || base.isDirectory()) return false;
         String l = base.getName().toLowerCase(java.util.Locale.ROOT);
         return l.endsWith(".nsp") || l.endsWith(".xci") || l.endsWith(".nsz") || l.endsWith(".xcz");
     }

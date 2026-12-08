@@ -14,7 +14,7 @@ import java.util.Map;
  * "merged" dump), or both. A version is one that has an exefs/main of its own (the base is version 0); its ExeFS and its RomFS are its own when it has them, else
  * the base's (an update overrides the base, part by part). No Android classes: GameListJvmTest runs it on the Mac.
  */
-final class DumpLayout {
+public final class DumpLayout {   // PEANUTS: the library previews the same snapshot as Prepare.
     private DumpLayout() {}
 
     /** The versions a dump holds (each with its own exefs/main), lowest first; the base is version 0. A one-version folder (exefs/ at its top) has none: it needs a pack made elsewhere */
@@ -316,6 +316,17 @@ final class DumpLayout {
      * RomFS with files (its own or the base's). A dump of another build is refused with what it holds and what this app supports.
      */
     static Found find(File dump) { return find(dump, false); }
+
+    /** PEANUTS: whether an already recognized dump uses the plaintext NSP container. */
+    public static boolean plainNsp(File dump) {
+        return Nup.isNup(dump) && Nup.EXT_NSP.equals(Nup.extOf(dump.getName()));
+    }
+
+    /** PEANUTS: match the build IDs across the snapshot and its accessible companions before showing the version in the library. */
+    public static long snapshotBuild(File dump) {
+        Found found = find(dump, true);
+        return found.build >= 0 ? found.build : found.version;
+    }
 
     /**
      * anyBuild (Try anyway, the player's choice after a warning): a dump none of whose versions is one of the profile's builds is not refused; its newest version with

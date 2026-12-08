@@ -867,7 +867,9 @@ public final class Library {
             LibraryScanner.Title t = new LibraryScanner.Title(e.titleId);
             File game = new File(e.gameDir);
             t.name = e.name.isEmpty() ? e.titleId : e.name;
-            t.base = new LibraryScanner.Source(game, LibraryScanner.BASE, e.titleId, e.titleId, 0, "", "");
+            boolean plainNsp = dev.nxnative.android.DumpLayout.plainNsp(game);
+            t.base = new LibraryScanner.Source(game, LibraryScanner.BASE, e.titleId, e.titleId, plainNsp ? -1 : 0, "", "");
+            t.base.plainNsp = plainNsp;
             t.home = dev.peanuts.build.NspDirect.gameHome(game);
             t.launch = game;
             t.packDir = e.packDir.isEmpty() ? null : new File(e.packDir);
@@ -1074,6 +1076,7 @@ public final class Library {
         for (LibraryScanner.Title t : lastTitles) if (t.launch != null && samePath(t.launch.getPath(), dump.getPath())) { if (id == null || id.isEmpty()) id = t.titleId; if (name == null) name = t.name; break; }
         if (id == null || id.isEmpty()) return false;   // upstream's own check says what is wrong with the dump
         BuildRequest r = new BuildRequest(id.toUpperCase(Locale.ROOT), name != null ? name : dump.getName(), dump, null, null, null, null);
+        r.plainNsp = dev.nxnative.android.DumpLayout.plainNsp(dump);
         r.gameDir = PeanutsPrefs.homeFor(a, dump);   // the game folder that holds the file, else the first (issue #546)
         r.buildDestination = PeanutsPrefs.chosenBuildDir(a, r.titleId);
         Library l = current != null && current.a == a ? current : null;
@@ -3575,7 +3578,7 @@ public final class Library {
                     // Prepare stopped and asks (dev.peanuts.build.AutoRelax): the shaders come with add-on content that was not imported. What mends it, by
                     // what is there: no update and DLC folder set, its folder picker; DLC found for the game, Import again; else the sheet (its DLC row adds a file).
                     // Try anyway is the other choice, asked once with what it costs
-                    boolean nup = t != null && t.base != null && t.base.isNup();
+                    boolean nup = t != null && t.base != null && t.base.canReimport();
                     if (nup && PeanutsPrefs.addonDirs(a).isEmpty() && !GameSheet.dlcFound(t))
                         left = PUi.button(a, "Add a DLC folder", PUi.Kind.TONAL, Haptics.on(Haptics.Word.TICK, v -> LibraryFolders.pick(a, dev.peanuts.folders.FolderKinds.ADDONS, false)));
                     else if (nup && GameSheet.dlcFound(t))
@@ -3670,7 +3673,7 @@ public final class Library {
         if (b.failed) {
             String first = b.error.split("\n")[0].trim();
             LibraryScanner.Title bt = titleFor(b.titleId);
-            boolean btNup = bt != null && bt.base != null && bt.base.isNup();
+            boolean btNup = bt != null && bt.base != null && bt.base.canReimport();
             String action = b.reimport && b.step.equals("import") && !BuildListener.OUT_OF_SPACE.equals(b.code) ? " Open the game page and tap Import again."
                     : BuildListener.ADDON_MISSING.equals(b.code) ? (btNup && PeanutsPrefs.addonDirs(a).isEmpty() && !GameSheet.dlcFound(bt) ? " No update and DLC folder is set. Tap Add a DLC folder, then import the game again."
                             : btNup && GameSheet.dlcFound(bt) ? " DLC for this game was found. Tap Import again with DLC to add it." : " Add the DLC on the game page's DLC card.")
@@ -3771,6 +3774,7 @@ public final class Library {
     private BuildRequest request(GameSheet.State s) {
         BuildRequest r = new BuildRequest();
         r.titleId = s.titleId; r.name = s.name; r.base = s.base; r.update = s.update;
+        r.plainNsp = s.plainNsp;
         r.dlcs = new ArrayList<>(s.dlcs);
         r.gameDir = PeanutsPrefs.homeFor(a, s.base);   // the game folder that holds the game's file, else the first (issue #546)
         r.buildDestination = PeanutsPrefs.chosenBuildDir(a, s.titleId);

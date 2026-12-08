@@ -65,7 +65,7 @@ public final class GameSheet {
     public static final class State {
         public String titleId, name;
         /** The base: a dump folder, a .nup or an NSP/XCI (then needsImport) */
-        public File base; public boolean needsImport; public long baseVersion;
+        public File base; public boolean needsImport, plainNsp; public long baseVersion;
         /** The update file to import with the base (null: none), its version; and the DLC files */
         public File update; public long updateVersion;
         public final List<File> dlcs = new ArrayList<>();
@@ -112,7 +112,9 @@ public final class GameSheet {
         this.name = title != null && !title.name.isEmpty() ? title.name : name;
         this.companion = CompanionPort.forTitle(Library.catalogNow(), titleId);
         if (title != null) chosenUpdate = chosenOf(a, title);
-        for (String d : PeanutsPrefs.chosenDlc(a, titleId)) extraDlc.add(new File(d));
+        if (title == null || title.base == null || !title.base.plainNsp) {
+            for (String d : PeanutsPrefs.chosenDlc(a, titleId)) extraDlc.add(new File(d));
+        }
         installCompanion = companion != null && PeanutsPrefs.installCompanion(a, titleId);
     }
 
@@ -447,7 +449,7 @@ public final class GameSheet {
         // where and how
         whereAndHow(building);
         // the quiet ways
-        quiet(building, nupBase);
+        quiet(building, title.base != null && title.base.canReimport());
     }
 
     private int gap() { return box.getChildCount() == 0 ? 4 : 12; }
@@ -607,7 +609,7 @@ public final class GameSheet {
     /** What an Import again would add to a built game whose base is a .nup (UpdateFound), from the last scan; null when nothing or not a .nup. An update or DLC
      *  the player left out on the game's page is none (issue #867) */
     static UpdateFound.Found found(Activity a, LibraryScanner.Title t) {
-        if (t == null || t.base == null || !t.base.isNup()) return null;
+        if (t == null || t.base == null || !t.base.canReimport()) return null;
         FileChoice c = choice(a, t);
         List<UpdateFound.Part> parts = new ArrayList<>();
         for (LibraryScanner.Source s : t.updates) if (!s.needsImport() || c.update(s.version)) parts.add(new UpdateFound.Part(UpdateFound.UPDATE, s.titleId, s.version, !s.needsImport()));
@@ -657,6 +659,7 @@ public final class GameSheet {
                 + (nupForPrograms() != null ? " It holds other games too, which need a .nup: Rebuild makes one from your files first (" + nupForPrograms()
                         + ") and removes the direct folder once the build is ready."
                 : directChoiceOk() ? "" : " The update or DLC chosen here needs a .nup: Rebuild makes one from your files first and removes the direct folder once the build is ready.")
+                : title.base != null && title.base.plainNsp ? "It uses your original NSP and is quick when little changed."
                 : "It keeps the game's .nup and is quick when little changed.")), 4);
         Button b = PUi.button(a, BuildPipeline.queueing() ? "Add to queue" : "Rebuild", PUi.Kind.TONAL, Haptics.on(Haptics.Word.TICK, v -> startBuild()));
         b.setEnabled(blocked() == null && PeanutsPrefs.hasKeys(a) && PeanutsPrefs.hasFonts(a));
@@ -705,8 +708,8 @@ public final class GameSheet {
         boolean baseGone = b != null && (!b.file.exists() || !directMissing.isEmpty());
         boolean directNew = isDirectBuild();
         String baseName = b == null ? null : b.isDirect() ? directBaseName(b) : b.file.getName();
-        String baseValue = b == null ? "None found" : b.isDirect() ? "Direct NSP/XCI" : b.isDump() ? "Dump folder" : b.isNup() ? ".nup" : versionText(b.version);
-        String kind = b == null ? "" : b.isDirect() ? "Reads your original NSP/XCI files" : b.isDump() ? "Used as it is" : b.isNup() ? "Made from your game files before"
+        String baseValue = b == null ? "None found" : b.isDirect() ? "Direct NSP/XCI" : b.isDump() ? "Dump folder" : b.plainNsp ? "Plaintext NSP" : b.isNup() ? ".nup" : versionText(b.version);
+        String kind = b == null ? "" : b.isDirect() ? "Reads your original NSP/XCI files" : b.isDump() || b.plainNsp ? "Used as it is" : b.isNup() ? "Made from your game files before"
                 : directNew ? "NSP or XCI, read directly" : (dev.peanuts.build.Compressed.kind(b.file).isEmpty() ? "NSP or XCI" : dev.peanuts.build.Compressed.kind(b.file)) + ", imported first";
         String baseLine = b == null ? "" : baseGone ? (directMissing.isEmpty() ? "No longer where it was found" : dev.peanuts.build.NspDirect.missingSummary(directMissing) + " missing") : kind;
         View base = fileCard(wide, "game", b != null && (b.isDump() || b.isNup()) && b.version > 0 ? "Base " + versionText(b.version) : "Base", wide ? baseValue : (b == null ? "None found" : baseLine),
@@ -717,9 +720,13 @@ public final class GameSheet {
                         + "Put the missing original NSP/XCI file back before playing or rebuilding."
                 : baseGone ? b.file.getName() + " is no longer where the app found it. Rescan, or pick the game folder again in Settings › Library."
                 : (b.isDirect() ? "Direct NSP/XCI: the game reads your original NSP/XCI files, with no .nup copy. Keep them where they are."
-                : b.isDump() ? "A dump folder: the build uses it as it is." : b.isNup() ? "A .nup made from your game files: Build and Rebuild use it as it is. Import again makes it anew."
+                : b.isDump() ? "A dump folder: the build uses it as it is." : b.plainNsp ? "The build uses this plaintext NSP in place." : b.isNup() ? "A .nup made from your game files: Build and Rebuild use it as it is. Import again makes it anew."
                 : directNew ? "An NSP or XCI: the build reads it directly, with no .nup copy (Settings › Library › Load NSP / XCI directly). Keep the original files where they are."
                 : "An NSP or XCI: the build imports it into one .nup file first.") , baseName), keys(new String[] {"B", "Back"})));
+        if (b != null && b.plainNsp) {
+            plaintextAddOns(row, list, wide, b);
+            return;
+        }
         // Update
         boolean updateGone = chosenUpdate != null && !chosenUpdate.file.exists();
         LibraryScanner.Source newest = title.updates.isEmpty() ? null : title.updates.get(0);
@@ -784,11 +791,22 @@ public final class GameSheet {
         }
     }
 
+    private void plaintextAddOns(LinearLayout row, LinearLayout list, boolean wide, LibraryScanner.Source base) {
+        String version = base.version < 0 ? "Snapshot" : versionWords(base.version);
+        String updates = "Build checks the snapshot and other versions beside it.";
+        place(row, list, fileCard(wide, "update", "Update", wide ? version : updates, wide ? updates : null, 0, null, null, null), 1);
+        String dlc = "Compatible plaintext NSP DLC is read from the same folder when accessible.";
+        place(row, list, fileCard(wide, "dlc", "DLC", wide ? "From the same folder" : dlc, wide ? dlc : null, 0, null, null, null), 2);
+    }
+
     // ---- What goes in (issue #867) ----
 
     /** The player's own choice: the version picked on the Update card (FileChoice.ANY: none, or one that is not found any more: the newest found goes in) and
      *  the DLC left out */
-    static FileChoice choice(Activity a, LibraryScanner.Title t) { return new FileChoice(LibraryScanner.takeUpdate(a, t), PeanutsPrefs.skipDlc(a, t.titleId)); }
+    static FileChoice choice(Activity a, LibraryScanner.Title t) {
+        return t.base != null && t.base.plainNsp ? FileChoice.ALL
+                : new FileChoice(LibraryScanner.takeUpdate(a, t), PeanutsPrefs.skipDlc(a, t.titleId));
+    }
 
     /** The updates to choose from, newest first, each version once: one inside the .nup and in a file of its own is the file, which an import can take */
     private List<LibraryScanner.Source> updates() {
@@ -826,7 +844,7 @@ public final class GameSheet {
 
     /** The .nup the game has holds another update than the player chose: only an import makes it so */
     private static boolean updateDiffers(Activity a, LibraryScanner.Title t) {
-        if (t.base == null || !t.base.isNup()) return false;
+        if (t.base == null || !t.base.canReimport()) return false;
         long want = choice(a, t).update;
         return want != FileChoice.ANY && want != inside(t);
     }
@@ -834,7 +852,7 @@ public final class GameSheet {
     /** The same, or it holds DLC the player left out. Build then imports again first, with its question; what cannot ask (Build all, the control interface) leaves
      *  the game out */
     static boolean differs(Activity a, LibraryScanner.Title t) {
-        if (t.base == null || !t.base.isNup()) return false;
+        if (t.base == null || !t.base.canReimport()) return false;
         FileChoice c = choice(a, t);
         for (LibraryScanner.Source d : t.dlcs) if (!d.needsImport() && !c.dlc(d.titleId)) return true;
         return updateDiffers(a, t);
@@ -1297,7 +1315,7 @@ public final class GameSheet {
      *  profile does not know, or the one picked on the game's page: found in review). anyway: the player said Build anyway to its version */
     static void importAgain(Activity a, Library lib, LibraryScanner.Title t, CompanionPort.Item companion, Runnable started, UpdateFound.Found named, boolean anyway) {
         View anchor = a.getWindow().getDecorView();
-        if (t == null || t.base == null || !t.base.isNup() || lib == null) return;
+        if (t == null || t.base == null || !t.base.canReimport() || lib == null) return;
         if (lib.building(t.titleId)) { Haptics.play(anchor, Haptics.Word.REJECT); Toasts.makeText(a, "Building now: Builds shows how far it is.", Toast.LENGTH_LONG).show(); return; }
         Reimport.Plan p = plan(a, t);
         if (p.missing != null) { Haptics.play(anchor, Haptics.Word.REJECT); new Sheet(a).setTitle("Import again").setMessage(p.missing).setPositiveButton("OK", null).show(); return; }
@@ -1347,6 +1365,7 @@ public final class GameSheet {
     private LibraryScanner.VersionState chosenVersionState() {
         if (title == null || title.supportedBuilds.isEmpty()) return LibraryScanner.VersionState.UNKNOWN;
         long have = chosenUpdate != null ? chosenUpdate.version : LibraryScanner.baseVersion(title);
+        if (have < 0) return LibraryScanner.VersionState.UNKNOWN;
         if (!title.supportedBuilds.containsKey(have)) return LibraryScanner.VersionState.UNSUPPORTED;
         return have == title.recommendedVersion ? LibraryScanner.VersionState.RECOMMENDED : LibraryScanner.VersionState.SUPPORTED_OTHER;
     }
@@ -1376,12 +1395,13 @@ public final class GameSheet {
         State s = new State();
         s.titleId = t.titleId; s.name = t.name;
         s.base = t.base == null ? null : t.base.file; s.needsImport = t.base != null && t.base.needsImport(); s.baseVersion = t.base == null ? 0 : t.base.version;
+        s.plainNsp = t.base != null && t.base.plainNsp;
         if (chosenUpdate != null && chosenUpdate.needsImport()) { s.update = chosenUpdate.file; s.updateVersion = chosenUpdate.version; }
         // the update the card shows, whatever else the files hold; every one when its version is not known, or the .nup that is there is used as it is
         s.take = new FileChoice(chosenUpdate == null ? choice.update == FileChoice.NONE ? FileChoice.NONE : FileChoice.ANY
                 : s.update != null && chosenUpdate.version > 0 ? chosenUpdate.version : FileChoice.ANY, choice.without);
         for (LibraryScanner.Source d : t.dlcs) if (d.needsImport() && choice.dlc(d.titleId) && !s.dlcs.contains(d.file)) s.dlcs.add(d.file);
-        for (File f : extraDlc) {
+        if (t.base == null || !t.base.plainNsp) for (File f : extraDlc) {
             boolean scanned = false;   // a file added here that the scan knows: in above, unless all of its DLC are left out
             for (LibraryScanner.Source d : t.dlcs) scanned |= d.file.equals(f);
             if (f.isFile() && !scanned && !s.dlcs.contains(f)) s.dlcs.add(f);
@@ -1461,7 +1481,7 @@ public final class GameSheet {
 
     /** A picked file (LibrarySettings.result) for the Update and DLC cards */
     void picked(int request, File f) {
-        if (title == null) return;
+        if (title == null || title.base != null && title.base.plainNsp) return;
         if (request == REQ_UPDATE) {
             PeanutsPrefs.chosenUpdate(a, titleId, f.getPath());
             PeanutsPrefs.takeUpdate(a, titleId, FileChoice.ANY);   // its version, once it is read
