@@ -1,0 +1,7 @@
+# Fresh save: decline the Thieves Union prompt, select New Game, and advance the opening sequence.
+android_save	new
+android_keys	f1200:Down,f1260:A,f1500:Down,f1560:A,f1800:Plus,f1920:A,f2040:A,f2160:A,f2280:A*30/145,f8850:B~0.25,f9200:Left~0.25,f9550:A~0.25,f9950:A*48/145
+android_secs	142
+android_reach	6300@130
+android_window	111	19
+android_shots	72,82,103,125,138
