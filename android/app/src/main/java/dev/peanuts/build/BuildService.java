@@ -792,7 +792,7 @@ public final class BuildService extends Service {
     private File stepImport(BuildRequest r) throws IOException {
         if (r.base == null || !r.base.exists()) throw new BuildListener.Failure("The game's base file is missing." + (r.base == null ? "" : "\n" + r.base), BuildListener.FILE_MISSING);
         if (r.plainNsp && (r.update != null || !r.dlcs.isEmpty()))
-            throw new BuildListener.Failure("This plaintext NSP uses its own game version. Open the game sheet and start a new build.", BuildListener.INVALID_DUMP);
+            throw new BuildListener.Failure("This plaintext NSP uses its own game version. Open the game's page and start a new build.", BuildListener.INVALID_DUMP);
         if (r.update != null && !r.update.exists()) throw new BuildListener.Failure("The game's update file is missing.\n" + r.update, BuildListener.FILE_MISSING);
         if (NspDirect.isDirect(r.base)) {
             NspDirect.Manifest cur = NspDirect.read(r.base);

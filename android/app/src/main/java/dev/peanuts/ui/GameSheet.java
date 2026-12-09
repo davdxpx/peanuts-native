@@ -792,10 +792,10 @@ public final class GameSheet {
     }
 
     private void plaintextAddOns(LinearLayout row, LinearLayout list, boolean wide, LibraryScanner.Source base) {
-        String version = base.version < 0 ? "Snapshot" : versionWords(base.version);
-        String updates = "Build checks the snapshot and other versions beside it.";
+        String version = base.version < 0 ? "Next to this file" : versionWords(base.version);
+        String updates = "Build uses the versions found next to this file.";
         place(row, list, fileCard(wide, "update", "Update", wide ? version : updates, wide ? updates : null, 0, null, null, null), 1);
-        String dlc = "Compatible plaintext NSP DLC is read from the same folder when accessible.";
+        String dlc = "DLC files next to it are read too.";
         place(row, list, fileCard(wide, "dlc", "DLC", wide ? "From the same folder" : dlc, wide ? dlc : null, 0, null, null, null), 2);
     }
 
@@ -1222,9 +1222,11 @@ public final class GameSheet {
         BottomScreen.Explain e = start("primary", "build", p.label, p.enabled ? (p.label.equals("Build") || p.label.equals("Add to queue")
                 ? (isDirectBuild() ? "Reads your NSP/XCI files directly (no .nup copy), then builds the game. Keep the original files where they are. "
                         + "It goes on in the background and with the screens off."
+                        : title.base != null && title.base.plainNsp ? "Builds the game from this plaintext NSP as it is, with no copy. Keep the file where it is. "
+                        + "It goes on in the background and with the screens off."
                         : "Makes one .nup file from these files, then the game. It goes on in the background and with the screens off.") : p.line) : p.line, null);
         e.rows = new ArrayList<>();
-        if (title.base != null) e.rows.add(new CharSequence[] {"Base", title.base.isDirect() ? "Direct NSP/XCI" : title.base.isDump() ? "Dump folder" : title.base.isNup() ? ".nup" : versionText(title.base.version)});
+        if (title.base != null) e.rows.add(new CharSequence[] {"Base", title.base.isDirect() ? "Direct NSP/XCI" : title.base.isDump() ? "Dump folder" : title.base.plainNsp ? "Plaintext NSP" : title.base.isNup() ? ".nup" : versionText(title.base.version)});
         if (chosenUpdate != null) e.rows.add(new CharSequence[] {"Update", versionWords(chosenUpdate.version)});
         int dlcs = dlcIn();
         if (dlcs > 0) e.rows.add(new CharSequence[] {"DLC", dlcs == 1 ? "1" : String.valueOf(dlcs)});

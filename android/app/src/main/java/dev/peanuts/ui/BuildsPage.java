@@ -736,7 +736,7 @@ public final class BuildsPage {
         Library lib = Library.now();
         List<View> main = new ArrayList<>();
         String code = r.code == null ? "" : r.code;
-        boolean nup = t != null && t.base != null && t.base.isNup();
+        boolean nup = t != null && t.base != null && t.base.canReimport();
         if (t != null && lib != null && !r.mods) switch (code) {
             case BuildListener.CANCELLED:
             case BuildListener.STALLED:
