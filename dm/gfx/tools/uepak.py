@@ -169,7 +169,7 @@ class R:
 # PEANUTS(upstream-candidate): PAK v6 (Borderlands 3, UE 4.20) and v7 use the legacy index.
 # Version 12 (PakFile_Version_Utf8PakDirectory, Unreal Engine 5.8.1: Professor Layton and the New World of Steam, L5LT_UE-Switch.pak) has version 11's footer (magic 0xcc from the end,
 #   five names) and encoded index
-LEGACY = (4, 6, 7, 8, 9)   # PEANUTS: 9 added (below). Legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
+LEGACY = (4, 5, 6, 7, 8, 9)   # PEANUTS: 9 added (below); 5 (PakFile_Version_RelativeChunkOffsets, UE 4.20: What Remains of Edith Finch) is version 4 with block offsets from the entry. Legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
 #   compression method as an index (from 1) into the footer's method names, and version 11's footer: key GUID, encrypted flag, magic 0xcc from the end, five 32-byte names after the SHA-1
 # PEANUTS: version 9 (PakFile_Version_FrozenIndex, UE 4.25: One Piece Odyssey, Kizok/Content/Paks/pakchunk*-Switch.pak) is version 8 plus one byte, bIndexIsFrozen, between the SHA-1 and
 #   the names (FPakInfo::Serialize), so its magic is 0xcd from the end. With the byte clear the index is version 8's; set, it is a memory image (frozen_index below)
@@ -191,9 +191,9 @@ def pak_version(f):
 def footer(f):
     """(encrypted index, index offset, index size, compression method names by number from 1, version); ValueError when the index does not lie inside the file"""
     back, ver = magic_back(f)
-    # PEANUTS(upstream-candidate): v6 and v7 use the legacy footer.
-    if ver in (4, 6, 7, 11, 12) and (ver in (4, 6, 7)) != (back == 0x2c) or ver == 8 and back == 0x2c or (ver == 9) != (back == 0xcd): raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')   # PEANUTS: version 9 only at 0xcd
-    if ver in (4, 6, 7):
+    # PEANUTS(upstream-candidate): v5, v6 and v7 use the legacy footer.
+    if ver in (4, 5, 6, 7, 11, 12) and (ver in (4, 5, 6, 7)) != (back == 0x2c) or ver == 8 and back == 0x2c or (ver == 9) != (back == 0xcd): raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')   # PEANUTS: version 9 only at 0xcd
+    if ver in (4, 5, 6, 7):
         f.seek(-0x2d, 2); ft = f.read(0x2d); ioff, isz = struct.unpack_from('<QQ', ft, 9)
         enc, methods = ft[0], [LEGACY_METHODS.get(i, f'flags {i}') for i in range(1, 8)]
     elif ver not in (8, 9, 11, 12): raise ValueError(f'pak version {ver}, only {", ".join(map(str, LEGACY))}, 11 and 12 are read')   # PEANUTS: 9
