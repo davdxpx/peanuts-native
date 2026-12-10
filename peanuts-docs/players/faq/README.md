@@ -128,6 +128,7 @@ When something goes wrong, start at [Troubleshooting](../troubleshooting/README.
 ## [Saves and users](saves-and-users.md)
 
 - [Where are my saves, and can I import one?](saves-and-users.md#where-are-my-saves-and-can-i-import-one)
+- [Can I keep every game's save in one folder, for a sync app?](saves-and-users.md#can-i-keep-every-games-save-in-one-folder-for-a-sync-app)
 - [Where do backups go, and do they stay when I uninstall the app?](saves-and-users.md#where-do-backups-go-and-do-they-stay-when-i-uninstall-the-app)
 - [Can I back up a save while I play?](saves-and-users.md#can-i-back-up-a-save-while-i-play)
 - [Does the app back up my save by itself?](saves-and-users.md#does-the-app-back-up-my-save-by-itself)
