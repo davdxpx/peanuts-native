@@ -1,6 +1,6 @@
 # NieR:Automata The End of YoRHa Edition (`010056B015FE8000`)
 
-Update 1.0.3 (v131072) over the base cartridge dump. PlatinumGames' engine, SDK 12.3.9, NVN, CRI CPK archives and Sofdec USM movies, Wwise audio through `AudioOut`. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. Mac and iPhone gameplay have been tested; platform-specific performance and integration results are recorded below.
+Update 1.0.3 (v131072) over the base cartridge dump; update 1.0.2 (v65536) is registered too ([Update 1.0.2](#update-102)). PlatinumGames' engine, SDK 12.3.9, NVN, CRI CPK archives and Sofdec USM movies, Wwise audio through `AudioOut`. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. Mac and iPhone gameplay have been tested; platform-specific performance and integration results are recorded below.
 
 ## What it needs
 
@@ -102,8 +102,21 @@ The objects in `data000.cpk/shader.dat` decode as follows:
 - [Mesh geometry primitive IDs restart per group](../../../peanuts-docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group): the general defect was exposed by a synthetic shader during this review.
 - [Passthrough geometry shaders drawn by the vertex shader](../../../peanuts-docs/reference/shaders.md#passthrough-geometry-shaders-drawn-by-the-vertex-shader): the lean kernels and dependency-aware batching; the pairs in `geo_mesh.tsv` (shadow-map vertex shaders `zmap_vs_*` with the four `IndexBuildIndependent_*` kernels) as mesh draws.
 
+## Tested on
+
+- 1.0.3: the Mac and the iPhone, in the sections above.
+- 1.0.2: AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13) with Turnip (Balemuni Apex v2 Ultimate, Mesa 26.3.0-devel), [On the AYN Thor](#update-102). The Qualcomm system driver did not run.
+
+## Builds
+
+| Version | `main` | `subsdk0` | `sdk` |
+|---|---|---|---|
+| 1.0.3 (`v131072`), the package | `3c10ec35c5ef4c3686b4053afb0e58e7` | `be1ee79a9968a35a6b63fc8f1036a6d4` | `e8cdceb1e77a8465fe20f21928e8d296` |
+| 1.0.2 (`v65536`) | `e43525f22282a47785aaed2dfff6e2e9` | the same | the same |
+
 ## Open
 
+- 1.0.2 on the Thor: the Qualcomm system driver, dynamic resolution on (the `drs_floor` row's checks), the 30 fps cap and the game speed were not run.
 - Conditional rendering is still drawn unconditionally (`SetRenderEnableConditional` is the route's only `[RED]` warning); no visible fault was found from it in this route.
 - iPhone performance remains scene-dependent; a constant 60 FPS across the full game has not been established. The current reconciliation's regression coverage is recorded in the geometry optimization review above.
 
@@ -157,3 +170,33 @@ The author of PR #336 reports improved performance after retesting that revision
 ## Frame interval and dynamic resolution
 
 Formerly `hle_fpslock.c` `k_nier_dr`, now this profile's `game.tsv` rows: `fps_lock` `interval_mode_u32` at `main+0x192c304` (the display object `main+0x192be00` + `0x504`: 0 = 60 fps, 1 = 30 fps) and `interval_i32` behind `main+0x192be00` at the NVN device's `+0x9c160` (1 or 2 vsyncs), written only while the game holds one of its own values and never put back; `drs_floor` at `main+0x128e068` (the preset minimum, then the maximum) with floor 0.7, after checking the scale clamp (`main+0x9bf568`), the publish branch (`main+0x9bf578`) and the two fallback floors the rewrite replaces (`main+0x9bf528`, `main+0x9bf534`). Same behaviour as the table (dm/tools/tests/test_nier_profile_rows.py, and a differential over scripted sessions); Android only (the launcher passes the rows).
+
+## Update 1.0.2
+
+Update 1.0.2 (`v65536`) over the same base. Its `subsdk0` and `sdk` are 1.0.3's (the same build IDs); only `main` differs (`e43525f22282a47785aaed2dfff6e2e9`). The profile registers it with 1.0.3's settings, and the rows keyed by `main`'s build are 1.0.3's at 1.0.2's places. Each was found in 1.0.2's `main` and checked by its instructions; no 1.0.3 `main` was at hand, so `nso_fnmap.py` was not run.
+
+| Rows | 1.0.3 | 1.0.2 | How it was found |
+|---|---|---|---|
+| cut: present interval mode 1 → 0 | `0x591198` | `0x591198` | `mov w0, #1` before the call of `main+0x9bf180`, which stores its argument at the display object + 0x504 (the frame-interval mode) |
+| cut: NVN present interval 2 → 1 | `0x9bad68` | `0x9bad18` | `mov w1, #2` on the mode-1 branch that stores the interval at the NVN device + 0x9c160 |
+| cuts: the four thresholds | `0x9bf434`, `0x9bf484`, `0x9bf4d4`, `0x9bf4f8` | `0x9bf3e4`, `0x9bf434`, `0x9bf484`, `0x9bf4a8` | [FPSLocker Warehouse's 1.0.2 entry](https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/010056B015FE8000/E43525F22282A477.yaml), the same original bytes there |
+| cuts: the two lower bounds | `0x9bf528`, `0x9bf534` | `0x9bf4d8`, `0x9bf4e4` | the only places of 1.0.3's original bytes within 128 KiB |
+| `drs_floor` checks | `0x9bf568`, `0x9bf578` | `0x9bf518`, `0x9bf528` | the scale clamp (`fcsel`) and the publish branch (`b.ls`), the same words: the controller is 1.0.3's instruction for instruction, 0x50 earlier |
+| `fps_lock`: the display object | `main+0x192be00` | `main+0x192b000` | the GOT slot (`main+0x12c3c50`) the interval-mode setter loads it from, by its RELATIVE relocation |
+| `drs_floor`: the scale bounds | `main+0x128e068` | `main+0x1290068` | the GOT slot (`main+0x12c9438`) the controller loads the preset minimum through |
+
+The rewrite asserts every cut's original bytes on 1.0.2's `main`, and all eight apply (`main.cuts.tsv`).
+
+**Shaders.** A full split of 1.0.2 (its RomFS and `main` read in place from a `.nup`) finds the same 1,225 shaders (31 compute, 4 geometry, 739 pixel, 451 vertex) and 902 pairs. Its `shader_map.tsv`, `shader_facts.tsv` and `shader_pairs.tsv` are the profile's row for row; only the first two tables' header comments are worded otherwise by today's tool. The tables are therefore the union of both versions (`shader_versions v65536 v131072`), so a 1.0.2 dump takes the targeted split. The pack's library translates all 1,225, every module valid for `spirv-val`.
+
+**On the AYN Thor.** Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13, Turnip (Balemuni Apex v2 Ultimate, Mesa 26.3.0-devel, driver version `0x6802063`); the test app with this profile only (`-PnxGames=010056B015FE8000`) on dev `0cc99e94`, and a pack made on Linux from a `.nup` of the cartridge, update 1.0.2 and the DLC (`010056B015FE9001`). The log names `PN_BUILD_ID=E43525F2…`, "game versions: update 65536 (1.0.2)", the DLC given to the game, "2 engine frame-limit rows of the profile for build e43525f2…" and "NieR frame interval 2 → 1". A new game from an empty save: the name keyboard (the launcher's text box), the opening, the ocean flight, the factory's shooting sections, 2B on foot through the factory, the first boss and on through the factory after it: 12.9 minutes of play from the ocean flight on. No `[RED]` line, no crash; the audio's only underruns are 2 (35 ms) in its first 2,000 callbacks, at start. While it played, `DM_CTL peek` read 1.0 / 1.0 at `main+0x1290068` (the scale bounds the host holds at full resolution with dynamic resolution off), 0 at `main+0x192b504` (60 fps mode) and 1 at the NVN device + 0x9c160.
+
+Frame times at the 60 fps cap, from SurfaceFlinger's present times (the panel refreshes at 118.2 Hz, so a 60 fps frame is two refreshes, 16.92 ms):
+
+| Where | Window | fps | Median / p99 / slowest |
+|---|---:|---:|---|
+| ocean flight into the factory's shooting sections | 121 s | 59.11 | 16.92 / 16.92 / 25.38 ms |
+| 2B on foot in the factory | 121 s | 57.34 | 16.92 / 25.38 / 135.32 ms |
+| the first boss | 62 s | 49.44 | 16.92 / 25.38 / 33.84 ms |
+
+On foot and at the boss the GPU is the limit at full resolution (the host's GPU busy p50 17 to 21 ms, p90 33 to 42 ms); dynamic resolution was not tried. Memory peak (the host's footprint): 1,230 MiB.
