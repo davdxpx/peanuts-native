@@ -12,6 +12,9 @@
 
 void nx_err(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // sets nximport_last_error()
 #define NX_FAIL(...) do { nx_err(__VA_ARGS__); goto fail; } while (0)
+// PEANUTS: moves a file or a folder into place (nx_direct.c): by one rename, else entry by entry, a file that will not move copied. 0, or -1 with nx_err set
+enum { NX_MOVE_ANY = 0, NX_MOVE_FILES = 1, NX_MOVE_COPY = 2 };   // NX_MOVE_FILES: no rename of a folder; NX_MOVE_COPY: no rename at all (the fallbacks, for the test)
+int nx_move_tree(const char *src, const char *dst, int how);
 
 // ---- keys (nximport_keys)
 typedef struct NxTitleKey { uint8_t rights[16], key[16]; } NxTitleKey;
