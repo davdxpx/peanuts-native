@@ -730,6 +730,7 @@ public final class MainActivity extends Activity {
         boolean resume;        // a Prepare beside the dump stopped part way: the button continues it
         boolean repick;        // the game's file is gone (GameFile): the button picks it again
         File saveGone;         // the picked save folder is gone: the button asks (the app's save, or pick the folder again)
+        String savesFolder;    // PEANUTS: the saves folder of Settings › Library is out of reach for this game: the button says why (Folders.savesFolderDialog)
         String reason = "";    // one short line under the state: why, and what the button does
         String detail = "";    // the technical part (what was compared: build IDs, the pack's error, its folder), in the card's Details and the log
 
@@ -745,6 +746,14 @@ public final class MainActivity extends Activity {
             s.saveGone = saveGone;
             s.reason = GameFile.saveGoneText(saveGone.getName());
             s.detail = saveGone.getPath();
+            return s;
+        }
+        String sf = Folders.savesFolderProblem(this, g);
+        if (sf != null) {   // PEANUTS: the saves folder out of reach: the start would refuse, so the card says it before Play
+            Problem s = new Problem(DefaultSaves.unreachable(this, dev.peanuts.PeanutsPrefs.saveDir(this)) != null ? "Saves folder out of reach" : "Game's save folder gone", false);   // (only this game's folder gone: the dialog's own title)
+            s.savesFolder = sf;
+            s.reason = sf;
+            s.detail = String.valueOf(dev.peanuts.PeanutsPrefs.saveDir(this));
             return s;
         }
         String gone = gone(g);
@@ -858,6 +867,12 @@ public final class MainActivity extends Activity {
                     play.setText("Fix the save folder");
                     play.setOnClickListener(v -> Folders.saveGoneDialog(this, g, problem.saveGone));
                     st.setOnClickListener(v -> play.performClick());   // the state chip does what the state needs
+                    st.setContentDescription(play.label.getText() + ": " + st.getText());
+                }
+                if (problem != null && problem.savesFolder != null) {   // PEANUTS: the saves folder out of reach (Settings › Library)
+                    play.setText("Fix the saves folder");
+                    play.setOnClickListener(v -> Folders.savesFolderDialog(this, g, problem.savesFolder));
+                    st.setOnClickListener(v -> play.performClick());
                     st.setContentDescription(play.label.getText() + ": " + st.getText());
                 }
                 if (problem != null && problem.repick) {
@@ -1466,6 +1481,8 @@ public final class MainActivity extends Activity {
         // PEANUTS end
         File saveGone = Folders.goneSave(this, g);
         if (saveGone != null) { Folders.saveGoneDialog(this, g, saveGone); return; }
+        String savesFolder = Folders.savesFolderProblem(this, g);   // PEANUTS: the saves folder of Settings › Library out of reach
+        if (savesFolder != null) { Folders.savesFolderDialog(this, g, savesFolder); return; }
         String gone = gone(g);
         if (gone != null) {
             Ui.explain(this, "Game file gone", GameFile.goneText(new File(g.gameDir).getName()), gone)

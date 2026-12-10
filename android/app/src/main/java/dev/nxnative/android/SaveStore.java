@@ -134,6 +134,10 @@ final class SaveStore {
 
     /** Whether the save is in use now (its game runs, or a backup or restore of it works): takes the lock and lets it go at once, through the process's one channel */
     static boolean inUse(File save) {
+        // PEANUTS: the lock file's folder not there (a saves folder renamed, deleted, or on an SD card that is out): nothing can hold a lock in it, and taking
+        // one would make the folder again (tryLock creates the lock file's parent), an empty folder under the old name that hides where the saves went
+        File p = lockFile(save).getAbsoluteFile().getParentFile();
+        if (p != null && !p.isDirectory()) return false;
         try (Lock l = tryLock(save)) {
             return l == null;
         } catch (IOException e) {

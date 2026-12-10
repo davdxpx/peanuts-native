@@ -187,6 +187,13 @@ public final class PeanutsPrefs {
 
     private static final java.util.regex.Pattern VARIANT_ID = java.util.regex.Pattern.compile("([0-9A-Fa-f]{16})-mod-([0-9A-Fa-f]+)");
 
+    /** Settings › Library's Saves folder (FolderKinds.SAVES, issue #1270): null (default) = each game's save in the app's own storage. Set: each game's save
+     *  is {@code <folder>/<TITLE ID>} (its device save and other users' saves beside it), where a sync app such as Syncthing can reach them. A game with its own
+     *  save folder picked in Folders keeps that one. A save already in the app's storage plays from there until it is copied in (AppStorage.save,
+     *  AppStorage.defaultSaveDir, dev.nxnative.android.DefaultSaves) */
+    public static String saveDir(Context c) { return of(c).getString("save_dir", null); }
+    public static void saveDir(Context c, String dir) { of(c).edit().putString("save_dir", dir).commit(); }   // commit: the game's own process reads it next
+
     /** Settings › Library › Builds, both off by default: a new build of the queue starts only while the phone charges, or only at night (BuildQueue.night).
      *  The game that builds goes on either way (BuildService.waitFor) */
     public static boolean buildOnlyCharging(Context c) { return of(c).getBoolean("build_only_charging", false); }
