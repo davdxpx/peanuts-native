@@ -161,6 +161,17 @@ public class DisplayTest {
         window.update(activity,"30 4 60 30",0); expect(activity.window.attrs.preferredDisplayModeId,4);
         activity.display=new android.view.Display(sixty0,new android.view.Display.Mode[]{high,ninety,sixty0});
         for(int i=0;i<6;i++){window.update(activity,"60 32 60 60",0); expect(activity.window.attrs.preferredDisplayModeId,4);}
+        // the retry comes back from a slower even mode the panel runs: a 60 fps game under a 90 Hz limit steps down to 60 Hz, and 120 is asked again 30 s on,
+        // though the panel's 60 is even and the 60 Hz request would be kept; once the limit is lifted the panel takes 120 and the request stays
+        activity.display=new android.view.Display(ninety,new android.view.Display.Mode[]{high,ninety,sixty0}); window.clear(activity);
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);
+        for(int i=0;i<3;i++){window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);}
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,4);   // 120 not taken: 60
+        activity.display=new android.view.Display(sixty0,new android.view.Display.Mode[]{high,ninety,sixty0});
+        for(int i=0;i<59;i++){window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,4);}
+        window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);   // 30 s on: 120 again
+        activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,ninety,sixty0});
+        for(int i=0;i<6;i++){window.update(activity,"0 0 60 0",0); expect(activity.window.attrs.preferredDisplayModeId,1);}
         // a 45 cap the display follows (the tablet's per-app peak at 60 from an earlier 60 Hz request does not hold it): 90 Hz, kept once the panel runs it
         android.view.Display.Mode sixty=new android.view.Display.Mode(4,1920,1080,60);
         activity.display=new android.view.Display(sixty,new android.view.Display.Mode[]{high,ninety,sixty}); window.clear(activity);

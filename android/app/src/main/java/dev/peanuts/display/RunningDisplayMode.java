@@ -42,10 +42,12 @@ public final class RunningDisplayMode {
      */
     private int even(int rate, int frameGenerationEnabled, Display.Mode current, int requested, RunningDisplayPolicy.Mode[] modes) {
         // A refusal need not last (a slow switch, battery saver, a thermal limit): a new rate starts from the fastest even mode again, and a ceiling is dropped after
-        // RETRY updates, then after twice as long each time, so a display that keeps refusing is not asked every 30 s
+        // RETRY updates, then after twice as long each time, so a display that keeps refusing is not asked every 30 s. The retry asks the fastest even mode whatever
+        // the step-down left: neither the slower mode it asked nor an even rate the panel runs keeps it (evenMode would keep both)
+        boolean retry = false;
         if (rate != this.rate) { this.rate = rate; ceiling = 0; waited = 0; sinceCeiling = 0; retryAfter = RETRY; }
-        else if (ceiling > 0 && ++sinceCeiling >= retryAfter) { ceiling = 0; sinceCeiling = 0; retryAfter = Math.min(retryAfter * 2, RETRY_MAX); }
-        int id = RunningDisplayPolicy.evenMode(rate, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), requested, ceiling, modes);
+        else if (ceiling > 0 && ++sinceCeiling >= retryAfter) { ceiling = 0; sinceCeiling = 0; retryAfter = Math.min(retryAfter * 2, RETRY_MAX); retry = true; }
+        int id = RunningDisplayPolicy.evenMode(rate, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), retry ? 0 : current.getRefreshRate(), retry ? 0 : requested, ceiling, modes);
         if (id == 0 || id != requested || RunningDisplayPolicy.evenFor(current.getRefreshRate(), rate)) { waited = 0; return id; }
         if (++waited < WAIT) return id;
         waited = 0;
