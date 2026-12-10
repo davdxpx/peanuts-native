@@ -545,3 +545,11 @@
 - **Fix:** `BuildRequest.leftOut` names the update and DLC files a dump-folder base leaves out. The build log gets "import: left out, a dump folder takes in only what it holds: <file>" for each, and the ready message says they were not taken in and that building the game from its NSP or XCI together with them takes them in. The files are still not taken in.
 - **Check:** `FileChoiceJvmTest` (`peanuts/tests/test_file_choice.py`): a dump folder with an update and DLC, DLC only, the update only and neither; an NSP, XCI, `.nup` and direct NSP/XCI base leave nothing out. Not run on a device.
 - **Found on:** Pokémon Sword 1.3.2 from a dump folder with two DLC `.nsp` files, Poco X6 5G, app 0.1.11 (GitHub issue #2494). Applies to every game built from a dump folder.
+
+### A direct NSP/XCI build stops at "rename ... .staging/updates/<version> ... Operation not permitted" (Android)
+
+- **Symptom:** with Settings › Library › Space › **Load NSP / XCI directly** on, every build stops within seconds at the import with "Direct NSP/XCI setup failed: rename `<game>/direct/.staging/updates/262144` -> `<game>/direct/updates/262144` failed: Operation not permitted", on the SD card and on internal storage. The same game builds through a .nup (GitHub issue #2524).
+- **Cause:** `nximport_extract_exefs` (`dm/peanuts/import/nx_direct.c`) stages the new version's ExeFS in `<out>/.staging` and moved it into place with one `rename` of the folder. That device refuses the rename of the folder, while the files in it were written and renamed inside their own folder just before. Why the system refuses it there is not known.
+- **Fix:** `nx_move_tree` tries the one rename as before. When it fails, the folder is made at the destination and its entries are moved one by one, and a file that will not move either is copied (to `<name>.partial`, synced, renamed) and its source removed. `nsp-direct.tsv` is still written last.
+- **Check:** `dm/peanuts/import/tests/direct_test.c` runs the move in its three ways. With `rename` of a directory made to answer EPERM on Linux (an `LD_PRELOAD` shim), `direct_test` fails with the report's message before and passes after. Not run on a device.
+- **Found on:** a Galaxy Tab S9+ (Android 16, One UI 8.5), DRAGON QUEST III HD-2D Remake 1.1.2, app 0.1.11, as reported in GitHub issue #2524. Applies to every game built directly.
