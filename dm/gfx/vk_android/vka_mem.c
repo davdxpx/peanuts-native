@@ -703,10 +703,29 @@ static void holes_cut(uintptr_t lo, uintptr_t hi) {   // no address of [lo, hi) 
 }
 static int compact(uintptr_t lo, uintptr_t hi);
 // PEANUTS end
+// DM_VK_DEFER_FREE=1 (off by default): a give-back frees the pool's buffer and memory once the GPU is past the last fence (vka_after) instead of waiting for it first. The game
+// finalizes a pool only once its own GPU work is done, so the wait is for later work (What Remains of Edith Finch: 20-35 ms a frame). Only on a driver learned to keep the
+// range reserved after vkFreeMemory (g_resv 1, Turnip), where a late free leaves the guest's pages alone; the Adreno driver's free takes them down (seg_free, above)
+static int defer_free_on(void) {
+    static int v = -1;
+    if (v < 0) {
+        v = VKA_ENV("DM_VK_DEFER_FREE", 0) != 0;
+        if (v) VLOG("DM_VK_DEFER_FREE=1: pool give-backs free their Vulkan memory once the GPU is past the last fence, without waiting, on a driver that keeps a pool's range reserved after vkFreeMemory");
+    }
+    return v;
+}
+typedef struct { VkBuffer buf; VkDeviceMemory mem; } seg_defer_t;
+static void seg_free_defer_cb(void *arg) {
+    seg_defer_t *d = arg;
+    if (d->buf) vk.vkDestroyBuffer(V.dev, d->buf, NULL);
+    if (d->mem) vk.vkFreeMemory(V.dev, d->mem, NULL);
+    free(d);
+}
 static void unplace(const seg_t *sp) {
     seg_t s = *sp; size_t n = s.hi - s.lo;
     uint64_t fence = vka_fence_last();
-    int waited = vka_wait_done(fence, vka_hang_ns()) && !vka_hung();
+    int defer = !s.fd_alias && defer_free_on() && __atomic_load_n(&g_resv, __ATOMIC_ACQUIRE) == 1 && !vka_hung();
+    int waited = defer ? 0 : (vka_wait_done(fence, vka_hang_ns()) && !vka_hung());
     // PEANUTS begin: copy overlapping holes before nvn_dirty_hold (avoid g_rw under g_slot_mu), then hold the dirty tracker after vka_wait_done so unplace cannot snapshot or restore a stale PROT_READ (#1444)
     vkh_range *h = NULL; int nh = 0;
     if (atomic_load(&g_nhole)) { pthread_rwlock_rdlock(&g_rw); nh = holes_copy(s.lo, s.hi, &h); pthread_rwlock_unlock(&g_rw); }
@@ -750,7 +769,16 @@ static void unplace(const seg_t *sp) {
     // pages in before the free (no hole, if the driver's free takes down only its last map). Checked after the free: a range the free took down anyway is [RED]
     void *elsewhere = NULL;
     if (!s.fd_alias && waited && t != MAP_FAILED && VKA_ENV("DM_VK_UNPLACE_REMAP", 0) && (vk.vkMapMemory(V.dev, s.mem, 0, VK_WHOLE_SIZE, 0, &elsewhere) || !elsewhere)) elsewhere = NULL;
-    if (!s.fd_alias && !elsewhere) seg_free(&s, waited, fence);
+    if (!s.fd_alias && !elsewhere) {
+        if (defer) {
+            atomic_fetch_add(&vka_seg_gen, 1);
+            seg_defer_t *d = malloc(sizeof *d);
+            if (d) { *d = (seg_defer_t){s.buf, s.mem}; vka_after(fence, seg_free_defer_cb, d); }
+            else seg_free(&s, vka_wait_done(fence, vka_hang_ns()) && !vka_hung(), fence);
+        } else {
+            seg_free(&s, waited, fence);
+        }
+    }
     // Open: from the driver's vkFreeMemory, which takes the range down (above), to this mremap the guest range has a hole, and another thread's mmap(NULL) (the driver's,
     // libc's malloc: calls this library does not see) could be given part of it. The window is the few microseconds between the two calls, and it cannot be closed here:
     // anything mapped into the range before the free (a reservation, these pages) is taken down by the free, and the free cannot wait until after (the bug above). What
