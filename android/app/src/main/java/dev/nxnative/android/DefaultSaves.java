@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * The saves when Settings › Library › Saves folder changes. Each game without a save folder of its own (Folders) has its save copied from where it played
@@ -27,7 +26,7 @@ import java.util.regex.Pattern;
  *     has the two compared file by file (SaveCompare): the same save is just said; two that differ are always asked about (ask), whatever their file times
  *     say (a folder another app writes can keep old times: issue #571). The save a copy goes over is backed up first.</li>
  * <li>Each part is copied into a staging folder beside it, checked (every file's size and SHA-256), and renamed into place; the main save last, as its
- *     appearing is what makes the new place the game's save ({@link #pick}).</li>
+ *     appearing is what makes the new place the game's save ({@link SavesFolder#pick}).</li>
  * <li>Under the save's lock: a game that runs (or a backup or restore of it) stops the change before anything is copied, and the setting goes back to what
  *     it was. So does a copy that fails, and so does a saves folder that is out of reach (no All files access, an SD card that is out, a game's folder in it
  *     gone): no game is ever left playing an older or an empty save while its own is somewhere else.</li>
@@ -38,38 +37,10 @@ import java.util.regex.Pattern;
 public final class DefaultSaves {
     private DefaultSaves() {}
 
-    private static final Pattern TITLE_ID = Pattern.compile("[0-9A-Fa-f]{16}");
-    private static final String STAGING = ".copying";
     /** Ends the sentence of a refused start (GameActivity.saveDir) */
     static final String NOT_STARTED = "The game was not started, so it does not start on an older save or a new empty one.";
     /** Ends the sentence of a refused change (copyAll, FolderKinds.SAVES) */
     public static final String NOT_CHANGED = "The saves folder was not changed.";
-
-    /**
-     * Which of the two plays (AppStorage.save): the saves folder's, unless the app's holds a save and the saves folder's holds none, so a save made before the
-     * folder was set (or one not copied yet) is never hidden. A game that lives in the saves folder always plays the folder's (a folder that is gone stops the
-     * start instead: AppStorage.saveFolderProblem). Any part counts: the main save, its device save, another user's save, or a swap into it that is unfinished
-     */
-    static File pick(File app, File def, boolean lives) {
-        if (def == null || SaveStore.same(def, app)) return app;
-        if (lives || holds(def)) return def;
-        return holds(app) ? app : def;
-    }
-
-    /** Whether a game's save holds anything: its main save, its device save, another user's save, or an unfinished swap */
-    static boolean holds(File save) {
-        if (SaveMigrate.hasSave(save) || SaveStore.pending(save)) return true;
-        for (File u : UserSaveDirs.others(save).values()) if (SaveStore.hasFiles(u)) return true;
-        return false;
-    }
-
-    /** The title ID a folder in the saves folder belongs to (named the title ID alone), else null; a device or user save beside it is not one */
-    static String idOf(String folder) {
-        return TITLE_ID.matcher(folder).matches() ? folder.toUpperCase(Locale.ROOT) : null;
-    }
-
-    /** A game's folder in a saves folder root: &lt;root&gt;/&lt;TITLE ID&gt; */
-    static File folderIn(File root, String id) { return new File(root, id.toUpperCase(Locale.ROOT)); }
 
     // ---- the games that live in the saves folder ----
 
@@ -110,14 +81,14 @@ public final class DefaultSaves {
     /** A game's start played this save folder (GameActivity.saveDir): noted when it is the game's folder in the saves folder */
     static void played(Context c, String id, File dir) {
         String root = dev.peanuts.PeanutsPrefs.saveDir(c);
-        if (root != null && !root.isEmpty() && SaveStore.same(dir, folderIn(new File(root), id))) lives(c, id, root, true);
+        if (root != null && !root.isEmpty() && SaveStore.same(dir, SavesFolder.folderIn(new File(root), id))) lives(c, id, root, true);
     }
 
     /** The games noted as living in this saves folder */
     private static List<String> living(Context c, String root) {
         List<String> out = new ArrayList<>();
         String[] l = new File(AppStorage.root(c), "saves-folder").list();
-        if (l != null) for (String n : l) if (idOf(n) != null && lives(c, n, root)) out.add(n);
+        if (l != null) for (String n : l) if (SavesFolder.idOf(n) != null && lives(c, n, root)) out.add(n);
         return out;
     }
 
@@ -133,23 +104,13 @@ public final class DefaultSaves {
      * out, a folder renamed or moved). One sentence for a game's start (with NOT_STARTED), the launcher's card, Turn off and Pick another (with NOT_CHANGED)
      */
     public static String unreachable(Context c, String root) {
-        if (root == null || root.isEmpty()) return null;
-        File r = new File(root);
-        if (!android.os.Environment.isExternalStorageManager() && !SaveStore.inside(r, AppStorage.root(c)))
-            return "The saves folder " + root + " needs All files access, which the app does not have now. Allow it again in Settings › Library › Allow file access.";
-        if (!r.isDirectory())
-            return "The saves folder " + root + " cannot be reached: an SD card that is out, or a folder renamed or moved? Put it back where it was. "
-                    + "If it is gone for good, Settings › Library › Saves folder › Turn off asks what to do.";
-        return null;
+        return SavesFolder.unreachable(root, android.os.Environment.isExternalStorageManager(), AppStorage.root(c));
     }
 
     /** Why this game's save cannot be used: it lives in the saves folder, and its folder there is gone. Null when it can (or does not live there) */
     static String gameGone(Context c, String root, String id) {
-        if (root == null || root.isEmpty() || Prefs.folder(c, "save_" + id) != null || !lives(c, id, root)) return null;
-        File d = folderIn(new File(root), id);
-        if (d.isDirectory()) return null;
-        return "The folder " + d.getName() + " in the saves folder " + root + " is gone, and " + nameOf(c, id) + " played its save from there. "
-                + "Was it moved, deleted, or removed by a sync app? Put it back.";
+        if (root == null || root.isEmpty() || Prefs.folder(c, "save_" + id) != null) return null;
+        return SavesFolder.gameGone(new File(root), id, lives(c, id, root), () -> nameOf(c, id));
     }
 
     /** unreachable, else the first game that lives in the folder and whose folder in it is gone (Turn off and Pick another refuse with it) */
@@ -180,13 +141,13 @@ public final class DefaultSaves {
                 String root = dev.peanuts.PeanutsPrefs.saveDir(a);
                 String why = unreachable(a, root);
                 if (why != null) throw new IOException(why);
-                File app = AppStorage.appSave(a, id), dst = folderIn(new File(root), id);
+                File app = AppStorage.appSave(a, id), dst = SavesFolder.folderIn(new File(root), id);
                 if (dst.isDirectory()) return;   // back already
                 try (SaveStore.Lock ls = SaveStore.lock(app); SaveStore.Lock ld = SaveStore.lock(dst)) {
                     for (Map.Entry<String, File> u : UserSaveDirs.others(app).entrySet())
-                        copyPart(u.getValue(), new File(dst.getPath() + SaveStore.USER_SUFFIX + u.getKey()));
-                    copyPart(SaveStore.device(app), SaveStore.device(dst));
-                    copyPart(app, dst);
+                        SavesFolder.copyPart(u.getValue(), new File(dst.getPath() + SaveStore.USER_SUFFIX + u.getKey()));
+                    SavesFolder.copyPart(SaveStore.device(app), SaveStore.device(dst));
+                    SavesFolder.copyPart(app, dst);
                     if (!dst.isDirectory() && !dst.mkdirs()) throw new IOException("cannot create " + dst);
                 }
             } catch (IOException | RuntimeException x) {
@@ -209,18 +170,18 @@ public final class DefaultSaves {
     private static File placeFor(Activity a, String root, String id) {
         File app = AppStorage.appSave(a, id);
         if (root == null) return app;
-        return pick(app, folderIn(new File(root), id), lives(a, id, root));
+        return SavesFolder.pick(app, SavesFolder.folderIn(new File(root), id), lives(a, id, root));
     }
 
     /** The target for a game in a root: the folder itself, whether or not it holds a save */
     private static File targetFor(Context a, String root, String id) {
-        return root == null ? AppStorage.appSave(a, id) : folderIn(new File(root), id);
+        return root == null ? AppStorage.appSave(a, id) : SavesFolder.folderIn(new File(root), id);
     }
 
     /** Whether a picked folder looks like one game's save rather than the folder that holds them (a title ID, or a device or user save of one) */
     public static String refuse(String path) {
         String n = new File(path).getName();
-        if (idOf(n) != null || n.endsWith(SaveStore.DEVICE_SUFFIX) || n.contains(SaveStore.USER_SUFFIX))
+        if (SavesFolder.idOf(n) != null || n.endsWith(SaveStore.DEVICE_SUFFIX) || n.contains(SaveStore.USER_SUFFIX))
             return "That looks like one game's save folder. Pick the folder that should hold every game's save (an empty folder such as \"Switch saves\"): "
                     + "each game gets a folder of its own inside it.";
         return null;
@@ -240,7 +201,7 @@ public final class DefaultSaves {
         for (File r : roots) {
             String[] l = r.list();
             if (l != null) for (String n : l) {
-                String id = idOf(n);
+                String id = SavesFolder.idOf(n);
                 if (id != null && new File(r, n).isDirectory()) ids.putIfAbsent(id, profiles.get(id));
             }
         }
@@ -285,7 +246,7 @@ public final class DefaultSaves {
     private static void commit(Context c, String from, String to, java.util.Set<String> ids) {
         for (String id : ids) {
             if (from != null) lives(c, id, from, false);
-            if (to != null && holds(targetFor(c, to, id))) lives(c, id, to, true);
+            if (to != null && SavesFolder.holds(targetFor(c, to, id))) lives(c, id, to, true);
         }
     }
 
@@ -299,17 +260,19 @@ public final class DefaultSaves {
         if (gone(a)) { after.accept(false); return; }   // (a dialog on a screen that went away is never answered: nothing is changed, the next try asks again)
         Differ d = left.remove(0);
         boolean tie = d.from == d.there, fromNewer = d.from > d.there;
+        // the two times and what is safe in the message, the long part behind Details: on a 1080p landscape screen all of it ran below the buttons
         StringBuilder s = new StringBuilder(d.label).append(" has a different save in each place.\n\n")
                 .append("Played until now, in ").append(where(from)).append(": saved ").append(when(d.from)).append(fromNewer ? " (newer)" : "").append('\n')
                 .append("In ").append(where(to)).append(": saved ").append(when(d.there)).append(!tie && !fromNewer ? " (newer)" : "")
-                .append("\n\nThe times come from the save's files, and a folder that another app or a sync app writes can keep old times, so check them.")
+                .append("\n\nThe one you keep plays. Nothing is deleted: a save copied over is backed up first.");
+        StringBuilder more = new StringBuilder("The times come from the save's files, and a folder that another app or a sync app writes can keep old times, so check them.")
                 .append("\n\nKeep the one played until now: it is copied into ").append(where(to))
                 .append(", and the one there is backed up first (the game's Saves tab › Restore saves lists it).")
                 .append("\nKeep the one in ").append(where(to)).append(": nothing is copied.")
                 .append("\n\nEither way, the save in ").append(where(from)).append(" stays as it is.");
         Runnable keepFrom = () -> { copy.add(d); ask(a, from, to, left, copy, after); }, keepThere = () -> ask(a, from, to, left, copy, after);
-        dev.peanuts.ui.Sheet b = new dev.peanuts.ui.Sheet(a);
-        b.setTitle("Two different saves").setMessage(s).setCancelable(false);
+        dev.peanuts.ui.Sheet b = Ui.explain(a, "Two different saves", s, more);
+        b.setCancelable(false);
         if (tie) {
             b.setPositiveButton("Keep the one played until now", (x, w) -> keepFrom.run()).setNegativeButton("Keep the one there", (x, w) -> keepThere.run());
         } else {
@@ -363,7 +326,7 @@ public final class DefaultSaves {
     public static int count(String root) {
         String[] l = root == null ? null : new File(root).list();
         int n = 0;
-        if (l != null) for (String s : l) if (idOf(s) != null) n++;
+        if (l != null) for (String s : l) if (SavesFolder.idOf(s) != null) n++;
         return n;
     }
 
@@ -400,8 +363,8 @@ public final class DefaultSaves {
         }
         for (Map.Entry<String, String> e : ids.entrySet()) {
             File src = placeFor(a, from, e.getKey()), dst = targetFor(a, to, e.getKey());
-            if (SaveStore.same(src, dst) || !holds(src)) continue;   // nothing to copy
-            if (holds(dst)) {   // never over a save here: compared part by part, and a part that differs is asked about (ask)
+            if (SaveStore.same(src, dst) || !SavesFolder.holds(src)) continue;   // nothing to copy
+            if (SavesFolder.holds(dst)) {   // never over a save here: compared part by part, and a part that differs is asked about (ask)
                 try {
                     compare(e, src, dst, r);
                 } catch (IOException | RuntimeException x) {
@@ -412,9 +375,9 @@ public final class DefaultSaves {
             }
             try (SaveStore.Lock ls = SaveStore.lock(src); SaveStore.Lock ld = SaveStore.lock(dst)) {
                 for (Map.Entry<String, File> u : UserSaveDirs.others(src).entrySet())
-                    copyPart(u.getValue(), new File(dst.getPath() + SaveStore.USER_SUFFIX + u.getKey()));
-                copyPart(SaveStore.device(src), SaveStore.device(dst));
-                copyPart(src, dst);   // last: the main save appearing makes this the game's save
+                    SavesFolder.copyPart(u.getValue(), new File(dst.getPath() + SaveStore.USER_SUFFIX + u.getKey()));
+                SavesFolder.copyPart(SaveStore.device(src), SaveStore.device(dst));
+                SavesFolder.copyPart(src, dst);   // last: the main save appearing makes this the game's save
                 r.copied.add(label(e));
             } catch (IOException | RuntimeException x) {
                 r.stop = "Copying " + label(e) + "'s save failed (" + x.getMessage() + "). " + NOT_CHANGED + " What was copied stays in " + dst.getParent() + ".";
@@ -437,8 +400,8 @@ public final class DefaultSaves {
         if (SaveMigrate.hasSave(src)) {
             if (!SaveMigrate.hasSave(dst)) {
                 try (SaveStore.Lock ls = SaveStore.lock(src); SaveStore.Lock ld = SaveStore.lock(dst)) {
-                    copyPart(SaveStore.device(src), SaveStore.device(dst));
-                    copyPart(src, dst);
+                    SavesFolder.copyPart(SaveStore.device(src), SaveStore.device(dst));
+                    SavesFolder.copyPart(src, dst);
                 }
                 copied = true;
             } else if (!SaveCompare.same(src, dst)) {
@@ -451,7 +414,7 @@ public final class DefaultSaves {
             File du = new File(dst.getPath() + SaveStore.USER_SUFFIX + u.getKey());
             if (!SaveStore.hasFiles(u.getValue())) continue;
             if (!SaveStore.hasFiles(du)) {
-                try (SaveStore.Lock ld = SaveStore.lock(dst); SaveStore.Lock lu = SaveStore.lock(du)) { copyPart(u.getValue(), du); }
+                try (SaveStore.Lock ld = SaveStore.lock(dst); SaveStore.Lock lu = SaveStore.lock(du)) { SavesFolder.copyPart(u.getValue(), du); }
                 copied = true;
                 continue;
             }
@@ -468,56 +431,13 @@ public final class DefaultSaves {
         else r.same.add(label(e));
     }
 
-    /** One part into place through a staging folder beside it; a part with no file is skipped, and so is a target part that holds a file already */
-    private static void copyPart(File from, File to) throws IOException {
-        if (!SaveStore.hasFiles(from) || SaveStore.hasFiles(to)) return;
-        File parent = to.getAbsoluteFile().getParentFile();
-        if (parent == null || !parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot create " + parent);
-        File stage = new File(parent, "." + to.getName() + STAGING);
-        SaveStore.deleteTree(stage);   // this copy's own staging folder, left by one that stopped
-        long[] want = new long[2], got = new long[2];
-        copyTree(from, stage, want);
-        count(stage, got);
-        if (want[0] != got[0] || want[1] != got[1]) throw new IOException("the copy of " + from + " does not match it (" + got[0] + " of " + want[0] + " files)");
-        String diff = SaveStore.scan(from).diff(SaveStore.scan(stage));   // every file's SHA-256 as well, as a backup is checked: a short read keeps the size of nothing
-        if (diff != null) throw new IOException("the copy of " + from + " does not match it (" + diff + ")");
-        if (to.exists() && !deleteEmpty(to)) throw new IOException(to + " is in the way");
-        if (!stage.renameTo(to)) throw new IOException("cannot rename " + stage + " to " + to);
-    }
-
-    /** Copies a tree, counting files and bytes; no attributes (FUSE /sdcard has no xattrs), but each file keeps its time (shown in the question: ask) */
-    private static void copyTree(File from, File to, long[] n) throws IOException {
-        if (Files.isSymbolicLink(from.toPath())) return;
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot create " + to);
-            File[] l = from.listFiles();
-            if (l != null) for (File f : l) copyTree(f, new File(to, f.getName()), n);
-        } else {
-            Files.copy(from.toPath(), to.toPath());
-            to.setLastModified(from.lastModified());   // a filesystem that refuses keeps the copy's time
-            n[0]++; n[1] += from.length();
-        }
-    }
-
-    private static void count(File d, long[] n) {
-        File[] l = d.listFiles();
-        if (l == null) return;
-        for (File f : l) { if (f.isDirectory()) count(f, n); else { n[0]++; n[1] += f.length(); } }
-    }
-
-    /** Removes a tree of empty folders; false when a file is anywhere in it (then nothing more is removed) */
-    private static boolean deleteEmpty(File d) {
-        if (!d.isDirectory()) return false;
-        File[] l = d.listFiles();
-        if (l != null) for (File f : l) if (!deleteEmpty(f)) return false;
-        return d.delete();
-    }
-
     private static AlertDialog.Builder summary(Activity a, String to, Result r) {
         StringBuilder s = new StringBuilder();
         if (r.stop != null) s.append(r.stop);
         else {
-            s.append("Each game's save is now in ").append(where(to)).append(to != null ? ", in a folder named after its title ID." : ".");
+            boolean asks = !r.differ.isEmpty();   // the change waits for the last answer (changed): not "now" yet
+            s.append(asks ? "Each game's save goes into " : "Each game's save is now in ").append(where(to)).append(to != null ? ", in a folder named after its title ID" : "")
+                    .append(asks ? ", once you have chosen which save plays for the games below." : ".");
             if (!r.copied.isEmpty()) s.append("\n\nCopied: ").append(String.join(", ", r.copied)).append(". The old copies stay where they were: nothing was deleted.");
             if (!r.same.isEmpty()) s.append("\n\nAlready there, the same save: ").append(String.join(", ", r.same)).append('.');
             if (!r.differ.isEmpty()) {

@@ -54,7 +54,9 @@ public final class ClearDataPage extends Activity {
         box.text("This deletes what only this app holds, and it cannot be undone.");
         LinearLayout list = new LinearLayout(this);   // what goes: one group, its lines close together
         list.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(list, PUi.body(this, "Your saves, " + size(saves) + "."), 0);
+        String folder = dev.peanuts.PeanutsPrefs.saveDir(this);   // Settings › Library › Saves folder: outside the app's storage, so a clear leaves it
+        PUi.add(list, PUi.body(this, folder == null ? "Your saves, " + size(saves) + "." : "The saves in the app's storage, " + size(saves) + ". Your saves folder "
+                + folder + " stays: set it again in Settings › Library afterwards, and your games play their saves from it again."), 0);
         PUi.add(list, PUi.body(this, "Their backups, " + size(backups) + "."), 4);
         PUi.add(list, PUi.body(this, "The builds in the app's storage, " + size(builds) + ". Every game builds again."), 4);
         PUi.add(list, PUi.body(this, "Your keys, firmware, GPU drivers and settings."), 4);

@@ -33,7 +33,7 @@ public final class AppStorage {
     /**
      * A game's default save (no folder picked for it in Folders): {@code <saves folder>/<TITLE ID>} when Settings › Library › Saves folder is set (PEANUTS,
      * PeanutsPrefs.saveDir), else the app's saves/&lt;id&gt;. The app's save keeps playing while it holds a save and the saves folder's holds none, unless the
-     * game lives in the saves folder (DefaultSaves.pick): setting the folder never hides a save, and DefaultSaves copies the saves across when it is set.
+     * game lives in the saves folder (SavesFolder.pick): setting the folder never hides a save, and DefaultSaves copies the saves across when it is set.
      * While the saves folder is out of reach (no All files access, the folder gone) it is still the saves folder's, never the app's older copy: the Saves tab,
      * Back up saves and Restore saves see what the game plays, and a start refuses (saveFolderProblem)
      */
@@ -42,7 +42,7 @@ public final class AppStorage {
         if (def == null) return app;
         String root = dev.peanuts.PeanutsPrefs.saveDir(c);
         if (DefaultSaves.unreachable(c, root) != null) return def;
-        return DefaultSaves.pick(app, def, DefaultSaves.lives(c, titleId, root));
+        return SavesFolder.pick(app, def, DefaultSaves.lives(c, titleId, root));
     }
 
     /**
@@ -61,7 +61,7 @@ public final class AppStorage {
     static File defaultSaveDir(Context c, String titleId) {
         String root = dev.peanuts.PeanutsPrefs.saveDir(c);
         if (root == null || root.isEmpty() || !dev.peanuts.PeanutsPrefs.validTitleId(titleId)) return null;
-        return DefaultSaves.folderIn(new File(root), titleId);
+        return SavesFolder.folderIn(new File(root), titleId);
     }
 
     /** The folder that holds the packs (packs/&lt;title ID&gt;) */

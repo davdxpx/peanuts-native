@@ -103,7 +103,7 @@ final class Folders {
             return;
         }
         File app = AppStorage.appSave(a, g.titleId);
-        boolean has = DefaultSaves.holds(app);
+        boolean has = SavesFolder.holds(app);
         String more = has ? "Or play the app's own copy, saved " + DefaultSaves.when(SaveCompare.newest(app)) + ", from before the saves folder was set or last "
                 + "turned off: it is copied into the saves folder, and the game plays it from there. The copy in the app stays as it is."
                 : "Or start a new save there: the game starts with no save.";

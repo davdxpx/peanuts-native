@@ -16,6 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
 PEANUTS = REPO / 'android/app/src/main/java/dev/peanuts'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/SaveCompareJvmTest.java'
+RULES_TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/SavesFolderJvmTest.java'
 
 
 def read(name):
@@ -39,13 +40,31 @@ class SaveCompareJvm(unittest.TestCase):
             self.assertIn('PASS', r.stdout)
 
 
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class SavesFolderJvm(unittest.TestCase):
+    """SavesFolder on the JVM: which save plays (path choice), a 0.1.x save beside the game copied straight into the saves folder (migration), the folder
+    or a game's folder in it out of reach, and the checked copy that never goes over a save"""
+
+    def test_jvm(self):
+        with tempfile.TemporaryDirectory() as d:
+            srcs = [SRC / 'SaveStore.java', SRC / 'SaveMigrate.java', SRC / 'UserSaveDirs.java', SRC / 'SavesFolder.java', RULES_TEST]
+            r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', d, *map(str, srcs)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.SavesFolderJvmTest'], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-3000:])
+            self.assertIn('PASS', r.stdout)
+
+    def test_no_android(self):
+        self.assertNotIn('import android', read('SavesFolder.java'), 'the rules stay testable on the JVM')
+
+
 class FolderNames(unittest.TestCase):
     def test_title_id_alone(self):
-        s = read('DefaultSaves.java')
+        s = read('DefaultSaves.java') + read('SavesFolder.java')
         self.assertIn('static File folderIn(File root, String id) { return new File(root, id.toUpperCase(Locale.ROOT)); }', s)
         self.assertNotIn('NAMED', s, 'no "Name [ID]" folders: a rename would lose the device and user saves beside them, and two devices could name one game twice')
         self.assertNotIn('folderName(', s)
-        self.assertIn('return DefaultSaves.folderIn(new File(root), titleId);', read('AppStorage.java'))
+        self.assertIn('return SavesFolder.folderIn(new File(root), titleId);', read('AppStorage.java'))
 
 
 class DifferentSavesAreAsked(unittest.TestCase):
@@ -53,7 +72,7 @@ class DifferentSavesAreAsked(unittest.TestCase):
         self.s = read('DefaultSaves.java')
 
     def test_compare_never_chooses_by_time(self):
-        cmp = between(self.s, 'private static void compare(', 'private static void copyPart(')
+        cmp = between(self.s, 'private static void compare(', 'private static AlertDialog.Builder summary(')
         self.assertIn('SaveCompare.same(src, dst)', cmp)
         self.assertIn('SaveCompare.sameUser(', cmp)
         self.assertIn('r.differ.add(d)', cmp)
@@ -78,12 +97,15 @@ class OutOfReach(unittest.TestCase):
     def test_problem(self):
         s = read('DefaultSaves.java')
         u = between(s, 'static String unreachable(', 'static String gameGone(')
-        self.assertIn('isExternalStorageManager()', u)
+        self.assertIn('SavesFolder.unreachable(root, android.os.Environment.isExternalStorageManager(), AppStorage.root(c))', u)
+        g = between(s, 'static String gameGone(', 'public static String outOfReach(')
+        self.assertIn('Prefs.folder(c, "save_" + id) != null) return null;', g, 'a game with a save folder of its own keeps that one')
+        self.assertIn('SavesFolder.gameGone(new File(root), id, lives(c, id, root), () -> nameOf(c, id))', g, 'only a game that played from the folder (or was copied into it)')
+        r = read('SavesFolder.java')
+        u = between(r, 'static String unreachable(', 'static String gameGone(')
         self.assertIn('!r.isDirectory()', u)
         self.assertNotRegex(u, r'turn the save', 'no advice to turn it off without the access: Turn off needs it too')
-        g = between(s, 'static String gameGone(', 'public static String outOfReach(')
-        self.assertIn('!lives(c, id, root)', g, 'only a game that played from the folder (or was copied into it)')
-        self.assertIn('if (d.isDirectory()) return null;', g)
+        self.assertIn('if (d.isDirectory()) return null;', between(r, 'static String gameGone(', 'static void copyPart('))
 
     def test_game_start_refuses(self):
         g = read('GameActivity.java')
@@ -103,7 +125,7 @@ class OutOfReach(unittest.TestCase):
         a = read('AppStorage.java')
         save = between(a, 'static File save(Context c, String titleId) {', '\n    }\n')
         self.assertIn('if (DefaultSaves.unreachable(c, root) != null) return def;', save)
-        self.assertIn('DefaultSaves.pick(app, def, DefaultSaves.lives(c, titleId, root))', save)
+        self.assertIn('SavesFolder.pick(app, def, DefaultSaves.lives(c, titleId, root))', save)
 
     def test_launcher_card(self):
         m = read('MainActivity.java')
@@ -135,7 +157,7 @@ class ThirdReview(unittest.TestCase):
         self.assertIn('if (gone(a)) { after.accept(false); return; }', ask)
         commit = between(s, 'private static void commit(', 'private static void ask(') if 'private static void commit(' in s else ''
         self.assertIn('if (from != null) lives(c, id, from, false);', commit)
-        self.assertIn('if (to != null && holds(targetFor(c, to, id))) lives(c, id, to, true);', commit)
+        self.assertIn('if (to != null && SavesFolder.holds(targetFor(c, to, id))) lives(c, id, to, true);', commit)
         k = (PEANUTS / 'folders/FolderKinds.java').read_text(encoding='utf-8')
         added = between(k, '@Override public void added(Activity a, String path, Runnable done) {', '@Override public void removing(')
         self.assertLess(added.index('PeanutsPrefs.saveDir(a, before);'), added.index('DefaultSaves.changed(a, before, path'), 'the old folder stays stored until the answer')
@@ -176,7 +198,7 @@ class ThirdReview(unittest.TestCase):
 
 class AnyPartCounts(unittest.TestCase):
     def test_pick(self):
-        s = read('DefaultSaves.java')
+        s = read('SavesFolder.java')
         holds = between(s, 'static boolean holds(File save) {', '\n    }\n')
         self.assertIn('SaveMigrate.hasSave(save)', holds, 'the device save')
         self.assertIn('UserSaveDirs.others(save)', holds, "another user's save")
@@ -186,8 +208,8 @@ class AnyPartCounts(unittest.TestCase):
 
 class Copies(unittest.TestCase):
     def test_sha256_and_time(self):
-        s = read('DefaultSaves.java')
-        part = between(s, 'private static void copyPart', 'private static void copyTree')
+        s = read('SavesFolder.java')
+        part = between(s, 'static void copyPart', 'private static void copyTree')
         self.assertIn('SaveStore.scan(from).diff(SaveStore.scan(stage))', part)
         self.assertIn('to.setLastModified(from.lastModified())', s)
 
