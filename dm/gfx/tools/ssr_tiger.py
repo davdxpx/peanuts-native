@@ -1,17 +1,14 @@
-#!/usr/bin/env python3
-"""Streaming reader for Crystal Dynamics TAFS v3 / DRM v22 / CDRM .tiger archives.
-
-Only indexes, DRM tables, and one CDRM type=9 section are held at a time, so the
-multi-GB .tiger parts of Tomb Raider: Definitive Edition are never read whole.
-"""
-import os as _os
+# Crystal Dynamics' TAFS version 3 .tiger sets (Tomb Raider: Definitive Edition): the set's index (its .manifest.bin, else its .000.tiger) lists DRM records (version 22) in
+# its parts; each record's type 9 sections are CDRM sections (zlib blocks) holding BAAD entries, each a shader's code area and control section, one stage each.
+# Only the indexes, the DRM tables and one CDRM section at a time are read, never a whole part (they run to several GB). jobs makes one archive job per 512 sections of a part.
+# A reader of shader_split.py: shader_readers.py has the contract and the order
 import re
 import struct
-import sys
 import zlib
 
-sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../tools'))
-from romfs import open, os
+MAGICS = ()
+JOB = 'TIGER'
+SINGLE_STAGE = ('#TIGER@',)
 
 TAFS_HDR = struct.Struct('<4sIIII32s')
 TAFS_ENT = struct.Struct('<IIII')
@@ -67,8 +64,8 @@ def parse_tafs_header(header):
     return n_parts, n_files, platform.split(b'\0', 1)[0].decode('latin1', 'replace')
 
 
-def _read_index(path):
-    with open(path, 'rb') as f:
+def _read_index(ss, path):
+    with ss.open(path, 'rb') as f:
         header = f.read(TAFS_HDR.size)
         parsed = parse_tafs_header(header)
         if parsed is None:
@@ -181,8 +178,8 @@ def _type9_shaders(payload, label, out):
     return found
 
 
-def shaders(path, rel, locators, out):
-    with open(path, 'rb') as f:
+def shaders(ss, path, rel, locators, out):
+    with ss.open(path, 'rb') as f:
         for offset, stored_size in locators:
             try:
                 if stored_size > MAX_CDRM_BYTES:
@@ -195,25 +192,26 @@ def shaders(path, rel, locators, out):
                 print(f'[RED] /{rel}@{offset:#x}: {e}; not scanned', flush=True)
 
 
-def _candidate_sets(files):
+def _candidate_sets(ss, files):
     sets = {}
     for path, rel in files:
-        match = SET_RE.match(os.path.basename(path))
+        match = SET_RE.match(ss.os.path.basename(path))
         if match:
-            sets.setdefault((os.path.dirname(path), match.group(1)), rel)
+            sets.setdefault((ss.os.path.dirname(path), match.group(1)), rel)
     return sets
 
 
-def jobs(files, tag):
+def jobs(ss, files):
+    """The TAFS sets among files ((path, rel), ...) → ([(part path, rel, (JOB, ((offset, stored size), ...))), ...], the set's file paths, which the split does not read whole)"""
     found_jobs, seen = [], set()
-    for (directory, stem), sample_rel in sorted(_candidate_sets(files).items()):
-        manifest = os.path.join(directory, stem + '.manifest.bin')
-        part0 = os.path.join(directory, stem + '.000.tiger')
-        index_path = manifest if os.path.exists(manifest) else part0
-        if not os.path.exists(index_path):
+    for (directory, stem), sample_rel in sorted(_candidate_sets(ss, files).items()):
+        manifest = ss.os.path.join(directory, stem + '.manifest.bin')
+        part0 = ss.os.path.join(directory, stem + '.000.tiger')
+        index_path = manifest if ss.os.path.exists(manifest) else part0
+        if not ss.os.path.exists(index_path):
             continue
         try:
-            parsed = _read_index(index_path)
+            parsed = _read_index(ss, index_path)
         except (OSError, ValueError, struct.error) as e:
             print(f'[RED] /{sample_rel}: the TAFS index cannot be read ({e}); its shaders are left out', flush=True)
             continue
@@ -222,13 +220,13 @@ def jobs(files, tag):
         n_parts, entries = parsed
         parts = [None] * n_parts
         for i in range(n_parts):
-            path = os.path.join(directory, f'{stem}.{i:03d}.tiger')
-            if os.path.exists(path):
+            path = ss.os.path.join(directory, f'{stem}.{i:03d}.tiger')
+            if ss.os.path.exists(path):
                 parts[i] = path
         if not any(parts):
             continue
         for path in [manifest] + parts:
-            if path and os.path.exists(path):
+            if path and ss.os.path.exists(path):
                 seen.add(path)
         rel_dir = sample_rel.rsplit('/', 1)[0] if '/' in sample_rel else ''
         handles, locators, seen_drm, bad = {}, {}, set(), 0
@@ -243,7 +241,7 @@ def jobs(files, tag):
                 seen_drm.add(key)
                 f = handles.get(part)
                 if f is None:
-                    f = handles[part] = open(parts[part], 'rb')
+                    f = handles[part] = ss.open(parts[part], 'rb')
                 try:
                     refs = _drm_type9(f, offset, size)
                 except (OSError, struct.error):
@@ -260,8 +258,13 @@ def jobs(files, tag):
             print(f'[RED] /{sample_rel}: {bad} DRM record(s) could not be read; their shaders are left out', flush=True)
         for part in sorted(locators):
             path = parts[part]
-            rel = (rel_dir + '/' if rel_dir else '') + os.path.basename(path)
+            rel = (rel_dir + '/' if rel_dir else '') + ss.os.path.basename(path)
             items = sorted(locators[part])
             for start in range(0, len(items), LOCATORS_PER_JOB):
-                found_jobs.append((path, rel, (tag, tuple(items[start:start + LOCATORS_PER_JOB]))))
+                found_jobs.append((path, rel, (JOB, tuple(items[start:start + LOCATORS_PER_JOB]))))
     return found_jobs, seen
+
+
+def scan(ss, path, rel, head, args, found, trees):
+    shaders(ss, path, rel, args[2][1], found)
+    return rel, ss.uniq_keys(found), ss.var_pairs(found), trees
