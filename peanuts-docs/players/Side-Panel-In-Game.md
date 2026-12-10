@@ -57,7 +57,7 @@ The live lines refresh once a second while the tab shows.
 - **Full game speed at low frame rates** (games whose speed follows their frame rate) and **Hold 60 fps: never drop to 30, no frame holds**.
 - **Upscaler** (and **FSR sharpness**): for a game whose upscaler the app replaces; applies from the next frame. Hidden for a game with Resolution presets unless Settings > Developer > Tester settings is on.
 - **Dynamic resolution**: a slider from Off to 30 %.
-- **Frame generation**: the on switch, target, multiplier and motion estimation resolution ([Settings: Performance](Settings-Performance.md#frame-generation)).
+- **Frame generation**: the on switch, target, multiplier and motion estimation resolution ([Settings: Performance](Settings-Performance.md#frame-generation)). The on switch is kept for this game (the same as the game page's Frame generation); the other choices count for every game.
 - The game's own **live** switches, if its profile has any.
 
 The live lines on this tab (the frame rate now) refresh twice a second while it shows.

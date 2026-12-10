@@ -34,6 +34,7 @@ public final class GameHelp {
         m.put("Hold 60 fps", "Keeps the game at 60 when a frame is late, instead of dropping to 30.");
         m.put("Full game speed", "Keeps the game at its normal speed when the frame rate drops. Off, it slows down with the frame rate, as on the console.");
         m.put("Dynamic resolution", "Lets the game draw smaller while a scene is heavy, so its frame rate holds.");
+        m.put("Frame generation", "Draws frames between the game's own, for smoother motion with a little more input delay. Needs your Lossless.dll. Default follows Settings.");
         // Game options
         m.put("Switch 2 Edition", "Which game Play starts: the Switch game or its Switch 2 Edition. Both use one save.");
         m.put("Full vegetation", "All grass and foliage, or less of it for less work on the GPU.");

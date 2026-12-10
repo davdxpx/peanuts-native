@@ -701,7 +701,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // PEANUTS: DM_VK_TU_FLUSHALL=1 (a game option) is TU_DEBUG=flushall, added here with the option's line: Turnip reads TU_DEBUG once, at the process's first Vulkan
         // device (the readiness check's), so a setenv in the host comes too late; a TU_DEBUG line of env.txt or the game's settings comes later and wins
         if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");
-        Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
+        Lsfg.env(this, id, env);   // frame generation: the user's Lossless.dll and the settings (on / off: the game's own, else Settings')
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         env.add(CrtFilter.line(this, id));   // PEANUTS: the CRT filter (Settings › Display, Game settings, the in-game panel; CrtFilter)
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
@@ -1209,7 +1209,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 if (!dev.peanuts.smooth.DevView.plain(this)) android.widget.Toast.makeText(this, "Environment lines " + msg, android.widget.Toast.LENGTH_LONG).show();   // PEANUTS: Developer view off: the log only
             }
             if (testSave != null) Native.note("[nxlaunch] test app: DM_SAVE from env-" + id + ".txt: " + testSave);
-            Native.note("frame generation: " + (Lsfg.on(this) ? "on" : "off") + "; " + Lsfg.note);
+            Native.note("frame generation: " + (Lsfg.on(this, id) ? "on" : "off") + "; " + Lsfg.note);
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             Native.note(Recommend.logLine(Prefs.recStates(this, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win
             if (resNote != null) Native.note(resNote);
@@ -1754,11 +1754,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             @Override public boolean heldForHeat() { return GameActivity.heldForHeat(); }   // PEANUTS
             @Override public String frameGen() {   // PEANUTS: the stats page's frame generation pill and pop-up, the in-game panel's settings (Lsfg)
                 if (!BuildConfig.NX_LSFG || !Lsfg.privateCopy(act).isFile()) return null;
-                return !Lsfg.on(act) ? "FG off" : Lsfg.target(act) > 0 ? "FG " + Lsfg.target(act) : "FG " + Lsfg.multiplier(act) + "\u00D7";
+                return !Lsfg.on(act, titleId()) ? "FG off" : Lsfg.target(act) > 0 ? "FG " + Lsfg.target(act) : "FG " + Lsfg.multiplier(act) + "\u00D7";
             }
             @Override public float frameGenShown() { float[] r = new float[6]; return Native.fps(r) && r[3] == 1 ? r[1] : Float.NaN; }
             @Override public Runnable frameGenRows(LinearLayout box) {
-                TextView st = Lsfg.rows(act, box, frameGenNow(), () -> Lsfg.push(act));
+                TextView st = Lsfg.rows(act, box, frameGenNow(), titleId(), () -> Lsfg.push(act, titleId()));
                 return st == null ? null : () -> st.setText(frameGenNow());
             }
             @Override public int paused() { return started ? (paused ? 1 : 0) : -1; }   // PEANUTS: the stats page's pause button

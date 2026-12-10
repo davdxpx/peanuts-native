@@ -13,7 +13,7 @@ class RunningDisplay(unittest.TestCase):
     def test_running_policy_window_changes_and_ui_fg_release(self):
         java = ROOT / 'android/app/src/main/java'
         lsfg = (java / 'dev/nxnative/android/Lsfg.java').read_text()
-        push = lsfg[lsfg.index('    static void push(Context c) {'):lsfg.rfind('\n}')]
+        push = lsfg[lsfg.index('    static void push(Context c, String titleId) {'):lsfg.rfind('\n}')]
         sources = {
             'android/content/Context.java': 'package android.content; public class Context {public boolean enabled;}',
             'android/app/Activity.java': '''package android.app;
@@ -62,7 +62,7 @@ class Native {
     }
 }
 class Lsfg {
-    static boolean on(Context c){return c.enabled;}
+    static boolean on(Context c,String titleId){return c.enabled;}
     static int multiplier(Context c){return 2;}
     static int target(Context c){return 0;}
     static int flow(Context c){return 50;}
@@ -98,11 +98,11 @@ public class DisplayTest {
         activity.window.attrs.preferredDisplayModeId=4; window.clear(activity);
         expect(activity.window.attrs.preferredDisplayModeId,0);
         Native.activity=activity; activity.window.attrs.preferredDisplayModeId=4;
-        updates=activity.window.updates; Lsfg.push(activity); // disabled retains request
+        updates=activity.window.updates; Lsfg.push(activity,null); // disabled retains request
         expect(activity.window.updates,updates); expect(activity.window.attrs.preferredDisplayModeId,4);
-        activity.enabled=true; Lsfg.push(activity); expect(activity.window.updates,updates+1);
-        Lsfg.push(activity); expect(activity.window.updates,updates+1); // no redundant layout
-        Native.activity=null; Context context=new Context(); context.enabled=true; Lsfg.push(context);
+        activity.enabled=true; Lsfg.push(activity,null); expect(activity.window.updates,updates+1);
+        Lsfg.push(activity,null); expect(activity.window.updates,updates+1); // no redundant layout
+        Native.activity=null; Context context=new Context(); context.enabled=true; Lsfg.push(context,null);
         expect(Native.calls,4);
         // Play on the TV (#358): 60 Hz when the TV runs 30 or 50 Hz, at its own resolution when it has it, else the largest below; kept while paused
         Mode[] tvModes={new Mode(1,3840,2160,30),new Mode(2,1920,1080,60),new Mode(3,3840,2160,60),new Mode(4,1920,1080,50),new Mode(5,1280,720,60)};

@@ -79,6 +79,10 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **What to expect:** hidden for a game with Resolution presets unless Tester settings are on.
 - **Default:** 40 % to 100 %.
 
+### Frame generation for this game
+- **What it does:** turns [frame generation](#frame-generation) on or off for this game only. Its target, multiplier and motion estimation resolution are the ones in Settings, for every game. A `DM_LSFG=0` or `DM_LSFG=1` line in the game's **Extra environment** still wins at its start.
+- **Default:** follows Settings.
+
 ### GPU driver
 - **What it does:** picks the Vulkan driver for this game: **System (the phone's own driver)**, or an installed one such as Turnip. First entry is **Default** (the one from Settings) or **Recommended (…)**. Applies at the next start. See [GPU drivers](faq/gpu-drivers.md).
 
@@ -101,6 +105,7 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 
 - **What it does:** adds generated frames between the game's frames, using Lossless Scaling's frame generation (LSFG). It needs a `Lossless.dll` you already own: the app looks in `Documents/Emulation/bios`, `Switch2` and `Download` on the phone's storage and copies the first it finds, or you pick one with **Pick Lossless.dll**. Without a usable file the overlay says LSFG is unavailable.
 - **Settings:** on / off; **Target frame rate** (Fixed, 60, 90, 120); **Frames per game frame** (2x, 3x, 4x, with Fixed); **Motion estimation resolution** (25, 50, 75, 100 %; lower is faster). The in-game panel applies changes from the next frame.
+- **Per game:** on / off can be set for one game on its page ([Speed](#frame-generation-for-this-game)); a game without its own follows Settings. The in-game panel's switch changes the running game's own on / off; its other choices change the ones for every game.
 - **What to expect:** the game's own frame is shown last, so the picture is one game frame behind. The app also makes no more generated frames than the screen's refresh leaves room for. A game that is limited by the GPU gets no free frames from it: how much it costs on a phone is **not measured yet** in this wiki.
 - **Default:** off; motion estimation 50 %.
 

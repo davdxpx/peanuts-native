@@ -47,6 +47,7 @@ public final class GameAreasJvmTest {
         eq("graphics/Picture/docked", GameAreas.place("Console mode", null, "📺"));
         eq("graphics/Picture/display", GameAreas.place("Display", "Picture", "📺"));
         eq("graphics/Speed/lock", GameAreas.place("Hold 60 fps", "Speed", "🎯"));
+        eq("graphics/Speed/frame-gen", GameAreas.place("Frame generation", "Speed", "✨"));   // on / off for this game (#893)
         eq("controls/Controls/aim", GameAreas.place("Motion sensitivity", "Controls", "🎯"));
         eq("controls/Controls/touch-controls", GameAreas.place("On-screen controller", "Controls", "🎮"));
         eq("options/Game options/cartridge", GameAreas.place("Switch 2 Edition", null, "🎮"));

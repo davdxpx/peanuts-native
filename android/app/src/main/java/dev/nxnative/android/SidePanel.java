@@ -504,7 +504,7 @@ final class SidePanel extends FrameLayout {
 
         optionGroupRows();   // PEANUTS: option groups, above frame generation
 
-        lsfgNow = Lsfg.rows(act, box, "", () -> { Lsfg.push(act); refresh(); });
+        lsfgNow = Lsfg.rows(act, box, "", game(), () -> { Lsfg.push(act, game()); refresh(); });   // on / off: this game's own
 
         Profile prof = Profile.of(game());
         if (prof != null) {
