@@ -15,8 +15,8 @@ gaps and one in-game level restart. It excludes the earlier unattended gap.
   683 intervals at median 16.669 ms, p99 16.674 ms, maximum 16.676 ms. The job
   clock advanced 14 seconds over 13.13 s wall time. The whole-second HUD makes
   both readings consistent with 1x speed. Movement and chair interaction were
-  exercised. This short run did not establish sustained 60 fps, so Game owned
-  remains the default.
+  exercised. This short run did not establish sustained 60 fps, so the profile
+  defaults to 30. Game owned remains available.
 
 ## Tested on
 
