@@ -30,7 +30,7 @@ import dev.peanuts.ui.PUi;
  * game's landscape window and drawn smaller; a touch lights the control), then the rows. Layout: Edit layout (TouchEditor, the editor without a game: the
  * layout for all games), Games with their own layout (each one's pref "layout@<title ID>", GameLayouts; opening one resets it), Buttons shown, and the
  * editor's Snap to grid and Grid size. Share: Export and Import of the layout for all games (a .pnc file, or a RetroArch overlay). Show: Auto / On / Off and
- * the show / hide button. Look: Size, Opacity, Fit to screen, Spacing and offset (for landscape and portrait) and Colors (TouchColors). Feel: Vibrate on
+ * the show / hide button. Look: Size, Opacity, Fit to screen, Spacing and offset (for landscape and portrait), Colors (TouchColors) and Skin (TouchSkins). Feel: Vibrate on
  * press, the sticks. Every row is kept at once in the touch_controls prefs, for every game (commit: a game's process reads them); the defaults are
  * ControllerSettings'. The in-game quick menu keeps Show, Opacity, Size and Edit layout (TouchControls.controlRows).
  */
@@ -42,7 +42,7 @@ public final class TouchPage extends Activity {
             {"Offset across", "Left", "Right"}, {"Offset up and down", "Up", "Down"}};
 
     private TouchControls preview;
-    private PUi.Setting shownRow, gamesRow, colorsRow;
+    private PUi.Setting shownRow, gamesRow, colorsRow, skinRow;
     private String titleId;   // one game's page (its game page's Controls): its own settings, else null for every game
     private final java.util.List<Runnable> sliders = new java.util.ArrayList<>();   // each slider reads its pref again (back on the page, after Import)
 
@@ -148,6 +148,8 @@ public final class TouchPage extends Activity {
             colorsRow = row("prism", "Colors", null, v -> TouchColors.open(this)).chevron(this);
             look.addView(colorsRow.view);
         }
+        skinRow = row("picture", "Skin", null, v -> TouchSkins.open(this, titleId, name)).chevron(this);   // for all games, or this game's own
+        look.addView(skinRow.view);
 
         LinearLayout feel = card(content, "Feel");
         feel.addView(toggle("haptics", "Vibrate on press", null, "haptics", ControllerSettings.HAPTICS).view);
@@ -185,6 +187,7 @@ public final class TouchPage extends Activity {
         preview.reload();
         if (gamesRow != null) gamesRow.value(gamesLabel(GameLayouts.games(prefs().getAll()).size()));   // a game may have made its own since
         if (colorsRow != null) colorsRow.value(Colors.name(TouchColors.look(this)));
+        skinRow.value(TouchSkins.label(this, titleId));
         for (Runnable s : sliders) s.run();
     }
 

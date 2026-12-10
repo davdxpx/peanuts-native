@@ -8,7 +8,7 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
 
 **Settings > Controls > On-screen controller** is a page of its own for the touch controls over the game. Everything on it is for all games (the line under its title says so) and is kept at once.
 
-**A game's own settings.** A game's page, **Game > Controls > On-screen controller**, opens the same page for that game only; the line under its title names the game. What you set there is kept for that game: **Show**, **Hide after no touch**, the **Show / hide button**, **Size**, **Opacity**, **Fit to screen**, **Vibrate on press**, **Touch beside the buttons**, **Left stick**, **Right stick** and **Swipe sensitivity**. Anything you leave alone follows the settings for all games, also when they change later. A stick's mode set there also overrides the stick's mode in the game's layout. **Edit layout** and the preview edit the game's own layout, with **Try** as on the page for all games. **Use the settings for all games** at the bottom removes what was set for the game; its own layout stays. Spacing and offset, the colours, the grid and **Share** are for all games and are not on the game's page. In a game, the quick menu's **On-screen controls** rows (Auto / On / Off, opacity and size) are that game's own too.
+**A game's own settings.** A game's page, **Game > Controls > On-screen controller**, opens the same page for that game only; the line under its title names the game. What you set there is kept for that game: **Show**, **Hide after no touch**, the **Show / hide button**, **Size**, **Opacity**, **Fit to screen**, **Vibrate on press**, **Touch beside the buttons**, **Left stick**, **Right stick**, **Swipe sensitivity** and **Skin**. Anything you leave alone follows the settings for all games, also when they change later. A stick's mode set there also overrides the stick's mode in the game's layout. **Edit layout** and the preview edit the game's own layout, with **Try** as on the page for all games. **Use the settings for all games** at the bottom removes what was set for the game; its own layout stays. Spacing and offset, the colours, the grid and **Share** are for all games and are not on the game's page. In a game, the quick menu's **On-screen controls** rows (Auto / On / Off, opacity and size) are that game's own too.
 
 - **Preview** at the top: the layout a game gets on this screen, in landscape. Tap it to open the layout editor full screen over a dark grid (as **Edit layout** does). There **Try** (the first button along the top) lets you press the controls: each one lights up under your finger and a stick's knob follows it. Tap **Try** again to move them.
 - **Layout**
@@ -29,6 +29,7 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
   - **Opacity**: 10 to 100 %, default 70 %. An opacity you set before stays. It makes the buttons see-through; their labels and arrows stay clear down to 40 %.
   - **Fit to screen** (a switch): shrinks the controls on a short screen. Default on.
   - **Colors**: the colours of the controls, for every game (below).
+  - **Skin**: pictures that restyle the controls, for all games, or on a game's page for that game (below).
   - **Spacing and offset**: for **Landscape** and **Portrait** apart. **Spacing across** moves the left and right halves apart (or closer), **Spacing up and down** the top and bottom halves, **Offset across** and **Offset up and down** move every control. Each is -20 to 20 % of the screen, default 0. A control never leaves the screen.
 - **Feel**
   - **Vibrate on press** (a switch): a short tick on each press. Default on.
@@ -68,6 +69,34 @@ A label is white, or dark on a light colour such as yellow, so it stays readable
 ### Share
 
 **Share** on the On-screen controller page (for all games) has **Export layout** and **Import layout**. **Export layout** saves the layout for all games with its colours, size and opacity as a `.pnc` file (Peanuts Native controller). Export always writes this format. **Import layout** reads a `.pnc` file (or a `.json` file from an earlier version) and, after a question, replaces the layout for all games and the colours. It also reads a **RetroArch overlay** (a `.cfg` file with normalized positions). The overlay is turned into Peanuts controls at once, for this screen of the layout for all games, and only the Peanuts format is kept. RetroArch's buttons go to the Switch button in the same place: a, b, x and y as they are, L2 and R2 to ZL and ZR, Start to plus, Select to minus, the directions to the D-pad, the analog sticks to the sticks, the menu button to Home and the screenshot button to Capture. A button that presses several at once becomes an added button. Hotkeys and other buttons the Switch does not have are left out, and the question lists them. Controls the overlay does not have are hidden. The colours, other screens and games with their own layout stay. A file that is not a layout or an overlay, comes from a newer version or has a wrong value changes nothing, and the message says what was wrong. Games with their own layout keep it.
+
+### Skins
+
+A skin restyles the on-screen controls with pictures. Only the look changes: where each control is, its size and what it presses stay as the layout says. **Look > Skin** opens the Skins page, for all games, or on a game's page for that game, where **As for all games** goes back to the skin for all games. A preview at the top shows the skin in use.
+
+- **Default** draws the controls without a skin. Each installed skin shows its preview, its name, its author, how many pictures it has and its version. Tap one for **Use** or **Delete**. **Delete** asks first; where the skin was in use, the controls get the default look again, and a game gets the skin for all games.
+- **Import a skin (.zip)** reads a skin from your device and uses it at once. If a skin with the same name is installed, it asks before it replaces it ("Replace Clean Frosted?"). Peanuts Native ships no skins and downloads none.
+- In a game, a skin that cannot be read draws the controls without it.
+
+**Making a skin.** A skin is a `.zip` with pictures (PNG, WebP or JPEG) and, if you like, a `skin.json`:
+
+```json
+{ "format": 1, "name": "Clean Frosted", "author": "you", "version": "1.1",
+  "images": { "a": "cross.png", "stick_r_knob": "knob.png", "preview": "preview.png" } }
+```
+
+Every field is optional, and unknown fields are ignored. Without a name, the zip's file name is used. A picture that `images` does not list is found by its slot's name, for example `a.png`, so a zip of pictures named after their slots needs no `skin.json`. Folders in the zip are ignored.
+
+| Slot | What it draws | Without it |
+|---|---|---|
+| `a`, `b`, `x`, `y`, `l`, `r`, `zl`, `zr`, `minus`, `plus`, `l3`, `r3`, `home`, `capture` | That control, its label included | `button` (`shoulder` for L, R, ZL and ZR) with the label drawn on it |
+| `button`, `shoulder` | Every button or shoulder without a picture of its own, your own buttons included; the label is drawn on it | The default look |
+| A slot with `_pressed`, for example `a_pressed` or `button_pressed` | That control while it is pressed | Its picture, a little smaller and brighter |
+| `dpad`, then `dpad_up`, `dpad_right`, `dpad_down`, `dpad_left` | The D-pad, and over it the pressed direction's picture | The default D-pad; a dot on a pressed direction |
+| `stick_base`, `stick_knob`, `stick_knob_pressed`, or for one stick `stick_l_base`, `stick_r_knob` and so on | A stick's ring and its knob | The default stick |
+| `preview` | The skin's picture in the list | Its first picture |
+
+A picture fills its control's square (a shoulder: 2 wide by 1.24 high) and keeps its proportions. **Opacity** applies to pictures too; **Colors** applies only to what is drawn without a picture. The limits: the zip at most 16 MB, at most 64 files, a picture at most 2 MB and 1024 x 1024 pixels. A file that breaks a limit, has no pictures for the controls, was made for a newer version (`format` above 1) or has a `skin.json` that names a file outside the skin changes nothing, and the message says why.
 
 **What to expect after an update:** every player gets the new look. A screen where you moved the controls before keeps every control where it was, at the size it had. A screen where you never moved them gets the new default places: the left stick on the left with the D-pad below and inward, A B X Y on the right with the right stick below and inward, ZL, L and L3 up the left edge, ZR, R and R3 up the right edge, - and + in the bottom corners. Portrait has its own default under the picture.
 

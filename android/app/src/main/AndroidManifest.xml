@@ -169,6 +169,7 @@
         <!-- Settings › Controls › On-screen controller, its Colors page, and its layout editor without a game (full screen and turned as a game's window: TouchEditor) -->
         <activity android:name=".TouchPage" android:label="On-screen controller" android:exported="false" android:theme="@style/Theme.Banana" />
         <activity android:name=".TouchColors" android:label="Colors" android:exported="false" android:theme="@style/Theme.Banana" />
+        <activity android:name=".TouchSkins" android:label="Skin" android:exported="false" android:theme="@style/Theme.Banana" />
         <activity
             android:name=".TouchEditor"
             android:label="Edit layout"

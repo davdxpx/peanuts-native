@@ -129,6 +129,41 @@ class Wiring(unittest.TestCase):
         self.assertIn('setTitle("Colors for all games")', t)
         self.assertIn('android:name=".TouchColors"', (ROOT / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
 
+    def test_skins(self):
+        t = VIEW.read_text(encoding='utf-8')
+        android = VIEW.parent
+        painter = (android / 'ControlsPainter.java').read_text(encoding='utf-8')
+        skins = (android / 'Skins.java').read_text(encoding='utf-8')
+        page = (android / 'TouchSkins.java').read_text(encoding='utf-8')
+        zipsrc = (TOUCH / 'SkinZip.java').read_text(encoding='utf-8')
+        # a skin is a setting for all games or a game's own, read as the others are; one that cannot be read draws as none
+        self.assertIn('painter.skin = Skins.load(getContext(), p.getString(own(p, "skin"), ""));', t)
+        self.assertIn('"swipe", "skin"};', (TOUCH / 'ControllerSettings.java').read_text(encoding='utf-8'))
+        self.assertIn('painter.button(c, list.get(src[i]).id,', t)
+        self.assertIn('painter.stick(c, list.get(src[i]).id,', t)
+        # the painter draws a control's own picture, else the shared one with the label on it, else as without a skin
+        self.assertIn('Bitmap own = pic(id), shared = own == null ? pic(shoulder ? "shoulder" : "button") : null;', painter)
+        self.assertIn('if (own != null) { if (!own) label(c, x, y,', painter)
+        # the zip: flat (no entry leaves the skin), names in skin.json plain, limits while it is read
+        self.assertIn("String n = new File(e.getName().replace('\\\\', '/')).getName()", zipsrc)
+        self.assertIn('if (!plain(file)) throw new Refused(', zipsrc)
+        self.assertIn('public static final long MAX_ZIP = 16L << 20, MAX_PICTURE = 2L << 20, MAX_BYTES = 32L << 20;', zipsrc)
+        # a picture's size is read from its header before it is decoded, and decoded small
+        self.assertLess(skins.index('o.inJustDecodeBounds = true;'), skins.index('o.inSampleSize *= 2;'))
+        self.assertIn('if (wh[0] <= 0 || wh[1] <= 0 || wh[0] > MAX_SIDE || wh[1] > MAX_SIDE) return null;', skins)
+        # only from the device's storage: no addresses, no downloads
+        self.assertIn('new Intent(Intent.ACTION_OPEN_DOCUMENT)', page)
+        for src in (page, skins, zipsrc):
+            self.assertNotIn('http', src)
+            self.assertNotIn('URL', src)
+        # checked before anything is kept, and a skin of the same name replaced only after a question
+        self.assertLess(page.index('s = SkinZip.unpack(in, root, file);'), page.index('Skins.check(new File(root, SkinZip.INSTALLING), s);'))
+        self.assertIn('SkinZip.Skin old = SkinZip.installed(root, s.folder) ? SkinZip.load(root, s.folder) : null;', page)
+        self.assertIn('.setPositiveButton("Replace", (d, b) -> keep(s))', page)
+        # the row on the page for all games and on a game's page, and the page itself
+        self.assertIn('skinRow = row("picture", "Skin", null, v -> TouchSkins.open(this, titleId, name))', (android / 'TouchPage.java').read_text(encoding='utf-8'))
+        self.assertIn('android:name=".TouchSkins"', (ROOT / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
+
     def test_hide_like_the_settings_say(self):
         t = VIEW.read_text(encoding='utf-8')
         game = (VIEW.parent / 'GameActivity.java').read_text(encoding='utf-8')
@@ -174,7 +209,7 @@ class TouchJvm(unittest.TestCase):
             src = [str(p) for p in sorted(TOUCH.glob('*.java'))] + [str(JSON)] + [str(p) for p in sorted(TESTS.glob('*.java'))]
             c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *src], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
-            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', [])):
+            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', []), ('SkinZipJvmTest', [])):
                 with self.subTest(name):
                     r = subprocess.run(['java', '-cp', d, 'dev.peanuts.touch.' + name, *args], capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stderr)

@@ -28,8 +28,8 @@ public final class ControllerSettings {
     public static final String[] SHIFTS = {"spacing_x", "spacing_y", "offset_x", "offset_y"};
 
     /** The settings a game can have of its own (the game page's On-screen controller, the quick menu in a game): Show, the show / hide button, Hide after no
-     *  touch, Size, Opacity, Fit to screen, Vibrate, Touch beside the buttons, Left stick, Right stick and Swipe sensitivity */
-    public static final String[] PER_GAME = {"mode", "button", "hide_after", "scale", "opacity", "fit", "haptics", "beside", "stick_l", "stick_r", "swipe"};
+     *  touch, Size, Opacity, Fit to screen, Vibrate, Touch beside the buttons, Left stick, Right stick, Swipe sensitivity and Skin */
+    public static final String[] PER_GAME = {"mode", "button", "hide_after", "scale", "opacity", "fit", "haptics", "beside", "stick_l", "stick_r", "swipe", "skin"};
 
     /** A setting's pref for one game ("<key>@<title ID>"), or for every game without a title ID */
     public static String gameKey(String key, String titleId) { return titleId == null ? key : key + "@" + titleId; }
