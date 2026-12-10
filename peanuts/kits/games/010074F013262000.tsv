@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.1	2026-12-10	0.2.0
+changed	A setting that only repeated the app's default is gone. Nothing changes in play.	igawa6	2349
 version	1.1.0	2026-12-07	0.1.11
 new	A 60 fps cap with update 2.2.1. 30 fps stays the default, and cutscenes stay at 30.	tapionallanaire	1313
 version	1.0.1	2026-12-06	0.1.11
