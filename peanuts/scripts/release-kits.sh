@@ -98,9 +98,9 @@ make_release() {
 # the mod kits: checked and their list signed (mod_list: the list to publish, '' when there is nothing new) before anything is uploaded
 moddir=android/app/build/nxmodkits mod_list=''
 mod_check() {
-    dirty=$(git status --porcelain --ignored --untracked-files=all -- 'dm/games/*/mod_ports' peanuts/kits/mods)
+    dirty=$(git status --porcelain --ignored --untracked-files=all -- 'dm/games/*/mod_ports' peanuts/kits/mods peanuts/catalog)   # the list carries the catalogue's entries
     if [ -n "$dirty" ]; then
-        echo "the mod kits' recipes or notes are not as committed, so they could not be made again from the tree:" >&2
+        echo "the mod kits' recipes or notes, or the catalogue, are not as committed, so they could not be made again from the tree:" >&2
         echo "$dirty" | sed 's/^/  /' >&2
         exit 1
     fi

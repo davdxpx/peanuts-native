@@ -1473,6 +1473,18 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertIn('is not as committed', r.stderr)
         self.assertIn(f'dm/games/{A}/README.md', r.stderr)
 
+    def test_mods_catalogue_must_be_committed(self):
+        """--mods publishes the catalogue's entry rows (kits.py mods build reads peanuts/catalog), so an entry must be as committed, as a recipe must"""
+        entry = self.t.root / 'peanuts/catalog/0100152000022000/example.tsv'
+        entry.parent.mkdir(parents=True)
+        entry.write_text('\n'.join([kits.CATALOG_HEAD, 'name\tExample kart', 'by\tExample author', 'license\tdownload-install',
+                                    'source\tpage\thttps://example.org/files/kart', 'status\t1.0.0\t4.0.1\tuntested\t2026-12-11\t-\t-']) + '\n', newline='\n')
+        r = self.run_script('--mods', version='')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('or the catalogue, are not as committed', r.stderr)
+        self.assertIn('peanuts/catalog/0100152000022000/example.tsv', r.stderr)
+        self.assertNotIn('would run', r.stdout)
+
     def published(self):
         old = {g: dict(r) for g, r in self.t.rows.items()}
         self.online({r['file']: None for r in old.values()} | {f'kits-{V}.tsv': None, 'kits-history.tsv': kits.history_text(self.t.root).encode()})
