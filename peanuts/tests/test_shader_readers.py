@@ -54,6 +54,27 @@ def samples(r):
 
 
 class Registry(unittest.TestCase):
+    def test_rfx_pairs_unaligned_code_and_rejects_out_of_bounds(self):
+        import struct
+        from types import SimpleNamespace
+        from ssr_rfx import records
+        fake = SimpleNamespace(CTL_MAGIC=b"CTRL", GFX_MAGIC=b"CODE", CS_MAGIC=b"COMP",
+                               ctl_len=lambda c: 0x880,
+                               glslc_stage=lambda c, d: "ps" if d[:4] == b"CODE" else None,
+                               check=lambda label, stage, ctl, code: None)
+        header = b"RFX " + struct.pack("<III", 9, 0, 5) + b"a.rfx" + b"xx"
+        code = b"CODE" + bytes(11)
+        ctl = bytearray(0x880)
+        ctl[:4] = fake.CTL_MAGIC
+        struct.pack_into("<I", ctl, 0x704, len(code))
+        valid = header + code + ctl
+        self.assertEqual(list(records(fake, valid, "/shader")),
+                         [("/shader#RFX@0x17", "ps", bytes(ctl), code)])
+        self.assertEqual(list(records(fake, valid[:-1], "/shader")), [])
+        self.assertEqual(list(records(fake, b"RFX " + bytes(32), "/shader")), [])
+        struct.pack_into("<I", ctl, 0x704, 0xffffffff)
+        self.assertEqual(list(records(fake, header + code + ctl, "/shader")), [])
+
     def test_every_reader_file_is_registered(self):
         files = sorted(p.stem for p in TOOLS.glob('ssr_*.py'))
         self.assertEqual(sorted(m.__name__ for m in sr.ORDER + sr.MAIN), files,
@@ -109,7 +130,7 @@ class Registry(unittest.TestCase):
             with self.subTest(r.name):
                 if r.name in SAME: self.assertLessEqual({getattr(ss, n) for n in SAME[r.name]}, {b for _, b in r.magics})
                 if r.name in TAGS: self.assertEqual(r.job, getattr(ss, TAGS[r.name]))
-        self.assertEqual(set(SAME) | set(TAGS) | {'arh', 'linkdata', 'bdt', 'bl', 'tiger', 'p3a', 'heaps', 'snowdrop', 'vbf', 'ycd', 'hvp', 'eabig', 'bnd2_v2', 'nmpl', 'rpf6', 'pkd', 'vc2k'}, {r.name for r in sr.READERS},
+        self.assertEqual(set(SAME) | set(TAGS) | {'arh', 'linkdata', 'bdt', 'bl', 'tiger', 'p3a', 'heaps', 'snowdrop', 'vbf', 'ycd', 'hvp', 'eabig', 'bnd2_v2', 'nmpl', 'rpf6', 'pkd', 'vc2k', 'rfx'}, {r.name for r in sr.READERS},
                          'a new reader: add its claim\'s shader_split constant to SAME / TAGS, or its name to the readers without one')
 
     def test_names_asked_of_shader_split_exist(self):
