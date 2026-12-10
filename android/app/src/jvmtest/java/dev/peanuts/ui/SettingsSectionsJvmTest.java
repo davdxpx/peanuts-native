@@ -117,6 +117,8 @@ public final class SettingsSectionsJvmTest {
         eq("screens-android", SettingsSections.icon(screens, "Games without a companion", "Needs Bottom screen on.", null));
         eq("screen-rotate", SettingsSections.icon(screens, "Screen rotation", "Automatic: the game follows the phone's rotation", null));
         eq("screen-landscape", SettingsSections.icon(screens, "Screen rotation", "Landscape: the game window stays horizontal", null));
+        eq("screen-landscape", SettingsSections.icon(screens, "Screen rotation", "Landscape (fixed): the game window keeps one landscape side", null));
+        eq("screen-landscape", SettingsSections.icon(screens, "Screen rotation", "Reverse landscape (fixed): the game window keeps the other", null));
         eq("awake", SettingsSections.icon(screens, "Keep the screen on while preparing", "While Home shows a game being prepared", true));
         eq("sleep", SettingsSections.icon(screens, "Keep the screen on while preparing", "While Home shows a game being prepared", false));
         SettingsSections.Place mode = SettingsSections.place("Console mode", null);

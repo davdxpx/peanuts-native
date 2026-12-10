@@ -74,7 +74,8 @@ A label is white, or dark on a light colour such as yellow, so it stays readable
 - The D-pad presses a diagonal in the 40° around each diagonal and a single direction in the 50° around each straight one. The centre presses nothing.
 
 ## Screen rotation
-- **What it does:** **Landscape** (default) or **Automatic**, for the game screen.
+- **What it does:** how the game screen turns. **Landscape** (default) keeps it horizontal and turns it over with the device, between both landscape sides. **Landscape (fixed)** and **Reverse landscape (fixed)** keep one landscape side each and never turn it over, for a controller with its cable or grip on one side. **Automatic** follows the device, portrait too, and Android's rotation lock decides.
+- **What to expect:** which side is which depends on the device: if the game is upside down for your setup, pick the other fixed side. A foldable's inner screen and an external display keep their own orientation whatever the choice.
 
 ## Controller: in-game panel
 - **What it does:** how a controller opens the in-game menus: **Home, or hold - and + (half a second)** (default), **Home button only**, **Hold - and + only (half a second)**, or **Off**. Home pressed (or - and + held) opens the game menu, Home held the quick menu ([The in-game menus](Side-Panel-In-Game.md)). On the AYN Thor, whose Home goes to Android, the controller's Back does the same. In the menus the D-pad or left stick moves the focus, A presses, B goes back.

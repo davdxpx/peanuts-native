@@ -184,7 +184,7 @@ public final class SettingsSections {
             {"Swap screens", "On", "swap-on", "Off", "swap-off"},
             {"Companion beside the game", "on", "beside", "off", "screen-landscape"},
             {"Companion on a TV", "on", "tv-companion", "off", "tv"},
-            {"Screen rotation", "Automatic", "screen-rotate", "Landscape", "screen-landscape"},
+            {"Screen rotation", "Automatic", "screen-rotate", "Landscape", "screen-landscape", "Reverse", "screen-landscape"},
             {"Keep the screen on while preparing", "on", "awake", "off", "sleep"},
             {"Console mode", "Docked", "docked", "Handheld", "console"}};
 
