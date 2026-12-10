@@ -32,12 +32,20 @@ A smoke from an empty isolated save reached the reception uniform objective.
 The scripted movements changed the player position on camera and the host
 recorded at least 3,900 frames by the 138-second checkpoint.
 
+On the combined test build based on `24f42e1b109d` with baseline epoch 1,
+Room 101 showed 33.329 ms median and 33.344 ms max over 334 presents at
+the default 30 fps. Selecting 60 fps through the app setting applied live:
+669 presents at 16.664 ms median and 16.671 ms max. The job clock advanced
+14 seconds over 13.483 s and 13.563 s wall time respectively, within the
+whole-second HUD precision. The default 30 fps setting was restored.
+No missing shader or Vulkan device loss occurred in this check.
+
 ## Builds
 
 - 1.0.0 (v0), main 951d09eece122a479e355a3da8c85e9b.
 
 ## Open
 
-The 60 fps replay used isolated display-pacing overrides. Its in-app setting on
-the current default runtime still needs a check. Qualcomm, local co-op, audio
-listening, later jobs, and a longer 60 fps playtest were not tested.
+The 30:17 session was on the earlier build. The current preset check was
+short and did not verify sustained 60 fps. Qualcomm, local co-op, audio
+listening and later jobs were not tested.

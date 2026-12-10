@@ -40,3 +40,5 @@ fps_modes	30,60
 
 # README.md, Tested on: Turnip R2 is the driver covered on Thor.
 recommend	driver.id=8	driver=18
+
+baseline	1
