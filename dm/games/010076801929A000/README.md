@@ -12,13 +12,13 @@ Game owned is the only mode in this profile. A temporary display pacing probe he
 
 AYN Thor, Snapdragon 8 Gen 2, Adreno 740, 12 GB RAM, Android 13. Turnip 27.0.0-R2 Vulkan 1.4.367 and Qualcomm Vulkan 1.3.128 (driver 0x802a4035). Both driver logs are from the same corrected host and shader-tool build.
 
-The `spring-2` Android smoke route takes a copied journal save, confirms the diary prompt and walks outside the farm. On current `dev` (`143f070d`) with #1773 applied locally, AYN Thor on Turnip 27.0.0-R2 reached NVN frame 2,400. The full split reproduced all 479 keys and the five checked-in tables byte for byte. This was a targeted smoke replay, with no new Qualcomm run.
+The `spring-2` Android smoke loaded the copied journal and walked around the farm on AYN Thor with Turnip 27.0.0-R2. Both 90 s runs (baseline `0679f166fc63`, candidate `be6f9e6f5691`) showed movement in the farm screenshots, 30 fps in the measured window, and no new red lines or missing shaders. The full split reproduced all 479 keys and the five checked-in tables byte for byte. The short smoke did not repeat the Qualcomm run.
 
 ## Builds
 
 - 1.0.2 / v131072, main `fdbd3a3b672290f8cc85fe3c8bbf9f9b`, sdk `2aef2cffb104ee7c9e212fd2f4c731e9`. NVN. The packaged title uses `main` and `sdk`.
 - Full split 1.743 s and targeted 0.466 s. All four shader tables match byte for byte. The tested shader tool produces 479 entries and all 487 SPIR-V modules validate.
-- The profile needs the [shared VertexA translator fix](https://github.com/igawa6/peanuts-native/pull/1773) for a constant page stored before VertexB. The tested merger starts C1 at the page, excluding its preceding alignment bytes. See shader identifier `5995c0a47773e3fc`. This profile alone does not fix that translator behavior.
+- The profile needs the [shared VertexA translator fix](https://github.com/igawa6/peanuts-native/pull/2371) for a constant page stored before VertexB. The tested merger starts C1 at the page, excluding its preceding alignment bytes. See shader identifier `5995c0a47773e3fc`. This profile alone does not fix that translator behavior.
 
 ## Open
 
