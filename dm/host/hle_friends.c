@@ -24,6 +24,11 @@ HLE_FORCE("_ZN2nn7friends13GetFriendListEPiPNS_7account23NetworkServiceAccountId
           Result, h_fr_GetFriendIds, int *count, void *out, const void *uid, int off, int n, const void *filt) {
     (void)out; (void)uid; (void)off; (void)n; (void)filt; if (count) *count = 0; return RES_OK;
 }
+// the same without a Uid: an empty list and a failure, as the Friend overload. Tomb Raider: Definitive Edition (#1831) asks for it while starting and did not boot without it
+HLE_FORCE("_ZN2nn7friends13GetFriendListEPiPNS_7account23NetworkServiceAccountIdEiiRKNS0_12FriendFilterE", "friend account ID list is empty (cut)",
+          Result, h_fr_GetFriendListNsa, int *count, void *out, int off, int n, const void *filt) {
+    (void)out; (void)off; (void)n; (void)filt; if (count) *count = 0; return RES_FAIL;
+}
 // Blocked users, SDK 4's overload without a Uid: an empty list and success. Dark Souls Remastered asks after the opening movie and turns a failure into an error for the error applet
 // (main+0x8ff9f0). The Uid overload below reports a failure, which DRAGON QUEST XI S takes as it is
 HLE_FORCE("_ZN2nn7friends18GetBlockedUserListEPiPNS_7account23NetworkServiceAccountIdEii", "blocked user list is empty (cut)", Result, h_fr_GetBlocked4, int *count, void *out, int off, int n) {

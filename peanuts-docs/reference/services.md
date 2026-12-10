@@ -77,6 +77,7 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the SDK has a second `nn::friends::GetFriendList` that lists friends' `NetworkServiceAccountId`s for a `Uid` (`_ZN2nn7friends13GetFriendListEPiPNS_7account23NetworkServiceAccountIdERKNS2_3UidEiiRKNS0_12FriendFilterE`). The host took over only the `Friend` overload, so this one reached the SDK's own client of `friend:u`, which the host does not serve.
 - **Fix:** `hle_friends.c` reports an empty list with success. The `Friend` overload reports a failure; this one reports success because that is what the run below had, and whether a failure would also do was not tried.
 - **Found on:** [Dying Light Platinum Edition](../../dm/games/01008C8012920000/README.md) (SDK 12.3; `main+0x1e1ce94` while starting), in reported runs on an AYN Odin 3: it boots to its menus.
+- **Without a `Uid`:** the same list for the current user (`_ZN2nn7friends13GetFriendListEPiPNS_7account23NetworkServiceAccountIdEiiRKNS0_12FriendFilterE`) reports an empty list and a failure, as the `Friend` overload. Tomb Raider: Definitive Edition (0100092021C80000; GitHub pull requests #1831, #1851) asks for it while starting and did not boot without the hook; with it the game reaches gameplay in the author's runs on a OnePlus Pad 2 (Turnip T30 and Qualcomm's 762.41 driver).
 
 ### SDK 6's `account::OpenPreselectedUser` returns a Result
 
