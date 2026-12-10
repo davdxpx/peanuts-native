@@ -69,7 +69,7 @@ import java.util.function.Predicate;
  * Building, Ready, Build needed, Not Supported Yet: words with the accent's bar, as a game's page; a tab only for a state with games, no tabs when one
  * state has them all: HomeFilters), then the games in the view the player chose (HomeViews: Grid, Row, Compact, Carousel or Covers; the View button and
  * Settings › App › Look), ordered Building → Ready by last played → Build needed A to Z → Not Supported Yet A to Z, no sections. Find, Sort, View and Build all
- * are buttons in the header beside FAQ and Settings ({@link #headerTools}), or on a phone held upright in the dock at the bottom (HomeDock). Each cover
+ * are buttons in Home's bar at the top right with FAQ and Settings ({@link #headerTools}, HomeBar), or on a phone held upright in the dock at the bottom (HomeDock). Each cover
  * carries its state as a mark (CoverMarks: a round mark top right, the yellow pill with the hammer while it builds, the NO SUPPORT tape); the words are in
  * the bottom screen's card, in Compact, at Row's and Carousel's large cover, and in the cover's description. A tap plays a ready game (Banana's launch) or opens the game sheet; a long press (or Y) opens Banana's Manage sheet for a listed game. The Building
  * filter exists only while something runs and holds the full cards: the build card (Ondevice's shape: status, a sentence, the bar, Stop/Retry and a disabled Play)
@@ -329,10 +329,10 @@ public final class Library {
 
     // ---- Home's header ----
 
-    /** The gap between two of the header's buttons (dp); every button sits in a cell of HEADER_CELL dp, so the gaps look the same whatever a caption says */
-    public static final int HEADER_GAP = 6, HEADER_CELL = 66;
+    /** The width of the cell every captioned button sits in (dp), so two of them look the same distance apart whatever a caption says */
+    public static final int HEADER_CELL = 66;
 
-    /** An icon above its caption in Home's header. The optional key glyph is shown beside the caption. */
+    /** An icon above its caption: the dock's buttons and other pages' headers (Home's own are HomeBar's). The optional key glyph is shown beside the caption. */
     public static View headerAction(Activity a, int iconRes, String label, String description, Drawable key, View.OnClickListener action) {
         LinearLayout column = new LinearLayout(a);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -355,74 +355,58 @@ public final class Library {
         return column;
     }
 
-    // ---- Find, Sort, View, Build all (Home's header, left of the FAQ and Settings buttons; on a phone held upright the dock's) ----
+    // ---- Find, Sort, View, Build all (the start of Home's bar, before FAQ and Settings; on a phone held upright the dock's) ----
 
-    /** One set of the library's buttons: the header's or the dock's, each an icon above its caption */
+    /** One set of the library's buttons: the header bar's (HomeBar, icons) or the dock's (each an icon above its caption) */
     private static final class Tools {
-        final LinearLayout row;
+        final boolean dock;
         final View find, sort, view, buildAll;
         final TextView findCaption;
         final ImageView viewIcon;
 
         Tools(Activity a, boolean dock) {
-            row = new LinearLayout(a);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.TOP);
-            find = headerAction(a, R.drawable.ic_search, "Find", "Find a game", null, Haptics.on(Haptics.Word.CLICK, v -> act(a, l -> l.findPressed(dock))));
-            sort = headerAction(a, R.drawable.ic_sort, "Sort", "Sort", null, Haptics.on(Haptics.Word.CLICK, v -> act(a, Library::sortDialog)));
-            view = headerAction(a, R.drawable.ic_sort, "View", "View", null, Haptics.on(Haptics.Word.CLICK, v -> act(a, l -> l.nextView((View) v.getParent()))));   // the name shows under the button and its word
-            buildAll = headerAction(a, R.drawable.ic_build, "Build all", "Build all that need it", null, v -> act(a, Library::buildAllAsk));
+            this.dock = dock;
+            find = tool(a, dock, R.drawable.ic_search, "Find", "Find a game", Haptics.on(Haptics.Word.CLICK, v -> act(a, l -> l.findPressed(dock))));
+            sort = tool(a, dock, R.drawable.ic_sort, "Sort", "Sort", Haptics.on(Haptics.Word.CLICK, v -> act(a, Library::sortDialog)));
+            view = tool(a, dock, R.drawable.ic_sort, "View", "View", Haptics.on(Haptics.Word.CLICK, v -> act(a, l -> l.nextView(dock ? (View) v.getParent() : v))));   // the name shows under the button
+            buildAll = tool(a, dock, R.drawable.ic_build, "Build all", "Build all that need it", v -> act(a, Library::buildAllAsk));
             findCaption = (TextView) ((ViewGroup) find).getChildAt(1);
             findCaption.setMaxWidth(PUi.dp(a, 88));
             findCaption.setEllipsize(TextUtils.TruncateAt.END);
             viewIcon = (ImageView) ((ViewGroup) view).getChildAt(0);
-            viewIcon.setOnLongClickListener(v -> { chooseView(a, () -> act(a, Library::glide)); return true; });   // all five at once
-            for (View t : new View[] {find, sort, view, buildAll}) {
-                View b = ((ViewGroup) t).getChildAt(0);
-                b.setOnKeyListener((v, code, ev) -> { Library l = current; return l != null && l.a == a && l.shoulders.onKey(v, code, ev); });
-                if (!dock && t != buildAll) {   // the header's Build all comes after the update button (headerTools, spaceHeader)
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (row.getChildCount() > 0) lp.setMarginStart(PUi.dp(a, HEADER_GAP));
-                    row.addView(t, lp);
-                }
-            }
+            press(view).setOnLongClickListener(v -> { chooseView(a, () -> act(a, Library::glide)); return true; });   // all five at once
+            for (View t : new View[] {find, sort, view, buildAll}) press(t).setOnKeyListener(keys(a));
         }
 
-        /** What the buttons say now: Find its words, View the view's icon; Find and Sort from two games on, Build all only while it would build something */
-        void show(Activity a, String findText, int homeView, boolean canBuildAll, boolean several) {
-            find.setVisibility(several || !findText.isEmpty() ? View.VISIBLE : View.GONE);   // one game: nothing to find or sort
-            sort.setVisibility(several ? View.VISIBLE : View.GONE);
+        /** The library's keys on a button: the D-pad's tick and edge, L and R for the tabs, ZL and ZR (shoulders) */
+        static View.OnKeyListener keys(Activity a) {
+            return (v, code, ev) -> { Library l = current; return l != null && l.a == a && l.shoulders.onKey(v, code, ev); };
+        }
+
+        private static View tool(Activity a, boolean dock, int icon, String label, String description, View.OnClickListener l) {
+            if (!dock) return HomeBar.item(a, icon, label, description, null, l);
+            View t = headerAction(a, icon, label, description, null, l);   // the dock keeps its captions; its capsule is the buttons' surface, as the bar's
+            ((ViewGroup) t).getChildAt(0).setBackground(ThemeParts.pressable(a, ThemeParts.Part.BUTTON, Color.TRANSPARENT, PUi.dp(a, 14), 0, 0));
+            return t;
+        }
+
+        /** What is pressed: the bar's button itself, or the dock's square above its caption */
+        private static View press(View t) { return t instanceof HomeBar.Item ? t : ((ViewGroup) t).getChildAt(0); }
+
+        /** What the buttons say now: Find its words, View the view's icon; on: which show (HomeViews.tools) */
+        void show(Activity a, String findText, int homeView, boolean[] on) {
+            View[] all = {find, sort, view, buildAll};
+            for (int i = 0; i < all.length; i++) all[i].setVisibility(on[i] ? View.VISIBLE : View.GONE);
             findCaption.setText(findText.isEmpty() ? "Find" : findText);
-            ((ViewGroup) find).getChildAt(0).setContentDescription(findText.isEmpty() ? "Find a game" : "Find: " + findText);
+            if (!dock) findCaption.setVisibility(findText.isEmpty() ? View.GONE : View.VISIBLE);   // the bar: Find's words beside its icon while it filters
+            press(find).setContentDescription(findText.isEmpty() ? "Find a game" : "Find: " + findText);
             Drawable d = CoverMarks.icon(a, HomeViews.ICONS[homeView], PUi.col(a, R.color.bn_text));
             if (d != null) viewIcon.setImageDrawable(d);
-            viewIcon.setContentDescription("View: " + HomeViews.NAMES[homeView] + ". Press for the next view, hold to choose");
-            buildAll.setVisibility(canBuildAll ? View.VISIBLE : View.GONE);
+            press(view).setContentDescription("View: " + HomeViews.NAMES[homeView] + ". Press for the next view, hold to choose");
         }
     }
 
     private static Tools headerTools;
-    private static View updateB;
-
-    /**
-     * The header's buttons, one gap between every two: the library's (Find, Sort, View), Build all and the app's update (each only while it has something
-     * to do), then the app's (FAQ, Settings). A hidden button takes no room, so no gap is left where it was
-     */
-    private static void spaceHeader() {
-        Tools t = headerTools;
-        if (t == null) return;
-        View prev = null;
-        for (View v : new View[] {t.row, t.buildAll, updateB}) {
-            if (v == null || v.getVisibility() != View.VISIBLE || !(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) continue;
-            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
-            lp.setMarginStart(prev == null ? 0 : PUi.dp(v.getContext(), HEADER_GAP));
-            lp.setMarginEnd(0);
-            prev = v;
-        }
-        if (prev != null) ((ViewGroup.MarginLayoutParams) prev.getLayoutParams()).setMarginEnd(PUi.dp(prev.getContext(), HEADER_GAP));   // then FAQ and Settings
-        if (t.row.getParent() instanceof View) ((View) t.row.getParent()).requestLayout();
-        if (updateB != null) updateB.setLayoutParams(updateB.getLayoutParams());   // it comes after the first layout: its start and end margins are read again
-    }
 
     /** Runs on the library of this activity, when it has one */
     private static void act(Activity a, Consumer<Library> what) {
@@ -431,20 +415,19 @@ public final class Library {
     }
 
     /**
-     * MainActivity.buildHome (PEANUTS hook): Find, Sort, View and Build all, in the header's row of buttons before FAQ and Settings. render()
-     * says what they show; on a phone held upright, or with no game in the library, they are hidden (the dock has them, or there is nothing to find)
+     * MainActivity.buildHome (PEANUTS hook): Home's bar (HomeBar) with Find, Sort, View, Build all and the app's update; MainActivity adds FAQ, Settings and
+     * the user playing now. render() says which of the library's show; on a phone held upright, or with no game in the library, they are hidden (the dock
+     * has them, or there is nothing to find)
      */
-    public static View headerTools(Activity a) {
+    public static LinearLayout headerTools(Activity a) {
         headerTools = new Tools(a, false);
-        headerTools.row.setVisibility(View.GONE);
-        headerTools.buildAll.setVisibility(View.GONE);
-        LinearLayout bar = new LinearLayout(a);   // Find, Sort, View, then Build all apart (spaceHeader)
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.TOP);
-        bar.addView(headerTools.row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        bar.addView(headerTools.buildAll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        updateB = UpdateHint.button(a, Library::spaceHeader);   // a newer version of the app, where its download is
-        bar.addView(updateB, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        HomeBar bar = new HomeBar(a);
+        bar.keys = Tools.keys(a);   // FAQ, Settings and the user playing now, which MainActivity adds, too
+        for (View t : new View[] {headerTools.find, headerTools.sort, headerTools.view, headerTools.buildAll}) {
+            t.setVisibility(View.GONE);
+            bar.addView(t);
+        }
+        bar.addView(UpdateHint.button(a));   // a newer version of the app, where its download is
         return bar;
     }
 
@@ -474,7 +457,12 @@ public final class Library {
     }
 
     private static void plainText(View v) {
-        if (v instanceof TextView && ((TextView) v).isTextSelectable()) { ((TextView) v).setTextIsSelectable(false); v.setFocusable(false); }
+        if (v instanceof TextView && ((TextView) v).isTextSelectable()) {
+            TextView t = (TextView) v;
+            t.setTextIsSelectable(false);
+            v.setFocusable(false);
+            t.setText(t.getText().toString().replace("-", "-\u200B"));   // a narrow header (a phone upright) breaks the build line after a hyphen, never inside "dev"
+        }
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) plainText(((ViewGroup) v).getChildAt(i));
     }
 
@@ -1396,7 +1384,6 @@ public final class Library {
         int building = (pc != null ? 1 : 0) + (buildCard ? 1 : 0) + waiting.size() + stoppedQ.size();
         if (building == 0 && filter == BUILDING) filter = ALL;   // the last job finished: the filter goes away
         if (building == 0) ScreensOff.hide();   // nothing builds any more: the screens come back by themselves
-        spaceHeader();
         int all = rows.size(), ready = 0, toBuild = 0, noProfile = 0;
         List<Row> bl = new ArrayList<>(), rd = new ArrayList<>(), bd = new ArrayList<>(), np = new ArrayList<>();
         for (Row r : rows) {
@@ -1747,12 +1734,12 @@ public final class Library {
         TextView n = PUi.text(a, r.name(), 14, R.color.bn_text, 700);
         n.setSingleLine(true);
         n.setEllipsize(TextUtils.TruncateAt.END);
-        n.setMaxWidth(PUi.dp(a, 220));
+        n.setMaxWidth(PUi.dp(a, Math.max(220, widthDp() * 2 / 5)));   // a game's whole name where the tabs leave room (220 dp cut the Thor's short)
         words.addView(n);
         LinearLayout.LayoutParams wl = PUi.wrap();
         wl.leftMargin = PUi.dp(a, 10);
         p.addView(words, wl);
-        p.setBackground(PUi.ripple(a, PUi.round(PUi.col(a, R.color.bn_tint), PUi.dp(a, 21), 0, 0)));
+        p.setBackground(ThemeParts.pressable(a, ThemeParts.Part.PILL, PUi.col(a, R.color.bn_tint), PUi.dp(a, 21), 0, 0));   // the theme's pill, as Home's bar
         focusRing(p, PUi.col(a, R.color.bn_tint));
         p.setFocusable(true);
         p.setClickable(true);
@@ -3019,14 +3006,10 @@ public final class Library {
     private Tools dockTools;
     private HomeDock dockOwner;
 
-    /** The header's buttons, or the dock's: what they say, and whether they show (a library with games; on a phone upright the dock, else the header) */
+    /** The header bar's buttons, or the dock's: what they say, and whether they show (a library with games; on a phone upright the dock, else the bar) */
     private void tools(List<Row> rows, boolean any) {
         boolean docked = docked(), several = rows.size() > 1, canBuildAll = any && offersBuildAll(rows);
-        if (headerTools != null) {
-            headerTools.row.setVisibility(any && !docked ? View.VISIBLE : View.GONE);
-            headerTools.show(a, find, view, canBuildAll && !docked, several);
-            spaceHeader();
-        }
+        if (headerTools != null) headerTools.show(a, find, view, HomeViews.tools(any && !docked, several, !find.isEmpty(), canBuildAll));
         FrameLayout f = frame();
         HomeDock d = docked && any && f != null ? HomeDock.in(f) : HomeDock.of(f);
         if (d == null) return;
@@ -3036,7 +3019,7 @@ public final class Library {
             d.buttons(dockTools.find, dockTools.sort, dockTools.view, dockTools.buildAll);
         }
         d.shown(docked && any);
-        if (docked && any) { dockTools.show(a, find, view, canBuildAll, several); d.follow(page()); }
+        if (docked && any) { dockTools.show(a, find, view, HomeViews.tools(true, several, !find.isEmpty(), canBuildAll)); d.follow(page()); }
     }
 
     /** A phone upright: room under the last row for the dock, so nothing stays under it */

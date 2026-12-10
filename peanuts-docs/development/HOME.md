@@ -25,12 +25,16 @@ checked by reading the sources (`peanuts/tests/test_home_views.py`, `test_home_f
 - Split (no second screen, not docked, a window of at least 840 by 560 dp: a tablet, an unfolded phone): Grid, Compact and Covers take the left, a
   320 dp pane at the right shows the chosen game large with A's action and its page. A tap chooses for the pane; a tap on the chosen one does its A.
   The pane stays in sight while the covers scroll.
-- The header's buttons, each in a cell of one width with one gap between every two: the library's (Find, Sort, View), Build all, the app's (FAQ,
-  Settings). Each shows only while it has something to do, and a hidden one leaves no gap: Find and Sort from two games on (Find also while it has
+- One bar at the top right (`HomeBar`), a capsule in the tint the buttons had: the library's (Find, Sort, View, Build all), the app's update, then
+  FAQ, Settings and the user playing now (with two users or more). Each is an icon in a 44 dp cell with a thin line to the next; Find's words (while
+  it filters) and the update's state (not on a phone held upright) stand beside their icons, the user's face is round, Settings carries the X glyph on its corner. Each button is a focus stop of its own;
+  the one a controller reaches says its name under the bar for a moment, as a held finger does. Each shows only while it has something to do, and a
+  hidden one leaves neither a gap nor a line (the bar draws its lines only between buttons that show): Find and Sort from two games on (Find also while it has
   words), Build all while it would build something: a game that needs a build or whose build stopped and that does not wait already, or a
   built game whose pack an app update left behind (read off the main thread; the button comes once that is known). A game whose sheet asks first
   (its file is gone, its version is not listed) does not count, as Build all leaves it out.
-- A phone held upright: Find, Sort, View and Build all in a dock at the thumb, with the same rules; the tabs stay at the top while scrolling.
+- A phone held upright: Find, Sort, View and Build all in a dock at the thumb, with the same rules: the same capsule with a line between two
+  buttons, a caption under each icon; the tabs stay at the top while scrolling.
 
 ## Tabs
 

@@ -149,7 +149,7 @@ LICENSE).
    - `android/app/src/main/java/dev/nxnative/android/MainActivity.java` — (2026-11-21, Home's first focus) `buildHome`'s header line (the rebrand's):
      `dev.peanuts.ui.Library.homeHeader` makes the build line plain text, so a controller's first focus is the first cover. Round 53.
    - `android/app/src/main/java/dev/nxnative/android/MainActivity.java` — (2026-11-26, Home's views, igawa6/peanuts-native#839) one line in `buildHome`'s
-     Peanuts block: `trailing.addView(dev.peanuts.ui.Library.headerTools(this))`, the library's Find, Sort, View and Build all before FAQ and Settings (`dev.peanuts.ui.HomeViews`; on a phone held upright they are the dock's, `HomeDock`).
+     Peanuts block: `LinearLayout trailing = dev.peanuts.ui.Library.headerTools(this)`, one bar (`dev.peanuts.ui.HomeBar`) with the library's Find, Sort, View and Build all, to which `headerButtons(trailing)` adds FAQ, Settings and the user playing now (`dev.peanuts.ui.HomeViews`; on a phone held upright the library's are the dock's, `HomeDock`).
    - `android/app/src/main/java/dev/nxnative/android/SaveUi.java`, `SaveStore.java`, `MainActivity.java` (`gameTab`), `GameActivity.java` (`saveDir`) — (2026-11-23,
      saves for each user, #422) the Saves tab works on the save of the user picked on it: `UserSaves` (a Peanuts file in this package, as `ResScale`) draws
      the user cards above the rows and Copy to another user; SaveUi takes `UserSaves.save` for `Folders.save`, names the user in its dialogs and runs another

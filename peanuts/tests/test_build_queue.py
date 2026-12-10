@@ -147,7 +147,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('BuildPipeline.watch(queueChanged)', lib)
         self.assertIn('BuildPipeline.resume(a);', lib)
         self.assertIn('"Queued, " + p', lib)
-        self.assertIn('"Build all", "Build all that need it", null, v -> act(a, Library::buildAllAsk)', lib, 'Build all in the header (the dock on a phone)')
+        self.assertIn('"Build all", "Build all that need it", v -> act(a, Library::buildAllAsk)', lib, "Build all in Home's bar (the dock on a phone)")
         self.assertIn('"Dismiss"', lib)
         self.assertIn('"Up next"', read(APP / 'main/java/dev/peanuts/ui/BuildsPage.java'), "Up next is the Builds page's")
         sheet = read(APP / 'main/java/dev/peanuts/ui/GameSheet.java')

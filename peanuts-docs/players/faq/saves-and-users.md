@@ -67,7 +67,7 @@ Tap a user's card for what you can do with it (on a device with two screens, it 
 Every game you start in the app plays as the user playing now, whose card says **Playing now**. With two or more users, switch it in one of
 these ways:
 
-- The user's picture at the top right of Home opens **Profile** (their card in Settings › Users) and **Switch profile**, which switches the
+- The user's picture at the end of the bar at the top right of Home opens **Profile** (their card in Settings › Users) and **Switch profile**, which switches the
   user playing now.
 - **Switch to** on a user's card in Settings › Users does the same.
 
