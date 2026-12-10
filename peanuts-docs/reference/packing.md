@@ -561,3 +561,11 @@
 - **Fix:** `_RUNTIME_DM_SPLIT` lists those six and `DM_SPLIT_MAINS`, and the hash leaves them out. The variables that change what a file's scan gives (`DM_SPLIT_DECODER`, `DM_SPLIT_DIRECT`, `DM_SPLIT_SELECTED`, `DM_SPLIT_TARGETED`, and any new one) stay in it. `scan_file` reads none of the seven, and `scan_digest` (the resume cache) never took them.
 - **Check:** `peanuts/tests/test_split_reuse.py` (`test_runtime_dm_split_vars_preserve_reuse_part`: the seven do not change `part`, each of the four does).
 - **Found on:** reading the code; no build log shows it yet. Applies to every game built with split reuse.
+
+### A direct NSP/XCI build stops at "rename ... .staging/updates/<version> ... Operation not permitted" (Android)
+
+- **Symptom:** with Settings › Library › Space › **Load NSP / XCI directly** on, every build stops within seconds at the import with "Direct NSP/XCI setup failed: rename `<game>/direct/.staging/updates/262144` -> `<game>/direct/updates/262144` failed: Operation not permitted", on the SD card and on internal storage. The same game builds through a .nup (GitHub issue #2524).
+- **Cause:** `nximport_extract_exefs` (`dm/peanuts/import/nx_direct.c`) stages the new version's ExeFS in `<out>/.staging` and moved it into place with one `rename` of the folder. That device refuses the rename of the folder, while the files in it were written and renamed inside their own folder just before. Why the system refuses it there is not known.
+- **Fix:** `nx_move_tree` tries the one rename as before. When it fails, the folder is made at the destination and its entries are moved one by one, and a file that will not move either is copied (to `<name>.partial`, synced, renamed) and its source removed. `nsp-direct.tsv` is still written last.
+- **Check:** `dm/peanuts/import/tests/direct_test.c` runs the move in its three ways. With `rename` of a directory made to answer EPERM on Linux (an `LD_PRELOAD` shim), `direct_test` fails with the report's message before and passes after. Not run on a device.
+- **Found on:** a Galaxy Tab S9+ (Android 16, One UI 8.5), DRAGON QUEST III HD-2D Remake 1.1.2, app 0.1.11, as reported in GitHub issue #2524. Applies to every game built directly.
