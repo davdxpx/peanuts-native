@@ -16,11 +16,10 @@ zip_store	.bmp:.mp4:.otf:.png
 # The game requests a 2.02 GiB heap. The iPhone layout keeps a 2.125 GiB heap region and gives the alias region 3.375 GiB of the 6 GiB block.
 # With the SDK's 62 MiB node area and the SORA allocator's smaller reservation (patches.tsv), the engine region ends at alias +3.16 GiB.
 # The Mac uses the Switch's 64 GiB alias region and restores the original SORA reservation.
-mem_reserve	0x180000000
-mem_alias	0xd8000000
+mem_reserve	0x4b0000000
+mem_alias	0x400000000
 sys_resource	0x1000000
 
 shader_groups	/asset/=asset /voice/=voice /se/=se /vfx/=vfx /scene/=scene /script_kr/=scriptkr /script_sc/=scriptsc /script_tc/=scripttc /table_kr/=tablekr /table_sc/=tablesc /table_tc/=tabletc /layout/=layout /asset_kr/=assetkr /asset_sc/=assetsc /asset_tc/=assettc /bgm1/=bgm1 /bgm2/=bgm2 /bgm3/=bgm3 /system/=system /movie_kr/=moviekr /movie_sc/=moviesc /movie_tc/=movietc /system_nx/=systemnx
 shader_note	Trails in the Sky 1st Chapter shaders
-# The game calls nvnDeviceSetDepthMode with near zero before rendering.
-depth_mode	zero
+baseline	1
