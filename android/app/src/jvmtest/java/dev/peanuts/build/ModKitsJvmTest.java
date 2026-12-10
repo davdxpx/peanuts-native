@@ -196,6 +196,15 @@ public final class ModKitsJvmTest {
         ModKits.Kit gone = of("1.5.0", 1, kit("1.5.0", 1, RECIPE));
         try { ModKits.apply(c, new File(files, "mod"), gone, null, null, log); throw new AssertionError("applied"); }
         catch (IOException e) { check(e.getMessage().startsWith("Version 1.5.0 could not be downloaded"), "nowhere: " + e.getMessage()); }
+
+        // the catalogue is the fetched list's: an entry taken out of the tree and published is gone, though the APK's list still has it
+        check(!own.entries.isEmpty(), "this tree's list has the catalogue");
+        File fetchedList = new File(Kits.dir(c), "modkits.tsv");
+        Files.write(fetchedList.toPath(), list.getBytes(StandardCharsets.UTF_8));
+        check(ModKits.entries(c).size() == own.entries.size(), "the fetched list's entries");
+        Files.write(fetchedList.toPath(), list.replaceAll("(?m)^entry\t[^\n]*\n", "").getBytes(StandardCharsets.UTF_8));
+        check(ModKits.entries(c).isEmpty(), "an entry the published list took out is not brought back by the APK's");
+        check(fetchedList.delete() && ModKits.entries(c).size() == own.entries.size(), "no list fetched: the APK's");
         System.out.println("ok");
     }
 }

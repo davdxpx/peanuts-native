@@ -502,6 +502,16 @@ and signs before it uploads anything, and a remote APK takes no manifest, index 
 `--only <title ID>`; a fix that changes the tools or a `patches.py` needs an app release, and the script refuses it. The private key stays with whoever publishes the kits, never in the repository; a remote APK is not built without the public key
 (`-PnxKitsKey=<file>` takes a test key).
 
+### The catalogue
+
+A mod for **Get mods** is a file in `peanuts/catalog/<title ID>/` ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md#the-catalogue)), checked by `kits.py mods verify`:
+
+1. Only mods whose makers allow players to download and install them. No paid mods, no copies of other games' content.
+2. The source is the makers' own download page. No upload of a mod elsewhere, no mirror by someone else.
+3. A `works` or a `port` is played on a real device with the versions its row names, said in one sentence. Without a test it is `untested`.
+4. A mod with code (`build`) only with a test run, and the pull request says what its code does.
+5. Makers may have their entry taken out at any time with an issue; it is taken out.
+
 ## Using AI agents
 
 You may use coding tools, AI ones included, to prepare a change — but you are its author, you answer for it, and

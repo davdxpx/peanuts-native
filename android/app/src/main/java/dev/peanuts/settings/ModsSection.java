@@ -347,6 +347,9 @@ public final class ModsSection {
             });
             if (kit != null) body.addView(kit, SectionUi.lp(0, 0));
         }
+        View get = dev.peanuts.ui.ModCatalogUi.row(a, (value, tap) -> icon(ui.setting("", "Get mods", value, tap), "download"), titleId, gameName, game == null ? null : game.getPath(),
+                pack.getPath(), ModStore.gameDir(ModRuntime.modsRoot(home), titleId), importTitle == null && deleteTitle == null);   // the catalogue's mods for this game
+        if (get != null) body.addView(get, SectionUi.lp(0, 0));
         if (titleId.equals(importTitle)) body.addView(changeName == null ? ui.setting("📥", "Installing a mod", importText, null)
                 : icon(ui.setting("", changeName, importText, null), "kit"), SectionUi.lp(0, 0));
         if (deleting) body.addView(ui.setting("🗑", "Deleting " + deleteName, deleteText + " Install, the switches and Build with mods wait for it.", null), SectionUi.lp(0, 0));
@@ -591,7 +594,7 @@ public final class ModsSection {
      * zip is deleted after when own (a copy in the cache). Why it cannot start, or null: then done is called on the main thread, however it ends
      */
     public static String installShared(Activity a, String titleId, String gameName, String gameDir, String packDir, File zip, boolean own, String displayName,
-                                       ModImportUi.ProgressUi progress, ModImportUi.Callback done) {
+                                       ModImportUi.ProgressUi progress, ModImportUi.Callback done, java.util.function.Consumer<File> installed) {
         ModsSection s = new ModsSection(a, new SectionUi(a), titleId, gameName, gameDir, packDir);
         if (s.home == null) return gameName + " has no build yet. Build it once, then add the mod again. Nothing was added.";
         String busy = whyNotAdd();
@@ -599,12 +602,15 @@ public final class ModsSection {
         importTitle = titleId; importText = "Starting…";
         renderCurrent();
         ModImportUi.importZipFile(a, zip, own, ModRuntime.modsRoot(s.home), titleId, displayName, ModdedBuild.buildIds(s.pack), s.gameFiles(),
-                (d, t, n) -> { importProgress(d, t, n); progress.onProgress(d, t, n); }, (ok, message) -> {
-                    importTitle = null; importText = null;
-                    if (ok) { forget(titleId); s.autoBuild(); } else renderCurrent();
-                    poll();
-                    if (ok && listChanged != null) listChanged.run();
-                    done.onDone(ok, message);
+                (d, t, n) -> { importProgress(d, t, n); progress.onProgress(d, t, n); }, new ModImportUi.Callback() {
+                    @Override public void installed(File mod) { if (installed != null) installed.accept(mod); }
+                    @Override public void onDone(boolean ok, String message) {
+                        importTitle = null; importText = null;
+                        if (ok) { forget(titleId); s.autoBuild(); } else renderCurrent();
+                        poll();
+                        if (ok && listChanged != null) listChanged.run();
+                        done.onDone(ok, message);
+                    }
                 });
         return null;
     }

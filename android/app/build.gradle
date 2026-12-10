@@ -783,7 +783,7 @@ def modKits = tasks.register('nxModKitsAssets') {
     def script = new File(repo, 'peanuts/scripts/kits.py')
     def out = modKitsAssets.get().dir('kits/mods').asFile
     def cmd = ['python3', script.path, 'mods', 'build', out.path] + (nxKits == 'remote' ? ['--list-only'] : []) + nxGames.collectMany { ['--only', it] }
-    inputs.files(script, new File(repo, 'peanuts/kits/mods'), new File(repo, 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'))
+    inputs.files(script, new File(repo, 'peanuts/kits/mods'), new File(repo, 'peanuts/catalog'), new File(repo, 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'))   // PEANUTS: the catalogue's entries are rows of the list
     inputs.files(nxGames.collect { new File(repo, "dm/games/$it/mod_ports") })
     inputs.property('games', nxGames)
     inputs.property('kits', nxKits)

@@ -80,6 +80,9 @@ Good to know while a mod is added:
   **Not now** (or **Play without them**, before a start) skips that: the game then starts without those shaders and leaves out
   what draws with them, and the next start asks again.
 
+Some games' Mods section also has **Get mods**: mods tried in Peanuts Native for the game, with who made them and how each
+version played. **Get** opens the mod's download page in your browser, where you download it and open it with **Add mod**.
+
 To remove a mod, tap the bin at the end of its row and confirm **Delete this mod?** with **Delete**. The mod and its files are
 deleted from this device, and for a mod with code, the builds with mods made with it too. The game and its saves are not changed.
 A large mod can take minutes to delete: its row shows how far it is.

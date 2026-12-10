@@ -28,7 +28,11 @@ public final class ModImportUi {
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
-    public interface Callback { void onDone(boolean ok, String message); }
+    public interface Callback {
+        void onDone(boolean ok, String message);
+        /** The mod's folder once it is installed, right before onDone (ModCatalogUi writes where it came from beside it) */
+        default void installed(File mod) {}
+    }
 
     /** "Install mod…": folder or zip, same two-choice shape as Settings › Library's "Firmware" picker */
     public static void pick(Activity a, String titleId, Runnable onFolder, Runnable onZip) {
@@ -214,6 +218,7 @@ public final class ModImportUi {
         boolean off = now != null && !now.enabled;   // as the one it took the place of was
         String with = rc == null || rc.version.isEmpty() ? "" : " with mod kit " + rc.version;
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
+        if (end.ok) { File dir = new File(ModStore.gameDir(modsRoot, titleId), installed); UI.post(() -> done.installed(dir)); }
         UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
                 + (took != null ? " It took the place of " + (took.equals(installed) ? "the one added before." : took + ".") : "")
                 + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error));

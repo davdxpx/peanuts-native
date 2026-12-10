@@ -104,6 +104,11 @@ MOD_HEAD = '# mod kits\tformat 1'
 MOD_PORT_JAVA = 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'
 MOD_MAX_KIT = 1 << 20   # ModKits.MAX_KIT
 MOD_PORT = re.compile('[a-z0-9-]{1,32}')
+CATALOG = 'peanuts/catalog'   # the mods the app offers under Get mods (BUILD-KITS.md, "The catalogue"), one file an entry
+CATALOG_HEAD = '# catalog entry\tformat 1'
+STATES = ('works', 'broken', 'port', 'build', 'untested')   # a status row's state (ModCatalog.Status)
+LICENSES = ('download-install', 'ask-ok')   # what the mod's makers allow: download and install by a player, or more, asked and answered
+OLD_ROW = re.compile(r'[a-z]{1,16}\t[0-9A-F]{16}\t[a-z0-9-]{1,32}\t[^\t]+(\t.*)?')   # the shape every row needs, or an app of 0.1.10 or later drops the whole list
 VERSION = re.compile(r'(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})')
 AUTHORS = r'([A-Za-z0-9][A-Za-z0-9-]{0,38}(,[A-Za-z0-9][A-Za-z0-9-]{0,38})*)?'   # GitHub logins
 # Gradle's default excludes (Ant's DirectoryScanner list): a Zip task such as nxPackTools leaves these out, nxKits' own walk of a folder does not
@@ -1456,6 +1461,75 @@ def mod_read_list(path):
     return kits, mods, notes + [(x,) for x in later]
 
 
+# ----- the catalogue (BUILD-KITS.md, "The catalogue"): peanuts/catalog/<title ID>/<entry>.tsv into the list's entry rows
+
+def https(u):
+    """Whether u is an https link the app opens: a host, no spaces, no user part"""
+    return bool(re.fullmatch(r'https://[a-z0-9.-]+\.[a-z]{2,}(/[^\s@]*)?', u))
+
+
+def catalog_entry(repo, path):
+    """An entry file's rows for the list, (entry, title ID, entry, field, value...); Problem with what is wrong"""
+    path = Path(path)
+    title, name = path.parent.name, path.stem
+    where = f'{CATALOG}/{title}/{path.name}'
+    if not ID.fullmatch(title) or not MOD_PORT.fullmatch(name):
+        raise Problem(f'{where}: not {CATALOG}/<title ID>/<entry>.tsv with an entry of a-z, 0-9 and -')
+    lines = path.read_bytes().decode('utf-8').replace('\r\n', '\n').split('\n')
+    if lines[0] != CATALOG_HEAD:
+        raise Problem(f'{where}: its first line is not "{CATALOG_HEAD.replace(chr(9), " ")}"')
+    rows, seen = [], {}
+    ports = {port for t, port, _ in mod_recipes(repo) if t == title}
+    for n, line in enumerate(lines[1:], 2):
+        if not line or line.startswith('#'):
+            continue
+        c = line.split('\t')
+        f, v = c[0], c[1:]
+        bad = lambda why: Problem(f'{where}:{n}: {why}')
+        if not v or any(not x or x != x.strip() for x in v):
+            raise bad('a field without a value, or with spaces around one')
+        if any(g in x for x in v for g in ('\u00b7', '\u2013', '\u2014', '\u2022')):
+            raise bad('no dashes or separator glyphs in words for players')
+        if f in ('name', 'by') and len(v) == 1:
+            pass
+        elif f == 'site' and len(v) == 1 and https(v[0]):
+            pass
+        elif f == 'license' and len(v) == 1 and v[0] in LICENSES:
+            pass
+        elif f == 'kit' and len(v) == 1:
+            if v[0] not in ports:
+                raise bad(f'no mod port {v[0]} for {title} (dm/games/{title}/mod_ports/)')
+        elif f == 'source' and v[0] == 'page' and len(v) == 2 and https(v[1]):
+            pass
+        elif f == 'status' and len(v) in (6, 7) and VERSION.fullmatch(v[0]) and VERSION.fullmatch(v[1]) and v[2] in STATES and re.fullmatch(r'\d{4}-\d{2}-\d{2}', v[3]):
+            if v[2] == 'works' and v[4] == '-':
+                raise bad('works needs the device it was played on')
+        else:
+            raise bad(f'not a field this format has, or not in its form: {f}')
+        if f not in ('source', 'status') and f in seen:
+            raise bad(f'{f} twice')
+        seen[f] = v
+        rows.append(('entry', title, name, f, *v))
+    for f in ('name', 'by', 'license', 'source', 'status'):
+        if f not in seen:
+            raise Problem(f'{where}: no {f} row')
+    if any(r[3] == 'status' and r[6] == 'port' for r in rows) and 'kit' not in seen:
+        raise Problem(f'{where}: a status port needs the kit row that converts the mod')
+    for r in rows:
+        if not OLD_ROW.fullmatch('\t'.join(r)):
+            raise Problem(f'{where}: a row an app of 0.1.10 or later would not read: {r}')
+    return rows
+
+
+def catalog_rows(repo, only=()):
+    """Every entry of the tree, as the list's lines, by title ID and entry"""
+    out = []
+    for p in sorted((Path(repo) / CATALOG).glob('*/*.tsv')):
+        if not only or p.parent.name in only:
+            out += ['\t'.join(r) for r in catalog_entry(repo, p)]
+    return out
+
+
 # ----- mod kits: the commands
 
 def mod_make(repo, only=()):
@@ -1482,6 +1556,7 @@ def mod_make(repo, only=()):
         out[name] = data
         mods += [({'name': 'mod'}.get(c[0], c[0]), title, port, c[1]) for c in sorted((c for c in mod_rows(text) if c[0] in ('name', 'match')), key=lambda c: c[0] != 'name')]
         notes += [(title, port, x['version'], *n) for x in (v, *older) for n in x['notes']]
+    notes += [(line,) for line in catalog_rows(repo, only)]   # the catalogue's entry rows: a kind an earlier app passes over
     return out, mod_list_text(kits, mods, notes)
 
 
@@ -1520,7 +1595,8 @@ def mod_merge(published, new):
     kits, mods, notes = mod_read_list(new)
     kits = [r for r in kits if version_key(r['version']) >= (1, 0, 0)]
     ports = {(r['title'], r['port']) for r in kits}
-    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if n[:2] in ports and version_key(n[2]) >= (1, 0, 0)]
+    later = [n for n in notes if len(n) == 1]   # later kinds of rows as the tree has them: its catalogue is the one published, entries taken out go
+    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if len(n) > 1 and n[:2] in ports and version_key(n[2]) >= (1, 0, 0)] + later
     if not published:
         return mod_list_text(kits, mods, notes)
     old, old_mods, old_notes = mod_read_list(published)
@@ -1532,7 +1608,7 @@ def mod_merge(published, new):
         if k not in have:
             kits.append(r)
     mods += [r for r in old_mods if not any(x[1:3] == r[1:3] for x in mods)]
-    notes += [n for n in old_notes if len(n) == 1 or not any(x[:3] == n[:3] for x in notes)]
+    notes += [n for n in old_notes if len(n) == 1 and not n[0].startswith('entry\t') and n not in notes or len(n) > 1 and not any(x[:3] == n[:3] for x in notes)]
     return mod_list_text(kits, mods, notes)
 
 

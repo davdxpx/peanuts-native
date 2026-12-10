@@ -140,7 +140,7 @@ public final class ModShareActivity extends Activity {
                     .setPositiveButton("OK", null).create();
             r.setOnDismissListener(x -> { if (ok) dev.peanuts.settings.ModsSection.sharedShaders(this, g[0], g[1], g[2], g[3], this::finish); else finish(); });
             r.show();
-        });
+        }, dir -> dev.peanuts.ui.ModCatalogUi.recordShared(this, g[0], dir));
         if (problem != null) { wait.dismiss(); if (own) zip.delete(); end("Not added", problem); }
     }
 

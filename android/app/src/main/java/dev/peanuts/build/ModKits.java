@@ -80,6 +80,7 @@ public final class ModKits {
         final List<Kit> kits = new ArrayList<>();
         final List<Mod> mods = new ArrayList<>();
         final List<KitNotes.Note> notes = new ArrayList<>();
+        final List<String[]> entries = new ArrayList<>();   // the catalogue's rows (dev.peanuts.mods.ModCatalog), as they are
     }
 
     /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A later
@@ -98,6 +99,7 @@ public final class ModKits {
                 m.match.add(c[3]);
                 continue;
             }
+            if (c[0].equals("entry")) { if (c.length >= 5) b.entries.add(c); continue; }   // the catalogue: an app of 0.1.10 or later passes this kind over
             if (!Arrays.asList("kit", "note", "mod", "match").contains(c[0])) continue;
             if (!KitNotes.VERSION.matcher(c[3]).matches()) return null;
             if (c[0].equals("kit") && c.length == 9) {
@@ -128,6 +130,8 @@ public final class ModKits {
         java.util.Set<String> of = new java.util.HashSet<>();
         for (KitNotes.Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
         for (KitNotes.Note n : baked.notes) if (!of.contains(n.titleId + n.port + n.version)) out.notes.add(n);
+        // the catalogue as published: an entry taken out of the tree (its makers asked) is gone with the next list, and the APK's copy does not bring it back
+        out.entries.addAll(fetched.entries);
         return out;
     }
 
@@ -170,6 +174,9 @@ public final class ModKits {
         for (Mod m : mods(c, titleId)) if (m.in(names)) return m;
         return null;
     }
+
+    /** The catalogue's rows: the fetched list's once one was fetched, else the APK's (dev.peanuts.mods.ModCatalog.parse reads them) */
+    public static List<String[]> entries(Context c) { return book(c).entries; }
 
     /** How many kits the lists name */
     public static int count(Context c) { return book(c).kits.size(); }
