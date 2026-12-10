@@ -4,7 +4,7 @@ Update v65536 over the base game; the base NSP is a 7.9 MB stub and the update h
 
 ## Status
 
-Draft. Boots through the title and the main menu into the open world on a Retroid Pocket G2. Eight of its packages are compressed as whole files, which `shader_split.py` did not read (#2031): without their 347 shaders Batman, other characters and many buildings drew incomplete or black. #2096 (Unreal Engine 3 packages compressed whole, among others) reads them; with it the split finds all 20,570 shaders ([Files and shaders](#files-and-shaders)). `mem_used 0x4e00000` (78 MB) is `profile_guess.py`'s figure from the rewritten modules; a build of `dev` with this profile booted and played with it on both drivers, for up to 35 minutes ([Tested on](#tested-on)). On Turnip 27.0.0-R2 it holds 30 fps with every shader in the library. On Qualcomm's driver the game crashed inside the driver after 4 to 6 minutes, from the command encoder's ring, not this profile; with the ring change of #2259 it played 41 minutes there at 30 fps ([Qualcomm's driver](#qualcomms-driver)). Caps of 40 and 60 fps are offered, measured on Turnip 27.0.0-R2 ([Frame rate](#frame-rate)). The other memory keys are the survey's (`mem_stack` and `app_pool` are left at the defaults, which are their values); the NPDM declares 0 MB of system resource.
+Plays on a Retroid Pocket G2 on Turnip 27.0.0-R2 and on Qualcomm's driver: 30 minutes of play per driver at 30 fps from an empty pipeline cache (the campaign's first missions, the open world, fights and interiors), no crash, no shader missing ([Tested on](#tested-on)). Eight of its packages are compressed as whole files, which `shader_split.py` did not read (#2031): without their 347 shaders Batman, other characters and many buildings drew incomplete or black. #2096 reads them; with it the split finds all 20,570 shaders ([Files and shaders](#files-and-shaders)). The runs were on a build of this profile with #1773's `vertex_ab` change and the encoder ring change of #2259, both since on `dev` (#2371 and #2372). Without #2259 the game crashed inside Qualcomm's driver after 4 to 6 minutes, from the command encoder's ring, not this profile ([Qualcomm's driver](#qualcomms-driver)). `mem_used 0x4e00000` (78 MB) is `profile_guess.py`'s figure from the rewritten modules; the other memory keys are the survey's (`mem_stack` and `app_pool` are left at the defaults, which are their values); the NPDM declares 0 MB of system resource. Caps of 30 (the default), 40 and 60 fps, measured on Turnip 27.0.0-R2 ([Frame rate](#frame-rate)).
 
 ## Tested on
 
@@ -21,7 +21,7 @@ Draft. Boots through the title and the main menu into the open world on a Retroi
   | Qualcomm, with `DM_VK_ENC=0` (test only) | play | 18,533 / 11.3 min (27.2 fps) | 33.58 / 48.61 ms (worst window 99.95) | — | 17 to 26 fps while moving: the replay thread records 30 to 50 ms a frame at 1,300 to 1,700 draws, the GPU 18 to 25 ms |
 
   The smoke route does not run on Qualcomm's driver: the app's control door refuses Play with "Turnip recommended" where a custom driver can load, the dialog a player passes with "Play anyway".
-- 2026-12-08, the same Retroid Pocket G2 and app, now built from this branch with #1773's `vertex_ab` change and the encoder ring change of #2259, the same pack:
+- 2026-12-08, the same Retroid Pocket G2 and app, now built from this branch with #1773's `vertex_ab` change and the encoder ring change of #2259 (both since on `dev`, as #2371 and #2372), the same pack:
 
   | Driver | Run | Frames / time | Frame time p50 / p95 (median of the 10 s windows) | Result |
   |---|---|---|---|---|
@@ -56,9 +56,8 @@ Draft. Boots through the title and the main menu into the open world on a Retroi
 
 ## Qualcomm's driver
 
-Both crashes read the first byte past the command encoder's ring (`vka_enc.c`, `malloc(8 << 20)`, `RING`): the fault address is the page after the ring's 8 MB scudo mapping (`73889f1000-73891f2000 rw-p [anon:scudo:secondary]`, then `73891f2000 ---p`), with the driver's pointers in `x3`/`x4`/`x5` 32, 24 and 16 bytes before the end, called from `enc_main` (`vka_enc.c:475`). Qualcomm's driver reads past the end of a call's data that the encoder copied to the ring's last bytes; Turnip does not, and ran 35 minutes. With the encoder off (`DM_VK_ENC=0`) the same place ran 34 minutes, so the ring needs room past its end, for every game on Qualcomm's driver: a change of its own, not this profile's (#2259). Off, the replay thread makes the driver's calls itself, too slow there to hold 30 fps while moving. With #2259's room past the ring the encoder stays on, and the game ran 41.5 minutes standing and 10 minutes of play on Qualcomm's driver at 30 fps.
+Both crashes read the first byte past the command encoder's ring (`vka_enc.c`, `malloc(8 << 20)`, `RING`): the fault address is the page after the ring's 8 MB scudo mapping (`73889f1000-73891f2000 rw-p [anon:scudo:secondary]`, then `73891f2000 ---p`), with the driver's pointers in `x3`/`x4`/`x5` 32, 24 and 16 bytes before the end, called from `enc_main` (`vka_enc.c:475`). Qualcomm's driver reads past the end of a call's data that the encoder copied to the ring's last bytes; Turnip does not, and ran 35 minutes. With the encoder off (`DM_VK_ENC=0`) the same place ran 34 minutes, so the ring needs room past its end, for every game on Qualcomm's driver: a change of its own, not this profile's (#2259, on `dev` as #2372). Off, the replay thread makes the driver's calls itself, too slow there to hold 30 fps while moving. With #2259's room past the ring the encoder stays on, and the game ran 41.5 minutes standing and 10 minutes of play on Qualcomm's driver at 30 fps.
 
 ## Open
 
-- Qualcomm's driver depends on #2259.
-- The caps on Qualcomm's driver, and the game's speed at 40 and 60 timed against 30 on the device.
+- The 40 and 60 caps on Qualcomm's driver (measured on Turnip only), and the game's speed at 40 and 60 timed against 30 on the device.
