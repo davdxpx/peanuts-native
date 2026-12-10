@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.2.5	2026-12-10	0.2.0
+version	1.2.5	2026-12-10	0.2.0	cd0fc60a897d30868aa27ddd6a80e0b53631c0b130d5bced524c69ae572c910a
 changed	Its settings use the app's newer names. Nothing changes in play.	igawa6	2349
 version	1.2.4	2026-12-07	0.2.0
 changed	The fix for black tiles in the lighting is part of the app for every game now, so this kit no longer sets it. The lighting stays the same.	igawa6	1995

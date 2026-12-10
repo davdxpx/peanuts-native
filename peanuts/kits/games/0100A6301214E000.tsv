@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.2.2	2026-12-10	0.2.0
+version	1.2.2	2026-12-10	0.2.0	ce19ce903b1fd7b56e4d865f10e071b3e98b21d7c8dd1adb8ded54e7665508b8
 changed	Bloom and water flash fix no longer turns itself on with a Turnip driver: the app now handles the cause for every game. If the white flashes come back, turn it on in the game's settings.	igawa6	2330
 version	1.2.1	2026-12-07	0.2.0
 fixed	Bloom and water flash fix recommended on Turnip, preventing white bloom flashes on water and effects.	tapionallanaire	2085
