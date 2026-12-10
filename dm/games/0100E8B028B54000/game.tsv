@@ -26,3 +26,4 @@ shader_note	Trails in the Sky 2nd Chapter shaders
 # PEANUTS: Pocket S2 measured 20 to 60 fps in the opening courtyard. Keep the available caps within that tested range.
 fps_limit_max	60
 fps_limit_present	1
+baseline	1
