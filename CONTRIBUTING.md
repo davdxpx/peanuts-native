@@ -389,8 +389,8 @@ Say what was not checked too.
   you're done with it rather than letting it accumulate — this is a disk-budget practice, not a licensing one, but it
   also makes "did I accidentally stage game data" much easier to answer by inspection (there's nothing there to
   stage).
-- **One change per branch**, based on the stable `dev` branch and rebased on it, never merged in. `dev` follows each
-  release cycle's line (today `dev-0.1.10`); `main` moves only at a release, so a pull request never targets `main`.
+- **One change per branch**, based on the stable `dev` branch and rebased on it, never merged in. `dev` carries the
+  next release; `main` moves only at a release, so a pull request never targets `main`.
 - **Commit messages** say what changed and why: the symptom, the cause, the fix, what was measured or checked on the
   device. No secrets, no local paths, no device serials, no personal identifiers in a committed file.
 - **No binaries.** No `.so`, no APK, no GPU driver, no shader library, no prewarm seed, no pack. Everything is built

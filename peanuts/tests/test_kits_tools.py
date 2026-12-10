@@ -1504,6 +1504,19 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertNotIn('no tag', r.stderr)
         self.assertIn('1 uploaded', r.stdout)
 
+    def test_fix_of_a_version_tagged_again(self):
+        """A version tagged again for a re-release (v0.2.0-2 on a later commit): a fix compares with the highest -N, numerically (-10 above -9)"""
+        (self.t.root / 'dm/tools/tool.py').write_text('# a tool the re-release brought\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'the re-release')
+        self.git('tag', f'v{V}-10')
+        self.git('tag', f'v{V}-9', f'v{V}-1')
+        self.published()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('dm/tools/tool.py', r.stderr)
+        self.assertIn('1 uploaded', r.stdout)
+
     def test_fix_outside_the_profiles(self):
         self.published()
         (self.t.root / 'dm/tools/tool.py').write_text('# a tool\n')

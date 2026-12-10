@@ -15,7 +15,7 @@
 # - kits.py verify: every kit and the manifest are right (with every release game's kit, or each --only game's);
 # - the profiles are committed (dm/games has no change, new or ignored file): a published kit must come back from the tagged tree byte for byte;
 # - a fix (this version's manifest is published already) changes nothing outside dm/games/<title ID>/ and peanuts/kits/, and no patches.py, against the release's tag
-#   v<version>-1 (or v<version>): the app version's own tools and host read the kit. --allow publishes anyway. The first publish of a version takes every game;
+#   v<version>-N, the highest N (or v<version>): the app version's own tools and host read the kit. --allow publishes anyway. The first publish of a version takes every game;
 #   --only <title ID> then publishes those games' kits into the published manifest and keeps every other row. A game's patch tables (patches.tsv) are data and
 #   ride in its kit, so a fix may change them (kits.py verify reads them with the rewriter's own reader); they are in the game's rewrite key, so each
 #   player's pack of that game rewrites its game code once at its next build (shaders are kept), and the script names such games;
@@ -134,8 +134,9 @@ fi
 
 # a fix changes only the profiles
 if grep -qx "kits-$version.tsv" "$tmp/there"; then
-    tag=v$version-1
-    git rev-parse -q --verify "refs/tags/$tag" >/dev/null || tag=v$version   # a hotfix may be tagged without the -1 (v0.1.11.1, peanuts-docs/development/UPDATES.md)
+    # the release's newest tag: v<version>-N with the highest N (a version tagged again for a re-release, v0.2.0-2, is the one players have)
+    tag=$(git tag -l "v$version-*" | grep -E "^v$(echo "$version" | sed 's/[.]/\\./g')-[0-9]+\$" | sort -t- -k2,2n | tail -1 || true)
+    [ -n "$tag" ] || tag=v$version   # a hotfix may be tagged without the -N (v0.1.11.1, peanuts-docs/development/UPDATES.md)
     if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
         changed=$(git diff --name-only "$tag")
         # code (a profile's patches.py) never comes with a kit: a change to it needs an app release, like a change to the tools
