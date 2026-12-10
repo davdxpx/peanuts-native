@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.1	2026-12-07	0.1.11
+version	1.0.1	2026-12-07	0.2.0
 changed	The game now runs with the memory limit every game has, which the app sets to the console's own size, so this kit no longer turns it off. Nothing changes in play.	igawa6
 version	1.0.0	2026-11-28	0.1.10	cd4a95e1223d7de20702fa420a2afaaf0b75e6829ad1ad376376aeaf328e8cf1
 about	The profile comes from Banana Native.
