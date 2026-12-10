@@ -35,3 +35,4 @@ fps_target	60
 # ---- Shaders ----
 shader_groups	/Event/=event /Data/=data /Saves/=saves /Script/=script /DLC/=dlc
 shader_note	Atelier Ryza 2: Lost Legends & the Secret Fairy DX shaders
+baseline	1
