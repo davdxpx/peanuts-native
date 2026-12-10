@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-12-01	0.1.10	eab22608a6ff4e722f6c5879f6e287305dd4e125a061bbce6eff73852e301e4a
 fixed	Characters on Qualcomm's driver no longer show coloured blocks.	ltkien0105	1211
 version	1.0.0	2026-11-30	0.1.10
