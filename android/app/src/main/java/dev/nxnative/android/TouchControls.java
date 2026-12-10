@@ -718,7 +718,7 @@ final class TouchControls extends View {
         for (String p : Colors.PRESETS) looks.add(Colors.preset(p));
         for (java.util.Map.Entry<String, ControlsDoc.Look> e : Colors.readDesigns(prefs().getString("designs", null)).entrySet()) { names.add(e.getKey()); looks.add(e.getValue()); }
         int at = Colors.CUSTOM.equals(doc.look.preset) ? -1 : Math.max(0, Arrays.asList(Colors.PRESETS).indexOf(doc.look.preset));
-        new dev.peanuts.ui.Sheet(getContext()).setTitle("Colors")
+        new dev.peanuts.ui.Sheet(getContext()).setTitle("Colors for all games")
                 .setSingleChoiceItems(names.toArray(new String[0]), at, (d, k) -> { setLook(looks.get(k)); d.dismiss(); })
                 .setNegativeButton("Close", null).show();
     }
@@ -1219,6 +1219,9 @@ final class TouchControls extends View {
             hintY = tool[TOOL.length - 1].bottom + 22 * u;
         }
         text.setTextSize(13 * u);
+        text.setColor(Color.rgb(255, 210, 60));   // which layout a change goes to, always in sight
+        if (hintY < h) c.drawText(forGame ? "Editing this game's own layout" : "Editing the layout for all games", w / 2f, hintY, text);
+        hintY += 20 * u;
         text.setColor(Color.argb(230, 255, 255, 255));
         String hint = dragI >= 0 ? name(editor.get(dragI)) + String.format(java.util.Locale.ROOT, ": %.1f×", editor.get(dragI).size)
                 : dragI == PICTURE ? "Picture: drag it into the black bars" : editor.barOpen() ? "" : trying ? "Press the controls to try them. Tap Try again to move them."

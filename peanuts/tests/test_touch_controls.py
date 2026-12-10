@@ -104,16 +104,29 @@ class Wiring(unittest.TestCase):
         self.assertIn('"Buttons", "Colors", "Top"', t)
         self.assertIn('else if (k == T_COLORS) colorsDialog();', t)
         self.assertNotIn('Color.argb(alpha(0.35f), 0, 0, 0)', t)   # the fill before is gone
-        page = (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8')
-        # the look stays in the layout for all games, its size and opacity in their own prefs; an import is read and checked before anything is kept
-        self.assertIn('prefs().edit().putString(GameLayouts.ALL, d.write()).commit();', page)
+        colors = (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8')
+        # the look stays in the layout for all games, its size and opacity in their own prefs
+        self.assertIn('prefs().edit().putString(GameLayouts.ALL, d.write()).commit();', colors)
+        # the file is on the page itself, for all games (not on a game's page), and no longer under Colors
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        self.assertNotIn('EXPORT', colors)
+        self.assertNotIn('"Share"', colors)
+        self.assertLess(page.index("if (titleId == null) {   // the editor's grid"), page.index('card(content, "Share")'))
+        self.assertLess(page.index('card(content, "Share")'), page.index('card(content, "Show")'))
+        self.assertIn('"On-screen controller", "For all games", null)', page)
+        self.assertIn('"Colors", "For all games", null)', colors)
+        # an import is read and checked before anything is kept, and the rows read their values again after it
         self.assertLess(page.index('d = ControlsDoc.read('), page.index('e.putString(GameLayouts.ALL, file.write()).commit();'))
+        self.assertIn('for (Runnable s : sliders) s.run();', page)
         # Export always writes our format as .pnc; Import takes a .pnc (or an earlier .json) or a RetroArch overlay, turned into our controls before anything is kept
-        self.assertIn('.putExtra(Intent.EXTRA_TITLE, layout(this).name + ".pnc"), EXPORT)', page)
+        self.assertIn('.putExtra(Intent.EXTRA_TITLE, TouchColors.layout(this).name + ".pnc"), EXPORT)', page)
         self.assertNotIn('".json"', page)
         self.assertIn('if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }', page)
         self.assertIn('ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is', page)
         self.assertLess(page.index('ControlsDoc file = ControlsDoc.read(d.write());'), page.index('prefs().edit().putString(GameLayouts.ALL, file.write()).commit();'))
+        # the editor says which layout a change goes to, in Settings and in a game
+        self.assertIn("forGame ? \"Editing this game's own layout\" : \"Editing the layout for all games\"", t)
+        self.assertIn('setTitle("Colors for all games")', t)
         self.assertIn('android:name=".TouchColors"', (ROOT / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
 
     def test_hide_like_the_settings_say(self):

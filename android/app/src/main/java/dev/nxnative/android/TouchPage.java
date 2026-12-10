@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,27 +13,38 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
 import dev.peanuts.touch.Colors;
 import dev.peanuts.touch.ControllerSettings;
+import dev.peanuts.touch.ControlsDoc;
 import dev.peanuts.touch.GameLayouts;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
 
 /**
- * Settings › Controls › On-screen controller: a preview of the layout a game gets on this screen (TouchControls.withoutHost, laid out for the game's
- * landscape window and drawn smaller; a touch lights the control), then the rows. Layout: Edit layout (TouchEditor, the editor without a game: the layout for
- * all games), Games with their own layout (each one's pref "layout@<title ID>", GameLayouts; opening one resets it) and Buttons shown. Show: Auto / On / Off and the show / hide button. Look: Size, Opacity, Fit to screen, Spacing and offset (for landscape and portrait). Feel: Vibrate
- * on press. Editor: Snap to grid and Grid size. Every row is kept at once in the touch_controls prefs, for every game (commit: a game's process reads them);
- * the defaults are ControllerSettings'. Look also has Colors (TouchColors). The in-game quick menu keeps Show, Opacity, Size and Edit layout (TouchControls.controlRows).
+ * Settings › Controls › On-screen controller, for all games: a preview of the layout a game gets on this screen (TouchControls.withoutHost, laid out for the
+ * game's landscape window and drawn smaller; a touch lights the control), then the rows. Layout: Edit layout (TouchEditor, the editor without a game: the
+ * layout for all games), Games with their own layout (each one's pref "layout@<title ID>", GameLayouts; opening one resets it), Buttons shown, and the
+ * editor's Snap to grid and Grid size. Share: Export and Import of the layout for all games (a .pnc file, or a RetroArch overlay). Show: Auto / On / Off and
+ * the show / hide button. Look: Size, Opacity, Fit to screen, Spacing and offset (for landscape and portrait) and Colors (TouchColors). Feel: Vibrate on
+ * press, the sticks. Every row is kept at once in the touch_controls prefs, for every game (commit: a game's process reads them); the defaults are
+ * ControllerSettings'. The in-game quick menu keeps Show, Opacity, Size and Edit layout (TouchControls.controlRows).
  */
 public final class TouchPage extends Activity {
     private static final int SLIDER_STEP = 5;
+    private static final int EXPORT = 1, IMPORT = 2;
+    private static final long MAX_FILE = 1 << 20;   // a layout file is a few KB; anything this big is not one
     private static final String[][] SHIFT_WORDS = {{"Spacing across", "Closer", "Wider"}, {"Spacing up and down", "Closer", "Wider"},
             {"Offset across", "Left", "Right"}, {"Offset up and down", "Up", "Down"}};
 
     private TouchControls preview;
     private PUi.Setting shownRow, gamesRow, colorsRow;
     private String titleId;   // one game's page (its game page's Controls): its own settings, else null for every game
+    private final java.util.List<Runnable> sliders = new java.util.ArrayList<>();   // each slider reads its pref again (back on the page, after Import)
 
     static void open(Activity a) { a.startActivity(new Intent(a, TouchPage.class)); }
     /** The page for one game: what is set here is that game's own (pref "<key>@<title ID>"); what is not stays as for every game */
@@ -60,7 +72,7 @@ public final class TouchPage extends Activity {
         LinearLayout content = PUi.page(this, frame, 900);
         titleId = getIntent().getStringExtra("title_id");
         String name = getIntent().getStringExtra("name");
-        content.addView(titleId == null ? PUi.header(this, PUi.back(this, v -> finish()), "On-screen controller", null)
+        content.addView(titleId == null ? PUi.header(this, PUi.back(this, v -> finish()), "On-screen controller", "For all games", null)
                 : PUi.header(this, PUi.back(this, v -> finish()), "On-screen controller", name != null ? name + ": its own settings" : "This game's own settings", null));
         preview = TouchControls.withoutHost(this);
         if (titleId != null) preview.setGame(titleId);
@@ -71,7 +83,7 @@ public final class TouchPage extends Activity {
         PUi.add(content, PUi.small(this, "Tap the preview to edit and try the controls full screen."), 6);
 
         LinearLayout layout = card(content, "Layout");
-        layout.addView(row("touch-controls", "Edit layout", titleId == null ? "For all games. A game's own layout is edited in the game." : "This game's own layout. Its first change starts from the layout for all games.",
+        layout.addView(row("touch-controls", "Edit layout", titleId == null ? "For all games. A game's own layout is edited on its game page or in the game." : "This game's own layout. Its first change starts from the layout for all games.",
                 v -> { if (!oldLayoutWaits()) TouchEditor.open(this, titleId); }).chevron(this).view);
         if (titleId == null) {
             gamesRow = row("game", "Games with their own layout", null, v -> games()).chevron(this);
@@ -79,6 +91,29 @@ public final class TouchPage extends Activity {
         }
         shownRow = row("buttons", "Buttons shown", null, v -> { if (!oldLayoutWaits()) preview.buttons(() -> {}); }).chevron(this);
         layout.addView(shownRow.view);
+        if (titleId == null) {   // the editor's grid, for every game
+            layout.addView(toggle("view-covers", "Snap to grid", "A moved control lands on the grid", "grid", ControllerSettings.GRID).view);
+            PUi.Setting grid = row("display", "Grid size", prefs().getInt("grid_size", ControllerSettings.GRID_DP) + " dp", null).chevron(this);
+            grid.view.setOnClickListener(v -> {
+                int[] sizes = ControllerSettings.GRID_SIZES;
+                String[] names = new String[sizes.length];
+                int at = 0, now = prefs().getInt("grid_size", ControllerSettings.GRID_DP);
+                for (int k = 0; k < sizes.length; k++) { names[k] = sizes[k] + " dp"; if (sizes[k] == now) at = k; }
+                new dev.peanuts.ui.Sheet(this).setTitle("Grid size").setSingleChoiceItems(names, at, (d, w) -> {
+                    prefs().edit().putInt("grid_size", sizes[w]).commit();
+                    grid.value(names[w]);
+                    d.dismiss();
+                }).setNegativeButton("Cancel", null).show();
+            });
+            layout.addView(grid.view);
+
+            LinearLayout share = card(content, "Share");   // the file holds the layout for all games
+            share.addView(row("share", "Export layout", "The layout for all games with its colors, size and opacity, as a .pnc file", v -> startActivityForResult(
+                    new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")   // not JSON: the name keeps .pnc
+                            .putExtra(Intent.EXTRA_TITLE, TouchColors.layout(this).name + ".pnc"), EXPORT)).view);
+            share.addView(row("download", "Import layout", "A .pnc file, or a RetroArch overlay (.cfg) taken over as this screen's layout", v -> startActivityForResult(
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT)).view);
+        }
 
         LinearLayout show = card(content, "Show");
         PUi.Setting mode = row("eye", "Show", modeLabel(TouchControls.mode(this, titleId)), null).chevron(this);
@@ -134,22 +169,6 @@ public final class TouchPage extends Activity {
             return;
         }
 
-        LinearLayout editor = card(content, "Editor");
-        editor.addView(toggle("view-covers", "Snap to grid", "A moved control lands on the grid", "grid", ControllerSettings.GRID).view);
-        PUi.Setting grid = row("display", "Grid size", prefs().getInt("grid_size", ControllerSettings.GRID_DP) + " dp", null).chevron(this);
-        grid.view.setOnClickListener(v -> {
-            int[] sizes = ControllerSettings.GRID_SIZES;
-            String[] names = new String[sizes.length];
-            int at = 0, now = prefs().getInt("grid_size", ControllerSettings.GRID_DP);
-            for (int k = 0; k < sizes.length; k++) { names[k] = sizes[k] + " dp"; if (sizes[k] == now) at = k; }
-            new dev.peanuts.ui.Sheet(this).setTitle("Grid size").setSingleChoiceItems(names, at, (d, w) -> {
-                prefs().edit().putInt("grid_size", sizes[w]).commit();
-                grid.value(names[w]);
-                d.dismiss();
-            }).setNegativeButton("Cancel", null).show();
-        });
-        editor.addView(grid.view);
-
         LinearLayout reset = card(content, "Reset");
         reset.addView(row("undo", "Reset the controls", "Size, Opacity, Fit, Vibrate and Spacing back to the defaults; the layout stays", v -> PUi.confirmDanger(this, "Reset the controls?",
                 "Size, Opacity, Fit to screen, Vibrate on press and Spacing and offset go back to their defaults, for every game. The layout, Show and the grid stay.", "Reset", this::resetSettings)).chevron(this).view);
@@ -158,9 +177,15 @@ public final class TouchPage extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        preview.reload();   // back from the editor: its changes
+        refresh();
+    }
+
+    /** What may have changed since the rows were built (the editor, Colors, a game's quick menu, Import): read again */
+    private void refresh() {
+        preview.reload();
         if (gamesRow != null) gamesRow.value(gamesLabel(GameLayouts.games(prefs().getAll()).size()));   // a game may have made its own since
         if (colorsRow != null) colorsRow.value(Colors.name(TouchColors.look(this)));
+        for (Runnable s : sliders) s.run();
     }
 
     /** Left stick / Right stick: Fixed, Floating, Hidden (and Swipe for the right one), for every game; the line under it says what the mode does */
@@ -302,6 +327,7 @@ public final class TouchPage extends Activity {
         sb.setContentDescription(title);
         Runnable value = () -> s.value((lo + sb.getProgress() * SLIDER_STEP) + " %");
         value.run();
+        sliders.add(() -> sb.setProgress(Math.round((prefs().getFloat(r(key), dflt) * 100 - lo) / SLIDER_STEP)));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
                 value.run();
@@ -318,6 +344,84 @@ public final class TouchPage extends Activity {
         box.addView(sb);
         return box;
     }
+
+    // ---- The file: the layout for all games, its colors, size and opacity ----
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        Uri uri = data == null ? null : data.getData();
+        if (res != RESULT_OK || uri == null) return;
+        if (req == EXPORT) export(uri);
+        else if (req == IMPORT) importFrom(uri);
+    }
+
+    /** Export: always our format (.pnc), the look's opacity and size from their prefs */
+    private void export(Uri uri) {
+        SharedPreferences p = prefs();
+        String text = Colors.export(TouchColors.layout(this), p.getFloat("opacity", ControllerSettings.OPACITY), p.getFloat("scale", ControllerSettings.SIZE));
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) throw new java.io.IOException("no stream");
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            dev.peanuts.ui.Toasts.makeText(this, "Layout and colors exported", android.widget.Toast.LENGTH_SHORT).show();   // the theme's note, as every screen
+        } catch (java.io.IOException | SecurityException e) {
+            android.util.Log.w("nxnative", "on-screen controls: export failed: " + e);
+            failed("The file was not written", "Your layout and colors are as they were. Pick another place and try again.");
+        }
+    }
+
+    /** Import: a .pnc (or a .json of an earlier version), or a RetroArch overlay; checked first, nothing changes when it fails, then kept after a question */
+    private void importFrom(Uri uri) {
+        ControlsDoc d;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new java.io.IOException("no stream");
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            for (int k; (k = in.read(b)) > 0; ) {
+                buf.write(b, 0, k);
+                if (buf.size() > MAX_FILE) throw new IllegalArgumentException("This file is not an on-screen controller layout.");
+            }
+            String text = buf.toString(StandardCharsets.UTF_8.name());
+            if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }
+            d = ControlsDoc.read(text);
+        } catch (IllegalArgumentException e) {
+            failed("The file was not imported", e.getMessage() + " Nothing was changed.");
+            return;
+        } catch (java.io.IOException | SecurityException e) {
+            android.util.Log.w("nxnative", "on-screen controls: import failed: " + e);
+            failed("The file was not imported", "It could not be read. Nothing was changed.");
+            return;
+        }
+        ControlsDoc file = d;
+        Ui.confirmDanger(this, "Replace your layout and colors?", "The layout for all games and the colors become the file's. Games with their own layout keep it.", "Replace", () -> {
+            SharedPreferences.Editor e = prefs().edit();
+            if (!Float.isNaN(file.look.opacity)) e.putFloat("opacity", file.look.opacity);
+            if (!Float.isNaN(file.look.size)) e.putFloat("scale", file.look.size);
+            file.look.opacity = Float.NaN; file.look.size = Float.NaN;   // kept in their own prefs
+            e.putString(GameLayouts.ALL, file.write()).commit();
+            refresh();
+            dev.peanuts.ui.Toasts.makeText(this, "Layout and colors imported", android.widget.Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    /** A RetroArch overlay: its controls become this screen's in the layout for all games (the shape the preview lays out, a game's landscape window); the
+     *  colours, the other screens and games with their own layout stay. Throws as ControlsDoc.read does */
+    private void overlay(String text) {
+        String screen = preview.screen();
+        float[] wh = preview.sizeInUnits();
+        if (screen == null || wh[0] <= 0) throw new IllegalArgumentException("The preview is not ready yet. Try again.");
+        dev.peanuts.touch.OverlayImport.Result r = dev.peanuts.touch.OverlayImport.read(text, wh[0], wh[1]);
+        ControlsDoc d = ControlsDoc.read(TouchColors.layout(this).write());
+        d.screens.put(screen, r.controls);
+        ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is
+        String left = r.skipped.isEmpty() ? "" : " Left out, as the Switch has no button for them: " + String.join(", ", r.skipped) + ".";
+        Ui.confirmDanger(this, "Use the RetroArch layout?", "The layout for all games on this screen becomes the overlay's " + r.taken + " controls; the ones it does not have are hidden. "
+                + "The colors, other screens and games with their own layout stay." + left, "Use it", () -> {
+            prefs().edit().putString(GameLayouts.ALL, file.write()).commit();
+            refresh();
+            dev.peanuts.ui.Toasts.makeText(this, "RetroArch layout taken over", android.widget.Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void failed(String title, String what) { new dev.peanuts.ui.Sheet(this).setTitle(title).setMessage(what).setPositiveButton("OK", null).show(); }
 
     /** Spacing and offset, for landscape and portrait apart: four sliders of -20 to 20 % of the screen each, kept at once */
     private void spacing() {

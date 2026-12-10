@@ -3,7 +3,6 @@ package dev.nxnative.android;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -13,29 +12,20 @@ import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import dev.peanuts.touch.Colors;
-import dev.peanuts.touch.ControllerSettings;
 import dev.peanuts.touch.ControlsDoc;
 import dev.peanuts.touch.GameLayouts;
 import dev.peanuts.ui.PUi;
 
 /**
- * Settings › Controls › On-screen controller › Colors: the controls' colours for every game, kept in the layout for all games' look (pref "layout").
- * Presets (Default, Light, App theme, Red and blue, Four colors), your saved designs (pref "designs"), a custom design (a base colour, then each control
- * its own or the base) and the file: Export saves the layout for all games with its colours, size and opacity as a .pnc file (Peanuts Native controller:
- * our layout document, always this format); Import reads a .pnc (or a .json of an earlier version), or a RetroArch overlay (.cfg), which OverlayImport
- * turns into this screen's controls of the layout for all games, so only our format is kept. It checks a file first and changes nothing when it fails. A preview at the top shows the colours on the layout a game gets.
+ * Settings › Controls › On-screen controller › Colors: the controls' colours for all games, kept in the layout for all games' look (pref "layout").
+ * Presets (Default, Light, App theme, Red and blue, Four colors), your saved designs (pref "designs") and a custom design (a base colour, then each control
+ * its own or the base). A preview at the top shows the colours on the layout a game gets. The file (Export, Import) is on the page itself (TouchPage).
  */
 public final class TouchColors extends Activity {
-    private static final int EXPORT = 1, IMPORT = 2;
-    private static final long MAX_FILE = 1 << 20;   // a layout file is a few KB; anything this big is not one
     /** The colours a custom design picks from */
     private static final int[] SWATCHES = {0x121213, 0x5A5A63, 0xF4F4F6, 0xFFFFFF, 0xCD2D2D, 0xE63728, 0xF08C14, 0xEBB919,
             0x23964B, 0x2EB88A, 0x0096C8, 0x2D5FCD, 0x6A4BC4, 0xC2378C, 0x8A5A3C, 0x9A6400};
@@ -50,7 +40,8 @@ public final class TouchColors extends Activity {
     /** The colours in use: the look of the layout for all games (the default when it cannot be read) */
     static ControlsDoc.Look look(Activity a) { return layout(a).look; }
 
-    private static ControlsDoc layout(Activity a) {
+    /** The layout for all games (the default when it cannot be read) */
+    static ControlsDoc layout(Activity a) {
         try { return ControlsDoc.read(Prefs.open(a, "touch_controls").getString(GameLayouts.ALL, null)); }
         catch (IllegalArgumentException e) { return new ControlsDoc(); }   // none kept yet, or unreadable (TouchControls logs that): the default
     }
@@ -64,10 +55,10 @@ public final class TouchColors extends Activity {
         frame.addView(new BananaBackgroundView(this), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
         content = PUi.page(this, frame, 900);
-        content.addView(PUi.header(this, PUi.back(this, v -> finish()), "Colors", null));
+        content.addView(PUi.header(this, PUi.back(this, v -> finish()), "Colors", "For all games", null));
         preview = TouchControls.withoutHost(this);
         PUi.add(content, TouchPage.previewBox(this, preview), 8);
-        PUi.add(content, PUi.small(this, "For every game. Pressed buttons are always white."), 6);
+        PUi.add(content, PUi.small(this, "Pressed buttons are always white."), 6);
         rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         content.addView(rows);
@@ -109,12 +100,6 @@ public final class TouchColors extends Activity {
                     v -> pick(name(id), own, true, c -> custom(l -> { if (c == null) l.colors.remove(id); else l.colors.put(id, c); }))).chevron(this).view);
         }
 
-        LinearLayout share = TouchPage.card(this, rows, "Share");
-        share.addView(TouchPage.row(this, "share", "Export", "The layout for all games with these colors, as a .pnc file", v -> startActivityForResult(
-                new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")   // not JSON: the name keeps .pnc
-                        .putExtra(Intent.EXTRA_TITLE, layout(this).name + ".pnc"), EXPORT)).view);
-        share.addView(TouchPage.row(this, "download", "Import", "A .pnc file, or a RetroArch overlay (.cfg) taken over as this screen's layout", v -> startActivityForResult(
-                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT)).view);
         preview.reload();
     }
 
@@ -208,80 +193,4 @@ public final class TouchColors extends Activity {
                 .setNeutralButton(orBase ? "Use base color" : "Each preset's own", (d, b) -> picked.accept(null))
                 .setNegativeButton("Cancel", null).show();
     }
-
-    // ---- The file ----
-    @Override protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        Uri uri = data == null ? null : data.getData();
-        if (res != RESULT_OK || uri == null) return;
-        if (req == EXPORT) export(uri);
-        else if (req == IMPORT) importFrom(uri);
-    }
-
-    private void export(Uri uri) {
-        SharedPreferences p = prefs();
-        String text = Colors.export(layout(this), p.getFloat("opacity", ControllerSettings.OPACITY), p.getFloat("scale", ControllerSettings.SIZE));
-        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-            if (out == null) throw new java.io.IOException("no stream");
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-            dev.peanuts.ui.Toasts.makeText(this, "Layout and colors exported", android.widget.Toast.LENGTH_SHORT).show();   // the theme's note, as every screen
-        } catch (java.io.IOException | SecurityException e) {
-            android.util.Log.w("nxnative", "on-screen controls: export failed: " + e);
-            failed("The file was not written", "Your layout and colors are as they were. Pick another place and try again.");
-        }
-    }
-
-    private void importFrom(Uri uri) {
-        ControlsDoc d;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new java.io.IOException("no stream");
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            for (int k; (k = in.read(b)) > 0; ) {
-                buf.write(b, 0, k);
-                if (buf.size() > MAX_FILE) throw new IllegalArgumentException("This file is not an on-screen controller layout.");
-            }
-            String text = buf.toString(StandardCharsets.UTF_8.name());
-            if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }
-            d = ControlsDoc.read(text);
-        } catch (IllegalArgumentException e) {
-            failed("The file was not imported", e.getMessage() + " Nothing was changed.");
-            return;
-        } catch (java.io.IOException | SecurityException e) {
-            android.util.Log.w("nxnative", "on-screen controls: import failed: " + e);
-            failed("The file was not imported", "It could not be read. Nothing was changed.");
-            return;
-        }
-        ControlsDoc file = d;
-        Ui.confirmDanger(this, "Replace your layout and colors?", "The layout for all games and the colors become the file's. Games with their own layout keep it.", "Replace", () -> {
-            SharedPreferences.Editor e = prefs().edit();
-            if (!Float.isNaN(file.look.opacity)) e.putFloat("opacity", file.look.opacity);
-            if (!Float.isNaN(file.look.size)) e.putFloat("scale", file.look.size);
-            file.look.opacity = Float.NaN; file.look.size = Float.NaN;   // kept in their own prefs
-            e.putString(GameLayouts.ALL, file.write()).commit();
-            fill();
-            dev.peanuts.ui.Toasts.makeText(this, "Layout and colors imported", android.widget.Toast.LENGTH_SHORT).show();
-        });
-    }
-
-    /** A RetroArch overlay: its controls become this screen's in the layout for all games (the shape the preview lays out, a game's landscape window); the
-     *  colours, the other screens and games with their own layout stay. Throws as ControlsDoc.read does */
-    private void overlay(String text) {
-        String screen = preview.screen();
-        float[] wh = preview.sizeInUnits();
-        if (screen == null || wh[0] <= 0) throw new IllegalArgumentException("The preview is not ready yet. Try again.");
-        dev.peanuts.touch.OverlayImport.Result r = dev.peanuts.touch.OverlayImport.read(text, wh[0], wh[1]);
-        ControlsDoc d = ControlsDoc.read(layout(this).write());
-        d.screens.put(screen, r.controls);
-        ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is
-        String left = r.skipped.isEmpty() ? "" : " Left out, as the Switch has no button for them: " + String.join(", ", r.skipped) + ".";
-        Ui.confirmDanger(this, "Use the RetroArch layout?", "The layout for all games on this screen becomes the overlay's " + r.taken + " controls; the ones it does not have are hidden. "
-                + "The colors, other screens and games with their own layout stay." + left, "Use it", () -> {
-            prefs().edit().putString(GameLayouts.ALL, file.write()).commit();
-            fill();
-            dev.peanuts.ui.Toasts.makeText(this, "RetroArch layout taken over", android.widget.Toast.LENGTH_SHORT).show();
-        });
-    }
-
-    private void failed(String title, String what) { new dev.peanuts.ui.Sheet(this).setTitle(title).setMessage(what).setPositiveButton("OK", null).show(); }
 }
