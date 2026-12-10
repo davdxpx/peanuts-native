@@ -593,3 +593,11 @@
 - **Fix:** `nx_move_tree` tries the one rename as before. When it fails, the folder is made at the destination and its entries are moved one by one, and a file that will not move either is copied (to `<name>.partial`, synced, renamed) and its source removed. `nsp-direct.tsv` is still written last. A folder in the way (one the earlier version left, which could not be removed) is not a refused move: the import stops there as before, and no file is mixed into it.
 - **Check:** `dm/peanuts/import/tests/direct_test.c` runs the move in its three ways. With `rename` of a directory made to answer EPERM on Linux (an `LD_PRELOAD` shim), `direct_test` fails with the report's message before and passes after. Not run on a device.
 - **Found on:** a Galaxy Tab S9+ (Android 16, One UI 8.5), DRAGON QUEST III HD-2D Remake 1.1.2, app 0.1.11, as reported in GitHub issue #2524. Applies to every game built directly.
+
+### A prepared `.nup` of one program alone is refused at launch: "has no program/1 package" (Android)
+
+- **Symptom:** a game whose `.nup` holds one program of a multi-program application (`nximport_cli nup --program 1`) prepares without an error, then its launch is refused with "`<file>` has no program/1 package: import the game again (every program goes into its .nup)". Preparing it again does not help.
+- **Cause:** the pack's version is `program/1`, and `BuildCheck.mod` looked for that program with `Nup.newestOf(1)`. In a file of one program alone that program is the file's own (`Nup.Pkg.own`), so its packages read as program 0's, `base` and `update/<version>`, and `newestOf(1)` finds none.
+- **Fix:** when the file has no package of program n and n is the file's own program, `BuildCheck.mod` takes the file's newest package. Another program is still refused.
+- **Check:** `dm/tools/tests/test_android_packcheck.py` `test_a_program_pack_of_a_nup_of_that_program_alone` (fails without the fix). On an AYN Odin 2, Hotline Miami was refused before and starts with the fix; so does Hotline Miami 2, which was not tried without it.
+- **Found on:** Hotline Miami and Hotline Miami 2: Wrong Number, programs 1 and 2 of Hotline Miami Collection. Applies to every `.nup` of one program other than program 0.

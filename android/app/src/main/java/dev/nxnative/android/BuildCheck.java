@@ -131,7 +131,8 @@ final class BuildCheck {
             try { prog = Integer.parseInt(version.substring(8)); } catch (NumberFormatException e) { prog = -1; }
             try {
                 Nup n = Nup.open(game);
-                Nup.Pkg p = prog > 0 ? n.newestOf(prog) : null;
+                Nup.Pkg p = prog > 0 ? n.newestOf(prog) : null, o = p == null && prog > 0 ? n.newest() : null;
+                if (o != null && o.own == prog) p = o;   // a .nup of program n alone (nximport_cli nup --program n): its own packages are base and update
                 if (p == null) return new Mod(null, null, null, version + "/exefs/" + m, game.getName() + " has no " + version + " package: import the game again (every program goes into its .nup)");
                 String label = p.selector() + "/exefs/" + m;
                 return new Mod(null, n, n.lookup(p, "exefs/" + m), label, null);
