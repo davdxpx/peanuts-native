@@ -235,6 +235,14 @@ public final class BuildsPage {
         PUi.add(c, h, 0);
     }
 
+    /** Another tab picked (a tap, L1 / R1): the page built for it, and what is under the tabs enters as a game page's tab does (the header and the tabs stay) */
+    private static void toTab(String key) {
+        tab = key;
+        expanded = null;
+        render();
+        if (box != null) Motion.enterPage(box, 2);
+    }
+
     /** Now and History, as the app's tabs: the chosen one in the accent over a short bar */
     private static void tabs(Activity a, LinearLayout c) {
         LinearLayout row = PUi.row(a);
@@ -260,7 +268,7 @@ public final class BuildsPage {
             t.setFocusable(true);
             t.setSelected(on);
             t.setContentDescription(labels[k] + (on ? ", tab, selected" : ", tab"));
-            t.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> { if (!key.equals(tab)) { tab = key; expanded = null; render(); } }));
+            t.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> { if (!key.equals(tab)) toTab(key); }));
             row.addView(t, PUi.wrap());
             keyed.add(t);
         }
@@ -276,9 +284,7 @@ public final class BuildsPage {
         if (ev.getAction() != KeyEvent.ACTION_DOWN || ev.getRepeatCount() != 0) return false;
         if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
             Haptics.play(v, Haptics.Word.TICK);
-            tab = NOW.equals(tab) ? HISTORY : NOW;
-            expanded = null;
-            render();
+            toTab(NOW.equals(tab) ? HISTORY : NOW);
             return true;
         }
         if (code == KeyEvent.KEYCODE_BUTTON_Y) {
