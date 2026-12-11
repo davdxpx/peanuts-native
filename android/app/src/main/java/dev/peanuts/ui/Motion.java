@@ -223,6 +223,32 @@ final class Motion {
         n[0]++;
     }
 
+    private static final java.util.WeakHashMap<View, Runnable> LEAVING = new java.util.WeakHashMap<>();
+
+    /**
+     * A page gives its place to the next one the player picked (another Settings section, the sections again): it fades out (SNAP), then then runs (the
+     * next page goes in and enters, enterPage), so one page leaves before the next comes instead of the old one vanishing in a frame. Leaving again while it
+     * fades (a quicker pick) keeps the fade and runs only the newest then. Animators off, or a page that does not show: then at once. Its alpha is back at
+     * 1 once then ran (the page may show again later)
+     */
+    static void leave(View page, Runnable then) {
+        if (!enabled || !page.isShown()) {
+            if (LEAVING.remove(page) != null) page.animate().cancel();
+            page.setAlpha(1f);
+            then.run();
+            return;
+        }
+        boolean fading = LEAVING.containsKey(page);
+        LEAVING.put(page, then);
+        if (fading) return;   // the fade goes on; at its end the newest then runs
+        page.animate().cancel();
+        page.animate().alpha(0f).setStartDelay(0).setDuration(SNAP).setInterpolator(IN).withEndAction(() -> {
+            Runnable r = LEAVING.remove(page);
+            if (r != null) r.run();
+            page.setAlpha(1f);
+        });
+    }
+
     /**
      * A press on a row or a button of a page: it dips and comes back (SNAP each way) while what the press started goes on. The dip is the 3 dp a side a
      * cover's tile dips by (97 % of a cover), so a row as wide as the page does not shrink by 12 dp a side. Nothing else of the view is cancelled: a row
