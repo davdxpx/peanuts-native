@@ -209,7 +209,7 @@ class TouchJvm(unittest.TestCase):
             src = [str(p) for p in sorted(TOUCH.glob('*.java'))] + [str(JSON)] + [str(p) for p in sorted(TESTS.glob('*.java'))]
             c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *src], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
-            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', []), ('Armsx2ImportJvmTest', []), ('SkinZipJvmTest', [])):
+            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', []), ('Armsx2ImportJvmTest', []), ('PncJvmTest', []), ('SkinZipJvmTest', [])):
                 with self.subTest(name):
                     r = subprocess.run(['java', '-cp', d, 'dev.peanuts.touch.' + name, *args], capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stderr)
