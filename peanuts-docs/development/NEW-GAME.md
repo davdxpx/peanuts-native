@@ -122,7 +122,7 @@ Then:
 - A key that makes the game work rather than better is a core problem. The ledger in `dm/tools/docs_patches.py` marks most of them
   `goal: host` (for example `core_preempt`). `gpu_timestamps segment` is the host's default, so a new profile needs no row for it. Keep the key in your profile
   for now, and open a "Core fix request" issue if none exists for it yet (ARCHITECTURE.md). `tex_flush_upload` and `tex_dirty_upload` are not
-  needed on Android: the replay's texture follow takes the textures they took for every game (`DM_VK_TEX_FOLLOW`); a profile may still set them.
+  needed on Android: the replay's texture follow takes the textures they took for every game (`DM_VK_TEX_FOLLOW`); a profile may still set them, and needs them when the GPU renders mips into such a texture that the CPU then reads or copies (the rule alone gives that texture no block-linear write-back: Tears of the Kingdom).
 
 ## 5. Pack
 
