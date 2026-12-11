@@ -40,9 +40,11 @@ import java.util.List;
 public final class ThemePage extends Activity {
     public static final int REQUEST = 87;
     private static final int REQ_PICTURE = 90, REQ_IMPORT = 91, REQ_EXPORT = 92, REQ_CUSTOM = 93;
-    private static final String TAG = "PeanutsThemes", CHANGED = "changed", MODE = "mode", MODE_CUSTOM = "custom", OPEN_CUSTOM = "open_custom";
+    private static final String TAG = "PeanutsThemes", CHANGED = "changed", MODE = "mode", MODE_CUSTOM = "custom", OPEN_CUSTOM = "open_custom",
+            SCROLL_Y = "scroll_y", FOCUS_PATH = "focus_path";
     /** This page shows Custom's own settings (opened from its card), not the cards */
     private boolean customPage;
+    private LinearLayout content;   // the page's column, in its ScrollView
 
     public static void open(Activity a) { a.startActivityForResult(new Intent(a, ThemePage.class), REQUEST); }
 
@@ -57,6 +59,7 @@ public final class ThemePage extends Activity {
         frame.addView(new BananaBackgroundView(this), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
         LinearLayout content = PUi.page(this, frame, 900);
+        this.content = content;
         ((View) content.getParent()).setFocusable(false);
         String now = Themes.current(this);
         customPage = MODE_CUSTOM.equals(getIntent().getStringExtra(MODE));
@@ -64,6 +67,7 @@ public final class ThemePage extends Activity {
             content.addView(PUi.header(this, PUi.back(this, v -> finish()), "Custom", "Your own background, colours and parts.", files(true)));
             customSettings(content);
             watchFocus();
+            place();
             return;
         }
         content.addView(PUi.header(this, PUi.back(this, v -> finish()), "Theme", "The background, the colours and the look of every part. Games never change.", files(false)));
@@ -86,6 +90,7 @@ public final class ThemePage extends Activity {
         PUi.add(content, hint, 12);
         if (first != null) first.setFocusedByDefault(true);
         watchFocus();
+        place();
         if (getIntent().getBooleanExtra(OPEN_CUSTOM, false)) {   // Custom was just chosen: its page comes up over this one, in its look
             getIntent().removeExtra(OPEN_CUSTOM);
             openCustom();
@@ -210,10 +215,46 @@ public final class ThemePage extends Activity {
         Themes.choose(this, k);
         BottomScreen.restyle();
         Intent again = new Intent(getIntent()).putExtra(CHANGED, true).putExtra(OPEN_CUSTOM, openCustom).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
+        if (!openCustom && content != null && content.getParent() instanceof View) {   // the page made again comes back where the player was (place())
+            again.putExtra(SCROLL_Y, ((View) content.getParent()).getScrollY());
+            int[] path = path(getCurrentFocus());
+            if (path != null) again.putExtra(FOCUS_PATH, path);
+        }
         startActivity(again);
         finish();
         int in = Themes.id(this, "peanuts_fade_in", "anim"), out = Themes.id(this, "peanuts_fade_out", "anim");
         overridePendingTransition(in, out);
+    }
+
+    /** Where v sits in the page's column, as child indices from it; null when it is not in the column */
+    private int[] path(View v) {
+        java.util.ArrayList<Integer> p = new java.util.ArrayList<>();
+        for (; v != null && v != content; v = v.getParent() instanceof View ? (View) v.getParent() : null)
+            if (v.getParent() instanceof ViewGroup) p.add(0, ((ViewGroup) v.getParent()).indexOfChild(v));
+        if (v != content) return null;
+        int[] r = new int[p.size()];
+        for (int i = 0; i < r.length; i++) r[i] = p.get(i);
+        return r;
+    }
+
+    /**
+     * The page made again after a pick (a theme, a part, Custom's ground or accent: again): scrolled where it was and, with a controller, the focus on the
+     * same control (the page is the same, so the same place in it). It came back at the top with the focus on Back, so every pick lower on the page threw
+     * the player back up
+     */
+    private void place() {
+        int y = getIntent().getIntExtra(SCROLL_Y, 0);
+        int[] path = getIntent().getIntArrayExtra(FOCUS_PATH);
+        getIntent().removeExtra(SCROLL_Y);
+        getIntent().removeExtra(FOCUS_PATH);
+        if (y <= 0 && path == null || !(content.getParent() instanceof View)) return;
+        View scroll = (View) content.getParent();
+        scroll.post(() -> {
+            scroll.scrollTo(0, y);
+            View v = content;
+            for (int i = 0; path != null && v != null && i < path.length; i++) v = v instanceof ViewGroup && path[i] < ((ViewGroup) v).getChildCount() ? ((ViewGroup) v).getChildAt(path[i]) : null;
+            if (path != null && v != null && v.isFocusable() && !v.isInTouchMode()) v.requestFocus();
+        });
     }
 
     // ---- Custom ----
