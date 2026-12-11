@@ -55,7 +55,7 @@ class ReducedMotion(unittest.TestCase):
     def test_show_fades_in_under_reduced_motion(self):
         show = body(self.motion, 'static void show(')
         self.assertIn('if (!on() || parent == null', show)
-        self.assertIn('if (on && parent != null && parent.isShown()) fadeIn(v);', show)   # fadeIn itself does nothing with animators off
+        self.assertIn('if (on && parent != null && parent.isShown()) { fadeIn(v); ', show)   # fadeIn itself does nothing with animators off
 
     def test_replace_fades_in_under_reduced_motion(self):
         replace = body(self.motion, 'static void replace(')
@@ -78,6 +78,11 @@ class OneBlockAtATime(unittest.TestCase):
         start = body(self.motion, 'private static Animator start(')
         self.assertIn('@Override public void onViewDetachedFromWindow(View v) { a.end(); }', start)
         self.assertIn('if (done) return;', start)
+
+    def test_what_unfolds_comes_into_view(self):
+        show = body(self.motion, 'static void show(')
+        self.assertIn('if (on) v.post(() -> inView(v, false));', show)
+        self.assertIn('{ fadeIn(v); v.post(() -> inView(v, true)); }', show)   # reduced motion: scrolled there at once
 
     def test_a_held_direction_swaps_at_once(self):
         self.assertIn('boolean rapid = now - replacedAt < RAPID_MS;', body(self.motion, 'static void replace('))
