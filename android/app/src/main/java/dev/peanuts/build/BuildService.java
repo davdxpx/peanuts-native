@@ -525,8 +525,8 @@ public final class BuildService extends Service {
     private File importPart(BuildRequest r) {
         if (r == null || !r.needsImport()) return null;
         File buildGameDir = destination(r), replace = r.replaceNup;
-        File out = replace != null ? replace.getAbsoluteFile() : buildGameDir != null ? new File(buildGameDir, r.fileName() + ".nup")
-                : r.gameDir == null ? null : new File(new File(r.gameDir, r.fileName()), r.fileName() + ".nup");
+        File out = replace != null ? replace.getAbsoluteFile() : buildGameDir != null ? new File(buildGameDir, nupName(r) + ".nup")
+                : r.gameDir == null ? null : new File(new File(r.gameDir, nupName(r)), nupName(r) + ".nup");
         return out == null ? null : new File(out.getParentFile(), out.getName() + ".part");
     }
 
@@ -776,6 +776,18 @@ public final class BuildService extends Service {
         CompressedDumpFallback(String msg) { super(msg); }
     }
 
+    /** The title the import takes from the files: r.titleId, or a collection's game's application (Upstream.collectionApp), whose one .nup holds every game of it */
+    static String importId(BuildRequest r) {
+        String app = Upstream.collectionApp(r.titleId);
+        return app != null ? app : r.titleId;
+    }
+
+    /** The imported .nup's file and folder name: BuildRequest.fileName, or a collection's application ID, so its games share one .nup */
+    static String nupName(BuildRequest r) {
+        String id = importId(r);
+        return id.equals(r.titleId) ? r.fileName() : id;
+    }
+
     /** (a) the .nup or direct NSP/XCI ExeFS folder from an NSP/XCI, or the base as it is */
     private File stepImport(BuildRequest r) throws IOException {
         if (r.base == null || !r.base.exists()) throw new BuildListener.Failure("The game's base file is missing." + (r.base == null ? "" : "\n" + r.base), BuildListener.FILE_MISSING);
@@ -811,7 +823,7 @@ public final class BuildService extends Service {
             File buildGameDir = destination(r);
             File dir = buildGameDir != null ? buildGameDir : r.base.getParentFile();
             if (dir == null) throw new IOException("The app cannot tell where to save the imported game. " + Prepare.RETRY_SHARE);
-            File out = new File(dir, r.fileName() + ".nup");
+            File out = new File(dir, nupName(r) + ".nup");
             File packVolume = buildGameDir != null ? new File(buildGameDir, "pack") : getExternalFilesDir(null);
             File nup = runNupImport(r, desired, dir, out, false, dir, packVolume);
             directToDrop = r.base;   // it still plays the game as it was built: it goes only once the build of the .nup has ended ready (run)
@@ -831,10 +843,11 @@ public final class BuildService extends Service {
         // PEANUTS: both volumes move to the build folder when it is set (the .nup and the pack land under the same <title ID> folder there)
         File importDest = again ? replace.getAbsoluteFile().getParentFile() : buildGameDir != null ? buildGameDir : r.gameDir;
         File packVolume = buildGameDir != null ? new File(buildGameDir, "pack") : getExternalFilesDir(null);
-        File dir = again ? importDest : buildGameDir != null ? buildGameDir : new File(r.gameDir, r.fileName()), out = again ? replace : new File(dir, r.fileName() + ".nup");
+        File dir = again ? importDest : buildGameDir != null ? buildGameDir : new File(r.gameDir, nupName(r)), out = again ? replace : new File(dir, nupName(r) + ".nup");
         if (dir == null) throw new IOException("The app cannot tell where to save the imported game. " + Prepare.RETRY_SHARE + "\n" + out);
-        // Direct NSP/XCI mode (zero RomFS copy): extracts only ExeFS + control + nsp-direct.tsv into <dir>/direct/
-        if (!again && dev.peanuts.PeanutsPrefs.directNsp(this) && NspDirect.canDirect(inputs) && directTakes(r, inputs)) {
+        // Direct NSP/XCI mode (zero RomFS copy): extracts only ExeFS + control + nsp-direct.tsv into <dir>/direct/. Not for a collection's game: its
+        // program's job reads program/<n>/ of a .nup (DumpCheck.checkProgram)
+        if (!again && importId(r).equals(r.titleId) && dev.peanuts.PeanutsPrefs.directNsp(this) && NspDirect.canDirect(inputs) && directTakes(r, inputs)) {
             File directDir = new File(dir, "direct");
             if (NspDirect.upToDate(directDir, inputs)) {
                 log("import: direct NSP/XCI already up to date: " + directDir);
@@ -886,7 +899,7 @@ public final class BuildService extends Service {
     /** Whether the .nup that is there has what this build takes in (a choice of the game page changed since, issue #867); true when the files cannot be read */
     private boolean holds(File nup, BuildRequest r, List<File> inputs) {
         if (!Importer.available() || !dev.peanuts.ui.ImporterPort.ensureKeys(this)) return true;
-        boolean same = r.take.holds(Upstream.nupParts(nup), Importer.parts(inputs, r.titleId));
+        boolean same = r.take.holds(Upstream.nupParts(nup), Importer.parts(inputs, importId(r)));
         if (!same) log("import: the .nup that is there does not hold what was chosen, so the game is imported again: " + nup);
         return same;
     }
@@ -906,7 +919,7 @@ public final class BuildService extends Service {
         }
         if (r.take.all()) return true;
         if (!Importer.available() || !dev.peanuts.ui.ImporterPort.ensureKeys(this)) return false;
-        boolean ok = r.take.asAll(Importer.parts(inputs, r.titleId));
+        boolean ok = r.take.asAll(Importer.parts(inputs, importId(r)));
         if (!ok) log("import: the update/DLC choice needs a .nup (direct takes the newest update and every DLC)");
         return ok;
     }
@@ -1005,7 +1018,7 @@ public final class BuildService extends Service {
             if (Importer.keys(keys) != 0) throw new IOException("The app could not read your keys. Add them again in Settings › Console, then tap Retry.\n" + Importer.lastError());
             log("import: keys loaded");
             iw.heard();
-            sized = Importer.sizes(inputs, r.titleId, r.take);
+            sized = Importer.sizes(inputs, importId(r), r.take);
             iw.heard();
         } catch (ReflectiveOperationException e) {
             throw new IOException("The import could not start because of a problem in the app. " + Prepare.RETRY_SHARE + "\n" + e.getMessage());
@@ -1063,7 +1076,7 @@ public final class BuildService extends Service {
             final long[] last = {0};
             final String[] lastStep = {""};
             if (cancelled) throw new BuildListener.Failure("Build cancelled." + kept, BuildListener.CANCELLED);
-            int rc = Importer.writeNup(tmp, inputs, r.titleId, r.take, (step, done, total) -> {
+            int rc = Importer.writeNup(tmp, inputs, importId(r), r.take, (step, done, total) -> {
                 iw.heard();
                 long now = System.currentTimeMillis();
                 boolean newStep = !step.equals(lastStep[0]) && (step.startsWith("unpack/") || step.startsWith("check/"));
@@ -1132,11 +1145,15 @@ public final class BuildService extends Service {
     /** The packs made from this game file get PackNote's stale row: the pack of the job beside it, and the pack the launcher would start it with */
     private void markPacksStale(BuildRequest r, File nup) {
         java.util.Set<File> packs = new java.util.LinkedHashSet<>();
-        try {
-            File jf = Upstream.jobFileOf(Upstream.workOf(nup, r.titleId));
-            if (jf.isFile()) packs.add(Upstream.jobPack(Upstream.jobRead(jf)));
-        } catch (ReflectiveOperationException | RuntimeException e) { /* no job, or one of another format: the pack below is enough */ }
-        try { packs.add(Upstream.packFor(this, nup, r.titleId)); } catch (ReflectiveOperationException | RuntimeException e) { /* no pack found */ }
+        java.util.List<String> ids = importId(r).equals(r.titleId) ? java.util.Collections.singletonList(r.titleId) : Upstream.collectionGames(nup);   // a collection's .nup: every game's pack
+        if (!ids.contains(r.titleId)) { ids = new java.util.ArrayList<>(ids); ids.add(r.titleId); }
+        for (String id : ids) {
+            try {
+                File jf = Upstream.jobFileOf(Upstream.workOf(nup, id));
+                if (jf.isFile()) packs.add(Upstream.jobPack(Upstream.jobRead(jf)));
+            } catch (ReflectiveOperationException | RuntimeException e) { /* no job, or one of another format: the pack below is enough */ }
+            try { packs.add(Upstream.packFor(this, nup, id)); } catch (ReflectiveOperationException | RuntimeException e) { /* no pack found */ }
+        }
         for (File p : packs) {
             try { if (p != null && PackNote.markStale(p)) log("import: the pack " + p + " is of the old game file: its shaders are made again"); }
             catch (IOException e) { log("import: cannot mark " + p + ": " + e.getMessage()); }

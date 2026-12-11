@@ -498,7 +498,7 @@ final class Ondevice {
         /** The finished job's game into the list (its dump and pack); a picked pack folder (Folders) follows to the new pack */
         void addGame(Job j) {
             if (!j.modArgs().isEmpty()) return;   // PEANUTS: a build with code mods has a pack of its own, never the game's list entry (onMessage)
-            if (j.program() > 0) { addApplication(j); return; }   // PEANUTS: program n is started from its application's card (Edition.program)
+            if (j.program() > 0 && Pack.nupMembers(j.dump()).isEmpty()) { addApplication(j); return; }   // PEANUTS: program n is started from its application's card (Edition.program); a collection's game has a card of its own
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
             if (listed(j)) return;
             Pack p;

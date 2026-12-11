@@ -372,7 +372,7 @@ class NspDirectWiring(unittest.TestCase):
 
     def test_the_choice(self):
         svc = self.read(BUILD / 'BuildService.java')
-        self.assertIn('boolean ok = r.take.asAll(Importer.parts(inputs, r.titleId));', svc)
+        self.assertIn('boolean ok = r.take.asAll(Importer.parts(inputs, importId(r)));', svc)
         self.assertIn('NspDirect.canDirect(inputs) && directTakes(r, inputs)) {', svc, 'a fresh build goes direct only for a choice direct gives')
         self.assertIn('boolean takeOk = directTakes(r, desired);', svc)
         self.assertIn('if (takeOk && NspDirect.upToDate(r.base, desired)) {', svc, 'a direct game rebuilt with another choice becomes a .nup')

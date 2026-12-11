@@ -126,7 +126,11 @@ final class Prepare {
         p.on(percent.hold(SystemClock.elapsedRealtime()), STEP_TEXT[0]);
         // 1. a job already there for this dump?
         String id = titleId;
-        try { id = Upstream.titleIdOf(dump); } catch (ReflectiveOperationException | RuntimeException e) { /* DumpCheck says what is wrong */ }
+        // A game of a collection (Upstream.collectionProgram): its own program is the job's game, as PackService builds program n after program 0. The .nup's
+        // own title is the menu's, which has no profile: checked as the game, it stopped every build of the collection
+        int program = Upstream.collectionProgram(dump, titleId);
+        if (program > 0) id = titleId.toUpperCase(java.util.Locale.ROOT);   // as DumpCheck.checkProgram names its work folder
+        else try { id = Upstream.titleIdOf(dump); } catch (ReflectiveOperationException | RuntimeException e) { /* DumpCheck says what is wrong */ }
         if (id == null || id.isEmpty()) id = titleId;
         File jf = Upstream.jobFileOf(Upstream.workOf(dump, id));
         boolean anyBuild = false;
@@ -152,7 +156,7 @@ final class Prepare {
         // found in review, the DQ3 HD-2D case — ~10 minutes lost on a build the sheet never warned about). Now it only goes on when the sheet's own
         // Version row got the player's explicit "Build anyway" for this request (consent); a resumed job that was already marked tryAnyway (anyBuild from the
         // existing job.json) still resumes as it was, since that choice was already made once
-        Object r = Upstream.dumpCheck(dump, fresh, anyBuild);
+        Object r = program > 0 ? Upstream.dumpCheckProgram(dump, program, fresh) : Upstream.dumpCheck(dump, fresh, anyBuild);
         String error = (String) Upstream.get(r, "error");
         if (error != null && !anyBuild && Boolean.TRUE.equals(Upstream.get(r, "otherBuild"))) {
             if (!consent && !had) {
@@ -198,7 +202,7 @@ final class Prepare {
                 // already prepared by an earlier run: the game only needs listing
                 p.on(percent.prepared(SystemClock.elapsedRealtime()), "Already built");
                 Upstream.addGame(c, existing);
-                startProgramDue(r, dumpR);
+                if (program == 0) startProgramDue(r, dumpR);   // a collection's game starts no other game's build: each card builds its own (PackService.nextProgram)
                 return Upstream.jobPack(existing);
             }
             else if (!s.equals("done") && !s.isEmpty()) throw new BuildListener.Failure("These game files already have an unfinished build of another version. Let that build "
@@ -228,12 +232,13 @@ final class Prepare {
                 boolean kitFix = Kits.asks(fix), kitCode = Kits.FIX_BUILD.equals(fix) || Kits.FIX_CODE.equals(fix), kitShaders = Kits.FIX_BUILD.equals(fix) || Kits.FIX_SHADERS.equals(fix);
                 boolean code = blocking != null || noOrig(packDir) || Boolean.FALSE.equals(Upstream.packCode(c, pack, dumpR)) || kitCode, sh = shaders != null || stale || needsShaderRepair(packDir, id) || kitShaders;
                 job = Upstream.jobAdopt(r, packDir, code, sh);
+                if (program > 0) Upstream.jobProgram(job, program);
                 Upstream.jobSave(job);
                 Upstream.jobRemember(c, Upstream.jobFile(job));
                 if (!code && !sh) {
                     p.on(percent.prepared(SystemClock.elapsedRealtime()), "The game's build is up to date, nothing to do");
                     Upstream.addGame(c, job);
-                    startProgramDue(r, dumpR);
+                    if (program == 0) startProgramDue(r, dumpR);   // (a collection's game: none, as above)
                     return packDir;
                 }
                 log("prepare: redoing " + (code ? "code " : "") + (sh ? "shaders " : "") + "of " + packDir + (blocking != null ? " (" + blocking + ")" : "") + (shaders != null ? " (" + shaders + ")" : "")
@@ -242,6 +247,7 @@ final class Prepare {
         }
         if (job == null) {
             job = Upstream.jobCreate(r, destination != null ? destination : Upstream.appPack(c, id));
+            if (program > 0) Upstream.jobProgram(job, program);
             Upstream.jobSave(job);
             Upstream.jobRemember(c, Upstream.jobFile(job));
         }

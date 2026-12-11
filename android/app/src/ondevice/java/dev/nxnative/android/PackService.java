@@ -827,6 +827,7 @@ public final class PackService extends Service {
      */
     private Job nextProgram(Job j) {
         if (j == null || !"done".equals(j.state()) || !j.modArgs().isEmpty() || !Nup.isNup(j.dump())) return null;
+        if (!Pack.nupMembers(j.dump()).isEmpty()) return null;   // a collection's games (Pack.nupMembers): each card builds its own, when the player builds it
         try {
             Nup n = Nup.open(j.dump());
             for (int q = j.program() + 1; q < 16; q++) {

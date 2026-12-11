@@ -446,7 +446,39 @@ final class LibraryScanner {
                 out.add(new Source(f, kind, id, baseOf(id, kind), 0, "", ""));
             }
         }
+        collection(out);
         return out;
+    }
+
+    /**
+     * An NSP/XCI of a collection (its application has no profile, programs n &gt; 0 of it have one, as Pack.nupMembers reads a .nup): its base, updates and
+     * add-ons become each game's, so each game is a title of its own with them (an update or add-on in a file of its own too). The probe names the
+     * application only; a Build of a game imports the whole application into one .nup (BuildService.importId) and builds its own program from it
+     */
+    private static void collection(List<Source> out) {
+        Map<String, String> profiles = Upstream.profiles();
+        Set<String> apps = new HashSet<>();
+        for (Source s : out) if (s.appId.startsWith("01") && !profiles.containsKey(s.appId)) apps.add(s.appId);   // a Switch 1 application's, as BuildService.importId (Upstream.collectionApp)
+        for (String app : apps) {
+            List<String> games = new ArrayList<>();
+            try {
+                long a = Long.parseUnsignedLong(app, 16) & ~0xFL;
+                for (int n = 1; n < 16; n++) { String id = String.format(Locale.ROOT, "%016X", a + n); if (profiles.containsKey(id)) games.add(id); }
+            } catch (NumberFormatException e) { continue; }
+            if (games.isEmpty()) continue;
+            List<Source> add = new ArrayList<>();
+            for (java.util.Iterator<Source> it = out.iterator(); it.hasNext(); ) {
+                Source s = it.next();
+                if (!s.appId.equals(app)) continue;
+                it.remove();
+                for (String g : games) {
+                    Source m = new Source(s.file, s.kind, s.kind == BASE ? g : s.titleId, g, s.version, s.kind == DLC ? s.name : "", s.publisher);   // a base's or update's name is the collection's: the card takes the game's (its profile's)
+                    m.size = s.size; m.unpack = s.unpack; m.check = s.check;
+                    add.add(m);
+                }
+            }
+            out.addAll(add);
+        }
     }
 
     /** The base title ID an update or DLC belongs to, from its own ID: an update clears bit 11; a DLC is base + 0x1000 + n */

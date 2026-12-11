@@ -58,7 +58,16 @@ Mix are programs 1 and 3). Each of those programs is a card of its own, played f
 (`Pack.nupMembers`): Add game adds a card per game, the library lists a title per game and none for the menu
 (`LibraryScanner.probe`), and Home keeps the cards apart though they name one file (`GameList.otherProgram`). The desktop
 builder packs each of them from the one `.nup` (`peanuts_build.py` `members`: `pack_android.py --program n` for each, the
-packs pushed beside the `.nup`). A game still mounts the menu's RomFS through its pack's `romfs_program 0` row: Kingdom
+packs pushed beside the `.nup`). The phone's Prepare builds the game whose card is built (`Upstream.collectionProgram`: the
+job of its program, `DumpCheck.checkProgram`, never program 0's) and no other: `PackService.nextProgram` chains nothing after
+a collection's game, an "Already built" one starts no other game's build (`Prepare.startProgramDue`), and the finished game is listed as its own card (`Ondevice.addGame`). An NSP or XCI of a collection gives
+the same cards (`LibraryScanner.collection`: the importer's probe names the application only, so its games are the programs the
+app has profiles for); a Build of one imports the whole application into one `.nup`, `<application ID>/<application ID>.nup`
+in the game folder (`BuildService.importId`, never direct NSP mode), which the collection's other games then build from
+without importing again (with a Build folder set, each game's folder there gets a `.nup` of its own). An update or add-on
+of the collection in a file of its own goes to each game's card too, and a new import of the `.nup` marks every game's pack
+stale (`markPacksStale`). A collection's game gets no `PN_BUILD_ID`: the `.nup`'s main is the menu's (`GameEnv.ensureBuildId`). Home and the game page keep the games of one `.nup` apart (`GamePagePort.listed`, Remove), as the
+list does. A game still mounts the menu's RomFS through its pack's `romfs_program 0` row: Kingdom
 Hearts reads `rom:/Switch/SettingMenu/WIN` from it (`Mare.pkg`), and crashes in `sdk` at the start without it.
 
 A package stands where a package folder of a folder dump would (`base/`, `updates/<v>/`, `dlc/<tid>/<n>/`), and a path inside

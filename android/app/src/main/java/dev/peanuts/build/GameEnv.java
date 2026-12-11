@@ -54,6 +54,7 @@ public final class GameEnv {
      */
     public static void ensureBuildId(Context c, String titleId, File dump) {
         if (titleId == null || dump == null) return;
+        if (Upstream.collectionApp(titleId) != null) return;   // a collection's game: DumpLayout.find reads program 0, the menu, whose build ID is not the game's
         try {
             Object found = Upstream.call(Upstream.k("DumpLayout"), null, "find", new Class<?>[] {File.class, boolean.class}, dump, true);
             Object ids = Upstream.get(found, "buildIds");
