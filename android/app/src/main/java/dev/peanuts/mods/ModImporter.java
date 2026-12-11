@@ -210,11 +210,18 @@ public final class ModImporter {
     private static Layout detect(File staging, String titleId) {
         Layout l = detectHere(staging, titleId);
         if (l != null && (l.root != null || l.exefsPatches != null || !l.addOns.isEmpty() || l.mismatchedTitleId != null)) return l;
-        // PEANUTS: a download unpacked into a folder of its own once more (<name>/<name>/atmosphere/...): the one folder inside is the mod. Without this its
-        // atmosphere/ went in as SD card files, its game files and code under sdcard/, where no mod kit knows them and no check of its code reaches (CTGP Deluxe 1.1.1)
-        File[] kids = staging.listFiles(), dirs = staging.listFiles(File::isDirectory);
-        if (kids != null && dirs != null && dirs.length == 1 && kids.length == 1) {
-            Layout in = detect(dirs[0], titleId);
+        // PEANUTS: a download unpacked into a folder of its own once more (<name>/<name>/atmosphere/..., even beside a README or __MACOSX): the one real folder
+        // inside is the mod. Without this its atmosphere/ went in as SD card files, where no mod kit knows them and no check of its code reaches (CTGP Deluxe 1.1.1)
+        File[] dirs = staging.listFiles(File::isDirectory);
+        File only = null;
+        int nDirs = 0;
+        if (dirs != null) for (File d : dirs) {
+            String n = d.getName();
+            if (n.startsWith(".") || n.equalsIgnoreCase("__MACOSX")) continue;
+            only = d; nDirs++;
+        }
+        if (nDirs == 1) {
+            Layout in = detect(only, titleId);
             if (in != null && (in.root != null || in.exefsPatches != null || !in.addOns.isEmpty() || in.mismatchedTitleId != null)) return in;
         }
         return l;
