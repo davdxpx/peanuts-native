@@ -27,7 +27,8 @@ def load():
 JAVA = REPO / 'android/app/src/main/java'
 NAME = re.compile(r'"([a-z][a-z0-9-]*)"')
 # (call, the file it is in or None for any, which argument names the icon; -1: every other one from the fourth, GameAreas.group's label and icon pairs)
-CALLS = [('Icons.get', None, 1), ('Icons.tile', None, 1), ('TouchPage.row', None, 1), ('row', 'TouchPage.java', 0), ('fact', 'ModCatalogUi.java', 2),
+CALLS = [('Icons.get', None, 1), ('Icons.tile', None, 1), ('TouchPage.row', None, 1), ('row', 'TouchPage.java', 0), ('toggle', 'TouchPage.java', 0),
+         ('slider', 'TouchPage.java', 0), ('fact', 'ModCatalogUi.java', 2),
          ('new FolderKind', None, 3), ('new Area', 'GameAreas.java', 2), ('group', 'GameAreas.java', -1), ('icon', 'CoverMarks.java', 1),
          ('round', 'CoverMarks.java', 4), ('icon', 'ModsSection.java', 1), ('rowLook', 'CheatsPage.java', 1)]
 
@@ -115,7 +116,7 @@ class Icons(unittest.TestCase):
         # Icons.get returns null for a name with no pi_<name>.xml: the row keeps its emoji, a button stays empty. Settings' tables are checked in
         # test_settings_sections, Home's views in test_home_views; these are the other calls that take an icon by name
         names = code_icon_names()
-        for known in ('saves', 'folder-saves', 'frame-gen', 'share', 'download', 'touch-controls', 'key', 'kit', 'eye-off', 'hourglass'):
+        for known in ('saves', 'folder-saves', 'frame-gen', 'share', 'download', 'touch-controls', 'key', 'kit', 'eye-off', 'view-covers', 'motion'):
             self.assertIn(known, names, 'the scan below lost a call it should read')
         drawn = {f.stem[3:] for f in DRAWABLE.glob('pi_*.xml')}
         missing = sorted(f'{n} ({", ".join(sorted(names[n])[:2])})' for n in names if n.replace('-', '_') not in drawn)
