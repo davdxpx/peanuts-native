@@ -29,6 +29,8 @@ Settings > Controls > **Controller: in-game panel** decides whether Home and - +
 
 While Preparing shaders shows, during a shader preparation and while the game's controller screen asks for controllers, Back does what it did before: the controller screen and a preparation are cancelled, and Preparing shaders keeps its own Close.
 
+The game menu slides in from the left, the quick menu from the right, the bottom screen's menu rises from below, and pop-ups over the game come from their edge. Under Settings > App > Motion: Reduced (or battery saver, heat, a screen reader) nothing slides: the menus and pop-ups fade in and out where they stay, a tab's rows fade without rising, the rail's block is at its place at once, and a lit tab's ring is lit and still. With Android's animations off, they show and go at once.
+
 ## The game menu
 
 - **Back to the game** closes the menu.
