@@ -15,11 +15,17 @@ import dev.peanuts.build.OwnEnv;
 public final class OwnEnvJvmTest {
     private static void check(boolean c, String what) { if (!c) throw new AssertionError(what); }
 
-    /** The [adv] lines of a game's Extra environment text, as the start makes them (GameActivity: OwnEnv.without, then AdvancedSettings.notes) */
+    /** The [adv] lines of a game's Extra environment text, as the start makes them: GameActivity.envLines, less the app's own lines (own; null: 0.2.0, none), then AdvancedSettings.notes */
     private static List<String> adv(String text, List<String> own) {
+        List<String> extra = new ArrayList<>();
+        for (String l : text.split("\n")) {
+            l = l.trim();
+            if (!l.isEmpty() && !l.startsWith("#") && l.indexOf('=') > 0) extra.add(l);
+        }
+        if (own != null) extra.removeAll(own);
         List<String> out = new ArrayList<>();
-        for (String l : (own == null ? text : OwnEnv.without(text, own)).split("\n")) {
-            String n = AdvancedTable.note(l.trim(), "Extra environment");
+        for (String l : extra) {
+            String n = AdvancedTable.note(l, "Extra environment");
             if (n != null) out.add(n);
         }
         return out;
@@ -46,9 +52,9 @@ public final class OwnEnvJvmTest {
             check(OwnEnv.lines(mii, pics, fonts, model, true).size() == 2, "no standard font: no font or MiiModel line, as before");
 
             // a game's Extra environment as 0.2.0 left it: the app's five lines, and two lines of the player's (one of them the same key, another value)
-            String stored = String.join("\n", all) + "\nDM_WATCH_STALL=25\nDM_SHARED_FONT=/storage/emulated/0/fonts/mine.ttf\n# a comment";
+            String stored = String.join("\n", all) + "\nDM_WATCH_STALL=25\nDM_SHARED_FONT=/storage/emulated/0/fonts/mine.ttf\n# a comment\n  " + all.get(2) + "  ";   // a copy with spaces around it too
             List<String> before = adv(stored, null);
-            check(before.size() == 7 && before.get(0).startsWith("[adv] DM_MII_DB=") && before.get(3).startsWith("[adv] DM_SHARED_FONT_EXT="),
+            check(before.size() == 8 && before.get(0).startsWith("[adv] DM_MII_DB=") && before.get(3).startsWith("[adv] DM_SHARED_FONT_EXT="),
                     "0.2.0: the app's lines in the log as the player's: " + before);   // their paths show as <path> on a device (they start with /), not in a Windows temp folder
             List<String> after = adv(stored, all);
             check(after.equals(List.of("[adv] DM_WATCH_STALL=25 (Extra environment)", "[adv] DM_SHARED_FONT=<path> (Extra environment)")),

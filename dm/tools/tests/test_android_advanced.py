@@ -28,7 +28,8 @@ class Wiring(unittest.TestCase):
     def test_own_lines_come_with_the_start(self):
         # the app's own lines go into the start's env before the player's lines (which win), and out of what the [adv] lines call Extra environment
         s = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('guard(envLines(dev.peanuts.build.OwnEnv.without(Prefs.gameEnv(this, id), dev.peanuts.build.GameEnv.own(this, false))), "the game\'s settings", false)', s)
+        self.assertLess(s.index('List<String> extra = guard(envLines(Prefs.gameEnv(this, id))'), s.index('extra.removeAll(dev.peanuts.build.GameEnv.own(this, false));'))
+        self.assertLess(s.index('extra.removeAll(dev.peanuts.build.GameEnv.own(this, false));'), s.index('for (String l : extra) fromFiles.add('))
         self.assertLess(s.index('env.addAll(dev.peanuts.build.GameEnv.own(this, true))'), s.index('env.addAll(user);'))
         self.assertIn('AdvancedTable.note(f[0], f[1])', (JAVA / 'AdvancedSettings.java').read_text(encoding='utf-8'))
         g = (BUILD / 'GameEnv.java').read_text(encoding='utf-8')

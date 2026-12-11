@@ -1023,7 +1023,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             List<String> envTxt = guard(userEnv(new File(files, "env.txt")), "env.txt", false);
             user.addAll(envTxt);   // diagnostic switches (every game: never DM_SAVE) (DM_SVC=1, DM_FS=1, ...), as the iPhone's Documents/env.txt
             user.addAll(guard(dev.peanuts.play.PlayMode.lines(this, id, LinkPlay.env(this, id)), "Link Play", false));   // Game settings › Link Play (before the typed lines, which win)   // PEANUTS: a Local start's lines in place of Link Play's (dev.peanuts.play.PlayMode, Play together)
-            List<String> extra = guard(envLines(dev.peanuts.build.OwnEnv.without(Prefs.gameEnv(this, id), dev.peanuts.build.GameEnv.own(this, false))), "the game's settings", false);   // the app's own lines that earlier versions wrote here are set below, not the player's
+            List<String> extra = guard(envLines(Prefs.gameEnv(this, id)), "the game's settings", false);
+            extra.removeAll(dev.peanuts.build.GameEnv.own(this, false));   // the app's own lines that earlier versions wrote here (OwnEnv): set below, not the player's
             user.addAll(extra);   // the game's own lines (its Game settings): after env.txt, so they win for this game
             List<String[]> fromFiles = new ArrayList<>();   // for the log's [adv] lines
             for (String l : envTxt) fromFiles.add(new String[] {l, "env.txt"});
