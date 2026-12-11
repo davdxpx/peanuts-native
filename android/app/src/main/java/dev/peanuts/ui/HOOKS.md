@@ -97,4 +97,4 @@ call `Haptics` themselves, and both would play.
 
 ## Launching a Ready game
 
-Upstream's own card (Play → `MainActivity.launch`). `GameEnv.ensureFonts`/`ensureBuildId` run for every ready game after each scan, so the env is set before Play.
+Upstream's own card (Play → `MainActivity.launch`). `GameEnv.ensureDefaults`/`ensureBuildId` run for every ready game after each scan, so the env is set before Play.

@@ -1023,7 +1023,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             List<String> envTxt = guard(userEnv(new File(files, "env.txt")), "env.txt", false);
             user.addAll(envTxt);   // diagnostic switches (every game: never DM_SAVE) (DM_SVC=1, DM_FS=1, ...), as the iPhone's Documents/env.txt
             user.addAll(guard(dev.peanuts.play.PlayMode.lines(this, id, LinkPlay.env(this, id)), "Link Play", false));   // Game settings › Link Play (before the typed lines, which win)   // PEANUTS: a Local start's lines in place of Link Play's (dev.peanuts.play.PlayMode, Play together)
-            List<String> extra = guard(envLines(Prefs.gameEnv(this, id)), "the game's settings", false);
+            List<String> extra = guard(envLines(dev.peanuts.build.OwnEnv.without(Prefs.gameEnv(this, id), dev.peanuts.build.GameEnv.own(this, false))), "the game's settings", false);   // the app's own lines that earlier versions wrote here are set below, not the player's
             user.addAll(extra);   // the game's own lines (its Game settings): after env.txt, so they win for this game
             List<String[]> fromFiles = new ArrayList<>();   // for the log's [adv] lines
             for (String l : envTxt) fromFiles.add(new String[] {l, "env.txt"});
@@ -1074,6 +1074,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 GameFonts.place(new File(getFilesDir(), "fonts"), GameFonts.EXT, Streams.readAll(fin));   // PEANUTS: Android 12 (Streams: the same call from API 33)
             } catch (java.io.FileNotFoundException e) {   // an APK built without fontTools: the host's [YELLOW] line says so
             } catch (IOException e) { unknownNotes.add("[nxlaunch] the button-icon font is not placed (" + e.getMessage() + "): button icons in game text draw as '?'"); }
+            env.addAll(dev.peanuts.build.GameEnv.own(this, true));   // the Miis, the users' pictures, the firmware's fonts and MiiModel (OwnEnv); a line of the player's comes later and wins
             String gpuNote = settingsEnv(id, pack, env);   // PEANUTS: pass the pack build for FPSLocker selection
             cheatsMerged = false;   // PEANUTS: decided anew at each start (this screen's object may start a game again)
             File modHome = dev.peanuts.build.NspDirect.gameHome(game);   // PEANUTS: mods beside direct/, .nup, or inside folder dump

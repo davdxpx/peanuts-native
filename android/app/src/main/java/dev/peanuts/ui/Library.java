@@ -621,7 +621,7 @@ public final class Library {
                 });
             }
             for (LibraryScanner.Title x : t)   // the fonts and build id every ready game's env needs (GameEnv)
-                if (x.status == LibraryScanner.Status.READY && x.launch != null) { GameEnv.ensureFonts(a, x.titleId); GameEnv.ensureBuildId(a, x.titleId, x.launch); }
+                if (x.status == LibraryScanner.Status.READY && x.launch != null) { GameEnv.ensureDefaults(a, x.titleId); GameEnv.ensureBuildId(a, x.titleId, x.launch); }
         } catch (RuntimeException e) {   // a failed scan must not leave the library "scanning" for good
             UI.post(() -> { scanning = false; if (current == this) { render(); PackImportUi.scanned(a); LibrarySettings.scanned(); } });   // a waiting pick: its checks say what is wrong
         } }, "peanuts-scan").start();

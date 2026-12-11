@@ -705,7 +705,7 @@ public final class BuildService extends Service {
                 prepareFailed = e;   // the companion is still installed (it goes beside the dump's work folder, which Prepare made): the next Build has only the pack left to do
             }
             if (cancelled) throw new BuildListener.Failure("Build cancelled.", BuildListener.CANCELLED);
-            GameEnv.ensureFonts(this, r.titleId);
+            GameEnv.ensureDefaults(this, r.titleId);
             GameEnv.ensureBuildId(this, r.titleId, dump);
             afterFailedPrepare = prepareFailed != null;
             try {

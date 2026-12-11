@@ -64,8 +64,8 @@ public final class ProgramSwitchActivity extends Activity {
     }
 
     /**
-     * The program's own env lines, which Play from the library writes before a start (dev.peanuts.ui.Library.play, FontGate.refusal): the shared fonts, the Miis
-     * and the users' pictures, and PN_BUILD_ID. PN_BUILD_ID only when the game files are this program's own (a .nup of program n): program n of the card's dump
+     * The program's own env lines, which Play from the library writes before a start (dev.peanuts.ui.Library.play, FontGate.refusal): PN_BUILD_ID, and the
+     * app's own lines taken out of them (GameEnv.ensureDefaults; the start sets those, dev.peanuts.build.OwnEnv). PN_BUILD_ID only when the game files are this program's own (a .nup of program n): program n of the card's dump
      * folder would get program 0's build ID
      */
     private void gameEnv(Game target) {
@@ -75,7 +75,7 @@ public final class ProgramSwitchActivity extends Activity {
         } catch (IOException e) {
             android.util.Log.w("nxnative", "ExecuteProgram: no PN_BUILD_ID for " + target.titleId + ": " + e.getMessage());
         }
-        dev.peanuts.build.GameEnv.ensureFonts(this, target.titleId);
+        dev.peanuts.build.GameEnv.ensureDefaults(this, target.titleId);
     }
 
     /**

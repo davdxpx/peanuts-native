@@ -153,6 +153,14 @@ final class AdvancedTable {
     }
 
     /** A value for a log or a report: the folder and file switches (names ending _DIR, _PATH, _FILE, _ROOT) keep their path to themselves */
+    /** The [adv] line of a DM line of env.txt or a game's Extra environment (source), null for another line (AdvancedSettings.notes) */
+    static String note(String line, String source) {
+        int i = line.indexOf('=');
+        if (i <= 0 || !line.startsWith("DM")) return null;
+        String k = line.substring(0, i).trim();
+        return "[adv] " + k + "=" + redact(k, line.substring(i + 1).trim()) + " (" + source + ")";
+    }
+
     static String redact(String name, String value) {
         return name.matches(".*_(DIR|PATH|FILE|ROOT)$") || name.equals("HOME") || value.startsWith("/") ? "<path>" : value;
     }
