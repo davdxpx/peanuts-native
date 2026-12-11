@@ -396,6 +396,7 @@ final class LibraryScanner {
             boolean hasBase = false;
             long standaloneVersion = -1;
             List<Upstream.NupPkg> pkgs = Upstream.nupPackages(f);
+            Map<String, Long> memberStandalone = new LinkedHashMap<>();   // a collection game whose .nup has only a standalone update of it: its version
             for (Upstream.NupPkg p : pkgs) if (p.kind == BASE && app == null) app = p.titleId;
             Map<String, String> profiles = app != null && !Upstream.profiles().containsKey(app) ? Upstream.profiles() : null;   // a collection: program 0 has no profile
             for (Upstream.NupPkg p : pkgs) {
@@ -406,7 +407,11 @@ final class LibraryScanner {
                 String member = profiles == null ? null : member(app, p);
                 if (member != null && profiles.containsKey(member)) owner = member;   // a game of the collection: a title of its own, played from this .nup (Pack.nupMembers)
                 out.add(new Source(f, p.kind, member != null && profiles.containsKey(member) && p.kind == BASE ? member : p.titleId, owner, p.version, "", ""));
+                // an update that holds its whole program (flag 1) stands for that game's base, as for one application below: the importer keeps no base then
+                if (member != null && profiles.containsKey(member) && p.kind == UPDATE && (p.flags & 1) != 0) memberStandalone.merge(member, p.version, Math::max);
             }
+            for (Map.Entry<String, Long> m : memberStandalone.entrySet())
+                if (out.stream().noneMatch(x -> x.kind == BASE && x.appId.equals(m.getKey()))) { out.add(new Source(f, BASE, m.getKey(), m.getKey(), m.getValue(), "", "")); hasBase = true; }
             final String menu = app;   // a collection whose games have cards: its menu (program 0, no profile) gets none
             if (profiles != null && out.stream().anyMatch(x -> x.kind == BASE && !x.appId.equals(menu))) out.removeIf(x -> x.appId.equals(menu));
             if (app != null && !hasBase && standaloneVersion >= 0) {

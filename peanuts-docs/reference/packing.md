@@ -186,6 +186,14 @@
 - **Check:** `GameListJvmTest` (a collection's two cards, one program's own card, another application on the file, a folder is not a collection). Every `.nup` whose program 0 has a profile, and every folder dump, behaves as before.
 - **Found on:** Kingdom Hearts HD 1.5+2.5 ReMIX on an AYN Odin 3, Turnip Gen8 V39: two Ready cards, each game at its title screen at 60 fps (GitHub issues #2590 and #2626).
 
+### After a collection's games are built, Home shows each game twice and the menu as "Not Supported Yet" (Android)
+
+- **Symptom:** Hotline Miami Collection (`0100D0E00E51E000`, update 2.03; Hotline Miami is program 1, Hotline Miami 2: Wrong Number program 2, the menu program 0 has no profile), built from its NSPs on the phone: Home shows five cards, the two Ready ones, the same two games again as "Build needed" (from the NSPs), and the menu as "Not Supported Yet". A `.nup` of the whole collection, as the importer writes it, alone in the game folder lists one card, the menu's, which cannot be built. In the control interface's `library` (`ctl/status.json`) the Ready rows are named `0100D0E00E51E000`.
+- **Cause:** the importer keeps no base package when an update holds its whole program (NUP update flag 1), and every program of this collection's update does, so its `.nup` holds update packages only. `LibraryScanner.probe` made a collection game's title only from a `BASE` package, so the `.nup` gave none for either game; its standalone-update fallback then made a base for the application, the menu. The games' titles stayed on the NSPs, and Home's list entries for the `.nup` showed beside them. `CtlPort.rows` matched a list entry to a scanned title by the file alone, without `Upstream.otherProgram` as `Library.rows` has, so it took the menu's title of the same `.nup` and its name.
+- **Fix:** in a collection's `.nup`, an update that holds its whole program stands for that game's base when the `.nup` has none for it, as the fallback already does for one application; with a game's base found, the menu's title is dropped as before. `CtlPort.rows` takes `Upstream.otherProgram` too.
+- **Check:** on an AYN Odin 2 with Hotline Miami Collection: Home shows the two Ready cards with their names, from the NSPs after a build and from the whole-collection `.nup` alone (two cards to build); each card starts its own program. A `.nup` that keeps base packages (Kingdom Hearts HD 1.5+2.5 ReMIX's, `--keep-base`), and every application whose program 0 has a profile, is read as before: the new rows need a collection member with no base.
+- **Found on:** Hotline Miami Collection on an AYN Odin 2 (Adreno 740), Turnip 27.0.0-R2, while testing #2683 (GitHub pull request comment).
+
 ## External drives
 
 ### A build folder on an exFAT drive fails to remove a folder
