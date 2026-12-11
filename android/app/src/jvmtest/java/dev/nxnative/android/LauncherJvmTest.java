@@ -64,6 +64,7 @@ public final class LauncherJvmTest {
         damaged(new File(t, "damaged"));
         crash(new File(t, "crash"));
         markers(new File(t, "markers"));
+        aside(new File(t, "aside"));
         lockSameProcess(new File(t, "lock"));
         edges(new File(t, "edges"));
         review3(new File(t, "review3"));
@@ -308,6 +309,42 @@ public final class LauncherJvmTest {
     }
 
     /** The journal's rules (the same as plat_swap_recover's): which markers run, which are refused */
+    /**
+     * A file over a file in two renames, the old one aside (.dm-old-<name>) first (#1270: Android's shared storage gave a file renamed over another that one's
+     * time). An old file aside goes only with no journal left and its name holding the new one; with its name empty it comes back
+     */
+    static void aside(File t) throws Exception {
+        File s = save(t, "old"), a = new File(s.getPath() + SaveStore.RESTORE_SUFFIX);
+        write(new File(a, "slot0.bin"), "slot0 new");
+        write(new File(a, "common/common.bin"), "common new");
+        SaveStore.swap(a, s);
+        check(text(new File(s, "slot0.bin")).equals("slot0 new") && text(new File(s, "common/common.bin")).equals("common new"), "the swap brings the new files in");
+        check(asides(s) == 0 && !SaveStore.pending(s), "no old file aside is left, no journal");
+        // an old file aside whose name is empty, no journal: it comes back, never swept
+        File gone = new File(s, "slot0.bin"), back = new File(s, SaveStore.ASIDE + "slot0.bin");
+        check(gone.renameTo(back), "set up: slot0.bin aside");
+        write(new File(s, "common/" + SaveStore.ASIDE + "common.bin"), "common older");
+        check(SaveStore.recover(s), "recover settles the old files aside");
+        check(text(gone).equals("slot0 new") && !back.exists(), "its name empty: the old file aside comes back");
+        check(text(new File(s, "common/common.bin")).equals("common new") && asides(s) == 0, "its name holding the new one: the old file aside goes");
+        // a journal left (here one recovery refuses): nothing aside is touched
+        File foreign = new File(t, "foreign");
+        write(new File(foreign, "keep.bin"), "not a save");
+        write(new File(s, SaveStore.ASIDE + "slot0.bin"), "slot0 older");
+        write(SaveStore.marker(s, 2), foreign.getAbsolutePath());
+        try { SaveStore.recover(s); check(false, "a marker naming a foreign folder is refused"); } catch (IOException e) { n++; }
+        check(text(new File(s, SaveStore.ASIDE + "slot0.bin")).equals("slot0 older"), "with a journal left, an old file aside stays");
+        check(SaveStore.marker(s, 2).delete(), "set up: the marker away");
+        check(SaveStore.recover(s) && asides(s) == 0 && text(gone).equals("slot0 new"), "with the journal gone it goes");
+    }
+
+    static int asides(File d) {
+        int k = 0;
+        File[] l = d.listFiles();
+        if (l != null) for (File f : l) k += f.isDirectory() ? asides(f) : f.getName().startsWith(SaveStore.ASIDE) ? 1 : 0;
+        return k;
+    }
+
     static void markers(File t) throws Exception {
         File s = save(t, "cur"), foreign = new File(t, "foreign");
         write(new File(foreign, "keep.bin"), "not a save");
