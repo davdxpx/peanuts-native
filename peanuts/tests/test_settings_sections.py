@@ -158,6 +158,17 @@ class Wiring(unittest.TestCase):
         self.assertIn('first.setFocusedByDefault(true);', about)
         self.assertIn('setNextFocusDownId(first.getId())', about)
 
+    def test_sidebar_card_fills_the_height(self):
+        """Wide: the sidebar's card reaches down to the page's bottom gutter (it stopped short on the Thor's top screen, a gap under it), its
+        entries sharing the room; a window too short for them still scrolls (fillViewport stretches only a column shorter than the sidebar)"""
+        side = between((UI / 'SettingsPage.java').read_text(encoding='utf-8'), 'private static void sidebar(Activity a, LinearLayout content) {', '\n    }\n')
+        self.assertIn('side.setFillViewport(true);', side)
+        grow = 'new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1)'
+        self.assertIn(f'PUi.add(card, e, 1, {grow});', side)
+        self.assertIn(f'PUi.add(col, card, 6, {grow});', side)
+        self.assertIn('edge + i.right, i.bottom + PUi.dp(a, 24));', side, "the page's bottom gutter")
+        self.assertIn('side.setPadding(0, i.top + PUi.dp(a, 8), 0, i.bottom + PUi.dp(a, 24));', side, 'the sidebar keeps the same')
+
     def test_tablet_back_from_advanced_keeps_the_section(self):
         # On a tablet, Advanced replaced Settings' column, its detach was taken for Settings closing, and Back from Advanced landed on the tiles
         # (#315's review). The tiles come back only by Back from a section's page (showHub) and when Home is built (homeBuilt)
