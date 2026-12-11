@@ -211,6 +211,14 @@
 - **Fix:** `Compressed.failure` takes `: not an NSP, XCI or NCA` too: the card names the file (its name, not the path the importer gives), says it is not a dump the app can read and that it may be another kind of file or an unfinished download, and to copy it again from the player's dump. The code is `FILE_DAMAGED`, the game's sheet with no Retry, as for a cut-off file. A missing header key (`not an NSP or XCI (and no header key to try an NCA)`) is not this case. Check: `peanuts/tests/test_compressed.py`.
 - **Found on:** Pokémon Shield (01008DB008C2C000), a player's base file `… (1).nsp` (9.5 GB) on 0.1.10 (issue #1524). Applies to every game's input files.
 
+### A game's other program is not found when its NSP is played directly (Android)
+
+- **Symptom:** with Settings › Library › Load NSP / XCI directly on, SONIC X SHADOW GENERATIONS builds and starts, but Sonic Generations from its menu says "Program 1 of SONIC X SHADOW GENERATIONS was not found, or it has no pack yet". The run log has `DM_ROMFS=nsp:<base>.nsp|<update>.nsp`.
+- **Cause:** direct NSP/XCI extracts only program 0's ExeFS (`Importer.extractExefs` with the game's title ID), and the game reads only program 0's RomFS from the NSP. Program 1 is built only from a `.nup` (`PackService.nextProgram`) and found only in a `.nup` or a dump folder (`Edition.program`).
+- **Fix:** `BuildService.directTakes` says no when the game has other programs this app has profiles for (`Profile.otherPrograms`, through `BuildPipeline.otherPrograms`). The existing fallback then imports one `.nup` for all of them, as it does when the update or DLC choice needs a `.nup`, and the packer builds program 1 after the game's own. The page, the import card, the space failure and the ready message say why and how big. A direct folder the `.nup` replaces is deleted only once the build of the `.nup` has ended ready; it was deleted right after the import, so a failed build left the game without its direct files.
+- **Check:** `peanuts/tests/test_nsp_direct_programs.py` (`Profile.otherPrograms` on the JVM, the wiring of the build, the deferred delete and the page). Not run on a device.
+- **Found on:** [SONIC X SHADOW GENERATIONS](../../dm/games/01005EA01C0FC000/README.md) 1.1.0 from NSPs on a Poco M8 (GitHub issue #2603). Applies to every game with another program this app runs.
+
 ## Packing on the phone
 
 ### Prepare is not offered for a game whose supported build is its base game
