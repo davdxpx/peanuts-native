@@ -393,6 +393,14 @@
 - **Check:** `dm/tools/tests/test_vk_android_results.py` (`test_kept_shaders_one_sync`: no result under its name before the one sync, then all renamed and whole; `test_kept_shaders_without_os_sync`; `test_stale_temporary_files`); `PrepareTextJvmTest` (`keepText`). `Job.java` compiles against `android.jar`. Not timed on the phone.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game); applies to every game whose library version moves.
 
+### Build says "Already built" while another program of the game has no build (Android)
+
+- **Symptom:** SONIC X SHADOW GENERATIONS built on 0.2.0 has a ready card, but Sonic Generations (program 1) never got a build, and building the game again answers "Already built". The game's switch keeps saying "Program 1 of SONIC X SHADOW GENERATIONS was not found, or it has no pack yet".
+- **Cause:** program n of a `.nup` is built only by `PackService.nextProgram`, after a packer run of the game's own build ends done. When the game's own pack fits, `Prepare` answers "Already built" (or "up to date, nothing to do") without starting the packer, so a program build that is missing or failed (with remote kits, program 1's kit was never fetched, #2666) was never made again. The on-device panel has a step for it (`Ondevice.programDue`); `Prepare` had none.
+- **Fix:** both of `Prepare`'s nothing-to-do answers start the job of the first program with a profile and no build, through `Ondevice.programDue` (`Upstream.programDue`), remembered and started as `nextProgram` starts one. A start that fails is logged and the game stays ready; a start the packer drops is tried again at the next Build.
+- **Check:** `peanuts/tests/test_program_build_missing.py` (source checks: both answers, the order of the calls, the names reached by reflection). Not run on a device.
+- **Found on:** [SONIC X SHADOW GENERATIONS](../../dm/games/01005EA01C0FC000/README.md) 1.1.0 (GitHub issues #2603 and #2666). Applies to every game with another program this app runs.
+
 ### Prepare's card stands still in phases its step does not count
 
 - **Symptom:** players report Prepare "stuck" while the card shows a step's name and nothing changes: "Rewriting the game's code (a few minutes)" with only a percentage, "Finding the shaders" while main is read or the package is written, "Writing the shader library" for the whole library write, "Finishing the pack" while the library is copied into the pack. Found by reading the code with the reports of [A magic read of a .nup file decompressed all of it](#a-magic-read-of-a-nup-file-decompressed-all-of-it) and [A delta update writes its kept shaders with an fsync each](#a-delta-update-writes-its-kept-shaders-with-an-fsync-each).
