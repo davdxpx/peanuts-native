@@ -43,6 +43,8 @@ class ExitNotice(unittest.TestCase):
                 self.assertEqual(self.java('workers', reason, status, str(reports).lower()), str(expected).lower())
         for reason, status, reports, abort, expected in (
             (CRASH_NATIVE, 6, True, 'Scudo ERROR: internal map failure (error desc=Out of memory)', True),
+            (CRASH_NATIVE, 6, True, 'Scudo ERROR: internal map failure (NO MEMORY) requesting 4KB', True),
+            (CRASH_NATIVE, 6, True, 'Scudo ERROR: invalid chunk state when deallocating address 0x7b5c', False),
             (CRASH_NATIVE, 11, True, 'segfault', False),
             (CRASH_NATIVE, 11, True, '-', False),
         ):
