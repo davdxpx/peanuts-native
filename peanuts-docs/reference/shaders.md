@@ -2100,6 +2100,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** Both packers pass the validated missing keys to the Vulkan builder. It expands vertex dependencies within the remaining profile keys and checks the required records in the package.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#shaders) 1.2.1 and [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md#files-and-shaders) 4.0.0 and 4.0.1.
 
+### A card asks to build again after every build of a game whose tables cover two versions (Android)
+
+- **Symptom:** after a build that ends ready, the game's card asks to build again, and the next build's log starts with "prepare: 1185 required static shaders are absent from 01007EF00011E000: rebuilding shaders". That build keeps every shader and makes none, and the card asks again.
+- **Cause:** the card's check (`Prepare.needsShaderRepair`, `RuntimeShaderMap.missingStatic`) counted every file-based row of the kit's `shader_map.tsv`. A table that is the union of several versions (`game.tsv` `shader_versions`) tags the rows only another version has, and the packer leaves those out for a dump of the package version (`ShaderLibs.otherVersionKeys`, [Other versions' pixel shaders return during Android translation](#other-versions-pixel-shaders-return-during-android-translation)), so the check always found them absent.
+- **Fix:** `missingStatic` reads `game.tsv` from the same archive and leaves out the rows tagged with a listed version other than the package one, with `ShaderLibs`' tag rule. The caller first checks that the pack is of the package build (`matchesBuild`); a package version the tables do not list counts every row, as before.
+- **Check:** `peanuts/tests/test_runtime_shader_map.py` (`test_static_repair_leaves_out_other_versions_rows`; `test_shipped_multi_version_profiles_built_from_their_package_version`: 1185 and 451 before, 0 after). Not run on a device.
+- **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) 1.9.0, 1,185 rows of 1.6.0 (GitHub issue #658), and [DRAGON BALL: Sparking! ZERO](../../dm/games/010035F022078000/README.md) 2.0.76, 451 rows of 1.0.0 (#1819). The profiles of EA SPORTS FC 27 (8 rows) and Trails in the Sky 1st Chapter (3) have such rows too.
+
 ### A library with failed shaders passed as finished (Android)
 
 - **Symptom:** the phone's card says Ready, and the game draws black where shaders are missing (`[RED] vk: shader … is not in the shader library`); the shaders step's log lists failed shaders, but the step did not fail.
