@@ -299,7 +299,7 @@ public final class PeanutsPrefs {
     public static void smooth(Context c, boolean on) { of(c).edit().putBoolean("smooth", on).commit(); }
     public static boolean smoothItem(Context c, String key) { return of(c).getBoolean("smooth_" + key, dev.peanuts.smooth.SmoothItems.PART_ON_BY_DEFAULT); }
     public static void smoothItem(Context c, String key, boolean on) { of(c).edit().putBoolean("smooth_" + key, on).commit(); }
-    /** Settings > App > Extras > Play with other apps' sound (GameActivity.hostSetup, dev.nxnative.android.AudioFocus; #819): false (default) = a game asks for the
+    /** Settings > App > Extras > Play with other apps' sound (GameActivity.hostSetup, dev.peanuts.app.AudioFocus; #819): false (default) = a game asks for the
      *  audio focus as before, so starting it pauses music or a video; true = no focus, the game plays beside them and only a phone call interrupts its sound.
      *  commit, not apply: the game's process reads it at its start */
     public static boolean mixAudio(Context c) { return of(c).getBoolean("mix_audio", false); }
@@ -437,7 +437,7 @@ public final class PeanutsPrefs {
     public static boolean kitsMobile(Context c) { return of(c).getBoolean("kits_mobile", false); }
     public static void kitsMobile(Context c, boolean on) { of(c).edit().putBoolean("kits_mobile", on).apply(); }
 
-    /** Settings › App › Beta updates: the update check offers pre-releases too (dev.nxnative.android.UpdateCheck.pick); off by default */
+    /** Settings › App › Beta updates: the update check offers pre-releases too (dev.peanuts.app.UpdateCheck.pick); off by default */
     public static boolean betaUpdates(Context c) { return of(c).getBoolean("beta_updates", false); }
     public static void betaUpdates(Context c, boolean on) { of(c).edit().putBoolean("beta_updates", on).apply(); }
 
@@ -459,7 +459,7 @@ public final class PeanutsPrefs {
     /**
      * The in-game menus' layout: two menus (the game menu at the left, the quick menu at the right), one menu at the right, or one menu on the bottom screen.
      * Picked once in the launcher's question (dev.peanuts.ui.LayoutChoice, kept in "peanuts", which the launcher writes) and changed later in the menu's own
-     * settings (Layout, dev.nxnative.android.InGamePanel, kept in the game's prefs file, which its process writes): each with when, the newer one counts.
+     * settings (Layout, dev.peanuts.app.InGamePanel, kept in the game's prefs file, which its process writes): each with when, the newer one counts.
      * Two menus until one is picked
      */
     public static final int LAYOUT_TWO = 0, LAYOUT_RIGHT = 1, LAYOUT_BOTTOM = 2;

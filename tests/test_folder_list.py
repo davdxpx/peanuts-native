@@ -53,7 +53,7 @@ class Keep(unittest.TestCase):
             self.assertIn(f, roots, f'the scan reads {f}')
 
     def test_no_reader_of_one_folder_is_left(self):
-        java = list(PEANUTS.rglob('*.java')) + list((APP / 'main/java/dev/nxnative/android').glob('*.java'))
+        java = list(PEANUTS.rglob('*.java')) + list((APP / 'main/java/dev/peanuts/app').glob('*.java'))
         for f in java:
             text = f.read_text(encoding='utf-8')
             self.assertNotRegex(text, r'PeanutsPrefs\.(updateDir|dlcDir)\(', f'{f.name} reads the one update or DLC folder')

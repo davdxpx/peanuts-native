@@ -148,8 +148,8 @@ class Wiring(unittest.TestCase):
         bs = self.src('android/app/src/main/java/dev/peanuts/build/BuildService.java')
         self.assertRegex(bs, r'damaged = Compressed\.failure\(why, name, !deleted\);(?:[^\n]*\n){1,6}?\s*if \(damaged != null\) throw new BuildListener\.Failure\([^;]*BuildListener\.FILE_DAMAGED\);')
         self.assertRegex(self.src('android/app/src/main/java/dev/peanuts/build/Prepare.java'),
-                         r'if \(dev\.nxnative\.android\.PrepareText\.CAUSE_DAMAGED\.equals\(cause\)\) throw new BuildListener\.Failure\(err, BuildListener\.FILE_DAMAGED\);')
-        pt = self.src('android/app/src/main/java/dev/nxnative/android/PrepareText.java')
+                         r'if \(dev\.peanuts\.app\.PrepareText\.CAUSE_DAMAGED\.equals\(cause\)\) throw new BuildListener\.Failure\(err, BuildListener\.FILE_DAMAGED\);')
+        pt = self.src('android/app/src/main/java/dev/peanuts/app/PrepareText.java')
         phrase = re.search(r'String DAMAGED = "([^"]+)"', pt).group(1)
         self.assertIn(phrase.strip(': '), self.src('dm/gfx/tools/shader_split.py'))
         self.assertRegex(pt, r'if \(red\.contains\(DAMAGED\)\)\s*\n\s*return (?:coded\(ID_DAMAGED, [^;]*?)?new Failure\([^;]*FIX_NONE, CAUSE_DAMAGED')   # with its error id (coded) or without
