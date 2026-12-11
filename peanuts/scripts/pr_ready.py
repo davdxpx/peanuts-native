@@ -779,6 +779,10 @@ def script_findings(base, head, mb):
 CHAIN_FALLBACK = re.compile(r'^dm/gfx/tools/(dmsh_[^/]+(/.*)?|vk_android_(build|spv|delta|spvn)\.py|vk_android_spv_native/spvn\.c)$'
                             r'|^dm/gfx/nvn/dmsh_abi(_vk)?\.h$|^dm/third_party/ryujinx/src/Ryujinx\.Graphics\.Shader/')
 CHAIN_LISTS = (('dm/gfx/tools/dmsh_chain.py', 'FILES'), ('dm/gfx/tools/vk_android_build.py', 'VK_FILES'))
+# PEANUTS: the translator's vendored source, the three projects it is compiled from (dm/gfx/tools/xlate_tree.py DIRS): the file lists name only
+# Ryujinx.Graphics.Shader, so an edit of Spv.Generator or Ryujinx.Common was not counted as a chain change (#2029). CONTRIBUTING.md asks a change
+# under dm/third_party/ryujinx for the shader impact report, and vk_impact.py's CHAIN already counts it
+CHAIN_TRANSLATOR = 'dm/third_party/ryujinx/src/'
 REWRITER_LIST = ('scripts/pack_android.py', 'REWRITER')
 SHARED_RUNTIME = re.compile(r'^dm/(host|gfx/vk_android|gfx/nvn)/')
 TESTED_LINE = re.compile(r'(?im)^\W*(tested on|regress(ion)?( check| run)?)\b')
@@ -839,12 +843,14 @@ def code_form(text):
 
 
 def chain_test(rev):
-    """The chain guardrail's test of a path: named by a file list of CHAIN_LISTS at <rev>, or CHAIN_FALLBACK when <rev> has none"""
+    """The chain guardrail's test of a path: named by a file list of CHAIN_LISTS at <rev>, or CHAIN_FALLBACK when <rev> has none; with either, the
+    translator's vendored source (CHAIN_TRANSLATOR)"""
     entries = []
     for path, name in CHAIN_LISTS:
         got = listed_files(rev, path, name, os.path.dirname(os.path.dirname(path)))
         if got: entries += got
-    return (lambda p: in_list(p, entries)) if entries else (lambda p: bool(CHAIN_FALLBACK.match(p)))
+    named = (lambda p: in_list(p, entries)) if entries else (lambda p: bool(CHAIN_FALLBACK.match(p)))
+    return lambda p: p.startswith(CHAIN_TRANSLATOR) or named(p)
 
 
 def guard_findings(base, head, body=None):

@@ -492,6 +492,32 @@ class PrReady(unittest.TestCase):
         self.commit('a comment in host code')
         self.assertNotIn('regress:', self.run_it()[2])
 
+    def test_guard_chain_counts_the_translators_vendored_source(self):
+        # the translator is compiled from three vendored projects (xlate_tree.py DIRS); the chain file lists name only Ryujinx.Graphics.Shader, so an
+        # edit of Spv.Generator or Ryujinx.Common got no chain warning (#2029). With the lists at the head, and without them (CHAIN_FALLBACK)
+        src = 'dm/third_party/ryujinx/src/'
+        for lists in (True, False):
+            self.git('checkout', '-q', '-B', 'base2', 'base')
+            if lists:
+                self.write('dm/gfx/tools/dmsh_chain.py', "FILES = ['tools/dmsh_chain.py', 'tools/dmsh_build.py']\n"
+                                                         "FILES += ['../third_party/ryujinx/src/Ryujinx.Graphics.Shader/' + f for f in ('Translation/Translator.cs',)]\n")
+            for d in ('Spv.Generator/Module.cs', 'Ryujinx.Common/Utilities/BitUtils.cs', 'Ryujinx.Graphics.Shader/Translation/Translator.cs'):
+                self.write(src + d, 'class A {}\n')
+            self.write('dm/gfx/tools/xlate_tree.py', 'DIRS = []\n')
+            self.commit('the translator on the base')
+            for d in ('Spv.Generator/Module.cs', 'Ryujinx.Common/Utilities/BitUtils.cs', 'Ryujinx.Graphics.Shader/Translation/Translator.cs'):
+                self.git('checkout', '-q', '-B', 'pr3', 'base2')
+                self.write(src + d, 'class A { int b; }   // PEANUTS: a change\n')
+                self.commit('a vendored translator edit')
+                out = self.run_it(base='base2')[2]
+                self.assertIn(f'chain: shader chain change ({src}{d})', out, (lists, d))
+                self.assertIn(f'regress: shared runtime change ({src}{d})', out, (lists, d))
+            self.git('checkout', '-q', '-B', 'pr3', 'base2')
+            self.write('dm/gfx/tools/xlate_tree.py', 'DIRS = [1]\n')   # not a chain file: it changes no translation
+            self.write('dm/third_party/ryujinx/README.md', '# notes\n')   # nor are the notes beside the source
+            self.commit('neither is a chain file')
+            self.assertNotIn('chain: shader chain change', self.run_it(base='base2')[2], lists)
+
     def test_guard_rewriter_comment_edit(self):
         # an edit to a rewriter file re-keys every pack: warn unless the old bytes join rewriter_equiv in the same PR, or (for a real change) the body
         # says the output changes; a comment or docstring edit cannot change it
