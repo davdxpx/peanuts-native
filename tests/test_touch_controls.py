@@ -1,0 +1,185 @@
+"""Every on-screen button on its own: the layout is one document (dev.peanuts.touch.ControlsDoc, touch_controls pref "layout") with each control's centre,
+size and whether it is shown, per screen shape; a shape nobody placed takes the default P1 / P2 (Defaults); a shape whose groups were moved before is moved
+over pixel for pixel (LegacyLayout, checked against numbers from the code before it); the editor places each control (EditorModel); the colours come from the layout's look
+(Colors). The JVM part is skipped without a JDK."""
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOUCH = ROOT / 'android/app/src/main/java/dev/peanuts/touch'
+JSON = ROOT / 'android/app/src/main/java/dev/peanuts/ctl/Json.java'
+TESTS = ROOT / 'android/app/src/jvmtest/java/dev/peanuts/touch'
+SNAPSHOTS = ROOT / 'android/app/src/jvmtest/touch-legacy-layout.txt'
+VIEW = ROOT / 'android/app/src/main/java/dev/nxnative/android/TouchControls.java'
+
+
+class Wiring(unittest.TestCase):
+    def test_pure(self):
+        for f in TOUCH.glob('*.java'):
+            self.assertNotIn('import android.', f.read_text(encoding='utf-8'), f.name)
+
+    def test_view_keeps_the_layout_in_its_pref(self):
+        t = VIEW.read_text(encoding='utf-8')
+        self.assertIn('public static final String ALL = "layout";', (TOUCH / 'GameLayouts.java').read_text(encoding='utf-8'))
+        self.assertIn('prefs().getString(key, null)', t)
+        self.assertIn('doc = readDoc(GameLayouts.ALL);', t)
+        self.assertIn('prefs().edit().putString(GameLayouts.ALL, d.write()).commit()', t)   # commit: Stop ends the game's process
+        # the old keys are read for the move-over and never written or removed; only a game's own layout is ever removed (Reset › This game)
+        self.assertIn('prefs().getString("group" + k + "@" + prof, null)', t)
+        self.assertEqual(re.findall(r'put\w+\("group', t), [])
+        self.assertEqual(re.findall(r'(?:edit\(\)|\be)\.remove\((?!gameKey\))', t), [])   # prefs: only a game's own layout is ever removed
+        self.assertIn('putString("picture@" + prof', t)
+        # a layout that cannot be read is kept as layout.bak and the move-over does not write over it
+        self.assertIn('putString("layout.bak", s)', t)
+        self.assertIn('if (!s.equals(bak))', t)   # a later, different unreadable text is kept too
+        self.assertIn('putString("layout.bak2", bak)', t)   # and the one before it rotates to bak2
+        self.assertIn('pictureKnown && !unreadable', t)
+
+    def test_quick_menu_writes_only_what_moved_and_the_page_has_a_reset(self):
+        t = VIEW.read_text(encoding='utf-8')
+        self.assertIn('save(opacityMoved, sizeMoved)', t)
+        # in a game the quick menu's rows are the game's own ("<key>@<title ID>"); the page in Settings has them for every game
+        self.assertIn('if (opacityMoved) e.putFloat(ControllerSettings.gameKey("opacity", titleId), opacity);', t)
+        self.assertIn('if (sizeMoved) e.putFloat(ControllerSettings.gameKey("scale", titleId), scale);', t)
+        self.assertIn('prefs().edit().putInt(ControllerSettings.gameKey("mode", titleId), id - 4000).commit();', t)
+        self.assertIn('boolean opacityMoved = b == os, sizeMoved = b == ss;', t)
+        refresh = t.split('void refreshPrefs()')[1].split('private boolean w2l')[0]
+        self.assertIn('layoutRead', refresh)   # the layout pref changed on the page: read again
+        self.assertIn('scale != scaleBefore || fit != fitBefore', refresh)   # layout() (which lets go of held fingers) only when something layout-relevant changed
+        self.assertIn('invalidate();', refresh)
+        self.assertIn('refreshPrefs();', t.split('void controlRows')[1])   # the rows read the page's changes first
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        self.assertIn('"Reset the controls"', page)
+        self.assertIn('this::resetSettings', page)
+
+    def test_view_keeps_a_game_layout_in_its_own_pref(self):
+        t = VIEW.read_text(encoding='utf-8')
+        self.assertIn('void setGame(String titleId) { gameKey = GameLayouts.key(titleId);', t)
+        self.assertIn('prefs().edit().putString(gameKey, game.write()).commit()', t)
+        self.assertIn('if (forGame && gameKey != null) saveGame(editor.controls()); else saveScreen(editor.controls());', t)
+        self.assertIn('controls.setGame(titleId());', (VIEW.parent / 'GameActivity.java').read_text(encoding='utf-8'))
+        # Settings' editor edits the layout for all games; opened from a game's page (its title ID) that game's own layout
+        editor = (VIEW.parent / 'TouchEditor.java').read_text(encoding='utf-8')
+        self.assertIn('if (titleId != null) controls.setGame(titleId);', editor)
+
+    def test_a_game_has_its_own_settings(self):
+        t = VIEW.read_text(encoding='utf-8')
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        game = (VIEW.parent / 'GameActivity.java').read_text(encoding='utf-8')
+        # the game page's Controls open the page for that game; what it sets is the game's own and the rest follows every game's
+        self.assertIn('"On-screen controller", v -> TouchPage.open(a, id, g.name)', (VIEW.parent / 'GameSettings.java').read_text(encoding='utf-8'))
+        self.assertIn('private String k(String key) { return ControllerSettings.gameKey(key, titleId); }', page)
+        self.assertIn('private String r(String key) { return ControllerSettings.own(prefs().getAll().keySet(), key, titleId); }', page)
+        self.assertIn('for (String own : ControllerSettings.owned(prefs().getAll().keySet(), titleId)) e.remove(own);', page)
+        # the game reads its own first: Show at the start, the rest in readPrefs, a stick's mode over the layout's
+        self.assertIn('controls.setMode(TouchControls.mode(this, titleId()));', game)
+        self.assertIn('opacity = p.getFloat(own(p, "opacity"), ControllerSettings.OPACITY);', t)
+        self.assertIn('smode[right ? 1 : 0] = StickFloat.mode(gm != null ? gm : c.mode);', t)
+        # the preview keeps its own layout params, so it stays centred
+        self.assertIn('PUi.add(content, box, 8, (LinearLayout.LayoutParams) box.getLayoutParams());', page)
+
+    def test_view_marshals_six_floats_as_before(self):
+        t = VIEW.read_text(encoding='utf-8')
+        self.assertIn('f[6 * i] = kind[i]; f[6 * i + 1] = buttons[i]; f[6 * i + 2] = stick[i];', t)
+        # a stick that floats (Floating, Hidden, Swipe) is parked off the view for the host; every other control where it is drawn
+        self.assertIn('f[6 * i + 3] = cx[i] / w - (kind[i] == STICK && smode[stick[i]] != StickFloat.FIXED ? PARK : 0); f[6 * i + 4] = cy[i] / h; f[6 * i + 5] = r[i] / h;', t)
+
+    def test_preview_opens_the_editor_full_screen_with_try(self):
+        t = VIEW.read_text(encoding='utf-8')
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        # a tap on the preview opens Settings' editor full screen (after the move-over of an earlier layout, as Edit layout)
+        self.assertIn('preview.onTap = () -> { if (!oldLayoutWaits()) TouchEditor.open(this, titleId); };', page)
+        self.assertIn('if (e.getActionMasked() == MotionEvent.ACTION_UP && onTap != null) onTap.run();', t)
+        # there, Try (the first button without a game) lights the controls instead of moving them; a game keeps This game / All games there
+        self.assertIn('String label = k != T_SCOPE ? TOOL[k] : !host ? "Try" : forGame ? "This game" : "All games";', t)
+        self.assertIn('if (trying) {   // Try:', t)
+    def test_look_and_colours(self):
+        t = VIEW.read_text(encoding='utf-8')
+        # every control drawn by the painter in its colour from the layout's look; the editor's Colors button picks a preset or a saved design
+        self.assertIn('int rgb = Colors.fill(doc.look, list.get(src[i]).id, accent);', t)
+        self.assertIn('"Buttons", "Colors", "Top"', t)
+        self.assertIn('else if (k == T_COLORS) colorsDialog();', t)
+        self.assertNotIn('Color.argb(alpha(0.35f), 0, 0, 0)', t)   # the fill before is gone
+        colors = (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8')
+        # the look stays in the layout for all games, its size and opacity in their own prefs
+        self.assertIn('prefs().edit().putString(GameLayouts.ALL, d.write()).commit();', colors)
+        # the file is on the page itself, for all games (not on a game's page), and no longer under Colors
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        self.assertNotIn('EXPORT', colors)
+        self.assertNotIn('"Share"', colors)
+        self.assertLess(page.index("if (titleId == null) {   // the editor's grid"), page.index('card(content, "Share")'))
+        self.assertLess(page.index('card(content, "Share")'), page.index('card(content, "Show")'))
+        self.assertIn('"On-screen controller", "For all games", null)', page)
+        self.assertIn('"Colors", "For all games", null)', colors)
+        # an import is read and checked before anything is kept, and the rows read their values again after it
+        self.assertLess(page.index('d = ControlsDoc.read('), page.index('e.putString(GameLayouts.ALL, file.write()).commit();'))
+        self.assertIn('for (Runnable s : sliders) s.run();', page)
+        # Export always writes our format as .pnc; Import takes a .pnc (or an earlier .json) or a RetroArch overlay, turned into our controls before anything is kept
+        self.assertIn('.putExtra(Intent.EXTRA_TITLE, TouchColors.layout(this).name + ".pnc"), EXPORT)', page)
+        self.assertNotIn('".json"', page)
+        self.assertIn('if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }', page)
+        self.assertIn('ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is', page)
+        self.assertLess(page.index('ControlsDoc file = ControlsDoc.read(d.write());'), page.index('prefs().edit().putString(GameLayouts.ALL, file.write()).commit();'))
+        # the editor says which layout a change goes to, in Settings and in a game
+        self.assertIn("forGame ? \"Editing this game's own layout\" : \"Editing the layout for all games\"", t)
+        self.assertIn('setTitle("Colors for all games")', t)
+        self.assertIn('android:name=".TouchColors"', (ROOT / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
+
+    def test_hide_like_the_settings_say(self):
+        t = VIEW.read_text(encoding='utf-8')
+        game = (VIEW.parent / 'GameActivity.java').read_text(encoding='utf-8')
+        # Auto: hidden from a controller's first input (a key the host takes, a stick past half), back when the last one disconnects; not at a connect
+        self.assertIn('if (down) controls.setGamepad(true);', game)
+        self.assertIn('if (PadOrder.wakes(axisValues, have.length)) controls.setGamepad(true);', game)
+        self.assertIn('if (pads.isEmpty()) controls.setGamepad(false);', game)
+        self.assertNotIn('controls.setGamepad(!pads.isEmpty())', game)
+        self.assertIn('private boolean visible() { return available && rule.shown(mode); }', t)
+        # Hide after no touch: the touch that brings them back goes nowhere; Touch beside the buttons off drops a touch on no control
+        self.assertIn('if (rule.down(now) && wouldShow()) {', t)   # only when the controls would show: a hidden or Off controller never eats a touch
+        self.assertIn('if (!beside && active() && !onControls(e.getX(i), e.getY(i))) { dropped.add(id); break; }', t)
+
+    def test_home_capture_and_buttons_of_your_own(self):
+        t = VIEW.read_text(encoding='utf-8')
+        game = (VIEW.parent / 'GameActivity.java').read_text(encoding='utf-8')
+        # the host gets its own controls only: Home and Capture are drawn after them and handled in the launcher
+        self.assertIn('float[] f = new float[nHost * 6];', t)
+        self.assertIn('available = kept == nHost;', t)
+        self.assertIn('controls.onHome = () -> InGamePanel.toggle(this, false);', game)
+        self.assertIn('controls.onCapture = () -> GameCapture.take(this, surface, controls.pictureRect(),', game)
+        cap = (VIEW.parent / 'GameCapture.java').read_text(encoding='utf-8')
+        self.assertIn('Environment.DIRECTORY_PICTURES + "/Peanuts"', cap)
+        self.assertIn('PixelCopy.request(surface, src, bmp,', cap)   # src: the picture in the surface buffer's pixels
+        self.assertIn('float sx = frame.width() / (float) surface.getWidth()', cap)
+        # Presses and Add a button go through the editor model (its limit of 24 for the host)
+        self.assertIn('editor.setPresses(s, got);', t)
+        self.assertIn('if (editor.add(got, 0.5f, 0.5f) < 0)', t)
+
+    def test_snapshots_from_the_code_before(self):
+        head = SNAPSHOTS.read_text(encoding='utf-8').splitlines()[0]
+        self.assertIn('8f11b3190', head)
+        names = [l.split()[1] for l in SNAPSHOTS.read_text(encoding='utf-8').splitlines() if l.startswith('case ')]
+        for shape in ('phone-landscape', 'phone-portrait', 'tablet-4x3', 'fold-outer', 'fold-inner', 'short'):
+            for groups in ('none', 'moved'):
+                self.assertIn(f'{shape}/{groups}', names)
+
+
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class TouchJvm(unittest.TestCase):
+    def test_jvm(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = [str(p) for p in sorted(TOUCH.glob('*.java'))] + [str(JSON)] + [str(p) for p in sorted(TESTS.glob('*.java'))]
+            c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *src], capture_output=True, text=True)
+            self.assertEqual(c.returncode, 0, c.stderr)
+            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', [])):
+                with self.subTest(name):
+                    r = subprocess.run(['java', '-cp', d, 'dev.peanuts.touch.' + name, *args], capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(r.stdout.strip(), 'ok')
+
+
+if __name__ == '__main__':
+    unittest.main()
