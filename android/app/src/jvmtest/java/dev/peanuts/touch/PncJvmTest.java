@@ -98,6 +98,8 @@ public final class PncJvmTest {
             ByteArrayOutputStream file = new ByteArrayOutputStream();
             Pnc.write(out, file);
             Pnc.Bundle in = read("My layout.pnc", file.toByteArray());
+            String json = new String(controls(file.toByteArray()), StandardCharsets.UTF_8);
+            check(json.contains("\"opacity\": 0.55") && !json.contains("0.5500000"), "a float is written by its short form");
             check(in.whole && !in.screensOnly && in.layout.write().equals(drawn.write()), "the layout for all games");
             check(in.settings.equals(out.settings) && in.settings.get("grid_size").equals(24) && !in.settings.containsKey("pair"), "the settings: " + in.settings);
             check(in.games.keySet().equals(java.util.Set.of(GAME)) && in.games.get(GAME).write().equals(ControlsDoc.read((String) prefs.get(GameLayouts.key(GAME))).write()), "a game's layout");
@@ -175,6 +177,14 @@ public final class PncJvmTest {
             deleteTree(tmp);
         }
         System.out.println("ok");
+    }
+
+    /** A version 2 file's controls.json */
+    private static byte[] controls(byte[] pnc) throws IOException {
+        try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new ByteArrayInputStream(pnc))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) if (e.getName().equals(Pnc.ENTRY)) return z.readAllBytes();
+        }
+        throw new AssertionError("no " + Pnc.ENTRY);
     }
 
     private static ControlsDoc.Control byId(List<ControlsDoc.Control> cs, String id) {

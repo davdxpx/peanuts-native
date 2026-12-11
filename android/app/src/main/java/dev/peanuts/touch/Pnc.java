@@ -131,7 +131,7 @@ public final class Pnc {
         m.put("format", ControlsDoc.FORMAT);
         m.put("version", VERSION);
         if (b.layout != null) m.put("layout", Json.read(b.layout.write()));
-        if (!b.settings.isEmpty()) m.put("settings", b.settings);
+        if (!b.settings.isEmpty()) m.put("settings", plain(b.settings));
         Set<String> ids = new java.util.TreeSet<>(b.games.keySet());
         ids.addAll(b.gameSettings.keySet());
         if (!ids.isEmpty()) {
@@ -139,7 +139,7 @@ public final class Pnc {
             for (String id : ids) {
                 Map<String, Object> g = new LinkedHashMap<>();
                 if (b.games.containsKey(id)) g.put("layout", Json.read(b.games.get(id).write()));
-                if (b.gameSettings.containsKey(id)) g.put("settings", b.gameSettings.get(id));
+                if (b.gameSettings.containsKey(id)) g.put("settings", plain(b.gameSettings.get(id)));
                 games.put(id, g);
             }
             m.put("games", games);
@@ -150,6 +150,14 @@ public final class Pnc {
         for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet())
             for (Map.Entry<String, byte[]> f : s.getValue().entrySet()) entry(z, SKINS + s.getKey() + "/" + f.getKey(), f.getValue());
         z.finish();
+    }
+
+    /** Settings as the file writes them: a float by its shortest form (0.9, not 0.8999999761581421); read back it is the same float */
+    private static Map<String, Object> plain(Map<String, Object> settings) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : settings.entrySet())
+            m.put(e.getKey(), e.getValue() instanceof Float ? (Object) Double.valueOf(Float.toString((Float) e.getValue())) : e.getValue());
+        return m;
     }
 
     private static void entry(ZipOutputStream z, String name, byte[] bytes) throws IOException {
