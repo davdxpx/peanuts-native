@@ -188,6 +188,8 @@ int nx_move_tree(const char *src, const char *dst, int how) {
     if (how == NX_MOVE_ANY || (how == NX_MOVE_FILES && !is_dir)) {
         if (!is_dir) unlink(dst);   // a file replaces the one there (Windows does not rename over a file)
         if (!rename(src, dst)) return 0;
+        // a folder in the way (one the earlier version left) is not a refused move: never mix files into it
+        if (is_dir && (errno == ENOTEMPTY || errno == EEXIST)) { nx_err("rename %s -> %s failed: %s", src, dst, strerror(errno)); return -1; }
     }
     int why = errno;   // what the rename said, for the message when the fallback fails too
     if (!is_dir) {
