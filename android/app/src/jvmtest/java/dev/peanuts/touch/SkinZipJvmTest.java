@@ -94,6 +94,24 @@ public final class SkinZipJvmTest {
             s = install(root, files("__MACOSX/._a.png", PNG, ".a.png", PNG, "a.png", "<html>not a png</html>", "b.png", PNG), "Leftovers");
             check(!s.images.containsKey("a") && s.images.containsKey("b") && s.pictures() == 1, "skipped: " + s.images);
 
+            // ---- an ARMSX2 skin: its names fill the slot in the same place, marked as from ARMSX2; what fills none is named
+            s = install(root, files("Pack/ic_controller_circle_button.png", PNG, "Pack/ic_controller_Cross_button.png", PNG, "Pack/L1.png", PNG,
+                    "Pack/ic_controller_analog_base.png", PNG, "Pack/ic_controller_analog_stick_left.png", PNG, "Pack/square.png", PNG,
+                    "Pack/ic_controller_macro1_button.png", PNG, "Pack/._ic_controller_triangle_button.png", PNG, "Pack/readme.txt", "hi"), "Thumbs");
+            check(s.images.get("a").equals("ic_controller_circle_button.png") && s.images.get("b").equals("ic_controller_Cross_button.png")
+                    && s.images.get("l").equals("L1.png") && s.images.get("y").equals("square.png"), "circle A, cross B, L1 L, square Y: " + s.images);
+            check(s.images.get("stick_base").equals("ic_controller_analog_base.png") && s.images.get("stick_l_knob").equals("ic_controller_analog_stick_left.png"),
+                    "the analog ring and the left knob: " + s.images);
+            check(!s.images.containsKey("x") && s.unused.equals(List.of("ic_controller_macro1_button.png")), "a macro picture is named, a resource fork skipped: " + s.unused);
+            check("ARMSX2".equals(s.source) && "Thumbs".equals(s.name), "from ARMSX2, named after the file");
+            SkinZip.Skin loaded = SkinZip.load(root, s.folder);
+            check(loaded != null && "ARMSX2".equals(loaded.source) && loaded.images.equals(s.images) && loaded.unused.isEmpty(), "installed as read, only what it uses");
+            SkinZip.delete(root, s.folder);
+            s = SkinZip.unpack(new ByteArrayInputStream(zip(files("a.png", PNG, "circle.png", JPEG))), root, "Both");
+            check(s.images.get("a").equals("a.png") && s.source == null && s.unused.equals(List.of("circle.png")), "our own name comes first: " + s.images);
+            SkinZip.discard(root);
+            check(SkinZip.armsx2Core("ic_controller_R2_button.PNG").equals("r2") && SkinZip.armsx2Core("analog_stick.png").equals("analog_stick"), "ARMSX2 names");
+
             // ---- refused: a newer format, no pictures, not JSON, not a zip, too many files, a picture too large (a zip bomb stops early)
             refused(root, files("skin.json", "{\"format\": 2}", "a.png", PNG), "a newer format");
             refused(root, files("skin.json", "{\"name\": \"Empty\"}"), "no pictures");
@@ -106,7 +124,7 @@ public final class SkinZipJvmTest {
             refused(root, many, "65 pictures");
             byte[] bomb = new byte[(int) SkinZip.MAX_PICTURE + 1];
             System.arraycopy(PNG, 0, bomb, 0, PNG.length);
-            refused(root, files("a.png", bomb), "a picture over 2 MB");
+            refused(root, files("a.png", bomb), "a picture over 8 MB");
 
             // ---- the same name replaces the installed one; a killed install's leftovers are cleaned
             check(SkinZip.installed(root, "clean-frosted"), "installed");

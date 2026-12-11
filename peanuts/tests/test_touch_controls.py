@@ -147,7 +147,7 @@ class Wiring(unittest.TestCase):
         # the zip: flat (no entry leaves the skin), names in skin.json plain, limits while it is read
         self.assertIn("String n = new File(e.getName().replace('\\\\', '/')).getName()", zipsrc)
         self.assertIn('if (!plain(file)) throw new Refused(', zipsrc)
-        self.assertIn('public static final long MAX_ZIP = 16L << 20, MAX_PICTURE = 2L << 20, MAX_BYTES = 32L << 20;', zipsrc)
+        self.assertIn('public static final long MAX_ZIP = 32L << 20, MAX_PICTURE = 8L << 20, MAX_BYTES = 64L << 20;', zipsrc)
         # a picture's size is read from its header before it is decoded, and decoded small
         self.assertLess(skins.index('o.inJustDecodeBounds = true;'), skins.index('o.inSampleSize *= 2;'))
         self.assertIn('if (wh[0] <= 0 || wh[1] <= 0 || wh[0] > MAX_SIDE || wh[1] > MAX_SIDE) return null;', skins)

@@ -12,13 +12,13 @@ import dev.peanuts.touch.SkinZip;
 
 /**
  * The on-screen controller's skins on this device (files/touch-skins, SkinZip): their pictures decoded for ControlsPainter. A picture is checked by its
- * size before it is decoded (at most 1024 x 1024 pixels) and decoded at most about 400 pixels on its longest side; a skin that cannot be read draws as
+ * size before it is decoded (at most 4096 x 4096 pixels) and decoded at most about 400 pixels on its longest side; a skin that cannot be read draws as
  * no skin, so a game never stops over one.
  */
 final class Skins {
     private Skins() {}
 
-    static final int MAX_SIDE = 1024, DRAW_SIDE = 384;
+    static final int MAX_SIDE = 4096, DRAW_SIDE = 384;
     private static String cachedKey;
     private static Map<String, Bitmap> cached;
 
@@ -55,7 +55,7 @@ final class Skins {
         return new int[] {Math.max(0, o.outWidth), Math.max(0, o.outHeight)};
     }
 
-    /** A picture decoded to about side pixels on its longest side at most; null when it is not one, larger than 1024 x 1024, or memory runs short */
+    /** A picture decoded to about side pixels on its longest side at most; null when it is not one, larger than 4096 x 4096, or memory runs short */
     static Bitmap decode(File f, int side) {
         int[] wh = size(f);
         if (wh[0] <= 0 || wh[1] <= 0 || wh[0] > MAX_SIDE || wh[1] > MAX_SIDE) return null;
@@ -66,7 +66,7 @@ final class Skins {
         catch (OutOfMemoryError e) { return null; }
     }
 
-    /** A skin just unpacked (SkinZip.unpack): every picture within 1024 x 1024 and at least one that decodes, else Refused's reason */
+    /** A skin just unpacked (SkinZip.unpack): every picture within 4096 x 4096 and at least one that decodes, else Refused's reason */
     static void check(File dir, SkinZip.Skin s) {
         boolean any = false;
         for (Map.Entry<String, String> e : s.images.entrySet()) {

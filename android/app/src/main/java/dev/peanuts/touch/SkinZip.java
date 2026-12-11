@@ -29,11 +29,13 @@ import dev.peanuts.ctl.Json;
  * place, size and what it presses stay as the layout says. No Android classes: SkinZipJvmTest runs it on a PC; the app decodes the pictures (Skins).
  * <ul>
  * <li>Unpacked flat into &lt;root&gt;/.installing: a folder in the zip is dropped, so no entry can leave it. Only skin.json and pictures (PNG, WebP or JPEG,
- *     known by their first bytes) are kept, the first file of a name; at most 64 files, 2 MiB a picture, 32 MiB unpacked and a 16 MiB zip, refused while it
+ *     known by their first bytes) are kept, the first file of a name; at most 64 files, 8 MiB a picture, 64 MiB unpacked and a 32 MiB zip, refused while it
  *     is read.</li>
  * <li>skin.json and each of its fields are optional, so a hand-edited one works: name (else the file's name), author, version, format (1; a higher one is
  *     refused), images (slot to a file of the skin, a plain name; unknown fields are ignored). A slot it does not name takes the file named after the slot
- *     (a.png). The installed copy keeps only the pictures it uses and a skin.json written again from what was read.</li>
+ *     (a.png). An ARMSX2 skin's pictures (ic_controller_cross_button.png, or bare: cross.png) fill the slot in the same place (ARMSX2); it is marked
+ *     "source": "ARMSX2". The installed copy keeps only the pictures it uses and a skin.json written again from what was read; the others are named
+ *     (Skin.unused).</li>
  * <li>commit puts it in &lt;root&gt;/&lt;folder&gt;, the folder made from its name, so a skin of the same name replaces the installed one (the page asks
  *     first). The old one is kept as .replaced-&lt;folder&gt; until the new one has its name, and put back when that fails; leftovers of a killed install
  *     are cleaned at the next one.</li>
@@ -43,7 +45,7 @@ public final class SkinZip {
     private SkinZip() {}
 
     public static final int FORMAT = 1, MAX_FILES = 64, MAX_MANIFEST = 64 * 1024, MAX_TEXT = 64;
-    public static final long MAX_ZIP = 16L << 20, MAX_PICTURE = 2L << 20, MAX_BYTES = 32L << 20;
+    public static final long MAX_ZIP = 32L << 20, MAX_PICTURE = 8L << 20, MAX_BYTES = 64L << 20;
     public static final String MANIFEST = "skin.json", INSTALLING = ".installing", REPLACED = ".replaced-", PREVIEW = "preview";
     /** The controls with a picture of their own (and button / shoulder, the shared fill of those without); each also has &lt;slot&gt;_pressed */
     public static final List<String> BUTTONS = Collections.unmodifiableList(Arrays.asList(
@@ -61,6 +63,15 @@ public final class SkinZip {
         SLOTS = Collections.unmodifiableList(s);
     }
     private static final String[] TYPES = {".png", ".webp", ".jpg", ".jpeg"};
+    /** An ARMSX2 skin's picture names (ic_controller_cross_button.png, or bare: cross.png, L1.png) to our slot in the same place: circle A, cross B,
+     *  triangle X, square Y, L1 / R1 L / R, L2 / R2 ZL / ZR, Select −, Start +, the analog ring and knob a stick's base and knob */
+    private static final Map<String, String> ARMSX2 = new HashMap<>();
+    static {
+        String[] pairs = {"circle", "a", "cross", "b", "triangle", "x", "square", "y", "l1", "l", "r1", "r", "l2", "zl", "r2", "zr", "select", "minus",
+                "start", "plus", "l3", "l3", "r3", "r3", "analog_base", "stick_base", "analog_stick", "stick_knob", "analog_base_left", "stick_l_base",
+                "analog_stick_left", "stick_l_knob", "analog_base_right", "stick_r_base", "analog_stick_right", "stick_r_knob"};
+        for (int i = 0; i < pairs.length; i += 2) ARMSX2.put(pairs[i], pairs[i + 1]);
+    }
 
     /** Why a file is not taken as a skin, in the player's words; nothing was installed */
     public static final class Refused extends IllegalArgumentException {
@@ -71,8 +82,12 @@ public final class SkinZip {
     /** An installed skin, or one read before it is installed */
     public static final class Skin {
         public String folder, name, author, version;
+        /** What it was made for when not for us ("ARMSX2"), null for a skin of ours */
+        public String source;
         /** slot to the file of the skin that is its picture */
         public final Map<String, String> images = new LinkedHashMap<>();
+        /** Its pictures that fill no slot (not kept; the page names them) */
+        public final List<String> unused = new ArrayList<>();
 
         /** How many pictures it has for the controls (its preview aside) */
         public int pictures() { return images.size() - (images.containsKey(PREVIEW) ? 1 : 0); }
@@ -99,6 +114,7 @@ public final class SkinZip {
         if (s.name == null) s.name = "Skin";
         s.author = text(m.get("author"));
         s.version = text(m.get("version"));
+        s.source = text(m.get("source"));
         Map<String, String> have = new HashMap<>(), named = new HashMap<>();
         for (String n : files) have.put(n.toLowerCase(Locale.ROOT), n);
         if (m.get("images") instanceof Map)
@@ -113,10 +129,28 @@ public final class SkinZip {
             for (int k = 0; file == null && k < TYPES.length; k++) file = have.get(slot + TYPES[k]);
             if (file != null) s.images.put(slot, file);
         }
+        List<String> sorted = new ArrayList<>(files);
+        Collections.sort(sorted, String.CASE_INSENSITIVE_ORDER);
+        for (String n : sorted) {   // an ARMSX2 skin's names fill what ours left empty
+            String slot = ARMSX2.get(armsx2Core(n));
+            if (slot != null && !s.images.containsKey(slot)) { s.images.put(slot, n); if (s.source == null) s.source = "ARMSX2"; }
+        }
+        for (String n : sorted) if (!s.images.containsValue(n)) s.unused.add(n);
         if (s.pictures() == 0)
-            throw new Refused("It has no pictures for the controls. A skin's pictures are named after the control (a.png, dpad.png, stick_knob.png) or listed in its skin.json.");
+            throw new Refused("It has no pictures for the controls. A skin's pictures are named after the control (a.png, dpad.png, stick_knob.png), "
+                    + "as an ARMSX2 skin's are (ic_controller_cross_button.png), or listed in its skin.json.");
         s.folder = folder(s.name);
         return s;
+    }
+
+    /** An ARMSX2 picture name's key: lower case, without ic_controller_, _button and its type (ic_controller_L1_button.png → l1) */
+    static String armsx2Core(String file) {
+        String n = file.toLowerCase(Locale.ROOT);
+        int dot = n.lastIndexOf('.');
+        if (dot > 0) n = n.substring(0, dot);
+        if (n.startsWith("ic_controller_")) n = n.substring("ic_controller_".length());
+        if (n.endsWith("_button")) n = n.substring(0, n.length() - "_button".length());
+        return n;
     }
 
     /** A manifest's text as shown: a string or a number, without control characters, at most 64 characters; null when there is none */
@@ -170,7 +204,7 @@ public final class SkinZip {
                     if (n.isEmpty() || n.startsWith(".") || !man && !pictureName(lower) || man && manifest != null || files.contains(n)) continue;
                     if (++count > MAX_FILES) throw new Refused("It has more than " + MAX_FILES + " pictures: not a skin.");
                     byte[] b = read(z, man ? MAX_MANIFEST : MAX_PICTURE, n);
-                    if ((total += b.length) > MAX_BYTES) throw new Refused("It unpacks to more than 32 MB: not a skin.");
+                    if ((total += b.length) > MAX_BYTES) throw new Refused("It unpacks to more than " + (MAX_BYTES >> 20) + " MB: not a skin.");
                     if (man) { manifest = new String(b, StandardCharsets.UTF_8); continue; }
                     if (!picture(b)) continue;   // named like a picture but not one
                     try (OutputStream out = new FileOutputStream(new File(dir, n))) { out.write(b); }
@@ -195,6 +229,7 @@ public final class SkinZip {
         m.put("name", s.name);
         if (s.author != null) m.put("author", s.author);
         if (s.version != null) m.put("version", s.version);
+        if (s.source != null) m.put("source", s.source);
         m.put("images", new LinkedHashMap<>(s.images));
         return m;
     }
@@ -217,13 +252,13 @@ public final class SkinZip {
         return b.toByteArray();
     }
 
-    /** The zip itself, at most 16 MiB */
+    /** The zip itself, at most MAX_ZIP */
     private static InputStream capped(InputStream in) {
         return new FilterInputStream(in) {
             private long n;
             @Override public int read() throws IOException { int c = super.read(); if (c >= 0) count(1); return c; }
             @Override public int read(byte[] b, int off, int len) throws IOException { int k = super.read(b, off, len); if (k > 0) count(k); return k; }
-            private void count(int k) { if ((n += k) > MAX_ZIP) throw new Refused("It is larger than 16 MB: not a skin."); }
+            private void count(int k) { if ((n += k) > MAX_ZIP) throw new Refused("It is larger than " + (MAX_ZIP >> 20) + " MB: not a skin."); }
         };
     }
 
