@@ -156,6 +156,19 @@ public final class PncJvmTest {
             Pnc.Bundle two = read("Thumbs.touch.json", profile, "Skin.zip", zip("ic_controller_cross_button.png", PNG));
             check(two.layout != null && two.skins.containsKey("Skin") && "Skin".equals(two.settings.get("skin")), "picked together");
 
+            // ---- an ARMSX2 backup: streamed, its active profile taken; save states and covers passed over, the other profile and the games' layouts named
+            String prefsXml = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <string name=\"touch.active\">Thumbs</string>\n"
+                    + "    <string name=\"touch.layout.game.SLUS-20946\">{}</string>\n    <string name=\"touch.layout.game.SLUS-20946.portrait\">{}</string>\n</map>\n";
+            byte[] backup = zip(Pnc.ARMSX2_BACKUP, "{\"version\": 1}", "prefs/ARMSX2.xml", prefsXml, "files/sstates/game.p2s", new byte[5 << 20],
+                    "files/covers/game.png", PNG, "files/inputprofiles/Default.touch.json", "{\"name\":\"Default\",\"layout\":{\"buttons\":[{\"id\":\"CROSS\",\"x\":0.5,\"y\":0.5,\"size\":64}]}}",
+                    "files/inputprofiles/Thumbs.touch.json", profile);
+            Pnc.Bundle bk = read("ARMSX2-backup-2.1.zip", backup);
+            check(bk.layout != null && Math.abs(byId(bk.layout.screens.get(LAND), "a").x - 0.88f) < 1e-4 && bk.skins.isEmpty(), "the active profile of a backup");
+            check(bk.left.contains("its other profiles (Default)") && bk.left.contains("1 game's own layout (by PlayStation 2 serial)"), "the rest named: " + bk.left);
+            byte[] slim = Pnc.armsx2Backup(new ByteArrayInputStream(backup));
+            check(slim != null && slim.length < 64 * 1024, "streamed down to its profiles and prefs: " + (slim == null ? -1 : slim.length));
+            check(Pnc.armsx2Backup(new ByteArrayInputStream(pack)) == null, "a zip that is no backup");
+
             // ---- a RetroArch overlay, a skin alone, pictures that fill nothing beside a layout
             String cfg = "overlays = 1\noverlay0_normalized = true\noverlay0_descs = 1\noverlay0_desc0 = \"a,0.90,0.60,radial,0.04,0.0711\"\n";
             Pnc.Bundle ra = read("pad.cfg", cfg);

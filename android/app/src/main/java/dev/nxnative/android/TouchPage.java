@@ -400,8 +400,16 @@ public final class TouchPage extends Activity {
             String why = null;
             try {
                 List<Pnc.Input> in = new ArrayList<>();
-                for (Uri u : uris) in.add(new Pnc.Input(fileName(u), bytes(u)));
+                for (Uri u : uris) {
+                    byte[] f = bytes(u);
+                    if (f == null) {   // over Pnc.MAX_FILE: only an ARMSX2 backup (save states and all) is read, streamed for its touch profiles
+                        try (InputStream s = getContentResolver().openInputStream(u)) { f = s == null ? null : Pnc.armsx2Backup(s); }
+                        if (f == null) throw new IllegalArgumentException("It is larger than " + (Pnc.MAX_FILE >> 20) + " MB: not an on-screen controller's file.");
+                    }
+                    in.add(new Pnc.Input(fileName(u), f));
+                }
                 b = Pnc.read(in, screen, wh[0], wh[1]);
+                room(root, b);
                 for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
                     SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one, then thrown away until the answer
                     SkinZip.discard(root);
@@ -482,6 +490,7 @@ public final class TouchPage extends Activity {
             Map<String, String> folders = new LinkedHashMap<>();
             String why = null;
             try {
+                room(root, b);
                 for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
                     SkinZip.Skin k = skin(root, s.getKey(), s.getValue());
                     SkinZip.commit(root, k);
@@ -512,7 +521,7 @@ public final class TouchPage extends Activity {
         }, "controls-import").start();
     }
 
-    /** A picked file's bytes, at most Pnc.MAX_FILE */
+    /** A picked file's bytes, null when it is larger than Pnc.MAX_FILE */
     private byte[] bytes(Uri u) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(u)) {
             if (in == null) throw new IOException("no stream");
@@ -520,10 +529,16 @@ public final class TouchPage extends Activity {
             byte[] b = new byte[65536];
             for (int k; (k = in.read(b)) > 0; ) {
                 buf.write(b, 0, k);
-                if (buf.size() > Pnc.MAX_FILE) throw new IllegalArgumentException("It is larger than " + (Pnc.MAX_FILE >> 20) + " MB: not an on-screen controller's file.");
+                if (buf.size() > Pnc.MAX_FILE) return null;
             }
             return buf.toByteArray();
         }
+    }
+
+    /** The skins of a bundle fit on the device: twice their size (unpacked to check, then kept) and 64 MB to spare; else IllegalArgumentException */
+    private static void room(File root, Pnc.Bundle b) {
+        long need = 2 * Pnc.skinBytes(b) + (64L << 20), free = (root.isDirectory() ? root : root.getParentFile()).getUsableSpace();
+        if (Pnc.skinBytes(b) > 0 && free < need) throw new IllegalArgumentException("There is not enough free storage for its skins (" + (need >> 20) + " MB needed).");
     }
 
     /** A picked file's name ("" when the picker gives none) */

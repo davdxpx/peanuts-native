@@ -33,8 +33,9 @@ import dev.peanuts.ctl.Json;
  *     "games": {"<title ID>": {"layout": ..., "settings": {...}}}, "source": {"from": "ARMSX2", "file": "Thumbs.touch.json"}}}: the controller's settings
  *     for all games (SETTINGS) and each game's own (ControllerSettings.PER_GAME), each game's own layout, and what it was converted from. Each skin in use
  *     is under skins/&lt;folder&gt;/ (its skin.json and pictures). A newer version is refused; unknown fields are ignored.</li>
- * <li>Also read, converted: an ARMSX2 touch profile (Armsx2Import), a RetroArch overlay (OverlayImport), a skin's zip (ours or ARMSX2's, SkinZip), and a
- *     zip holding a profile or overlay with its skin's pictures. Several files picked together become one bundle (a profile and its skin); two layouts are
+ * <li>Also read, converted: an ARMSX2 touch profile (Armsx2Import), a RetroArch overlay (OverlayImport), a skin's zip (ours or ARMSX2's, SkinZip), a
+ *     zip holding a profile or overlay with its skin's pictures, and an ARMSX2 backup (its active touch profile; its other profiles and the games' own
+ *     layouts, kept by PlayStation 2 serial, are named). Several files picked together become one bundle (a profile and its skin); two layouts are
  *     refused. A converted layout replaces only the screens it has; a .pnc's replaces the layout for all games.</li>
  * </ul>
  * Pure Java: checked on the JVM (PncJvmTest); the app installs the skins (SkinZip) and writes the prefs (edits).
@@ -44,6 +45,8 @@ public final class Pnc {
 
     public static final int VERSION = 2, MAX_SKINS = 16, MAX_ENTRIES = 1024;
     public static final String ENTRY = "controls.json", SKINS = "skins/", SOURCE = "source";
+    /** An ARMSX2 backup's own entry: a zip that has it is read for its touch profiles only (armsx2Backup) */
+    public static final String ARMSX2_BACKUP = "armsx2-backup.json";
     /** The most a file may be, all a zip unpacks to, and its controls.json */
     public static final long MAX_FILE = 64L << 20, MAX_UNPACKED = 96L << 20, MAX_TEXT = 4L << 20;
 
@@ -175,13 +178,19 @@ public final class Pnc {
     public static Bundle read(List<Input> files, String land, float w, float h) {
         Bundle b = new Bundle();
         for (Input f : files) one(b, f, land, w, h);
+        if (skinBytes(b) > MAX_UNPACKED) throw new IllegalArgumentException("Their skins are larger than " + (MAX_UNPACKED >> 20) + " MB together: not a controller's.");
         if (b.layout == null && b.skins.isEmpty() && b.settings.isEmpty() && b.games.isEmpty())
             throw new IllegalArgumentException("This file is not an on-screen controller layout.");
         return b;
     }
 
     private static void one(Bundle b, Input f, String land, float w, float h) {
-        if (zip(f.bytes)) { fromZip(b, f, land, w, h); return; }
+        if (zip(f.bytes)) {
+            byte[] backup;
+            try { backup = armsx2Backup(new ByteArrayInputStream(f.bytes)); } catch (IOException e) { backup = null; }
+            fromZip(b, backup == null ? f : new Input(f.name, backup), land, w, h);
+            return;
+        }
         String text = new String(f.bytes, StandardCharsets.UTF_8);
         if (text.startsWith("\uFEFF")) text = text.substring(1);   // a byte order mark from a Windows editor
         text(b, text, f.name, land, w, h);
@@ -227,6 +236,7 @@ public final class Pnc {
     private static void fromZip(Bundle b, Input f, String land, float w, float h) {
         Map<String, byte[]> entries = entries(f.bytes);
         if (entries.containsKey(ENTRY)) { version2(b, entries); return; }
+        if (entries.containsKey(ARMSX2_BACKUP)) { backup(b, entries, f.name, land, w, h); return; }
         String base = stem(f.name);
         Map<String, byte[]> pictures = new LinkedHashMap<>();
         List<String> layouts = new ArrayList<>();
@@ -255,6 +265,65 @@ public final class Pnc {
         if (b.skins.size() >= MAX_SKINS) throw new IllegalArgumentException("These files hold more than " + MAX_SKINS + " skins.");
         b.skins.put(base, pictures);
         b.settings.put("skin", base);   // the installed folder takes its place (edits)
+    }
+
+    /**
+     * An ARMSX2 backup from its stream as a small zip of what a controller can use: its touch profiles (inputprofiles/&lt;name&gt;.touch.json) and its prefs
+     * (which profile is active, which games have a layout of their own), each at most MAX_TEXT; null when the zip has no armsx2-backup.json. A backup holds
+     * save states and memory cards, so it is streamed and only these are kept
+     */
+    public static byte[] armsx2Backup(InputStream in) throws IOException {
+        boolean backup = false;
+        Map<String, byte[]> keep = new LinkedHashMap<>();
+        long total = 0;
+        try (ZipInputStream z = new ZipInputStream(in)) {
+            for (ZipEntry e; (e = next(z)) != null; ) {
+                String n = e.getName().replace('\\', '/'), lower = n.toLowerCase(Locale.ROOT);
+                if (lower.equals(ARMSX2_BACKUP)) { backup = true; keep.put(ARMSX2_BACKUP, new byte[0]); continue; }
+                boolean profile = lower.contains("inputprofiles/") && lower.endsWith(".touch.json"), prefs = lower.startsWith("prefs/") && lower.endsWith(".xml");
+                if (e.isDirectory() || !profile && !prefs || keep.containsKey(n) || keep.size() >= MAX_ENTRIES) continue;   // the stream passes over the rest
+                byte[] b = upTo(z, MAX_TEXT);
+                if (b == null || (total += b.length) > MAX_UNPACKED) continue;   // larger than a profile or the prefs are: not one
+                keep.put(n, b);
+            }
+        }
+        return backup ? skinZip(keep) : null;
+    }
+
+    /** An ARMSX2 backup's controller: its active profile (else the first) converted; its other profiles and the games' own layouts named */
+    private static void backup(Bundle b, Map<String, byte[]> entries, String file, String land, float w, float h) {
+        StringBuilder prefs = new StringBuilder();
+        Map<String, String> profiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+            String n = e.getKey().substring(e.getKey().lastIndexOf('/') + 1);
+            if (n.toLowerCase(Locale.ROOT).endsWith(".touch.json")) profiles.put(n, text(e.getValue()));
+            else if (e.getKey().startsWith("prefs/")) prefs.append(text(e.getValue()));
+        }
+        if (profiles.isEmpty()) throw new IllegalArgumentException("This ARMSX2 backup has no touch profile.");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<string name=\"touch\\.active\">([^<]*)</string>").matcher(prefs);
+        String active = m.find() ? xml(m.group(1)) : null, pick = null;
+        Map<String, String> named = new LinkedHashMap<>();
+        for (Map.Entry<String, String> p : profiles.entrySet()) {
+            String name = p.getKey();
+            try { Object o = Json.read(p.getValue()); if (o instanceof Map && ((Map<?, ?>) o).get("name") instanceof String) name = (String) ((Map<?, ?>) o).get("name"); }
+            catch (IllegalArgumentException x) { /* named by its file */ }
+            named.put(p.getKey(), name);
+            if (pick == null && name.equals(active)) pick = p.getKey();
+        }
+        if (pick == null) pick = profiles.keySet().iterator().next();
+        text(b, profiles.get(pick), file, land, w, h);
+        List<String> others = new ArrayList<>();
+        for (Map.Entry<String, String> p : named.entrySet()) if (!p.getKey().equals(pick)) others.add(p.getValue());
+        if (!others.isEmpty()) b.left.add("its other profiles (" + String.join(", ", others) + ")");
+        Set<String> games = new java.util.TreeSet<>();
+        java.util.regex.Matcher g = java.util.regex.Pattern.compile("name=\"touch\\.layout\\.game\\.([^\".]+)").matcher(prefs);
+        while (g.find()) games.add(g.group(1));
+        if (!games.isEmpty()) b.left.add(games.size() == 1 ? "1 game's own layout (by PlayStation 2 serial)" : games.size() + " games' own layouts (by PlayStation 2 serial)");
+    }
+
+    /** XML text unescaped (a prefs file's string) */
+    private static String xml(String t) {
+        return t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&");
     }
 
     /** controls.json and skins/ of a version 2 file */
@@ -324,6 +393,13 @@ public final class Pnc {
     }
 
     // ---- Applying ----
+
+    /** All the bytes of the bundle's skins: what installing them writes at most (the app checks the free storage for it) */
+    public static long skinBytes(Bundle b) {
+        long n = 0;
+        for (Map<String, byte[]> s : b.skins.values()) for (byte[] x : s.values()) n += x.length;
+        return n;
+    }
 
     /**
      * The prefs (touch_controls) the bundle changes: each key to its new value (Float, Integer, Boolean, String) or to null to remove it. now: the prefs as
@@ -424,6 +500,17 @@ public final class Pnc {
     private static ZipEntry next(ZipInputStream z) throws IOException {
         try { return z.getNextEntry(); }
         catch (IllegalArgumentException e) { throw new IOException(e); }   // an entry name that is not UTF-8
+    }
+
+    /** At most max bytes of one entry, null when it is larger (counted while it is read) */
+    private static byte[] upTo(InputStream in, long max) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        for (int k; (k = in.read(buf)) > 0; ) {
+            b.write(buf, 0, k);
+            if (b.size() > max) return null;
+        }
+        return b.toByteArray();
     }
 
     private static byte[] read(InputStream in, long max, String name) throws IOException {
