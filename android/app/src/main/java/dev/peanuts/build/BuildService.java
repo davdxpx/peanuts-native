@@ -85,6 +85,7 @@ public final class BuildService extends Service {
     private volatile String lastMessage = "";
     // The game's build log (BuildLog, Share build log): what this run did, in <app files>/build-logs/<title ID>.log beside logcat
     private volatile String logId;
+    private int laterInPlay;   // PEANUTS: run-time shaders the capture start did not reach, left out of this build's pack (stepRuntimeShaders)
     private long runStart;
     private String logKey = "";
     private volatile boolean afterFailedPrepare;   // the companion installs after Prepare failed: the build stopped in Prepare, so its step stays Prepare's (#1442)
@@ -576,6 +577,7 @@ public final class BuildService extends Service {
     /** The run's first lines: what was asked, from what files, into which folders, with how much memory and space */
     private void logStart(BuildRequest r) {
         runStart = System.currentTimeMillis();
+        laterInPlay = 0;   // PEANUTS
         logKey = "";
         logBucket = -1;
         log(BuildLog.START + "build of " + name + " (" + r.titleId + "), " + Upstream.buildTag(this) + ", engine " + dev.nxnative.android.BuildConfig.NX_PACK_ENGINE
@@ -605,9 +607,14 @@ public final class BuildService extends Service {
     /**
      * What the ready message adds when the shader library was written without some shaders (they did not translate or validate, and the build went on with Try
      * anyway): the count, so a build that ends as ready does not hide them. Final Fantasy Resonance was "ready" with 115 of 73,496 left out, Octopath Traveler 0
-     * with 2,142 of 10,324, and only ondevice/logs/shaders.log said so. Empty when all were built
+     * with 2,142 of 10,324, and only ondevice/logs/shaders.log said so. Empty when all were built.
+     * PEANUTS: the run-time shaders the capture start did not reach too (laterInPlay)
      */
     private String shadersLeftOut(BuildRequest r, File dump) {
+        return shadersNotMade(r, dump) + (laterInPlay > 0 ? String.format(Locale.ROOT, " It makes %,d of its shaders only later in play, so some effects there may not show.", laterInPlay) : "");
+    }
+
+    private String shadersNotMade(BuildRequest r, File dump) {
         try {
             File work = Upstream.workOf(dump, r.titleId);
             long[] f = RuntimeShaders.failed(Upstream.jobFileOf(work));
@@ -1208,12 +1215,14 @@ public final class BuildService extends Service {
         File rebuilt = stepPrepare(r, dump);
         int left = RuntimeShaders.missing(jobFile);
         int runtimeLeft = RuntimeShaders.missingInPack(this, r.titleId, rebuilt);
-        if (runtimeLeft > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", runtimeLeft) + Prepare.RETRY_SHARE);
         // Shaders still missing after the capture: when the capture made a difference (fewer missing), or its captures were already there from an earlier
-        // build, the rest are not run-time shaders (no game run makes them, as Mario Kart 8 Deluxe's 135 of another version): the pack is kept, with a log
-        // line, instead of asking for a Build again that could never get further. Only a capture that changed nothing on its first try is an error.
-        if (left > 0 && (left < need || before >= need)) { log("runtime shaders: " + left + " of " + name + "'s shaders are still missing after the capture; they are not made at run time, the pack is kept"); return rebuilt; }
-        if (left > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", left) + Prepare.RETRY_SHARE);
+        // build, no Build again could get further: the pack is kept, with a log line. Only a capture that changed nothing on its first try is an error.
+        // PEANUTS: run-time shaders too, when a Retry would start no new capture (RuntimeShaderMap.stillMissing, issue #1764): a game can compile some later in play
+        int stop = RuntimeShaderMap.stillMissing(need, before, RuntimeShaders.captured(RuntimeShaders.captureDir(work)), left, runtimeLeft);
+        if (stop > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", stop) + Prepare.RETRY_SHARE);
+        laterInPlay = runtimeLeft;
+        if (runtimeLeft > 0) log("runtime shaders: " + runtimeLeft + " of " + name + "'s run-time shaders were not compiled in the capture start; the game compiles them later in play, where the host skips their draws. The pack is kept (another Build would capture the same)");
+        else if (left > 0) log("runtime shaders: " + left + " of " + name + "'s shaders are still missing after the capture; they are not made at run time, the pack is kept");
         return rebuilt;
     }
 

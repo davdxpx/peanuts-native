@@ -23,7 +23,8 @@ import java.io.*;
 public final class RuntimeShaderMapTest {
     public static void main(String[] args) throws Exception {
         try {
-            if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
+            if (args.length == 6 && args[0].equals("still-missing")) System.out.println(RuntimeShaderMap.stillMissing(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5])));   // PEANUTS
+            else if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
             else if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
             else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], java.util.Arrays.asList(args[4].split(","))));
@@ -66,6 +67,22 @@ public final class RuntimeShaderMapTest {
         r = subprocess.run(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(archive), title, 'capture-keys'],
                            check=True, capture_output=True, text=True)
         return r.stdout.strip()
+
+    def still_missing(self, need, before, have, left, runtime_left):   # PEANUTS
+        r = subprocess.run(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', 'still-missing', *map(str, (need, before, have, left, runtime_left))],
+                           check=True, capture_output=True, text=True)
+        return int(r.stdout.strip())
+
+    def test_still_missing_after_the_capture(self):   # PEANUTS: issue #1764
+        """BuildService.stepRuntimeShaders after the capture start: the count to stop the build for, 0 to keep the pack"""
+        self.assertEqual(self.still_missing(31, 0, 31, 0, 0), 0, 'every shader captured')
+        self.assertEqual(self.still_missing(31, 0, 28, 3, 3), 0, 'ASTLIBRA Revision: 28 of 31 in the 150 s, the other 3 are compiled later in play')
+        self.assertEqual(self.still_missing(3, 28, 28, 3, 3), 0, 'its Retry: the folder holds the 28, so no game is started')
+        self.assertEqual(self.still_missing(9, 0, 1, 8, 8), 8, 'a start cut short (Fire Emblem: Three Houses has nine at boot): a Retry starts the game again')
+        self.assertEqual(self.still_missing(31, 0, 5, 31, 31), 31, 'captures the second run did not take')
+        self.assertEqual(self.still_missing(135, 0, 9, 100, 0), 0, 'shaders not made at run time after a capture that made a difference: kept, as before')
+        self.assertEqual(self.still_missing(135, 135, 135, 135, 0), 0, 'or with the files of an earlier build, as before')
+        self.assertEqual(self.still_missing(135, 0, 9, 135, 0), 135, 'and stopped when it made none, as before')
 
     def test_capture_keys(self):
         t = '0100F9F00C696000'

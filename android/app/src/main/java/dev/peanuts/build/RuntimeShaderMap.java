@@ -66,6 +66,22 @@ public final class RuntimeShaderMap {
         return "";
     }
 
+    // PEANUTS begin: shaders still missing after Build's capture start (issue #1764)
+    /**
+     * After Build's capture start and the job's second run (BuildService.stepRuntimeShaders): how many shaders to stop the build for, 0 to keep the pack. need: the count
+     * missing before the capture; before: the capture files an earlier build had made; have: the files there now; left: the job's missing count after the second run;
+     * runtimeLeft: the map's run-time shaders the pack still lacks.
+     * Run-time shaders: kept when the folder holds at least as many files as are missing. RuntimeShaders.capture starts no game then, so a Retry could not get further;
+     * the missing ones are compiled later in play than the start reaches (ASTLIBRA Revision: 28 of its 31 in the 150 s, every time), and the host skips their draws. With
+     * fewer files a Retry does start the game again (a start cut short: one of Fire Emblem: Three Houses' nine boot shaders), so the build stops.
+     * Others (not made at run time: Mario Kart 8 Deluxe's 135 of another version): kept after a capture that made a difference, or whose files were there before
+     */
+    static int stillMissing(int need, int before, int have, int left, int runtimeLeft) {
+        if (runtimeLeft > have) return runtimeLeft;
+        return left > 0 && left >= need && before < need ? left : 0;
+    }
+    // PEANUTS end
+
     /** Check the pack itself: an adopted job may have lost its shaders_missing count (issue #81). Reads only the library's entry table. */
     static int missing(InputStream tools, String titleId, File library) throws IOException {
         return missingKeys(runtimeKeys(tools, titleId), titleId, library);

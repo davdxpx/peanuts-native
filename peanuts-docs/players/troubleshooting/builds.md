@@ -161,6 +161,8 @@ Some games make shaders while they run. Their build starts the game once, behind
 
 Close any game that runs, stay in the app, and tap **Retry**.
 
+A ready game's message can end "It makes … of its shaders only later in play, so some effects there may not show." The game is built and plays. Building it again does not change this.
+
 ## "Building … needs its build kit"
 
 A game's build kit holds its shader list and fixes. The app downloads it from its releases on GitHub to build the game, and keeps it. When it cannot, nothing is started.
