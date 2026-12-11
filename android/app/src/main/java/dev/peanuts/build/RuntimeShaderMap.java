@@ -145,24 +145,41 @@ public final class RuntimeShaderMap {
         return checked;
     }
 
-    /** Required file-based shaders: optional keys and deliberately selected libraries are not incomplete packs. */
+    /**
+     * Required file-based shaders: optional keys and deliberately selected libraries are not incomplete packs. Nor are the rows a map that is the union of
+     * several versions (game.tsv shader_versions) tags with a version other than its package build's: the caller checked the pack is of that build
+     * (matchesBuild), and the packer leaves those rows out for it (ShaderLibs.otherVersionKeys, pack_android.py may_lack). Counted, they asked for a build
+     * after every build: 1,185 for Breath of the Wild 1.9.0, 451 for DRAGON BALL: Sparking! ZERO 2.0.76 (#658, #1819)
+     */
     static int missingStatic(InputStream tools, String titleId, File library) throws IOException {
         Set<Long> keys = new HashSet<>(), optional = new HashSet<>();
-        String root = "dm/games/" + titleId + "/";
+        java.util.List<String[]> tagged = new java.util.ArrayList<>();   // {key, source} of the rows whose source may name a version
+        java.util.List<String> versions = new java.util.ArrayList<>();
+        String root = "dm/games/" + titleId + "/", pkg = null;
         boolean found = false, selected = false;
         try (ZipInputStream zip = new ZipInputStream(tools)) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
                 String name = e.getName();
                 if (name.equals(root + "shader_seen.tsv")) selected = true;
-                boolean map = name.equals(root + "shader_map.tsv"), opt = name.equals(root + "shader_optional.tsv");
-                if (!map && !opt) continue;
+                boolean map = name.equals(root + "shader_map.tsv"), opt = name.equals(root + "shader_optional.tsv"), game = name.equals(root + "game.tsv");
+                if (!map && !opt && !game) continue;
                 if (map) found = true;
                 BufferedReader r = new BufferedReader(new InputStreamReader(zip, StandardCharsets.UTF_8));
                 for (String line; (line = r.readLine()) != null; ) {
+                    if (game) {
+                        String[] c = line.split("\t", 2);
+                        if (c.length < 2) continue;
+                        if (c[0].trim().equals("package")) pkg = c[1].trim();
+                        if (c[0].trim().equals("shader_versions")) for (String v : c[1].trim().split("\\s+")) if (v.matches("v[0-9]+")) versions.add(v);
+                        continue;
+                    }
                     if (line.isEmpty() || line.startsWith("#") || line.startsWith("package\t")) continue;
                     String[] cols = line.split("\t");
                     try {
-                        if (map && cols.length >= 5 && cols[0].endsWith(".bin") && !cols[4].startsWith("/glslc_capture/")) keys.add(Long.parseUnsignedLong(cols[3], 16));
+                        if (map && cols.length >= 5 && cols[0].endsWith(".bin") && !cols[4].startsWith("/glslc_capture/")) {
+                            keys.add(Long.parseUnsignedLong(cols[3], 16));
+                            if (cols[4].startsWith("/v") || cols[4].contains("@v")) tagged.add(new String[] {cols[3], cols[4]});
+                        }
                         else if (opt) optional.add(Long.parseUnsignedLong(cols[0], 16));
                     } catch (NumberFormatException ex) { throw new IOException("Invalid shader key in " + name, ex); }
                 }
@@ -170,7 +187,15 @@ public final class RuntimeShaderMap {
         }
         if (!found) return 0;   // a generated profile may live only with its pack: no shipped map to compare
         keys.removeAll(optional);
+        if (pkg != null && versions.contains(pkg))
+            for (String v : versions) if (!v.equals(pkg)) for (String[] t : tagged) if (taggedWith(t[1], v)) keys.remove(Long.parseUnsignedLong(t[0], 16));
         return selected ? 0 : missingKeys(keys, titleId, library);
+    }
+
+    /** Whether a map row's source is tagged with version v (shader_split.py: /v1507328/Common/..., main@v1507328), as ShaderLibs.otherVersionKeys reads it */
+    private static boolean taggedWith(String source, String v) {
+        int at = source.indexOf("@" + v), end = at + v.length() + 1;
+        return source.startsWith("/" + v + "/") || at >= 0 && (end >= source.length() || !Character.isDigit(source.charAt(end)));
     }
 
     private static int missingKeys(Set<Long> keys, String titleId, File library) throws IOException {
