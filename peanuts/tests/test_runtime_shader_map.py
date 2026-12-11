@@ -76,7 +76,7 @@ public final class RuntimeShaderMapTest {
     def test_still_missing_after_the_capture(self):   # PEANUTS: issue #1764
         """BuildService.stepRuntimeShaders after the capture start: the count to stop the build for, 0 to keep the pack"""
         self.assertEqual(self.still_missing(31, 0, 31, 0, 0), 0, 'every shader captured')
-        self.assertEqual(self.still_missing(31, 0, 28, 3, 3), 0, 'ASTLIBRA Revision: 28 of 31 in the 150 s, the other 3 are compiled later in play')
+        self.assertEqual(self.still_missing(31, 0, 28, 3, 3), 0, 'ASTLIBRA Revision: 28 of 31 in the 150 s, its presses do not lead to the other 3')
         self.assertEqual(self.still_missing(3, 28, 28, 3, 3), 0, 'its Retry: the folder holds the 28, so no game is started')
         self.assertEqual(self.still_missing(9, 0, 1, 8, 8), 8, 'a start cut short (Fire Emblem: Three Houses has nine at boot): a Retry starts the game again')
         self.assertEqual(self.still_missing(31, 0, 5, 31, 31), 31, 'captures the second run did not take')

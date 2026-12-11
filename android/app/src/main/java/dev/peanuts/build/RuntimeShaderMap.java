@@ -72,7 +72,7 @@ public final class RuntimeShaderMap {
      * missing before the capture; before: the capture files an earlier build had made; have: the files there now; left: the job's missing count after the second run;
      * runtimeLeft: the map's run-time shaders the pack still lacks.
      * Run-time shaders: kept when the folder holds at least as many files as are missing. RuntimeShaders.capture starts no game then, so a Retry could not get further;
-     * the missing ones are compiled later in play than the start reaches (ASTLIBRA Revision: 28 of its 31 in the 150 s, every time), and the host skips their draws. With
+     * the missing ones are compiled where the profile's capture_keys do not lead (ASTLIBRA Revision: 28 of its 31 in the 150 s, every time), and the host skips their draws. With
      * fewer files a Retry does start the game again (a start cut short: one of Fire Emblem: Three Houses' nine boot shaders), so the build stops.
      * Others (not made at run time: Mario Kart 8 Deluxe's 135 of another version): kept after a capture that made a difference, or whose files were there before
      */
