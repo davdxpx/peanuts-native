@@ -115,3 +115,4 @@ then applies those rows, not this one.
 
 
 - 2026-12-08: the profile no longer turns Fixed docked resolution on for every player. Image families (`DM_VK_IMG_FAMILY`) keep the memory steady, the late view-format remake (`DM_VK_VIEW_RELIST`) fixes the unbound 3D texture at dynamic resolution, and a lift and a room change showed no doubled picture (#398). The option stays for players who want a steady full size.
+- 2026-12-11: Fixed docked resolution is on for every player again (`recommend any`). On 0.2.0 a Samsung S21 Ultra (Adreno 660, Turnip) at the game's own changing resolution went from 436 to 4,710 MiB of Vulkan images in about two minutes, 2,713 images, most of them GPU-written and kept; the replay's recording time rose from 5 to 58 ms a frame and Android closed the game (#2573). The log has no `image family` line, and image families never cover depth targets. A 0.1.11 run with the option on stayed at 657 MiB after seven minutes (#1646).
