@@ -69,6 +69,13 @@ class UpstreamNames(unittest.TestCase):
         for name in ('getDeclaredMethod("fromJson", JSONObject.class)', 'getDeclaredMethod("ready", g.getClass())', 'o.getString("title_id")', 'o.getString("name")'):
             self.assertIn(name, folder)
 
+    def test_an_untested_build_is_built(self):
+        # #2530: a build of an untested version plays after Play's question, so the game page and this folder count it as built, as the cover does
+        game = read(UP / 'Game.java')
+        ready = game[game.index('static boolean ready(Game g) {'):]
+        self.assertIn('if (k != BuildCheck.Kind.OK && k != BuildCheck.Kind.UNSUPPORTED && k != BuildCheck.Kind.ROMFS) return false;', ready)
+        self.assertIn('&& (b.kind == BuildCheck.Kind.UNSUPPORTED || b.kind == BuildCheck.Kind.ROMFS);', read(UP / 'MainActivity.java'), 'the kinds Play starts after its question')
+
     def test_a_list_that_does_not_read_whole_changes_nothing(self):
         folder = read(LAUNCH / 'FrontendFolder.java')
         listed = folder[folder.index('private static Map<String, Listed> listed('):folder.index('/** Title ID → name of every game')]
