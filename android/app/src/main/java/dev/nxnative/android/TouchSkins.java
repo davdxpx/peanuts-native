@@ -88,11 +88,12 @@ public final class TouchSkins extends Activity {
         String now = p.getString(key(), null);   // a game's page: null is as for all games
         LinearLayout list = TouchPage.card(this, rows, "Skins");
         if (titleId != null)
-            list.addView(TouchPage.row(this, "undo", "As for all games", (now == null ? "In use · " : "") + name(this, p.getString("skin", "")), v -> use(null)).view);
+            list.addView(TouchPage.row(this, "undo", "As for all games", null, v -> use(null)).value(PUi.joined(now == null ? "In use" : null, name(this, p.getString("skin", "")))).view);
         boolean plain = now != null ? now.isEmpty() : titleId == null;
-        list.addView(TouchPage.row(this, "touch_controls", "Default", (plain ? "In use · " : "") + "Without a skin", v -> use("")).view);
+        list.addView(TouchPage.row(this, "touch_controls", "Default", null, v -> use("")).value(PUi.joined(plain ? "In use" : null, "Without a skin")).view);
         for (SkinZip.Skin s : SkinZip.list(Skins.root(this))) {
-            PUi.Setting row = TouchPage.row(this, "picture", s.name, (s.folder.equals(now) ? "In use · " : "") + s.line(), v -> sheet(s)).chevron(this);
+            String[] about = s.parts();
+            PUi.Setting row = TouchPage.row(this, "picture", s.name, null, v -> sheet(s)).value(PUi.joined(s.folder.equals(now) ? "In use" : null, about[0], about[1], about[2])).chevron(this);
             thumb(row, s);
             list.addView(row.view);
         }
@@ -117,7 +118,7 @@ public final class TouchSkins extends Activity {
     }
 
     private void sheet(SkinZip.Skin s) {
-        new dev.peanuts.ui.Sheet(this).setTitle(s.name).setMessage(s.line())
+        new dev.peanuts.ui.Sheet(this).setTitle(s.name).setMessage(PUi.joined(s.parts()))
                 .setPositiveButton("Use", (d, b) -> use(s.folder))
                 .setNeutralButton("Delete", (d, b) -> Ui.confirmDanger(this, "Delete " + s.name + "?",
                         "The skin goes from this device. Where it was in use, the controls get the default look again, and a game the skin for all games.", "Delete", () -> delete(s)))

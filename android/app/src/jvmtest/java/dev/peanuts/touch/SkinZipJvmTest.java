@@ -69,7 +69,7 @@ public final class SkinZipJvmTest {
             check(s.name.equals("Clean Frosted") && s.author.equals("someone") && s.version.equals("1.1"), "name, author and version: " + s.name + " " + s.author + " " + s.version);
             check(s.images.get("a").equals("cross.png") && s.images.get("stick_r_knob").equals("knob.png") && s.images.get("preview").equals("shot.jpg"), "named slots");
             check(s.images.get("b").equals("b.png"), "a name it lists but does not have: the slot's own file");
-            check(s.pictures() == 3 && s.line().equals("someone · 3 images · 1.1"), "the list's line: " + s.line());
+            check(s.pictures() == 3 && Arrays.equals(s.parts(), new String[] {"someone", "3 images", "1.1"}), "the list's line: " + Arrays.toString(s.parts()));
             check(s.folder.equals("clean-frosted"), "folder: " + s.folder);
             List<String> kept = Arrays.asList(new File(root, "clean-frosted").list());
             check(kept.contains("cross.png") && kept.contains("skin.json") && !kept.contains("notes.txt") && !kept.contains("unused.png") && kept.size() == 5,
@@ -79,7 +79,7 @@ public final class SkinZipJvmTest {
 
             // ---- no manifest: the slots' own names; the name from the file; a picture's extension in any case
             s = install(root, files("a.png", PNG, "DPAD.PNG", PNG, "stick_knob.webp", "RIFF0000WEBPVP8 ".getBytes(StandardCharsets.US_ASCII)), "Plain Skin");
-            check(s.name.equals("Plain Skin") && s.author == null && s.version == null && s.line().equals("3 images"), "no manifest: " + s.name + " / " + s.line());
+            check(s.name.equals("Plain Skin") && Arrays.equals(s.parts(), new String[] {null, "3 images", null}), "no manifest: " + s.name + " / " + Arrays.toString(s.parts()));
             check(s.images.get("dpad").equals("DPAD.PNG") && s.images.containsKey("stick_knob"), "slots by file name");
 
             // ---- names that try to leave: the zip's folders are dropped, so ../ lands inside; a manifest that names one is refused

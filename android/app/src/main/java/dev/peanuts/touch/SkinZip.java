@@ -77,14 +77,8 @@ public final class SkinZip {
         /** How many pictures it has for the controls (its preview aside) */
         public int pictures() { return images.size() - (images.containsKey(PREVIEW) ? 1 : 0); }
 
-        /** "author · 19 images · 1.1", with what it says about itself */
-        public String line() {
-            List<String> parts = new ArrayList<>();
-            if (author != null) parts.add(author);
-            parts.add(pictures() == 1 ? "1 image" : pictures() + " images");
-            if (version != null) parts.add(version);
-            return String.join(" · ", parts);
-        }
+        /** What the skin list shows under its name: its author, "19 images" and its version, null where it says nothing (PUi.joined skips those) */
+        public String[] parts() { return new String[] {author, pictures() == 1 ? "1 image" : pictures() + " images", version}; }
     }
 
     /** The skin a manifest (null: none) and the files of a skin make; fallbackName when it names itself not (the file's name). Throws Refused */
