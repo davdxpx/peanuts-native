@@ -722,7 +722,7 @@ public final class BuildService extends Service {
             if (!Kits.remote()) GenericProfile.forget(pack);
             try { Kits.keep(this, r.titleId, pack); } catch (IOException e) { log("build kit: its play files were not kept in the pack (" + e.getMessage() + ")"); }   // play takes them from the APK then
             ok = true;
-            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + Kits.builtWith(this, r.titleId);
+            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + r.leftOutNote() + Kits.builtWith(this, r.titleId);
             progress("done", 100, message);
             dev.peanuts.ui.CrackedCount.never(() -> cracked(r, dump, startedAt), e -> Log.w(TAG, "peanuts cracked: the build is not counted: " + e));   // after done; a failure in it is logged, never the build's
             startCheck(r, dump);
@@ -803,7 +803,7 @@ public final class BuildService extends Service {
             NspDirect.deleteDirectDir(r.base);
             return nup;
         }
-        if (!r.needsImport()) { log("import: not needed, the base is a .nup or a dump"); progress("import", percent.skip(BuildPercent.IMPORT, SystemClock.elapsedRealtime()), "Game files ready"); return r.base; }
+        if (!r.needsImport()) { log("import: not needed, the base is a .nup or a dump"); for (File f : r.leftOut()) log("import: left out, a dump folder takes in only what it holds: " + f); progress("import", percent.skip(BuildPercent.IMPORT, SystemClock.elapsedRealtime()), "Game files ready"); return r.base; }
         // PEANUTS: a build folder (Settings - Library - Build folder), when set, is where this title's .nup and pack both go (<build folder>/<title ID>/),
         // instead of beside the game and in the app's own storage; PeanutsPrefs.buildGameDir validates the title ID and returns null without one set
         File buildGameDir = destination(r);

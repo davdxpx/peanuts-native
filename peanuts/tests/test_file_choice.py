@@ -47,6 +47,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('Importer.writeNup(tmp, inputs, r.titleId, r.take, (step, done, total)', svc)
         self.assertIn('Importer.sizes(inputs, r.titleId, r.take)', svc, 'what stays out takes no room')
         self.assertIn('out.lastModified() >= newest && holds(out, r, inputs))', svc, 'a .nup made with another choice is not taken for this one')
+        self.assertIn('for (File f : r.leftOut()) log("import: left out, a dump folder takes in only what it holds: " + f);', svc, 'a dump folder: the files it leaves out in the log (#2494)')
+        self.assertIn('shadersLeftOut(r, dump) + r.leftOutNote()', svc, 'and on the ready message')
         q = read(BUILD / 'BuildQueue.java')
         self.assertIn('r.take = FileChoice.parse(flag[1]);', q)
         self.assertIn('append(r.take.all() ? "" : " " + r.take)', q)
