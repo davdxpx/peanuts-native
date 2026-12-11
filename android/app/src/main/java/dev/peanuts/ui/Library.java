@@ -653,7 +653,7 @@ public final class Library {
     }
 
     private static boolean listedIn(List<Upstream.Entry> list, LibraryScanner.Title t) {
-        for (Upstream.Entry e : list) if (samePath(e.gameDir, t.launch.getPath())) return true;
+        for (Upstream.Entry e : list) if (samePath(e.gameDir, t.launch.getPath()) && !Upstream.otherProgram(e.titleId, t.titleId, e.gameDir)) return true;
         return false;
     }
 
@@ -988,7 +988,8 @@ public final class Library {
             if (!showHidden && hiddenUnmounted.contains(e.gameDir)) continue;   // hidden (never removed): either its volume is not mounted right now, or
             // it is confirmed missing but kept for the player to see and Remove themselves (found in review); the "Hidden: N · Show" toggle reveals it
             LibraryScanner.Title hit = null;
-            for (LibraryScanner.Title t : titles) if (t.launch != null && samePath(e.gameDir, t.launch.getPath())) { hit = t; break; }
+            for (LibraryScanner.Title t : titles)
+                if (t.launch != null && samePath(e.gameDir, t.launch.getPath()) && !Upstream.otherProgram(e.titleId, t.titleId, e.gameDir)) { hit = t; break; }
             if (hit != null) taken.add(hit);
             out.add(new Row(g, e, hit));
         }

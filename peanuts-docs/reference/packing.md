@@ -178,6 +178,14 @@
 - **Check:** `dm/tools/tests/test_android_pack_contract.py`: the format is 1 in the packer and the launcher; `contract_rows` writes a key row only for modules with a key file and the chain only with a library; on the JVM (`Pack.read`, `PackContractJvmTest`) a pack without the rows reads with empty facts, the new rows are parsed, an unknown row is skipped, what the packer writes reads back and another format is still refused; the Python readers take rows by name.
 - **Found on:** every pack; applies to every game.
 
+### A collection's games have no card of their own: one .nup, its menu program has no profile (Android)
+
+- **Symptom:** Kingdom Hearts HD 1.5+2.5 ReMIX (one application, `010090C022978000`) gives one card from its `.nup`, program 0's, "No support", though the app has profiles for its games, programs 1 (`010090C022978001`) and 3 (`010090C022978003`). Add game resolves the `.nup` to program 0, and `peanuts_build.py` stops at "no profile for 010090C022978000".
+- **Cause:** the library listed every package of a `.nup` under the application's title ID (`LibraryScanner.probe`), `Pack.playableIdOf` looked for another program only in a dump folder, and two programs of one application on one file were one entry to Home's list (`GameList.same`/`matches`: the same file), so `Game.put` kept only the last one added.
+- **Fix:** an application whose program 0 has no profile and whose other programs have one is a collection (`Pack.nupMembers`). Each of those programs is a card of its own, played from the same `.nup` with its own pack (`<program ID>-work/android-pack` beside it), as `oe::ExecuteProgram` plays a program (`Edition.program`). `GameList.otherProgram` keeps two programs of one application in one `.nup` apart, and the library's path matches (`Library.rows`, `listedIn`, `LibraryScanner.packOf`) take the same rule. `peanuts_build.py` packs each game from the one `.nup` (`--program n`). The phone's Prepare still starts from program 0, so a collection's packs come from the PC builder for now ([NUP.md, Programs](../development/android/NUP.md)).
+- **Check:** `GameListJvmTest` (a collection's two cards, one program's own card, another application on the file, a folder is not a collection). Every `.nup` whose program 0 has a profile, and every folder dump, behaves as before.
+- **Found on:** Kingdom Hearts HD 1.5+2.5 ReMIX on an AYN Odin 3, Turnip Gen8 V39: two Ready cards, each game at its title screen at 60 fps (GitHub issues #2590 and #2626).
+
 ## External drives
 
 ### A build folder on an exFAT drive fails to remove a folder

@@ -1197,6 +1197,27 @@ public final class MainActivity extends Activity {
         Pick(File game) { this.game = game; name = game.getName(); }
     }
 
+    /** Add game's checks of one pick whose title ID is known (addAll): this app runs it, its pack (Folders.find), Prepare's start, the other dumps of it */
+    private void fill(Pick k, boolean single) {
+        File g = k.game;
+        String why = Profile.missing(k.id, single ? null : g.getName());
+        if (why != null) { k.unsupported = true; k.error = why; return; }
+        k.name = Profile.of(k.id).name;
+        k.dump = Pack.isDump(g);
+        String pp = Folders.pickedPack(this, k.id);
+        File pd = pp == null ? null : new File(pp);
+        try { if (pd != null && !Pack.read(pd).titleId.equals(k.id)) pd = null; } catch (IOException e) { pd = null; }
+        k.pack = Folders.find(this, pd, g, k.id);
+        if (k.pack == null) k.found = DumpLayout.find(g);   // no pack: whether Prepare can start from it (any layout), or why not (another build, incomplete)
+        else if (!k.pack.pack.gameVersion(g).equals(k.pack.pack.version))   // the pack's build under another version number of this dump: the same code, played as it is
+            android.util.Log.i("nxnative", "Add game: " + g.getName() + " keeps the pack's build (version " + k.pack.pack.version + ") as version " + k.pack.pack.gameVersion(g) + ": same build IDs, same code");
+        k.key = Game.key(g.getPath(), k.id);   // read here, off the main thread: the add takes the keys from the cache
+        List<Game> list = Game.load(this);
+        for (int i : GameList.others(list, k.id, g.getPath(), k.key, Game::key)) k.others.add(list.get(i));
+        android.util.Log.i("nxnative", "Add game: " + g + " (" + k.id + ", " + k.key + "): " + (k.pack == null ? "no usable pack" : "pack " + k.pack.dir + (k.pack.tier == PackFind.READY ? " (ready)" : " (shader update)"))
+                + (k.others.isEmpty() ? "" : "; " + k.others.size() + " other dump(s) of it on the list"));
+    }
+
     /**
      * Add game for one or more games: each is identified off the main thread (a .nup's TOC is hashed) with its best pack (Folders.find: the picked folder,
      * the app's, beside the game, &lt;id&gt;-work/&lt;any&gt; above it) and checked (PackCheck.blocking), then added on the main thread. A game with a pack that plays
@@ -1221,24 +1242,17 @@ public final class MainActivity extends Activity {
                     android.util.Log.w("nxnative", "[RED] Add game: " + g.getName() + ": " + e);
                     continue;
                 }
-                String why = Profile.missing(k.id, single ? null : g.getName());
-                if (why != null) { k.unsupported = true; k.error = why; continue; }
-                k.name = Profile.of(k.id).name;
-                k.dump = Pack.isDump(g);
-                String pp = Folders.pickedPack(this, k.id);
-                File pd = pp == null ? null : new File(pp);
-                try { if (pd != null && !Pack.read(pd).titleId.equals(k.id)) pd = null; } catch (IOException e) { pd = null; }
-                k.pack = Folders.find(this, pd, g, k.id);
-                if (k.pack == null) k.found = DumpLayout.find(g);   // no pack: whether Prepare can start from it (any layout), or why not (another build, incomplete)
-                else if (!k.pack.pack.gameVersion(g).equals(k.pack.pack.version))   // the pack's build under another version number of this dump: the same code, played as it is
-                    android.util.Log.i("nxnative", "Add game: " + g.getName() + " keeps the pack's build (version " + k.pack.pack.version + ") as version " + k.pack.pack.gameVersion(g) + ": same build IDs, same code");
-                k.key = Game.key(g.getPath(), k.id);   // read here, off the main thread: the add takes the keys from the cache
-                List<Game> list = Game.load(this);
-                for (int i : GameList.others(list, k.id, g.getPath(), k.key, Game::key)) k.others.add(list.get(i));
-                android.util.Log.i("nxnative", "Add game: " + g + " (" + k.id + ", " + k.key + "): " + (k.pack == null ? "no usable pack" : "pack " + k.pack.dir + (k.pack.tier == PackFind.READY ? " (ready)" : " (shader update)"))
-                        + (k.others.isEmpty() ? "" : "; " + k.others.size() + " other dump(s) of it on the list"));
+                List<String> members = Pack.nupMembers(g);   // a collection's .nup: a card per game in it, each with its own pack
+                fill(k, single && members.size() < 2);
+                for (int m = 1; m < members.size(); m++) {
+                    Pick o = new Pick(g);
+                    o.id = members.get(m);
+                    out.add(o);
+                    fill(o, false);
+                }
             }
-            runOnUiThread(() -> { if (!isFinishing()) added(out, single); });
+            boolean one = single && out.size() == 1;   // a collection picked alone sums up its games as several do
+            runOnUiThread(() -> { if (!isFinishing()) added(out, one); });
         }, "nx-add-game").start();
     }
 

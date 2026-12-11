@@ -218,7 +218,8 @@ final class LibraryScanner {
     /** The pack for a title: upstream's list when it has the game ready, else a pack.tsv in <home>/<ID>-work/<any>/ or <home's parent>/<ID>-work/<any>/, else the build folder's own pack when it is complete */
     private File packOf(Title t, List<Upstream.Entry> list) {
         if (t.launch == null) return null;
-        for (Upstream.Entry e : list) if (e.ready && samePath(e.gameDir, t.launch.getPath())) return new File(e.packDir);
+        for (Upstream.Entry e : list)
+            if (e.ready && samePath(e.gameDir, t.launch.getPath()) && !Upstream.otherProgram(e.titleId, t.titleId, e.gameDir)) return new File(e.packDir);   // not another game's of a collection's .nup
         for (File h : new File[] {t.home, t.home == null ? null : t.home.getParentFile()}) {
             if (h == null) continue;
             File[] kids = new File(h, t.titleId + "-work").listFiles(File::isDirectory);
@@ -375,6 +376,17 @@ final class LibraryScanner {
         }
     }
 
+    /** Program n &gt; 0's title ID of application app for a base or update package of a .nup (its title ID's low nibble, as Nup.Pkg.program), else null */
+    private static String member(String app, Upstream.NupPkg p) {
+        if (p.kind != BASE && p.kind != UPDATE) return null;
+        try {
+            long a = Long.parseUnsignedLong(app, 16), t = Long.parseUnsignedLong(p.titleId, 16);
+            int n = (int) (t & 0xF);
+            if (n == 0 || (t & ~0x80FL) != (a & ~0x80FL)) return null;
+            return String.format(Locale.ROOT, "%016X", (a & ~0xFL) + n);
+        } catch (NumberFormatException e) { return null; }
+    }
+
     /** The titles in a file: a .nup's packages, or an NSP/XCI's probe (cached), or its name's title ID */
     List<Source> probe(File f) {
         String l = f.getName().toLowerCase(Locale.ROOT);
@@ -383,15 +395,20 @@ final class LibraryScanner {
             String app = Upstream.titleIdOf(f);
             boolean hasBase = false;
             long standaloneVersion = -1;
-            for (Upstream.NupPkg p : Upstream.nupPackages(f)) {
-                if (p.kind == BASE) {
-                    hasBase = true;
-                    if (app == null) app = p.titleId;
-                }
+            List<Upstream.NupPkg> pkgs = Upstream.nupPackages(f);
+            for (Upstream.NupPkg p : pkgs) if (p.kind == BASE && app == null) app = p.titleId;
+            Map<String, String> profiles = app != null && !Upstream.profiles().containsKey(app) ? Upstream.profiles() : null;   // a collection: program 0 has no profile
+            for (Upstream.NupPkg p : pkgs) {
+                if (p.kind == BASE) hasBase = true;
                 // NUP update flag 1 identifies a complete snapshot that does not need the base.
                 if (p.kind == UPDATE && (p.flags & 1) != 0) standaloneVersion = Math.max(standaloneVersion, p.version);
-                out.add(new Source(f, p.kind, p.titleId, app != null ? app : baseOf(p.titleId, p.kind), p.version, "", ""));
+                String owner = app != null ? app : baseOf(p.titleId, p.kind);
+                String member = profiles == null ? null : member(app, p);
+                if (member != null && profiles.containsKey(member)) owner = member;   // a game of the collection: a title of its own, played from this .nup (Pack.nupMembers)
+                out.add(new Source(f, p.kind, member != null && profiles.containsKey(member) && p.kind == BASE ? member : p.titleId, owner, p.version, "", ""));
             }
+            final String menu = app;   // a collection whose games have cards: its menu (program 0, no profile) gets none
+            if (profiles != null && out.stream().anyMatch(x -> x.kind == BASE && !x.appId.equals(menu))) out.removeIf(x -> x.appId.equals(menu));
             if (app != null && !hasBase && standaloneVersion >= 0) {
                 out.add(new Source(f, BASE, app, app, standaloneVersion, "", ""));
             } else if (out.isEmpty() && app != null) {

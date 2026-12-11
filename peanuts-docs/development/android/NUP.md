@@ -52,6 +52,15 @@ own job, or when the game's own pack already fits, each program the app has a pr
 or beside the game gets a job of its own (`Job.program`: the same steps on `program/<n>/`, `--program n`). The library
 keeps one card, the application's.
 
+A collection is the exception: an application whose program 0 has no profile and whose other programs have one (Kingdom
+Hearts HD 1.5+2.5 ReMIX, `010090C022978000`: its menu is program 0, Kingdom Hearts Final Mix and Kingdom Hearts II Final
+Mix are programs 1 and 3). Each of those programs is a card of its own, played from the same `.nup` with its own pack
+(`Pack.nupMembers`): Add game adds a card per game, the library lists a title per game and none for the menu
+(`LibraryScanner.probe`), and Home keeps the cards apart though they name one file (`GameList.otherProgram`). The desktop
+builder packs each of them from the one `.nup` (`peanuts_build.py` `members`: `pack_android.py --program n` for each, the
+packs pushed beside the `.nup`). A game still mounts the menu's RomFS through its pack's `romfs_program 0` row: Kingdom
+Hearts reads `rom:/Switch/SettingMenu/WIN` from it (`Mare.pkg`), and crashes in `sdk` at the start without it.
+
 A package stands where a package folder of a folder dump would (`base/`, `updates/<v>/`, `dlc/<tid>/<n>/`), and a path inside
 it may follow the selector, as inside that folder: `game.nup:update/458752/romfs`, `game.nup:update/458752/exefs/main`,
 `game.nup:addon/040074a01bf13001/romfs`. The selector's own form is fixed (`base`, `update/<digits>`, `addon/<16 hex>`), so
