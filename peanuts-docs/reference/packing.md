@@ -454,6 +454,14 @@
 - **Check:** `dm/tools/tests/test_pack_android_variants.py`: `VariantMergeJvm` (made-up SARC and BYML files: a value only the mod changes, one both change, a mod laid out differently, two mods, strings, same-size data, no originals, a file that does not parse) and `Overlays` (the originals). On the real files (3.0.3's `StaticParam.pack`, the variant's made from it by the rows, ACNH Combined's, none in the repository) the merge takes 66 ms on a PC's JVM: 5 values merged, none kept, none left out. They are the hop gap and 4 floats the mod's tool rounded (0.243165 to 0.24317), which the game gets at Game owned too. A merged pack of the same values made by hand hops the river at 60 fps on an AYN Thor.
 - **Found on:** [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md#60-fps).
 
+### A build of an untested version says "Not built" on its page (Android)
+
+- **Symptom:** a game built with Try anyway for a version the app has not been tested with plays (after Play's "Untested game version" question) and has the check mark on its cover, but its page's Build tile says "Not built yet" and the Frontend folder gets no `.nutshell` for it.
+- **Cause:** `Game.ready`, which `LibraryScanner.packOf`, `FrontendFolder` and Upstream's game list read, needed `BuildCheck.build(...).ok()`. Such a pack is `UNSUPPORTED` (with another version's RomFS, `ROMFS`), the two kinds `MainActivity.launch` starts after its question.
+- **Fix:** `Game.ready` takes `UNSUPPORTED` and `ROMFS` too. A start from a frontend still meets the question: `FrontendLaunch` hands a pack that `PackCheck.blocking` refuses to Home.
+- **Check:** `peanuts/tests/test_frontend_folder.py` (`test_an_untested_build_is_built`). Not run on a device.
+- **Found on:** [Captain Toad: Treasure Tracker](../../dm/games/01009BF0072D4000/README.md) 1.3.0 on an AYN Odin 3 (GitHub issue #2530). Applies to every game with a build of an untested version.
+
 ## In-app updates (Android)
 
 ### The app says up to date though a newer release is on git.eden-emu.dev
