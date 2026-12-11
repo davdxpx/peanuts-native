@@ -298,7 +298,7 @@ final class Motion {
         View parent = v.getParent() instanceof View ? (View) v.getParent() : null;
         if (!on() || parent == null || !parent.isShown() || parent.getWidth() == 0) {
             v.setVisibility(want);
-            if (on && parent != null && parent.isShown()) fadeIn(v);
+            if (on && parent != null && parent.isShown()) { fadeIn(v); v.post(() -> inView(v, true)); }
             return;
         }
         ViewGroup.LayoutParams lp = v.getLayoutParams();
@@ -327,8 +327,14 @@ final class Motion {
             v.requestLayout();
             SHOWING.remove(v);
             SHOWING_TO.remove(v);
+            if (on) v.post(() -> inView(v, false));   // what came is in view, also when it opened under the screen's edge (a switch at a page's end)
         });
         if (a != null) { SHOWING.put(v, a); SHOWING_TO.put(v, on); }
+    }
+
+    /** v's whole height scrolled into view by its scrolling parent: smoothly, or at once */
+    private static void inView(View v, boolean now) {
+        if (v.isAttachedToWindow() && v.getVisibility() == View.VISIBLE) v.requestRectangleOnScreen(new Rect(0, 0, v.getWidth(), v.getHeight()), now);
     }
 
     private static final java.util.WeakHashMap<View, Animator> REPLACING = new java.util.WeakHashMap<>();
