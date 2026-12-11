@@ -96,8 +96,14 @@ public final class Backdrop {
     /** Every view showing a theme's background draws again (Game art's picture or one of Custom's settings changed); from any thread */
     static void redraw() {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { MAIN.post(Backdrop::redraw); return; }
+        version++;
         for (View v : SHOWN) v.invalidate();
     }
+
+    private static int version;
+
+    /** Counts the times the background's picture changed without its moment changing (redraw): glass keeps a recorded piece only while it is the same */
+    static int version() { return version; }
 
     /** One theme's field, its part at (ox, oy) of vw x vh dp, on a canvas in pixels of density d (the Theme page's previews draw it too) */
     static void paint(Canvas c, Context ctx, String k, float ox, float oy, float fw, float fh, float hz, float vw, float vh, float d, double t) {

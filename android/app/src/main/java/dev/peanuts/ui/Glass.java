@@ -282,7 +282,7 @@ public final class Glass {
     // ---- The slab: the background through the surface ----
 
     /**
-     * The shader. The panel lies at (pad, pad) in a piece of the background a pad larger all round (the rim reads from outside the panel too). Lengths in
+     * The shader. The panel lies at (pad, pad) in a piece of the background a pad larger all round (what the blur before it reads past the edge, Slab.pad). Lengths in
      * pixels. The surface is a slab with a round bevel bevel wide: flat in the middle, curving down to its edge. Light passing through bends with the
      * bevel's slope, so the rim pulls the picture in from further inside (bend at the steepest), red and blue part along the slope (split), and the
      * middle magnifies a little (zoom). A light from the top left gives the rim a bright edge and a glint where it faces the light, the lower rim a shade
@@ -367,8 +367,10 @@ public final class Glass {
         private final Context ctx;
         private final int tint, fallback;
         private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float d, pad;
+        private final float d;
         private RenderNode node;
+        private final double[] key = new double[13], drawn = new double[13];   // what the node was recorded for, see through()
+        private boolean recorded;
         private Object bender;   // a Bender, made on the first draw on Android 13 and newer
         private int effectW = -1, effectH = -1;
         private float effectR = -1;
@@ -378,7 +380,6 @@ public final class Glass {
             super(c, radius);
             ctx = c;
             d = dp(c);
-            pad = 30f * d;   // the rim reads from as far out as it bends
             int card = Color.alpha(fill) == 0 ? c.getColor(R.color.bn_card) : fill;
             tint = alpha(card, READ);
             fallback = alpha(card, READ_FALLBACK);
@@ -388,6 +389,14 @@ public final class Glass {
         }
 
         @Override void shaped(Rect b) { frost.setBounds(b); }
+
+        /**
+         * How far the recorded piece reaches past the slab (px). The shader reads only inside the slab (the rim pulls the picture in from further inside,
+         * the colours part by 5 dp at most, still inside), so the piece needs only what its 2 dp blur reads past the edge: 8 dp, about half the pixels of
+         * the 30 dp it had, shaded each time the slab draws. The plain 9 dp blur that stands in for the shader (Android 12, a driver without it) reads
+         * further and keeps 30 dp
+         */
+        private float pad() { return (Build.VERSION.SDK_INT >= 33 && !benderFailed ? 8f : 30f) * d; }
 
         @Override public void draw(Canvas c) {
             Rect b = getBounds();
@@ -405,17 +414,28 @@ public final class Glass {
             double[] f = Backdrop.field(host);
             if (f == null) return false;
             watch(host);
-            int w = b.width(), h = b.height(), pw = (int) Math.ceil(w + 2 * pad), ph = (int) Math.ceil(h + 2 * pad);
+            int w = b.width(), h = b.height();
             try {
                 if (node == null) node = new RenderNode("peanuts-glass");
-                node.setPosition(0, 0, pw, ph);
-                Canvas rc = node.beginRecording(pw, ph);
-                try {
-                    Backdrop.paint(rc, ctx, Themes.current(ctx), (float) f[0] + (b.left - pad) / d, (float) f[1] + (b.top - pad) / d, (float) f[2], (float) f[3], (float) f[4], pw / d, ph / d, d, f[5]);
-                } finally { node.endRecording(); }
-                if (w != effectW || h != effectH || rad != effectR) {
+                if (w != effectW || h != effectH || rad != effectR) {   // first: whether the shader works decides how far the piece reaches (pad)
                     node.setRenderEffect(effect(w, h));
                     effectW = w; effectH = h; effectR = rad;
+                }
+                float pad = pad();
+                int pw = (int) Math.ceil(w + 2 * pad), ph = (int) Math.ceil(h + 2 * pad);
+                // The piece is recorded again only when what shows through changed: the field's place and moment, the slab's place in its view, its
+                // size and corner, or the background's picture (Backdrop.redraw). A host drawn again for anything else (a ripple, a press, a focus, the
+                // picked mark sliding over it) keeps the recorded node, so the platform keeps the shader's and the blur's result and runs neither again
+                System.arraycopy(f, 0, key, 0, 6);
+                key[6] = b.left; key[7] = b.top; key[8] = w; key[9] = h; key[10] = rad; key[11] = Backdrop.version(); key[12] = pad;
+                if (!recorded || !java.util.Arrays.equals(key, drawn)) {
+                    node.setPosition(0, 0, pw, ph);
+                    Canvas rc = node.beginRecording(pw, ph);
+                    try {
+                        Backdrop.paint(rc, ctx, Themes.current(ctx), (float) f[0] + (b.left - pad) / d, (float) f[1] + (b.top - pad) / d, (float) f[2], (float) f[3], (float) f[4], pw / d, ph / d, d, f[5]);
+                    } finally { node.endRecording(); }
+                    System.arraycopy(key, 0, drawn, 0, key.length);
+                    recorded = true;
                 }
                 int save = c.save();
                 c.clipPath(path);
@@ -433,7 +453,7 @@ public final class Glass {
             if (Build.VERSION.SDK_INT >= 33 && !benderFailed) {
                 try {
                     if (bender == null) bender = new Bender();
-                    return ((Bender) bender).effect(w, h, pad, rad, d, tint, 2f * d);
+                    return ((Bender) bender).effect(w, h, pad(), rad, d, tint, 2f * d);
                 } catch (RuntimeException e) {   // a driver that cannot make the shader: blurred glass from now on
                     benderFailed = true;
                     bender = null;
@@ -457,7 +477,7 @@ public final class Glass {
     private static final java.util.Map<View, java.util.WeakHashMap<View, Long>> HOSTS = new java.util.WeakHashMap<>();
     private static final int[] AT = new int[2];
     private static final Rect SEEN = new Rect();
-    /** How often glass follows a moving background at most (ms) */
+    /** How often glass follows a moving background at most (ms), half the slabs each time (watch) */
     static final long LIVE_MS = 33;
 
     /**
@@ -474,22 +494,25 @@ public final class Glass {
             java.lang.ref.WeakReference<View> rootRef = new java.lang.ref.WeakReference<>(root);
             root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                 private long liveAt;
+                private int tick;
 
                 @Override public boolean onPreDraw() {
                     View r = rootRef.get();
                     if (r == null) return true;
-                    // the background drifts a few pixels a second: following it at most 30 times a second looks the same and costs a quarter (a
-                    // panel that moved, a scroll, still draws in its frame)
+                    // the background drifts a few pixels a second: the glass follows it at most 30 times a second, and each tick only half the
+                    // slabs (by a split that stays the same), so each follows 15 times a second, a fraction of a dp behind, and no frame shades
+                    // them all; a frame then fits in a 120 Hz frame's time (a panel that moved, a scroll, still draws in its frame, every slab)
                     long now = android.os.SystemClock.uptimeMillis();
                     boolean live = now - liveAt >= LIVE_MS && Backdrop.live(r);
-                    if (live) liveAt = now;
+                    if (live) { liveAt = now; tick++; }
                     for (java.util.Map.Entry<View, Long> e : mine.entrySet()) {
                         View v = e.getKey();
                         if (v == null || !v.isAttachedToWindow() || !v.isShown() || !v.getGlobalVisibleRect(SEEN)) continue;
                         v.getLocationOnScreen(AT);
                         long at = ((long) AT[0] << 32) | (AT[1] & 0xFFFFFFFFL);
                         Long was = e.getValue();
-                        if (live || was == null || was != at) { e.setValue(at); v.invalidate(); }
+                        boolean turn = live && (System.identityHashCode(v) & 1) == (tick & 1);
+                        if (turn || was == null || was != at) { e.setValue(at); v.invalidate(); }
                     }
                     return true;
                 }
