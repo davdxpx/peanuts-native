@@ -274,7 +274,7 @@ public final class Rail {
         if (!focused()) focusable(false);
         moveBlock(gameItem, placed);
         gameRows.setAlpha(0f);
-        gameRows.setTranslationY(Look.dp(c, 8));
+        gameRows.setTranslationY(dev.peanuts.ui.MenuFeel.moves(c) ? Look.dp(c, 8) : 0);   // reduced motion: the fade alone
         gameRows.animate().alpha(1f).translationY(0f).setStartDelay(Look.TAB_OUT_MS).setDuration(Look.TAB_IN_MS).setInterpolator(Look.OUT).withLayer().start();
     }
 
@@ -390,7 +390,7 @@ public final class Rail {
             block.setVisibility(View.VISIBLE);
             block.animate().cancel();
             if (block.getLayoutParams().height != to.getHeight()) { block.getLayoutParams().height = to.getHeight(); block.requestLayout(); }
-            if (slide && placed) block.animate().translationY(y).setDuration(Look.BLOCK_MS).setInterpolator(Look.OUT).start();
+            if (slide && placed && dev.peanuts.ui.MenuFeel.moves(c)) block.animate().translationY(y).setDuration(Look.BLOCK_MS).setInterpolator(Look.OUT).start();   // reduced motion: there at once
             else block.setTranslationY(y);
             placed = true;
         };
@@ -424,7 +424,8 @@ public final class Rail {
 
     private void breathe(boolean on) {
         if (!on) { if (breath != null) { breath.cancel(); breath = null; } return; }
-        if (breath != null || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        if (breath != null) return;
+        if (!dev.peanuts.ui.MenuFeel.moves(c)) { if (ring != null) ring.setAlpha(255); return; }   // reduced motion: the ring lit, still
         breath = android.animation.ValueAnimator.ofInt(110, 255);   // calm: 1.6 s each way, no pulse
         breath.setDuration(1600);
         breath.setRepeatMode(android.animation.ValueAnimator.REVERSE);

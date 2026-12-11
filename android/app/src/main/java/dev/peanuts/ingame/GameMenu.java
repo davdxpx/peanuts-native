@@ -416,9 +416,11 @@ public final class GameMenu extends FrameLayout {
         if (withPad) post(() -> { if (open) requestFocusFromTouch(); });
         sheet.animate().cancel();
         scrim.animate().cancel();
-        sheet.setTranslationX(-widthPx);
+        boolean moves = MenuFeel.moves(getContext());   // reduced motion: it fades in where it stays
+        sheet.setTranslationX(moves ? -widthPx : 0);
+        sheet.setAlpha(moves ? 1f : 0f);
         scrim.setAlpha(0f);
-        sheet.animate().translationX(0).setDuration(Look.OPEN_MS).setInterpolator(Look.OUT).withLayer().start();
+        sheet.animate().translationX(0).alpha(1f).setDuration(Look.OPEN_MS).setInterpolator(Look.OUT).withLayer().start();
         scrim.animate().alpha(1f).setDuration(Look.OPEN_MS).setInterpolator(Look.OUT).start();
     }
 
@@ -440,8 +442,9 @@ public final class GameMenu extends FrameLayout {
         sheet.animate().cancel();
         scrim.animate().cancel();
         scrim.animate().alpha(0f).setDuration(Look.CLOSE_MS).setInterpolator(Look.IN).start();
-        sheet.animate().translationX(-widthPx).setDuration(Look.CLOSE_MS).setInterpolator(Look.IN).withLayer().withEndAction(() -> {
-            if (!open) setVisibility(GONE);
+        (MenuFeel.moves(getContext()) ? sheet.animate().translationX(-widthPx) : sheet.animate().alpha(0f))   // reduced motion: it fades out where it is
+                .setDuration(Look.CLOSE_MS).setInterpolator(Look.IN).withLayer().withEndAction(() -> {
+            if (!open) { setVisibility(GONE); sheet.setTranslationX(-widthPx); }
             if (then != null) then.run();
             if (onClosed != null) onClosed.run();
         }).start();
