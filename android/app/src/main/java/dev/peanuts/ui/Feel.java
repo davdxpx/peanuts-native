@@ -162,6 +162,12 @@ public final class Feel {
 
     private static final java.util.Set<AlertDialog> DIALOGS = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
+    /**
+     * Every sheet (Sheet.create) comes and goes as the app's sheets: a fade and a 96 % scale in, a fade out (Motion.sheet), the fade alone under reduced
+     * motion; Glass and Frost keep their dialog's own motion unless motion is reduced. It took Android's dialog animation before, under reduced motion too
+     */
+    public static void sheet(Dialog d) { if (d != null && ready(d.getContext())) Motion.sheet(d); }
+
     /** A choice dialog was made (Sheet.create): a tap or A on one of its list's items is CLICK, then the dialog's own listener. The dialog opens and closes as it did */
     public static void dialog(AlertDialog d) {
         if (!DIALOGS.add(d)) return;   // once: a dialog made by Sheet that its caller hands in again would click twice

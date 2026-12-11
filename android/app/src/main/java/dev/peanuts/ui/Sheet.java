@@ -120,6 +120,7 @@ public class Sheet extends AlertDialog.Builder {
         d.create();
         buttonRow(d);
         Feel.dialog(d);   // a choice picked in the list clicks
+        Feel.sheet(d);   // the app's sheet motion in every look, reduced motion's fade too
         DialogInterface.OnKeyListener own = keys;
         d.setOnKeyListener((di, k, e) -> {
             if (own != null && own.onKey(di, k, e)) return true;
