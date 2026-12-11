@@ -91,6 +91,8 @@ All of it off or a plain fade under reduced motion (`Motion.on`).
 | the focus | 130 ms |
 | rows entering, a fade in | 180 ms, 24 ms between rows |
 | a mark popping in | 320 ms, overshoot |
+| a box closing in place, then the next one opening (a user in Settings › Users, Smooth Experience's parts) | 200 ms, then 260 ms, one box at a time; the rows under it move with it (`Motion.resize`, `Motion.show`) |
+| a box whose content changes (a user's box under the cards) | the old fades 90 ms, the new fades in while the height follows, 260 ms; a held direction swaps at once (`Motion.replace`) |
 | the strip settling | 150 ms (Row), 200 ms (Carousel); a flick 120 ms plus 90 ms a game, at most 320 ms |
 | Home's colours | 320 ms crossfade |
 | another view, a pinch | the covers glide 300 ms to their new places (`FlipCovers`) |
