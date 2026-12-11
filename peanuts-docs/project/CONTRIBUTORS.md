@@ -24,6 +24,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **The overlay:** A live frame-time graph, 1% low and chip temperature.
 - **Games:** Kirby's frame stalls through texture placement, Mario Kart 8 Deluxe packs with update 4.0.1, Tomodachi Life on the AYN Thor, Digimon Story Time Stranger's errors and Tetris Effect's launch crash. (#40, #86, #114)
 - **Games:** EA SPORTS FC 27's black pictures and its update at 60 fps, Frostbite games no longer held at 30 Hz, Minecraft Dungeons II's GPU hang at the boat, and AO Tennis 2's white crowd. (#2402, #2447, #2448, #2451, #2466)
+- **Graphics:** Kirby and the Forgotten Land's trees and star door frames: a vertex input no attribute feeds reads (0, 0, 0, 1). (#1702)
 
 ### [@davdxpx](https://github.com/davdxpx) | Co-maintainer & release manager
 
@@ -89,6 +90,9 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Issue forms and the game catalog:** Seven forms and the Supported games table from one source, kept up to date by themselves. (#175)
 - **Project:** Reviews of pull requests and answers to issues, the publishing checks in CI and for a contributor's clone, the pull request template, tests that never reach the real repository, the list of protected files, the launcher icon, and this list. (#102, #1111 to #1113, #1129, #1262, #1337)
 - **Games:** A fix for Hades on Android 15 and later, for Super Smash Bros. Ultimate's Adventure crash, and for the stall of games whose sound renderer has no effects. (#1905, #1917, #2016)
+- **Get mods:** The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab. (#2099)
+- **App:** Frame generation on for one game and off for another, Landscape (fixed) and Reverse landscape (fixed), skins for the on-screen controller with ARMSX2's layouts and skins taken as they are and one .pnc file that keeps everything, Home's buttons as one compact bar, and an icon for every new row. (#2527, #2534, #2567, #2568, #2700, #2702)
+- **Builds:** The 0.2.1 fixes: a card that no longer asks to build again after a good build, a game with a second program made into one .nup, mods that reach the game, Luigi's Mansion 3 and Tears of the Kingdom with their settings of 0.1.11 again, Monster Hunter Rise at the merchant, run logs with only what the player changed, What's new only while a newer build kit waits, Settings' sidebar at full height on a wide screen, and touch on MediaTek phones. (#2655 to #2659, #2661, #2664, #2669, #2673, #2678, #2681, #2684, #2717, #2719, #2803)
 
 ### [@tapionallanaire](https://github.com/tapionallanaire) | Core team & backend developer
 
@@ -181,6 +185,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Tools:** Shader libraries only with the package they were built from, and the upstream marker check. (#690, #708)
 - **Builds:** Hades and the other games without shader_groups build again, Polish and Thai only for a game that can list them, and each version once in the issue forms. (#1465, #1467, #1468)
 - **Import:** A file that is no dump names itself on the card, a dump whose last entry only looks cut off imports, a meta NCA that does not read says why, and Display Fill follows the build of the card you opened. The importer's check reads only inside the block. (#1319, #1561, #1563, #1928, #1935)
+- **Builds:** Load NSP / XCI directly reads an archive's slices instead of copying it for each job (Super Smash Bros. Ultimate), and a guest Vulkan game's other version stops before the rewrite, with its own card (Hades). (#1929, #2294)
 
 ### [zelkibuilds](https://github.com/zelkibuilds)
 
@@ -201,6 +206,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Games:** Persona 4 Golden's Android results.
 - **Builds:** Unreal IoStore shader libraries streamed to disk, and shader results written once per batch. (#1743, #1744)
 - **Controls:** The inline keyboard takes UTF-8 text. (#2383)
+- **Builds:** Shader results streamed to disk while a big game's shaders are found, so Batman: Arkham Asylum and Unity games no longer run out of memory, and fewer workers after a memory abort. (#2598, #2616, #2622, #2633)
 
 ### [buinghia98](https://github.com/buinghia98)
 
@@ -212,6 +218,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Brought to Peanuts Native:** Cult of the Lamb, Super Smash Bros. Ultimate
 - **Games:** Hyrule Warriors: Age of Calamity at 60 fps: the menu's GPU hang, cutscenes in step with their voices, and the interface's speed. (#878, #936, #964)
+- **Graphics:** Cult of the Lamb's text boxes: the replay lets go of GPU-written images a newer one replaces and keeps a render target it has not drawn yet, and the picture no longer goes dark after a while of play or flashes black under the HUD. (#1992, #1993, #2065, #2652, #2667, #2720)
 
 ### [marojiro](https://github.com/marojiro)
 
@@ -265,6 +272,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Import:** Good dumps with unused hash levels are no longer called damaged. (#1149)
 - **Host:** Touch history as on the console, the window's origin, the .hvp shader reader (groundwork for Brotato), and a game's own error text that no longer keeps the log open. (#1062, #1274 to #1276)
 - **Tools:** The control interface asks a game to stop itself, and answers the in-game menus question. (#2304, #2305)
+- **Host:** A .nup that holds one program alone starts (Hotline Miami). (#2531)
 
 ### [raptaml](https://github.com/raptaml)
 
@@ -283,11 +291,16 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Host:** Movies in decode order with low latency, and Pokémon Scarlet and Violet's pace. (#998, #1308)
 - **Mods:** More memory for large mods in Pokémon Shining Pearl. (#1007)
 - **Tools:** Groundwork for Spyro Reignited Trilogy. (#1309, #1310)
+- **Builds:** Sonic Generations, the second game of SONIC X SHADOW GENERATIONS, gets its build kit, the full scan of an Unreal game no longer reads its paks whole, and a game whose capture start misses a few shaders keeps its pack (ASTLIBRA). (#2630, #2666, #2744)
+- **Saves folder:** One folder for every game's save, which sync apps and save editors can reach. (#1770)
 
 ### [delusional-png](https://github.com/delusional-png)
 
 - **Brought to Peanuts Native:** Dispatch
 - **Mods:** A code mod whose rtld sits beside main is taken whole. (#2116)
+- **Mods:** Mods of a game added with the file picker reach the game, and a mod zip with a readme or a __MACOSX folder unpacks right. (#2636)
+- **Builds:** Shaders found in Crystal Dynamics' .tiger sets and in older Unreal Engine paks. (#1438, #1852)
+- **Host:** Friend lists for games that ask without a user, and an option that frees placed memory only after the GPU is done with it. (#1431, #1851)
 
 ### [joonhyuk](https://github.com/joonhyuk)
 
@@ -338,6 +351,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Brought to Peanuts Native:** Ori and the Blind Forest: Definitive Edition
 - **Graphics:** Shader keys of copied programs and blending that keeps no NaN (Ori and the Will of the Wisps). (#914, #1211)
 - **Tools:** bananative.ps1 hands a whole word to the tool. (#1633)
+- **Games:** Ori and the Will of the Wisps starts on Qualcomm's driver and no longer crashes at the start, with a host lock a game's own code lacks. (#1212, #1213)
 
 ### [trefeon](https://github.com/trefeon)
 
@@ -380,6 +394,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 ### [Shape6253](https://github.com/Shape6253)
 
 - **Tools:** ZIP packages with mixed path separators. NeoStation artwork for Switch games, and short tools and deferred Prepare starts one at a time. (#1268, #1434, #2296)
+- **Games:** Alien: Isolation starts: the display service opens the "Default" display by name. (#1259)
 
 ### [SolberLight](https://github.com/SolberLight)
 
@@ -406,6 +421,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Brought to Peanuts Native:** Batman: Arkham Asylum, Burnout Paradise Remastered, Outer Wilds
 - **Graphics:** Room past the command encoder's ring for Qualcomm's driver. (#2372)
+- **App:** A default picture for a user without one, so Burnout Paradise Remastered goes on after its intro. (#2584)
 
 ### [trustworthytroi](https://github.com/trustworthytroi)
 
@@ -447,6 +463,16 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Controls:** Sticks under your thumb and a camera that turns with a swipe on the on-screen controller. (#2421)
 
+### [SeverusQT](https://github.com/SeverusQT)
+
+- **Mods:** CTGP Deluxe's 16 extra cups back in Mario Kart 8 Deluxe on every start. (#2625)
+- **Import:** Load NSP / XCI directly where the phone refuses to rename the import's folder. (#2547)
+- **Project:** Tests that pass on Linux and Windows, and the FAQ's answer for the Thor's keyboard under the companion. (#2606 to #2610)
+
+### [mooneyes299](https://github.com/mooneyes299)
+
+- **App:** Kingdom Hearts HD 1.5+2.5 ReMIX on the phone: a card for each game of a .nup of several games, and the phone builds a collection's games from a .nup or from its NSP. (#2626, #2683)
+
 ## Features
 
 | Feature | What it is | Made by | Pull requests |
@@ -475,6 +501,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 | From the big app to the small one | Built games keep playing without a kit and without internet, and the first build asks in plain words. | [davdxpx](https://github.com/davdxpx) | #1346 |
 | Frontends | The Frontend folder for Cocoon and others, and covers and banners from ES-DE and Cocoon. | [davdxpx](https://github.com/davdxpx) | #681, #1137 |
 | Game page | The game at the left and its areas at the right, the same on phones, explained on the second screen, opened with a quick Y, with the shader update as one quiet line. | [davdxpx](https://github.com/davdxpx) | #445 to #447, #704, #840 |
+| Get mods | The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab. | [davdxpx](https://github.com/davdxpx) | #2099 |
 | GPU driver page | Picking and adding a driver, and Mali phones pointed to a PanVK build that can run games. | [davdxpx](https://github.com/davdxpx) | #106, #296 |
 | Guest Vulkan | The presentation path for games that bring their own Vulkan renderer. | [tapionallanaire](https://github.com/tapionallanaire) | #996 |
 | Home | Five views, the phone dock, filter tabs only where there are games, Continue and New, the jump by letter, the tablet split, the pad's own buttons, and long libraries that stay quick. | [davdxpx](https://github.com/davdxpx) | #897, #1115 |
@@ -492,6 +519,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 | Play beside other apps' sound | Music or a video goes on while a game runs. | [beep124214eaw](https://github.com/beep124214eaw) | #819 |
 | Pop-ups | Short messages that slide in over the game and go on their own, with a second line, ones that stay until you act, and the app's look. Every dialog has the same clean spacing and edges. | [davdxpx](https://github.com/davdxpx) | #1139, #1868, #2432, #2433 |
 | Save cheats as a ZIP | The cheats you added leave the app again, byte for byte, in the folders a Switch with Atmosphère reads. | [davdxpx](https://github.com/davdxpx) | #1330 |
+| Saves folder | One folder for every game's save, which sync apps and save editors can reach. | [aaron4567891-prog](https://github.com/aaron4567891-prog) | #1770 |
 | Saves for each user | The Saves tab and Settings work on the save of the user you pick, and a save can be copied to another user. | [davdxpx](https://github.com/davdxpx) | #432, #442 |
 | Settings | Ten sections, one search, the bottom screen that explains each row, About with Peanuts cracked, and an icon of its own for every row and folder. On a phone every section is on one screen with what it is set to. | [davdxpx](https://github.com/davdxpx) | #312, #315, #405, #827, #1118, #2359 |
 | Several game folders | Games, updates and DLC from the phone and the SD card in one library. | [davdxpx](https://github.com/davdxpx) | #696, #1024 |
