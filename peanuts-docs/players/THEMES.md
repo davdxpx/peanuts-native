@@ -80,8 +80,9 @@ panels, standard corners and the frame is the built look too.
 ### Moving and still
 
 A glass surface draws again only when what it shows changed: its view moved on screen (a scroll, a page coming in, drawn in that frame) or the
-background under it moved (followed at most 30 times a second; the background drifts a few pixels a second). A still background and nothing moving
-draw no frame, as in any theme. The gliding ring follows its control before each frame the window
+background under it moved (each surface follows it 15 times a second, half of them in each frame the background moves, so no frame shades them
+all; the background drifts a few pixels a second). Drawn again for anything else (a ripple, a press, a focus, the picked mark sliding over it), it
+keeps what it shaded. A still background and nothing moving draw no frame, as in any theme. The gliding ring follows its control before each frame the window
 draws anyway, and asks for none of its own.
 
 Home's background, on both screens, moves while someone uses the app and stands still 15 s after the last touch, key, stick or focus change
