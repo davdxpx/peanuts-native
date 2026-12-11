@@ -97,11 +97,12 @@ public final class SkinZipJvmTest {
             // ---- an ARMSX2 skin: its names fill the slot in the same place, marked as from ARMSX2; what fills none is named
             s = install(root, files("Pack/ic_controller_circle_button.png", PNG, "Pack/ic_controller_Cross_button.png", PNG, "Pack/L1.png", PNG,
                     "Pack/ic_controller_analog_base.png", PNG, "Pack/ic_controller_analog_stick_left.png", PNG, "Pack/square.png", PNG,
-                    "Pack/ic_controller_macro1_button.png", PNG, "Pack/._ic_controller_triangle_button.png", PNG, "Pack/readme.txt", "hi"), "Thumbs");
+                    "Pack/ic_controller_up_button.png", PNG, "Pack/ic_controller_macro1_button.png", PNG, "Pack/._ic_controller_triangle_button.png", PNG, "Pack/readme.txt", "hi"), "Thumbs");
             check(s.images.get("a").equals("ic_controller_circle_button.png") && s.images.get("b").equals("ic_controller_Cross_button.png")
                     && s.images.get("l").equals("L1.png") && s.images.get("y").equals("square.png"), "circle A, cross B, L1 L, square Y: " + s.images);
             check(s.images.get("stick_base").equals("ic_controller_analog_base.png") && s.images.get("stick_l_knob").equals("ic_controller_analog_stick_left.png"),
                     "the analog ring and the left knob: " + s.images);
+            check(s.images.get("arrow_up").equals("ic_controller_up_button.png") && !s.images.containsKey("dpad_up"), "the up arrow is an arm of the D-pad, not its pressed picture");
             check(!s.images.containsKey("x") && s.unused.equals(List.of("ic_controller_macro1_button.png")), "a macro picture is named, a resource fork skipped: " + s.unused);
             check("ARMSX2".equals(s.source) && "Thumbs".equals(s.name), "from ARMSX2, named after the file");
             SkinZip.Skin loaded = SkinZip.load(root, s.folder);

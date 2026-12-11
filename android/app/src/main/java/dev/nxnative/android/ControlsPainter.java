@@ -120,9 +120,23 @@ final class ControlsPainter {
         c.drawText(label, x, y - (ink.descent() + ink.ascent()) / 2, ink);
     }
 
+    /** A skin's D-pad of four arrows (SkinZip.ARROWS), each in its arm and brighter while pressed; false when the skin has none */
+    private boolean arrows(Canvas c, float x, float y, float r, boolean[] held) {
+        boolean any = false;
+        for (int k = 0; k < 4; k++) {
+            Bitmap a = pic(SkinZip.ARROWS.get(k));
+            if (a == null) continue;
+            float[] o = rot(0, -r * 0.62f, k);
+            picture(c, a, x + o[0], y + o[1], r * 0.76f, r * 0.76f, held[k]);
+            any = true;
+        }
+        return any;
+    }
+
     /** The D-pad: a disc with four bold arrows; held: up, right, down, left as pressed now (a diagonal lights two) */
     void dpad(Canvas c, float x, float y, float r, boolean[] held, int rgb) {
         Bitmap pad = pic("dpad");
+        if (pad == null && arrows(c, x, y, r, held)) return;
         if (pad != null) {   // a skin's D-pad, and over it each pressed direction's picture (or the white dot)
             picture(c, pad, x, y, 2 * r, 2 * r, false);
             for (int k = 0; k < 4; k++) {

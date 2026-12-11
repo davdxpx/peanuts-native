@@ -52,23 +52,26 @@ public final class SkinZip {
             "a", "b", "x", "y", "l", "r", "zl", "zr", "minus", "plus", "l3", "r3", "home", "capture", "button", "shoulder"));
     /** The D-pad's picture, then what lies over it while a direction is pressed: up, right, down, left */
     public static final List<String> DPAD = Collections.unmodifiableList(Arrays.asList("dpad", "dpad_up", "dpad_right", "dpad_down", "dpad_left"));
+    /** A D-pad of four arrows instead of one picture (as an ARMSX2 skin has it): up, right, down, left, each in its arm */
+    public static final List<String> ARROWS = Collections.unmodifiableList(Arrays.asList("arrow_up", "arrow_right", "arrow_down", "arrow_left"));
     /** Every slot a skin can fill */
     public static final List<String> SLOTS;
     static {
         List<String> s = new ArrayList<>();
         for (String b : BUTTONS) { s.add(b); s.add(b + "_pressed"); }
         s.addAll(DPAD);
+        s.addAll(ARROWS);
         for (String st : new String[] {"stick", "stick_l", "stick_r"}) Collections.addAll(s, st + "_base", st + "_knob", st + "_knob_pressed");
         s.add(PREVIEW);
         SLOTS = Collections.unmodifiableList(s);
     }
     private static final String[] TYPES = {".png", ".webp", ".jpg", ".jpeg"};
     /** An ARMSX2 skin's picture names (ic_controller_cross_button.png, or bare: cross.png, L1.png) to our slot in the same place: circle A, cross B,
-     *  triangle X, square Y, L1 / R1 L / R, L2 / R2 ZL / ZR, Select −, Start +, the analog ring and knob a stick's base and knob */
+     *  triangle X, square Y, L1 / R1 L / R, L2 / R2 ZL / ZR, Select −, Start +, the four D-pad arrows ARROWS, the analog ring and knob a stick's base and knob */
     private static final Map<String, String> ARMSX2 = new HashMap<>();
     static {
         String[] pairs = {"circle", "a", "cross", "b", "triangle", "x", "square", "y", "l1", "l", "r1", "r", "l2", "zl", "r2", "zr", "select", "minus",
-                "start", "plus", "l3", "l3", "r3", "r3", "analog_base", "stick_base", "analog_stick", "stick_knob", "analog_base_left", "stick_l_base",
+                "start", "plus", "l3", "l3", "r3", "r3", "up", "arrow_up", "right", "arrow_right", "down", "arrow_down", "left", "arrow_left", "analog_base", "stick_base", "analog_stick", "stick_knob", "analog_base_left", "stick_l_base",
                 "analog_stick_left", "stick_l_knob", "analog_base_right", "stick_r_base", "analog_stick_right", "stick_r_knob"};
         for (int i = 0; i < pairs.length; i += 2) ARMSX2.put(pairs[i], pairs[i + 1]);
     }

@@ -18,8 +18,8 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
   - **Snap to grid** (a switch): in the layout editor, a dragged control lands on the grid. Default on. The editor's **Grid** button is the same switch.
   - **Grid size**: 8, 12, 16, 24 or 32 dp, default 16 dp.
 - **Share** (below)
-  - **Export layout**: saves the layout for all games with its colours, size and opacity as a `.pnc` file.
-  - **Import layout**: reads a `.pnc` file, or a RetroArch overlay (`.cfg`) for this screen.
+  - **Export layout**: saves everything of the on-screen controller as one `.pnc` file: the layout for all games and each game's own, the colours, the settings and the skins in use.
+  - **Import layout**: reads a `.pnc` file, an ARMSX2 touch profile or skin, a RetroArch overlay (`.cfg`) or a skin (`.zip`).
 - **Show**
   - **Show**: **Auto** (default) hides the controls when you use a controller (its first button press, or a stick pushed past half) and brings them back when it disconnects. A controller that is only connected does not hide them. **On** shows them with a controller too, **Off** never shows them.
   - **Hide after no touch**: **Off** (default), **5 s**, **10 s** or **30 s**. In Auto and On the controls hide when nothing touched the screen for that long, never while a finger is down. Tap the screen to bring them back: that tap only brings them back and does nothing in the game.
@@ -68,7 +68,18 @@ A label is white, or dark on a light colour such as yellow, so it stays readable
 
 ### Share
 
-**Share** on the On-screen controller page (for all games) has **Export layout** and **Import layout**. **Export layout** saves the layout for all games with its colours, size and opacity as a `.pnc` file (Peanuts Native controller). Export always writes this format. **Import layout** reads a `.pnc` file (or a `.json` file from an earlier version) and, after a question, replaces the layout for all games and the colours. It also reads a **RetroArch overlay** (a `.cfg` file with normalized positions). The overlay is turned into Peanuts controls at once, for this screen of the layout for all games, and only the Peanuts format is kept. RetroArch's buttons go to the Switch button in the same place: a, b, x and y as they are, L2 and R2 to ZL and ZR, Start to plus, Select to minus, the directions to the D-pad, the analog sticks to the sticks, the menu button to Home and the screenshot button to Capture. A button that presses several at once becomes an added button. Hotkeys and other buttons the Switch does not have are left out, and the question lists them. Controls the overlay does not have are hidden. The colours, other screens and games with their own layout stay. A file that is not a layout or an overlay, comes from a newer version or has a wrong value changes nothing, and the message says what was wrong. Games with their own layout keep it.
+**Share** on the On-screen controller page (for all games) has **Export layout** and **Import layout**.
+
+**Export layout** saves everything of the on-screen controller as one `.pnc` file (Peanuts Native controller): the layout for all games with its colours, each game's own layout, the settings of this page for all games and each game's own, and the skins in use, pictures included. Export always writes this format. A `.pnc` from Peanuts Native 0.2.0, which holds the layout for all games with its colours, size and opacity, is still read.
+
+**Import layout** reads the file, checks it and its skins, and asks before anything changes. You can pick several files at once, for example an ARMSX2 profile and its skin. What the file has that Peanuts Native has no place for is named in the question, never dropped without a word. A file that cannot be used, comes from a newer version or has a wrong value changes nothing, and the message says what was wrong.
+
+- **A `.pnc` file** replaces the layout for all games, the colours and the settings. Each game in the file gets its own layout and settings from it; other games keep theirs. Its skins are kept on this device; a skin with the same name is replaced, and the question says so.
+- **An ARMSX2 touch profile** (`<name>.touch.json`) becomes the layout for all games on this screen, and its portrait layout the portrait screen's. ARMSX2's buttons go to the Switch button in the same place: circle to A, cross to B, triangle to X, square to Y, L1 and R1 to L and R, L2 and R2 to ZL and ZR, Start to plus, Select to minus, L3 and R3 as they are, the D-pad and sticks as they are, and the screenshot button to Capture. Sizes are taken from ARMSX2's, so a profile made on another device can look a little larger or smaller. Pause, fast forward, save and load state, the macro buttons, pressure, the extra analog button and the gun buttons have no Switch button and are left out; so are tap to hold and rapid fire. A profile and its skin can come as two files picked together or in one `.zip`.
+- **A RetroArch overlay** (a `.cfg` file with normalized positions) becomes the layout for all games on this screen. RetroArch's buttons go to the Switch button in the same place: a, b, x and y as they are, L2 and R2 to ZL and ZR, Start to plus, Select to minus, the directions to the D-pad, the analog sticks to the sticks, the menu button to Home and the screenshot button to Capture. A button that presses several at once becomes an added button. Hotkeys and other buttons the Switch does not have are left out.
+- **A skin** (`.zip`, ours or ARMSX2's) is kept on this device and used for all games, as **Import a skin** does.
+
+A converted layout keeps only the Peanuts format: controls the file does not have are hidden, and the colours, other screens and games with their own layout stay.
 
 ### Skins
 
@@ -93,12 +104,13 @@ Every field is optional, and unknown fields are ignored. Without a name, the zip
 | `button`, `shoulder` | Every button or shoulder without a picture of its own, your own buttons included; the label is drawn on it | The default look |
 | A slot with `_pressed`, for example `a_pressed` or `button_pressed` | That control while it is pressed | Its picture, a little smaller and brighter |
 | `dpad`, then `dpad_up`, `dpad_right`, `dpad_down`, `dpad_left` | The D-pad, and over it the pressed direction's picture | The default D-pad; a dot on a pressed direction |
+| `arrow_up`, `arrow_right`, `arrow_down`, `arrow_left` | A D-pad of four arrows, each in its arm, brighter while pressed (used when there is no `dpad`) | The default D-pad |
 | `stick_base`, `stick_knob`, `stick_knob_pressed`, or for one stick `stick_l_base`, `stick_r_knob` and so on | A stick's ring and its knob | The default stick |
 | `preview` | The skin's picture in the list | Its first picture |
 
 A picture fills its control's square (a shoulder: 2 wide by 1.24 high) and keeps its proportions. **Opacity** applies to pictures too; **Colors** applies only to what is drawn without a picture. The limits: the zip at most 32 MB, at most 64 files, a picture at most 8 MB and 4096 x 4096 pixels (drawn at the size of its control). A file that breaks a limit, has no pictures for the controls, was made for a newer version (`format` above 1) or has a `skin.json` that names a file outside the skin changes nothing, and the message says why.
 
-**ARMSX2 skins.** A skin made for ARMSX2 (pictures named like `ic_controller_cross_button.png`, or just `cross.png`) imports as it is. Each picture goes to the control in the same place: circle to A, cross to B, triangle to X, square to Y, L1 and R1 to L and R, L2 and R2 to ZL and ZR, Select to −, Start to +, L3 and R3 as they are, and the analog ring and knob to the sticks. When you import it, the pictures that have no place here, such as the macro buttons, are named.
+**ARMSX2 skins.** A skin made for ARMSX2 (pictures named like `ic_controller_cross_button.png`, or just `cross.png`) imports as it is. Each picture goes to the control in the same place: circle to A, cross to B, triangle to X, square to Y, L1 and R1 to L and R, L2 and R2 to ZL and ZR, Select to −, Start to +, L3 and R3 as they are, the four arrows to the D-pad's arms, and the analog ring and knob to the sticks. When you import it, the pictures that have no place here, such as the macro buttons, are named.
 
 **What to expect after an update:** every player gets the new look. A screen where you moved the controls before keeps every control where it was, at the size it had. A screen where you never moved them gets the new default places: the left stick on the left with the D-pad below and inward, A B X Y on the right with the right stick below and inward, ZL, L and L3 up the left edge, ZR, R and R3 up the right edge, - and + in the bottom corners. Portrait has its own default under the picture.
 

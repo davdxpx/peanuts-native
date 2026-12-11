@@ -115,15 +115,19 @@ class Wiring(unittest.TestCase):
         self.assertLess(page.index('card(content, "Share")'), page.index('card(content, "Show")'))
         self.assertIn('"On-screen controller", "For all games", null)', page)
         self.assertIn('"Colors", "For all games", null)', colors)
-        # an import is read and checked before anything is kept, and the rows read their values again after it
-        self.assertLess(page.index('d = ControlsDoc.read('), page.index('e.putString(GameLayouts.ALL, file.write()).commit();'))
+        # an import (Pnc: a .pnc, an ARMSX2 profile or skin, a RetroArch overlay, a skin) is read and its skins checked before the question, the prefs are
+        # written only after yes, and the rows read their values again after it
+        read, ask, keep = page.index('b = Pnc.read(in, screen, wh[0], wh[1]);'), page.index('Ui.confirmDanger(this, title, m.toString(), yes, () -> keep(b));'), page.index('Pnc.edits(b, now, all, folders)')
+        self.assertLess(read, page.index('SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one'))
+        self.assertLess(read, ask)
+        self.assertLess(ask, keep)
         self.assertIn('for (Runnable s : sliders) s.run();', page)
-        # Export always writes our format as .pnc; Import takes a .pnc (or an earlier .json) or a RetroArch overlay, turned into our controls before anything is kept
+        # Export always writes our format as .pnc, everything of the controller; Import takes several files at once (a profile and its skin)
         self.assertIn('.putExtra(Intent.EXTRA_TITLE, TouchColors.layout(this).name + ".pnc"), EXPORT)', page)
+        self.assertIn('Pnc.write(Pnc.collect(all, p, Skins.root(this)), out);', page)
+        self.assertIn('.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), IMPORT)', page)
         self.assertNotIn('".json"', page)
-        self.assertIn('if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }', page)
-        self.assertIn('ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is', page)
-        self.assertLess(page.index('ControlsDoc file = ControlsDoc.read(d.write());'), page.index('prefs().edit().putString(GameLayouts.ALL, file.write()).commit();'))
+        self.assertNotIn('OverlayImport', page)   # read into our format by Pnc, never kept as it came
         # the editor says which layout a change goes to, in Settings and in a game
         self.assertIn("forGame ? \"Editing this game's own layout\" : \"Editing the layout for all games\"", t)
         self.assertIn('setTitle("Colors for all games")', t)

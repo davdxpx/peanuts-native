@@ -13,15 +13,23 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import dev.peanuts.touch.Colors;
 import dev.peanuts.touch.ControllerSettings;
 import dev.peanuts.touch.ControlsDoc;
 import dev.peanuts.touch.GameLayouts;
+import dev.peanuts.touch.Pnc;
+import dev.peanuts.touch.SkinZip;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
 
@@ -37,7 +45,6 @@ import dev.peanuts.ui.PUi;
 public final class TouchPage extends Activity {
     private static final int SLIDER_STEP = 5;
     private static final int EXPORT = 1, IMPORT = 2;
-    private static final long MAX_FILE = 1 << 20;   // a layout file is a few KB; anything this big is not one
     private static final String[][] SHIFT_WORDS = {{"Spacing across", "Closer", "Wider"}, {"Spacing up and down", "Closer", "Wider"},
             {"Offset across", "Left", "Right"}, {"Offset up and down", "Up", "Down"}};
 
@@ -107,12 +114,12 @@ public final class TouchPage extends Activity {
             });
             layout.addView(grid.view);
 
-            LinearLayout share = card(content, "Share");   // the file holds the layout for all games
-            share.addView(row("share", "Export layout", "The layout for all games with its colors, size and opacity, as a .pnc file", v -> startActivityForResult(
+            LinearLayout share = card(content, "Share");   // the file holds everything of the controller (Pnc)
+            share.addView(row("share", "Export layout", "The layouts for all games and each game, the colors, the settings and the skins in use, as a .pnc file", v -> startActivityForResult(
                     new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")   // not JSON: the name keeps .pnc
                             .putExtra(Intent.EXTRA_TITLE, TouchColors.layout(this).name + ".pnc"), EXPORT)).view);
-            share.addView(row("download", "Import layout", "A .pnc file, or a RetroArch overlay (.cfg) taken over as this screen's layout", v -> startActivityForResult(
-                    new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT)).view);
+            share.addView(row("download", "Import layout", "A .pnc file, an ARMSX2 profile or skin, a RetroArch overlay or a skin (.zip); pick a profile and its skin together", v -> startActivityForResult(
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), IMPORT)).view);
         }
 
         LinearLayout show = card(content, "Show");
@@ -351,77 +358,182 @@ public final class TouchPage extends Activity {
     // ---- The file: the layout for all games, its colors, size and opacity ----
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        Uri uri = data == null ? null : data.getData();
-        if (res != RESULT_OK || uri == null) return;
-        if (req == EXPORT) export(uri);
-        else if (req == IMPORT) importFrom(uri);
+        if (res != RESULT_OK || data == null) return;
+        if (req == EXPORT && data.getData() != null) export(data.getData());
+        if (req != IMPORT) return;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (!uris.isEmpty()) importFrom(uris);
     }
 
-    /** Export: always our format (.pnc), the look's opacity and size from their prefs */
+    /** Export: always our format (.pnc, Pnc): the layouts for all games and each game, the colors, the settings and the skins in use */
     private void export(Uri uri) {
-        SharedPreferences p = prefs();
-        String text = Colors.export(TouchColors.layout(this), p.getFloat("opacity", ControllerSettings.OPACITY), p.getFloat("scale", ControllerSettings.SIZE));
-        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-            if (out == null) throw new java.io.IOException("no stream");
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-            dev.peanuts.ui.Toasts.makeText(this, "Layout and colors exported", android.widget.Toast.LENGTH_SHORT).show();   // the theme's note, as every screen
-        } catch (java.io.IOException | SecurityException e) {
-            android.util.Log.w("nxnative", "on-screen controls: export failed: " + e);
-            failed("The file was not written", "Your layout and colors are as they were. Pick another place and try again.");
-        }
-    }
-
-    /** Import: a .pnc (or a .json of an earlier version), or a RetroArch overlay; checked first, nothing changes when it fails, then kept after a question */
-    private void importFrom(Uri uri) {
-        ControlsDoc d;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new java.io.IOException("no stream");
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            for (int k; (k = in.read(b)) > 0; ) {
-                buf.write(b, 0, k);
-                if (buf.size() > MAX_FILE) throw new IllegalArgumentException("This file is not an on-screen controller layout.");
+        ControlsDoc all = TouchColors.layout(this);
+        Map<String, ?> p = new LinkedHashMap<>(prefs().getAll());
+        new Thread(() -> {   // the skins' pictures are read and written: not on the page's thread
+            boolean ok = false;
+            try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException("no stream");
+                Pnc.write(Pnc.collect(all, p, Skins.root(this)), out);
+                ok = true;
+            } catch (IOException | SecurityException | IllegalArgumentException e) {
+                android.util.Log.w("nxnative", "on-screen controls: export failed: " + e);
             }
-            String text = buf.toString(StandardCharsets.UTF_8.name());
-            if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }
-            d = ControlsDoc.read(text);
-        } catch (IllegalArgumentException e) {
-            failed("The file was not imported", e.getMessage() + " Nothing was changed.");
-            return;
-        } catch (java.io.IOException | SecurityException e) {
-            android.util.Log.w("nxnative", "on-screen controls: import failed: " + e);
-            failed("The file was not imported", "It could not be read. Nothing was changed.");
-            return;
-        }
-        ControlsDoc file = d;
-        Ui.confirmDanger(this, "Replace your layout and colors?", "The layout for all games and the colors become the file's. Games with their own layout keep it.", "Replace", () -> {
-            SharedPreferences.Editor e = prefs().edit();
-            if (!Float.isNaN(file.look.opacity)) e.putFloat("opacity", file.look.opacity);
-            if (!Float.isNaN(file.look.size)) e.putFloat("scale", file.look.size);
-            file.look.opacity = Float.NaN; file.look.size = Float.NaN;   // kept in their own prefs
-            e.putString(GameLayouts.ALL, file.write()).commit();
-            refresh();
-            dev.peanuts.ui.Toasts.makeText(this, "Layout and colors imported", android.widget.Toast.LENGTH_SHORT).show();
-        });
+            boolean done = ok;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (done) dev.peanuts.ui.Toasts.makeText(this, "Layout, colors and skins exported", android.widget.Toast.LENGTH_SHORT).show();   // the theme's note, as every screen
+                else failed("The file was not written", "Your controller is as it was. Pick another place and try again.");
+            });
+        }, "controls-export").start();
     }
 
-    /** A RetroArch overlay: its controls become this screen's in the layout for all games (the shape the preview lays out, a game's landscape window); the
-     *  colours, the other screens and games with their own layout stay. Throws as ControlsDoc.read does */
-    private void overlay(String text) {
+    /** Import: the picked files (Pnc.read) and their skins are read and checked before anything is kept; nothing changes when that fails, then a question */
+    private void importFrom(List<Uri> uris) {
         String screen = preview.screen();
         float[] wh = preview.sizeInUnits();
-        if (screen == null || wh[0] <= 0) throw new IllegalArgumentException("The preview is not ready yet. Try again.");
-        dev.peanuts.touch.OverlayImport.Result r = dev.peanuts.touch.OverlayImport.read(text, wh[0], wh[1]);
-        ControlsDoc d = ControlsDoc.read(TouchColors.layout(this).write());
-        d.screens.put(screen, r.controls);
-        ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is
-        String left = r.skipped.isEmpty() ? "" : " Left out, as the Switch has no button for them: " + String.join(", ", r.skipped) + ".";
-        Ui.confirmDanger(this, "Use the RetroArch layout?", "The layout for all games on this screen becomes the overlay's " + r.taken + " controls; the ones it does not have are hidden. "
-                + "The colors, other screens and games with their own layout stay." + left, "Use it", () -> {
-            prefs().edit().putString(GameLayouts.ALL, file.write()).commit();
-            refresh();
-            dev.peanuts.ui.Toasts.makeText(this, "RetroArch layout taken over", android.widget.Toast.LENGTH_SHORT).show();
-        });
+        File root = Skins.root(this);
+        new Thread(() -> {   // up to 64 MB a file, skins unpacked to check them: not on the page's thread
+            Pnc.Bundle b = null;
+            Map<String, SkinZip.Skin> skins = new LinkedHashMap<>();
+            String why = null;
+            try {
+                List<Pnc.Input> in = new ArrayList<>();
+                for (Uri u : uris) in.add(new Pnc.Input(fileName(u), bytes(u)));
+                b = Pnc.read(in, screen, wh[0], wh[1]);
+                for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
+                    SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one, then thrown away until the answer
+                    SkinZip.discard(root);
+                    skins.put(s.getKey(), k);
+                    if (!k.unused.isEmpty()) b.left.add(k.name + "'s " + String.join(", ", k.unused));
+                }
+            } catch (IllegalArgumentException e) {
+                why = e.getMessage();
+            } catch (IOException | SecurityException e) {
+                android.util.Log.w("nxnative", "on-screen controls: import failed: " + e);
+                why = "It could not be read.";
+            }
+            SkinZip.discard(root);
+            Pnc.Bundle got = b;
+            String w = why;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (w != null) failed("The file was not imported", w + " Nothing was changed.");
+                else ask(got, skins);
+            });
+        }, "controls-import").start();
+    }
+
+    /** A skin of a bundle unpacked into the skins' .installing and checked (SkinZip, Skins.check); throws IllegalArgumentException with the reason */
+    private static SkinZip.Skin skin(File root, String key, Map<String, byte[]> files) throws IOException {
+        try {
+            SkinZip.Skin s = SkinZip.unpack(new ByteArrayInputStream(Pnc.skinZip(files)), root, key);
+            Skins.check(new File(root, SkinZip.INSTALLING), s);
+            return s;
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("The skin " + key + " cannot be used: " + e.getMessage());
+        }
+    }
+
+    /** What the import changes, asked before it is kept */
+    private void ask(Pnc.Bundle b, Map<String, SkinZip.Skin> skins) {
+        File root = Skins.root(this);
+        String from = b.source.get("from"), title, yes = "Use it";
+        StringBuilder m = new StringBuilder();
+        if (b.whole) {
+            title = "Replace your layout and colors?";
+            yes = "Replace";
+            java.util.Set<String> games = new java.util.TreeSet<>(b.games.keySet());
+            games.addAll(b.gameSettings.keySet());
+            m.append("The layout for all games, the colors and the settings become the file's");
+            if (!games.isEmpty()) m.append(games.size() == 1 ? ", and so do one game's own layout and settings" : ", and so do " + games.size() + " games' own layouts and settings");
+            m.append(". Other games keep theirs.");
+        } else if (b.layout != null && !b.screensOnly) {   // version 1
+            title = "Replace your layout and colors?";
+            yes = "Replace";
+            m.append("The layout for all games and the colors become the file's. Games with their own layout keep it.");
+        } else if (b.layout != null) {
+            boolean ra = "RetroArch".equals(from);
+            title = ra ? "Use the RetroArch layout?" : "Use the " + from + " profile?";
+            m.append("The layout for all games on this screen becomes the ").append(ra ? "overlay's " : "profile's ").append(b.taken)
+                    .append(" controls; the ones it does not have are hidden. The colors, other screens and games with their own layout stay.");
+        } else {
+            title = skins.size() == 1 ? "Use the skin " + skins.values().iterator().next().name + "?" : "Use these skins?";
+            m.append("It is kept on this device and used for all games.");
+        }
+        List<String> names = new ArrayList<>();
+        for (SkinZip.Skin s : skins.values()) names.add(s.name);
+        if (b.layout != null && !skins.isEmpty()) m.append(b.whole ? " Its skins come with it: " + String.join(", ", names) + "." : " Its skin " + String.join(", ", names) + " is kept on this device and used for all games.");
+        for (SkinZip.Skin s : skins.values()) {
+            SkinZip.Skin old = SkinZip.installed(root, s.folder) ? SkinZip.load(root, s.folder) : null;
+            if (old != null) m.append(" The skin ").append(old.name).append(" on this device is replaced.");
+        }
+        if (!b.left.isEmpty()) m.append(" Left out, as there is no place for them here: ").append(String.join(", ", b.left)).append('.');
+        Ui.confirmDanger(this, title, m.toString(), yes, () -> keep(b));
+    }
+
+    /** The answer was yes: the skins installed, then the prefs written in one go */
+    private void keep(Pnc.Bundle b) {
+        File root = Skins.root(this);
+        ControlsDoc all = TouchColors.layout(this);
+        Map<String, ?> now = new LinkedHashMap<>(prefs().getAll());
+        new Thread(() -> {
+            Map<String, String> folders = new LinkedHashMap<>();
+            String why = null;
+            try {
+                for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
+                    SkinZip.Skin k = skin(root, s.getKey(), s.getValue());
+                    SkinZip.commit(root, k);
+                    folders.put(s.getKey(), k.folder);
+                }
+                SharedPreferences.Editor e = prefs().edit();
+                for (Map.Entry<String, Object> x : Pnc.edits(b, now, all, folders).entrySet()) {
+                    Object v = x.getValue();
+                    if (v == null) e.remove(x.getKey());
+                    else if (v instanceof Float) e.putFloat(x.getKey(), (Float) v);
+                    else if (v instanceof Integer) e.putInt(x.getKey(), (Integer) v);
+                    else if (v instanceof Boolean) e.putBoolean(x.getKey(), (Boolean) v);
+                    else e.putString(x.getKey(), String.valueOf(v));
+                }
+                e.commit();
+            } catch (IllegalArgumentException | IOException e) {
+                android.util.Log.w("nxnative", "on-screen controls: import not kept: " + e);
+                SkinZip.discard(root);
+                why = e.getMessage();
+            }
+            String w = why;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (w != null) { failed("The file was not imported", "It could not be kept on this device (" + w + ")."); return; }
+                refresh();
+                dev.peanuts.ui.Toasts.makeText(this, b.layout == null ? "Skin imported and in use" : "Layout imported", android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }, "controls-import").start();
+    }
+
+    /** A picked file's bytes, at most Pnc.MAX_FILE */
+    private byte[] bytes(Uri u) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(u)) {
+            if (in == null) throw new IOException("no stream");
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] b = new byte[65536];
+            for (int k; (k = in.read(b)) > 0; ) {
+                buf.write(b, 0, k);
+                if (buf.size() > Pnc.MAX_FILE) throw new IllegalArgumentException("It is larger than " + (Pnc.MAX_FILE >> 20) + " MB: not an on-screen controller's file.");
+            }
+            return buf.toByteArray();
+        }
+    }
+
+    /** A picked file's name ("" when the picker gives none) */
+    private String fileName(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (RuntimeException e) {
+            android.util.Log.w("nxnative", "on-screen controls: no name for the picked file: " + e);
+        }
+        return "";
     }
 
     private void failed(String title, String what) { new dev.peanuts.ui.Sheet(this).setTitle(title).setMessage(what).setPositiveButton("OK", null).show(); }
