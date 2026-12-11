@@ -27,6 +27,8 @@ No code of the game is cut. The game asks for present interval 1, so it needs no
 
 On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
 
+`baseline 2` (from 0.2.1) takes the two Vulkan replay fixes found on this game, which ship as default gate 2: `DM_VK_IMG_DEAD`, without which the screen goes dark after 10 to 20 minutes, and `DM_VK_TEX_LINGER_FRESH`, without which the world flashes black for a frame under the HUD (#1499). It also takes `DM_VK_IMG_DECL_REMAKE` (gate 1), which had nothing to remake in the Turnip logs of #2065: no image was asked for a view in a format outside its list. <!-- PEANUTS -->
+
 ## Files and shaders
 
 - RomFS: 10,443 files, 1.65 GB; 10,312 UnityFS bundles, 100 FMOD banks and 4 MP4 movies, nearly all under `Data/StreamingAssets`.
@@ -61,3 +63,5 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 ## Found on this game
 
 - An SDK 19.3.14 instance of [the SDK's address-region node area](../../../peanuts-docs/reference/memory.md#the-sdks-address-region-node-area).
+- [Superseded render targets kept until memory runs out (Android)](../../../peanuts-docs/reference/rendering.md#superseded-render-targets-kept-until-memory-runs-out-android).
+- [Render targets finalized before the replay drew them (Android)](../../../peanuts-docs/reference/rendering.md#render-targets-finalized-before-the-replay-drew-them-android).
