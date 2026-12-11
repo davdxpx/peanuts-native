@@ -32,12 +32,28 @@ public final class ModRuntime {
      *  game in a build folder, <game folder>/<Name>/mods beside the .nup and <title ID>-work otherwise */
     public static File modsRoot(File gameHome) { return new File(gameHome, "mods"); }
 
+    /** Pure home selection for {@link #home}: uses {@code NspDirect.gameHome(builtGame)} when the built game exists or is a picked-.nup stand-in
+     *  (whose path is never created on disk by design, PickedNup/PickedPath), matching GameActivity, MainActivity, CheatsBridge and LocalStart */
+    static File resolveHome(File builtGame, boolean pickedStandIn, File buildGameDir, File plannedHome) {
+        if (builtGame != null && (builtGame.exists() || pickedStandIn)) return dev.peanuts.build.NspDirect.gameHome(builtGame);
+        return buildGameDir != null ? buildGameDir : plannedHome;
+    }
+
     /** The game home its mods go in: the built game's folder (the .nup's, or a dump folder itself); before the first build, where the build will put
      *  it: the build folder's <title ID> when one is set, else the planned folder beside the dump (LibraryScanner.Title.home) */
     public static File home(Context c, String titleId, File builtGame, File plannedHome) {
-        if (builtGame != null && builtGame.exists()) return dev.peanuts.build.NspDirect.gameHome(builtGame);
-        File b = dev.peanuts.PeanutsPrefs.buildGameDir(c, titleId);
-        return b != null ? b : plannedHome;
+        return resolveHome(builtGame, pickedStandIn(c, builtGame), dev.peanuts.PeanutsPrefs.buildGameDir(c, titleId), plannedHome);
+    }
+
+    /** {@code PickedNup.is(Context, File)} by reflection: true for a .nup picked in place, whose stand-in path never exists on disk (PickedPath) */
+    private static boolean pickedStandIn(Context c, File f) {
+        if (c == null || f == null) return false;
+        try {
+            Class<?> k = Class.forName("dev.nxnative.android.PickedNup");
+            java.lang.reflect.Method is = k.getDeclaredMethod("is", Context.class, File.class);
+            is.setAccessible(true);
+            return Boolean.TRUE.equals(is.invoke(null, c, f));
+        } catch (Throwable t) { return false; }
     }
 
     /** The mods currently installed for this title, highest priority (wins first) first. A port between two versions of its mod kit is finished before anything reads
