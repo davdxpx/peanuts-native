@@ -205,6 +205,14 @@ public final class KitsJvmTest {
         check(Kits.parse(good.replace("kit-" + ID, "kit-" + OTHER), "0.1.10") == null, "a row whose file is another game's kit");
         check(Kits.parse(good.replace("\t" + kit.length + "\t", "\t" + (Kits.MAX_KIT + 1) + "\t"), "0.1.10") == null, "a kit larger than any kit may be");
 
+        // the kits of a multi-program application's other programs (the application's title ID + n), which the game's build fetches with its own (BuildService.stepKit)
+        String prog1 = "0100000000010001", prog3 = "0100000000010003";
+        Map<String, Kits.Kit> multi = Kits.parse(manifest("0.1.10", row(ID, 1, kit), row(prog3, 1, kit), row(prog1, 1, kit), row(OTHER, 2, other)), "0.1.10");
+        check(Kits.programs(multi, ID).equals(Arrays.asList(prog1, prog3)), "programs 1 and 3, in order: " + Kits.programs(multi, ID));
+        check(Kits.programs(multi, prog1).equals(Arrays.asList(prog3)), "from program 1: the others, not itself (program 0 is the game's own build)");
+        check(Kits.programs(multi, OTHER).isEmpty() && Kits.programs(Kits.parse(good, "0.1.10"), ID).isEmpty(), "a game of one program has none");
+        check(Kits.programs(multi, "not a title id").isEmpty() && Kits.programs(multi, null).isEmpty() && Kits.programs((Map<String, Kits.Kit>) null, ID).isEmpty(), "nothing to look in");
+
         // the releases' signature: a fetched manifest, history or index counts only with it (ECDSA P-256 over SHA-256, the public key in the APK)
         java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("EC");
         kpg.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));

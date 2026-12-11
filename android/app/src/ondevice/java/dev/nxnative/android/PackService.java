@@ -717,7 +717,13 @@ public final class PackService extends Service {
             j.state("running", null, null);
             save(j, true);
             RewriteBeside.stopLeftover(besidePid(j));   // PEANUTS: a rewrite an earlier packer process left running
-            if (dev.peanuts.build.Kits.remote()) dev.peanuts.build.Kits.place(this, PackNative.repo(), j.titleId());   // PEANUTS: a remote APK's build kit, over the game's folder of the unpacked tools
+            if (dev.peanuts.build.Kits.remote()) {
+                // PEANUTS: program n of a multi-program game (nextProgram, Ondevice.programDue) has a kit of its own, which the game's build gets with its own
+                // (BuildService.stepKit); one not on the phone yet (a build before that, a download that failed) is fetched here, else the job says why
+                if (j.program() > 0 && dev.peanuts.build.Kits.kit(this, j.titleId()) == null)
+                    dev.peanuts.build.Kits.fetch(this, j.titleId(), j.name(), (done, total) -> { }, line -> stepLog(j, line));
+                dev.peanuts.build.Kits.place(this, PackNative.repo(), j.titleId());   // PEANUTS: a remote APK's build kit, over the game's folder of the unpacked tools
+            }
             int i;
             while ((i = nextStep(j)) >= 0) {   // PEANUTS: nextStep (the rewrite beside)
                 if (!waitWhileAuto(j)) break;
@@ -779,6 +785,10 @@ public final class PackService extends Service {
                 j.state("paused", stopReason, null);
                 stepLog(j, "paused: " + stopReason + " (" + Job.reasonText(stopReason) + ")");
             }
+            save(j, true);
+        } catch (dev.peanuts.build.BuildListener.Failure e) {   // PEANUTS: a build kit that is not on the phone and cannot be downloaded now (Kits.fetch): its own words, with Retry
+            stepLog(j, "not started: " + e.getMessage());
+            j.fail(new PrepareText.Failure(e.getMessage(), "", PrepareText.FIX_RETRY));
             save(j, true);
         } catch (Exception e) {
             Log.e(TAG, "job", e);

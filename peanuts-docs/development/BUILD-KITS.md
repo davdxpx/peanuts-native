@@ -350,6 +350,12 @@ deletes and writes nothing.
   A failure stops the build before anything is written (`BuildListener.NO_KIT`): the card and the Builds page offer **Try again** and **Use a kit file…**.
   Before the player allowed downloads, a kit on the phone still builds, and a missing one stops the build with **Allow build kit downloads** in place of
   **Try again**.
+- **A game of several programs** (title ID + n, n 1 to 15: `NUP.md`, Programs) has a kit per program. The build gets the kits of the
+  other programs the manifest names right after the game's own (`Kits.programs`, `BuildService.stepKit`), while downloads are allowed: program n's
+  build runs later in the packer's process. One that cannot be had then is logged (`not downloaded now`), and program n's job fetches it before
+  `Kits.place`; if it still cannot, that job fails with the reason and **Try again**, never with no kit. Before this, a remote APK fetched the picked
+  title's kit only: program 1 of SONIC X SHADOW GENERATIONS (`01005EA01C0FC001`) failed its build while the card said ready, and the game's
+  program switch found no program 1.
 - **The kit a build took stays pinned** (`pin-<title ID>.tsv` in the cache, a manifest of one row): the packer, the table readers and the pack's
   record use it even when a background check brings a newer manifest during the build, and pruning keeps it. Without internet a build stops at
   once, before any download timeout. When a newer kit (a fix) cannot be downloaded, a build of a game that was built before takes its previous kit

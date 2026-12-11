@@ -478,6 +478,14 @@
 - **Check:** `peanuts/tests/test_frontend_folder.py` (`test_an_untested_build_is_built`). Not run on a device.
 - **Found on:** [Captain Toad: Treasure Tracker](../../dm/games/01009BF0072D4000/README.md) 1.3.0 on an AYN Odin 3 (GitHub issue #2530). Applies to every game with a build of an untested version.
 
+### A game's other program fails to build with remote build kits (Android)
+
+- **Symptom:** SONIC X SHADOW GENERATIONS builds and its card says ready, but choosing Sonic Generations in its menu says "Program 1 of SONIC X SHADOW GENERATIONS was not found, or it has no pack yet". Program 1's job (`01005EA01C0FC001-work/ondevice/job.json`) failed before its first step with "Checking the game files stopped because of a problem in the app".
+- **Cause:** with remote build kits (0.2.0), a build fetched only the picked title's kit. Program n of the game (title ID + n) has a kit of its own, so its job (`PackService.nextProgram`) found none and `Kits.place` threw.
+- **Fix:** `BuildService.stepKit` fetches the kits of the game's other programs the manifest names right after the game's own (`Kits.programs`), while downloads are allowed; one that cannot be had then is logged. Program n's job fetches its kit before `Kits.place` when the phone lacks it, and a kit that still cannot be had fails that job with the reason and Retry, not the crash text ([BUILD-KITS.md, In the app](../development/BUILD-KITS.md)).
+- **Check:** `KitsJvmTest` (`Kits.programs`), `peanuts/tests/test_kits.py` (the wiring). On an AYN Thor with the signed `kits-0.2` manifest: both programs built from scratch, and the switch to Sonic Generations played Green Hill for about 8 minutes.
+- **Found on:** [SONIC X SHADOW GENERATIONS](../../dm/games/01005EA01C0FC000/README.md) 1.1.0 (GitHub issues #2603 and #2666). Applies to every game with another program that has a kit of its own.
+
 ## In-app updates (Android)
 
 ### The app says up to date though a newer release is on git.eden-emu.dev

@@ -400,6 +400,25 @@ public final class Kits {
     }
 
     /**
+     * PEANUTS: the other programs of a multi-program application (the application's title ID + n, n 1-15: peanuts-docs/development/android/NUP.md, Programs)
+     * that this app version has a build kit for. Their builds follow the game's own (PackService.nextProgram) in the packer's process, after the build that asked
+     * for downloads, so BuildService.stepKit gets their kits with the game's (SONIC X SHADOW GENERATIONS: Sonic Generations, program 1, has a kit of its own)
+     */
+    static List<String> programs(Context c, String titleId) { return remote() ? programs(manifest(c), titleId) : new java.util.ArrayList<>(); }
+
+    /** The title IDs of a manifest's kits of the application's other programs, n 1 to 15 in order (the pure part of programs(Context, String)) */
+    static List<String> programs(Map<String, Kit> m, String titleId) {
+        List<String> out = new java.util.ArrayList<>();
+        if (m == null || titleId == null || !titleId.matches("[0-9A-Fa-f]{16}")) return out;
+        long app = Long.parseUnsignedLong(titleId, 16) & ~0xFL;
+        for (int n = 1; n < 16; n++) {
+            String id = String.format(Locale.ROOT, "%016X", app | n);
+            if (!id.equalsIgnoreCase(titleId) && m.containsKey(id)) out.add(id);
+        }
+        return out;
+    }
+
+    /**
      * The game's kit in the cache: an unsigned kit the player accepted (while Allow unsigned build kits is on), else a kit file that is not checked, else the
      * one its last build took (pinned), else the one the manifest names; null when it is not there (or in a bundled APK)
      */

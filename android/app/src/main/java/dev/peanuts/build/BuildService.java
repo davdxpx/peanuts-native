@@ -1195,6 +1195,13 @@ public final class BuildService extends Service {
         if (!Kits.remote()) return;
         progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit");
         Kits.fetch(this, r.titleId, name, (done, total) -> progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit, " + BuildLogBundle.size(done) + " of " + BuildLogBundle.size(total)), this::log);
+        // PEANUTS: the kits of the game's other programs (Kits.programs), now, while downloads are allowed: program n's build runs after this one in the packer's
+        // process, which asks no one. One that cannot be had now is logged; that program's build gets it then, or says why it cannot
+        for (String id : Kits.programs(this, r.titleId)) {
+            String program = name + " (program " + (Long.parseUnsignedLong(id, 16) & 0xF) + ", " + id + ")";
+            try { Kits.fetch(this, id, program, (done, total) -> { }, this::log); }
+            catch (IOException e) { log("build kit: " + program + ": not downloaded now: " + e.getMessage()); }
+        }
     }
 
     private void stepCompanion(BuildRequest r, File pack) throws IOException {
