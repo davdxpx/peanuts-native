@@ -791,6 +791,14 @@ run: guestmap
 endif
 $(B)/t_android_guestmap: t_android_guestmap.c ../plat/plat_guestmap.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_guestmap.c
+# Thread names on Android are printable ASCII, 15 bytes at most (plat_thread_name.h; plat_android.c plat_thread_set_name, #2745). On a Linux host each name is also
+# set and read back from /proc/thread-self/comm: make threadname, in `run`
+.PHONY: threadname
+threadname: $(B)/t_android_thread_name
+	$(B)/t_android_thread_name
+run: threadname
+$(B)/t_android_thread_name: t_android_thread_name.c ../plat/plat_thread_name.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_thread_name.c -lpthread
 # The game's barriers between compute dispatches: the barrier chosen for each, checked against NVN's ordering over every short sequence (vka_gbar.h; vka_gbar.c)
 $(B)/t_android_gbar: t_android_gbar.c $(VKA)/vka_gbar.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_gbar.c
