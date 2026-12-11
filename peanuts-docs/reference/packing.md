@@ -537,3 +537,11 @@
 - **Fix:** `BuildRequest.leftOut` names the update and DLC files a dump-folder base leaves out. The build log gets "import: left out, a dump folder takes in only what it holds: <file>" for each, and the ready message says they were not taken in and that building the game from its NSP or XCI together with them takes them in. The files are still not taken in.
 - **Check:** `FileChoiceJvmTest` (`peanuts/tests/test_file_choice.py`): a dump folder with an update and DLC, DLC only, the update only and neither; an NSP, XCI, `.nup` and direct NSP/XCI base leave nothing out. Not run on a device.
 - **Found on:** Pokémon Sword 1.3.2 from a dump folder with two DLC `.nsp` files, Poco X6 5G, app 0.1.11 (GitHub issue #2494). Applies to every game built from a dump folder.
+
+### Kept split results were deleted when only the way the split ran changed
+
+- **Symptom:** a game whose earlier build kept its scan results (split reuse, `PN_REUSE_DIR`: `peanuts-docs/development/INCREMENTAL-BUILD.md`, "The split") reads every file again at its next build, though neither its files nor the tools changed, and its reuse folder holds a new `split/<part>` folder in place of the earlier one.
+- **Cause:** `split_reuse.Context` names its folder (`part`) by a hash that took every `DM_SPLIT_*` variable but `DM_SPLIT_MAINS`, and deletes every other folder. Six of them only say how the split runs: the workers' command (`DM_SPLIT_WORKER`), the resume folder (`DM_SPLIT_RESUME`), the large-file and spill thresholds (`DM_SPLIT_LARGE`, `DM_SPLIT_SPILL`), and two output paths (`DM_SPLIT_DIFF_DIR`, `DM_SPLIT_FILES`). A run that differed in one of them only dropped the other run's kept results.
+- **Fix:** `_RUNTIME_DM_SPLIT` lists those six and `DM_SPLIT_MAINS`, and the hash leaves them out. The variables that change what a file's scan gives (`DM_SPLIT_DECODER`, `DM_SPLIT_DIRECT`, `DM_SPLIT_SELECTED`, `DM_SPLIT_TARGETED`, and any new one) stay in it. `scan_file` reads none of the seven, and `scan_digest` (the resume cache) never took them.
+- **Check:** `peanuts/tests/test_split_reuse.py` (`test_runtime_dm_split_vars_preserve_reuse_part`: the seven do not change `part`, each of the four does).
+- **Found on:** reading the code; no build log shows it yet. Applies to every game built with split reuse.

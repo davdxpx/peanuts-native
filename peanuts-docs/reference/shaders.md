@@ -2280,12 +2280,20 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 <!-- PEANUTS end -->
 
 <!-- PEANUTS begin -->
+### A UnityFS bundle read whole by the split (Android)
+
+- **Symptom:** Android ends the `:pack` process at "Finding the shaders" of a Unity game whose shaders sit in one large UnityFS bundle, even with one worker: free memory falls by several GB within seconds of the scan of that file, and each sticky restart ends the same way until the build stops with "Android closed the build 3 times".
+- **Cause:** `scan_whole` read the whole file (`plain_blob`), and `unityfs.bundle_files` then decompressed every block into one buffer and copied every node, the `.resS` and `.resource` media among them, before `unity_shaders` dropped each node that is not a serialized file. The scan needed at least twice the bundle's size in memory.
+- **Fix:** `unityfs.iter_bundle_files` reads the bundle from the open file and yields one node at a time. With `only_serialized` it reads a node's first 48 bytes and skips a node that is no serialized file without decompressing the rest of its blocks (stored and LZ4 blocks, one block cached; an LZMA bundle is decompressed as a stream and a skipped node is not kept). `scan_whole` streams a file that starts with `UnityFS\0` without `plain_blob`, `unity_shaders` streams a bundle it is given in memory, `direct_file` leaves such a file to the full scan before reading it, and `bundle_files` is the same reader into a list. The tables do not change: the same nodes are read in the same order.
+- **Check:** `python3 -m unittest dm/gfx/tests/test_unity_stream.py` (stored, LZ4 and LZMA bundles, a node header across a block boundary, format 7 padding, `scan_whole` without `plain_blob`).
+- **Found on:** Ori and the Blind Forest: Definitive Edition (`010061D00DB74000`, `Data/data.unity3d`, GitHub issues #2572 and #2575): with one worker on a 12 GB phone, free memory fell from 9 GB to 2.3 GB within 10 s.
+
 ### Build-time OOM during shader_split.py on large titles (Android)
 
 <!-- PEANUTS: an entry of this fork. -->
 - **Symptom:** Android's low-memory killer terminates the `:pack` process during `shader_split.py` on 8 GB devices when splitting large titles, both on fresh runs and when resuming from `DM_SPLIT_RESUME`.
 - **Cause:** `ScanCache._open()` and `ScanCache.flush()` retained every flushed `.pkl` payload in `ScanCache.have` in memory, `pooled()` submitted all batches at once and buffered every completed batch in `kept`/`out`, and `split_tables()` accumulated every raw job result in `results` before deduplicating into `keys`.
-- **Fix:** `ScanCache` (`dm/gfx/tools/shader_split.py`) keeps only `{job_idx: None}` in `have` and `{job_idx: pkl_path}` in `on_disk`, loading `.pkl` files on demand (and at most once per `.pkl` file via `cached_all()` when resuming on the buffered `pn` path). `pooled()` accepts a `sink` callback for non-`pn` stages (`big` archives, `main`, Unity `defer`, `dumps`, and `PN_REUSE=0` / `Stale` fallback), bounding `len(futures) + len(ready)` and draining in job order straight into `split_tables()`'s incremental `consume()` deduplicator.
+- **Fix:** `ScanCache` (`dm/gfx/tools/shader_split.py`) keeps only `{job_idx: None}` in `have` and `{job_idx: pkl_path}` in `on_disk`, loading `.pkl` files on demand (and at most once per `.pkl` file via `cached_all()` when resuming on the buffered `pn` path). `pooled()` accepts a `sink` callback for non-`pn` stages (`big` archives, `main`, Unity `defer`, `dumps`, and `PN_REUSE=0` / `Stale` fallback), bounding `len(futures) + len(ready)` and draining in job order straight into `split_tables()`'s incremental `consume()` deduplicator. The second pass over Unity files without type trees (`defer` in `split_tables()`) hands each file's result to `consume()` as it comes, inside the pool, instead of collecting every result first.
 - **Check:** `python3 -m unittest dm/tools/tests/test_split_resume.py peanuts/tests/test_split_reuse.py dm/tools/tests/test_split_spill.py dm/gfx/tests/test_shader_split_progress.py`.
 - **Found on:** large archive and plain-RomFS titles reported in #1439 (synthetic 150 × 8 MiB archive split: main-process peak 1,223 MiB → 174 MiB; Pokémon Sword `PN_REUSE=0` fresh split: 1,887 MiB → 878 MiB, outputs byte-identical).
 <!-- PEANUTS end -->
