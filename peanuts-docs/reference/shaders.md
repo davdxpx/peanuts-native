@@ -2108,6 +2108,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** `dm/tools/tests/test_android_shader_delta.py` (`RequireAll`).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#android): 3,384 of 8,157 failed ([A translator call that needs reflection fails only on the phone](#a-translator-call-that-needs-reflection-fails-only-on-the-phone-android)) and the card said Ready (GitHub issue #35).
 
+### A card asks to build again for shaders the translator cannot make (Android)
+
+- **Symptom:** a build ends "ready: ... 2 of its 65,047 shaders could not be made", and the card asks to build again. Each build starts with "prepare: 2 required static shaders are absent from 0100F7E00C70E000: rebuilding shaders" and ends the same way.
+- **Cause:** the shaders step fails the same shaders every time ("reflection failed: more than 64 bindings in one stage"), and Try anyway writes the library without them (`job.json` `shaders_failed`). The card's check (`Prepare.needsShaderRepair`) counted them as a cut library.
+- **Fix:** the pack's note (`peanuts-pack.tsv`, `PackNote`) gets a `failed` row with the count and the total, written from the job's `shaders_failed` when a build finishes; a job whose shaders step did not run keeps the row. The check takes a library that lacks no more shaders than that as it is. It compares counts, not keys, because the job keeps only counts. A pack built before the row asks once more.
+- **Check:** `peanuts/tests/test_reimport.py` (`test_shaders_the_translator_could_not_make`, `test_shaders_that_failed_are_no_library_to_repair`). Not run on a device.
+- **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md) 1.0.5, 2 of 65,047 shaders (GitHub issue #1818).
+
 ### An older library of another ABI plays while the update runs (Android)
 
 - **Symptom:** (Android) after an APK whose `DMSH_VK_ABI` moved, a pack that holds only an older library of the game (`shaders/v-d64f157175fd/` and older) cannot be played until the shader update has finished: the card waits for the update instead of "Ready · updating shaders", and a run logs `[RED] no shader library at … and none of another version with this host's ABI 228b73bd10f6: nothing is drawn`.
