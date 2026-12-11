@@ -466,22 +466,41 @@ public final class GamePage {
         return t;
     }
 
+    // The last game's cover and facts as read: the page is built again for every area, Back and change, and showed them a frame or more later each time
+    // (the cover flashed empty, the version and publisher pushed the lines under them down). Its own game's are shown at once; the reads still run
+    private static String shownId, shownKey, shownVersion, shownPublisher;
+    private static Bitmap shownCover, shownIcon;
+
     /** The cover: the library's copy of the game's icon (files/icons), else the one in its files; the version and publisher once read */
     private static void cover(Activity a, Facts f, ImageView cover, TextView version, TextView publisher, View facts) {
         File kept = new File(dev.peanuts.PeanutsPrefs.iconsDir(a), f.titleId.toUpperCase(java.util.Locale.ROOT) + ".png");
+        String id = f.titleId, key = kept.length() + ":" + kept.lastModified();   // a cover picked in Game options › Pictures is a new file
+        boolean chosen = GamePictures.ownCover(a, f.titleId);   // the player's cover (Game options › Pictures) wins over the game's own, whichever is read first
+        if (!id.equals(shownId)) { shownId = id; shownKey = null; shownCover = shownIcon = null; shownVersion = shownPublisher = null; }
+        boolean[] byIcon = {false};   // the game's own icon shows for now: the library's copy, once read, takes its place as it did before
+        if (shownCover != null && key.equals(shownKey)) cover.setImageBitmap(shownCover);
+        else if (shownIcon != null && !chosen) { cover.setImageBitmap(shownIcon); byIcon[0] = true; }
+        facts(version, publisher, facts, shownVersion, shownPublisher);
         new Thread(() -> {
             Bitmap b = kept.isFile() ? BitmapFactory.decodeFile(kept.getPath()) : null;
-            if (b != null) a.runOnUiThread(() -> { if (cover.getDrawable() == null) cover.setImageBitmap(b); });
+            if (b != null) a.runOnUiThread(() -> {
+                if (id.equals(shownId)) { shownCover = b; shownKey = key; }
+                if (cover.getDrawable() == null || byIcon[0]) { cover.setImageBitmap(b); byIcon[0] = false; }
+            });
         }, "peanuts-game-cover").start();
         if (f.meta == null) return;
-        boolean chosen = GamePictures.ownCover(a, f.titleId);   // the player's cover (Game options › Pictures) wins over the game's own, whichever is read first
         f.meta.accept((icon, v, p) -> a.runOnUiThread(() -> {
+            if (id.equals(shownId)) { shownIcon = icon; shownVersion = v; shownPublisher = p; }
             if (icon != null && !chosen && cover.getDrawable() == null) cover.setImageBitmap(icon);
-            boolean any = false;
-            if (v != null && !v.isEmpty()) { version.setText(v); version.setVisibility(View.VISIBLE); any = true; }
-            if (p != null && !p.isEmpty()) { publisher.setText(p); publisher.setVisibility(View.VISIBLE); any = true; }
-            facts.setVisibility(any ? View.VISIBLE : View.GONE);
+            facts(version, publisher, facts, v, p);
         }));
+    }
+
+    private static void facts(TextView version, TextView publisher, View facts, String v, String p) {
+        boolean any = false;
+        if (v != null && !v.isEmpty()) { version.setText(v); version.setVisibility(View.VISIBLE); any = true; }
+        if (p != null && !p.isEmpty()) { publisher.setText(p); publisher.setVisibility(View.VISIBLE); any = true; }
+        if (any || v != null || p != null) facts.setVisibility(any ? View.VISIBLE : View.GONE);   // nothing known yet: as built
     }
 
     @SuppressWarnings("deprecation")   // MainActivity's own Back (onBackPressed): an area to the tiles, the tiles to Home
