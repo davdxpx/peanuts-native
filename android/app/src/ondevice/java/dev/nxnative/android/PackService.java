@@ -350,7 +350,11 @@ public final class PackService extends Service {
                 ApplicationExitInfo exit = ExitWatch.exitInfo(this, android.app.Application.getProcessName(), j.packPid(), j.updated());   // PEANUTS
                 int reason = exit == null ? ExitNotice.NONE : exit.getReason();
                 int status = exit == null ? 0 : exit.getStatus();
-                boolean reduce = ExitNotice.reducePackWorkers(reason, status, ActivityManager.isLowMemoryKillReportSupported());
+                String abort = null;
+                if (exit != null && reason == ExitNotice.CRASH_NATIVE) {
+                    try { abort = dev.peanuts.build.BuildWatch.abortMessage(exit.getTraceInputStream(), 32 << 20); } catch (IOException ignored) {}
+                }
+                boolean reduce = ExitNotice.reducePackWorkers(reason, status, ActivityManager.isLowMemoryKillReportSupported(), abort);
                 if (reduce) j.memLevelUp();
                 String detail = exit == null ? "Android has no matching exit record"
                         : dev.peanuts.build.BuildLogBundle.reason(reason) + ", status " + status + ", " + exit.getRss() / 1024 + " MB resident";
@@ -742,6 +746,10 @@ public final class PackService extends Service {
                     j.stepState(s, "pending");
                     if (besideFailed(j, s)) { stepLog(j, "not failed yet: " + fail); save(j, true); continue; }   // PEANUTS: the rewrite runs again, alone first
                     stepLog(j, "failed: " + fail);
+                    if (failure != null && (PrepareText.ID_MEMORY.equals(failure.id) || PrepareText.ID_KILLED.equals(failure.id))) {
+                        j.memLevelUp();
+                        stepLog(j, "memory/kill stop (" + failure.id + "): next retry will use fewer workers (level " + j.memLevel() + ")");
+                    }
                     j.fail(failure != null ? failure : new PrepareText.Failure(Job.STEP_TEXT[i] + " stopped. " + PrepareText.RETRY_SHARE, PrepareText.capital(fail) + ".", PrepareText.FIX_RETRY));   // the step's own words for Details (PEANUTS: build text in the player's words (0.1.8))
                     if (PrepareText.FIX_UPDATE.equals(j.fix())) j.failApk(Job.installed(this));   // this install cannot do it; another one may
                     save(j, true);

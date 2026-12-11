@@ -61,7 +61,13 @@ final class ExitNotice {
 
     /** PEANUTS: phones without low-memory kill reporting can record the kill as SIGKILL instead. */
     static boolean reducePackWorkers(int reason, int status, boolean reportsMemoryKills) {
-        return reason == LOW_MEMORY || (reason == SIGNALED && status == 9 && !reportsMemoryKills);
+        return reducePackWorkers(reason, status, reportsMemoryKills, null);
+    }
+
+    /** PEANUTS: also step down on a native allocator OOM abort (CRASH_NATIVE with an out-of-memory tombstone abort_message). */
+    static boolean reducePackWorkers(int reason, int status, boolean reportsMemoryKills, String abortMessage) {
+        if (reason == LOW_MEMORY || (reason == SIGNALED && status == 9 && !reportsMemoryKills)) return true;
+        return reason == CRASH_NATIVE && abortMessage != null && abortMessage.toLowerCase(Locale.ROOT).contains("out of memory");
     }
 
     /** An end Android reports as for memory: its low-memory reason, or a kill whose description names the low-memory killer */

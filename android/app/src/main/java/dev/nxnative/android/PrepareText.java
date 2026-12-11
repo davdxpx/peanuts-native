@@ -124,7 +124,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
             return coded(ID_SHADERS_FAILED, step, code, red, new Failure(what + " Some shaders could not be made. Try anyway builds the game without them, so some effects may not show.", detail, FIX_ANYWAY));   // PEANUTS: build text in the player's words (0.1.8)
         if (red.contains("are not in the package"))
             return coded(ID_SHADERS_ABSENT, step, code, red, new Failure(what + " The game files do not have the shaders this app expects for this game version. If you dumped the game again, tap Retry.", detail, FIX_RETRY));
-        if (red.contains("Killed") || code == -9)
+        if (red.contains("Killed") || red.contains("ended with exit code -9") || code == -9)
             return coded(ID_KILLED, step, code, red, new Failure(what + " Android closed it. Close other apps, then tap Retry.", detail, FIX_RETRY));
         // An uncaught Python exception: a profile without a key and the tool's own logic stop the same way at every Retry (the Hades build of 0.1.10 was tried
         // nine times), so they offer none (FIX_UPDATE: another app version may mend it); a file that could not be read may read at the next try

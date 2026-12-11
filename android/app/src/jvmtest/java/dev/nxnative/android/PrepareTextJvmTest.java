@@ -206,6 +206,8 @@ public final class PrepareTextJvmTest {
         check(full.contains("Free some space") && !full.contains("ENOSPC") && f.detail.contains("ENOSPC while writing"), "the recovery action on the card, the tool's words in Details: " + full);
         f = PrepareText.toolStopped(step, -9, "Killed", log);
         check(f.text.contains("Android closed it") && !f.text.contains("memory") && f.id.equals(PrepareText.ID_KILLED), "killed: Android closed it, no claim of why: " + f.text);
+        f = PrepareText.toolStopped(step, 1, "[RED] RuntimeError: the worker (pid 31200) ended with exit code -9 instead of answering (EOFError('Ran out of input')) (split_pool.py:95)", log);
+        check(f.text.contains("Android closed it") && !f.text.contains("memory") && f.id.equals(PrepareText.ID_KILLED), "worker sigkill: Android closed it: " + f.text);
         check(PrepareText.failureSummary(step, "Legacy error", "").equals("Legacy error"), "old job without separate details");
         check(PrepareText.failureSummary(step, "", "").equals(step + " stopped. " + PrepareText.RETRY_SHARE), "empty failure");
         // a game file whose index points outside it (shader_split.py damaged(), GitHub issue #561): no Retry, its cause for the build, the file in the player's words
