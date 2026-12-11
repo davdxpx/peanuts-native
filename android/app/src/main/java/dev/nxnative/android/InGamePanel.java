@@ -654,17 +654,19 @@ public final class InGamePanel {
         dev.peanuts.ui.MenuFeel.open(sheet);
         View scrim = p.getChildAt(0);
         sheet.animate().cancel();
+        boolean moves = dev.peanuts.ui.MenuFeel.moves(p.getContext());   // reduced motion: the sheet fades in where it stays
+        sheet.setAlpha(moves ? 1f : 0f);
         if (p == bottomPanel) {   // up from the bottom edge, decelerating; the live stats behind it dim, and the game on the top screen a little
             bottomSheet(p, sheet);
             if (p.getContext() instanceof Activity) dimTop((Activity) p.getContext(), true);
             sheet.setTranslationX(0);
-            sheet.setTranslationY(p.getResources().getDisplayMetrics().heightPixels);
-            sheet.animate().translationY(0).setDuration(Look.UP_MS).setInterpolator(Look.OUT).withLayer().start();
+            sheet.setTranslationY(moves ? p.getResources().getDisplayMetrics().heightPixels : 0);
+            sheet.animate().translationY(0).alpha(1f).setDuration(Look.UP_MS).setInterpolator(Look.OUT).withLayer().start();
             if (scrim != null && scrim != sheet) { scrim.animate().cancel(); scrim.setAlpha(0f); scrim.animate().alpha(1f).setDuration(Look.UP_MS).setInterpolator(Look.OUT).start(); }
             return;
         }
-        sheet.setTranslationX(sheet.getLayoutParams().width);
-        sheet.animate().translationX(0).setDuration(Look.OPEN_MS).setInterpolator(Look.OUT).withLayer().start();
+        sheet.setTranslationX(moves ? sheet.getLayoutParams().width : 0);
+        sheet.animate().translationX(0).alpha(1f).setDuration(Look.OPEN_MS).setInterpolator(Look.OUT).withLayer().start();
         if (scrim != null && scrim != sheet) { scrim.animate().cancel(); scrim.setAlpha(0f); scrim.animate().alpha(1f).setDuration(Look.OPEN_MS).setInterpolator(Look.OUT).start(); }
         shownTab = -1;
     }
@@ -674,13 +676,15 @@ public final class InGamePanel {
         dev.peanuts.ui.MenuFeel.back(sheet);
         View scrim = p.getChildAt(0);
         sheet.animate().cancel();
+        boolean moves = dev.peanuts.ui.MenuFeel.moves(p.getContext());   // reduced motion: it fades out where it is
         if (p == bottomPanel) {   // back down, accelerating; then the window goes and the screen is given back
             if (p.getContext() instanceof Activity) dimTop((Activity) p.getContext(), false);
-            sheet.animate().translationY(Math.max(sheet.getHeight(), 1)).setDuration(Look.DOWN_MS).setInterpolator(Look.IN).withLayer().withEndAction(() -> { end.run(); closeBottom(false); }).start();
+            (moves ? sheet.animate().translationY(Math.max(sheet.getHeight(), 1)) : sheet.animate().alpha(0f))
+                    .setDuration(Look.DOWN_MS).setInterpolator(Look.IN).withLayer().withEndAction(() -> { end.run(); closeBottom(false); }).start();
             if (scrim != null && scrim != sheet) scrim.animate().alpha(0f).setDuration(Look.DOWN_MS).setInterpolator(Look.IN).start();
             return;
         }
-        sheet.animate().translationX(sheet.getLayoutParams().width).setDuration(Look.CLOSE_MS).setInterpolator(Look.IN).withLayer().withEndAction(end).start();
+        (moves ? sheet.animate().translationX(sheet.getLayoutParams().width) : sheet.animate().alpha(0f)).setDuration(Look.CLOSE_MS).setInterpolator(Look.IN).withLayer().withEndAction(end).start();
         if (scrim != null && scrim != sheet) scrim.animate().alpha(0f).setDuration(Look.CLOSE_MS).setInterpolator(Look.IN).start();
     }
 
@@ -727,7 +731,7 @@ public final class InGamePanel {
         if (shownTab >= 0 && shownTab != tab && p.isOpen()) {   // a tab switched to: its rows come up 8 dp and fade in
             dev.peanuts.ui.MenuFeel.tab(box);
             box.setAlpha(0f);
-            box.setTranslationY(Look.dp(p.getContext(), 8));
+            box.setTranslationY(dev.peanuts.ui.MenuFeel.moves(p.getContext()) ? Look.dp(p.getContext(), 8) : 0);   // reduced motion: the fade alone
             box.animate().alpha(1f).translationY(0f).setStartDelay(Look.TAB_OUT_MS).setDuration(Look.TAB_IN_MS).setInterpolator(Look.OUT).withLayer().start();
         }
         shownTab = tab;

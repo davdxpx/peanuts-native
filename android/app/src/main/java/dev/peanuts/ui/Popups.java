@@ -357,15 +357,20 @@ public final class Popups {
             c.span = wide(c);   // a small one in a stack comes in as wide as the others
             FrameLayout.LayoutParams lp = place();
             Runnable done = after(2 + covers.size(), this::settle);   // its own slide, the others making room, the covered ones fading under it
-            switch (edge) {   // past its edge: it slides in from there
+            boolean moves = MenuFeel.moves(a);   // reduced motion (the app's, battery saver, heat, a screen reader): it fades in at its place
+            if (moves) switch (edge) {   // past its edge: it slides in from there
                 case TOP: c.setTranslationY(-(lp.topMargin + c.h)); done.run(); break;
                 case BOTTOM: c.setTranslationY(lp.bottomMargin + c.h); done.run(); break;
                 case LEFT: c.setTranslationX(-(lp.leftMargin + c.w)); break;
                 case RIGHT: c.setTranslationX(lp.rightMargin + c.w); break;
+            } else {
+                c.setAlpha(0f);
+                if (across) done.run();
             }
             layer.addView(c, lp);
             layer.bringToFront();
-            if (!across) c.animate().translationX(0).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT).withEndAction(done);
+            if (!moves) c.animate().alpha(1f).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT).withEndAction(across ? null : done);
+            else if (!across) c.animate().translationX(0).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT).withEndAction(done);
             c.post(() -> c.setContentDescription(said(it)));   // a change TalkBack reads out (the card is a polite live region)
             relayout(done);
             for (PopupQueue.Item o : covers) cover(o, done);
@@ -415,15 +420,17 @@ public final class Popups {
                 Mark m = mark = new Mark(this);
                 FrameLayout.LayoutParams lp = place();
                 m.setTranslationX(m.x = aside(m, lp));
-                m.setTranslationY(dir == 1 ? -(lp.topMargin + m.h) : lp.bottomMargin + m.h);
+                boolean moves = MenuFeel.moves(a);   // reduced motion: it fades in at its place
+                m.setTranslationY(!moves ? 0 : dir == 1 ? -(lp.topMargin + m.h) : lp.bottomMargin + m.h);
+                if (!moves) m.setAlpha(0f);
                 layer.addView(m, lp);
                 layer.bringToFront();
-                m.animate().translationY(0).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT);
+                m.animate().translationY(0).alpha(1f).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT);
                 m.post(() -> m.setContentDescription("Weak connection"));
             } else {
                 Mark m = mark;
                 mark = null;
-                m.animate().translationYBy(-dir * drop).alpha(0f).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT)
+                m.animate().translationYBy(MenuFeel.moves(a) ? -dir * drop : 0).alpha(0f).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT)
                         .withEndAction(() -> { layer.removeView(m); pump(); });   // nothing else on screen: the layer goes
             }
         }
@@ -453,7 +460,8 @@ public final class Popups {
                 relayout(this::settle);   // the others close up
             };
             if (c == null) { gone.run(); return; }
-            float dx = edge == Edge.LEFT ? -drop : edge == Edge.RIGHT ? drop : 0, dy = edge == Edge.TOP ? -drop : edge == Edge.BOTTOM ? drop : 0;
+            float k = MenuFeel.moves(a) ? drop : 0;   // reduced motion: it fades where it is
+            float dx = edge == Edge.LEFT ? -k : edge == Edge.RIGHT ? k : 0, dy = edge == Edge.TOP ? -k : edge == Edge.BOTTOM ? k : 0;
             c.animate().translationXBy(dx).translationYBy(dy).alpha(0f).setDuration(PopupQueue.MOVE_MS).setInterpolator(OUT).withEndAction(gone);
         }
 

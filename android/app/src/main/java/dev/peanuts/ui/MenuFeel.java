@@ -14,7 +14,7 @@ import android.view.View;
 public final class MenuFeel {
     private MenuFeel() {}
 
-    private static boolean ready, haptics = true;
+    private static boolean ready, haptics = true, moves = true;
     private static long lastMove, lastOther;   // a step's tick waits for neither a held direction nor the firmer word of the same press
 
     private static android.content.SharedPreferences prefs(Context c) { return c.getSharedPreferences("peanuts_panel", Context.MODE_PRIVATE); }
@@ -29,7 +29,18 @@ public final class MenuFeel {
     public static void refresh(Context c) {
         Haptics.refresh(c);
         haptics = haptics(c);
+        moves = !dev.peanuts.PeanutsPrefs.motionReduced(c) && !Haptics.strained(c) && android.animation.ValueAnimator.areAnimatorsEnabled();
         ready = true;
+    }
+
+    /**
+     * Whether the menus' moves run (a menu sliding in, rows rising, the rail's block gliding, a lit tab breathing, a pop-up coming from its edge): the
+     * launcher's rule (Motion) for the menus over a game. The app's reduced motion (Settings › App › Motion), battery saver, heat or a screen reader take
+     * them and the fades stay; Android's "Remove animations" takes them too (and its scale ends the fades at once). Read again when a menu opens
+     */
+    public static boolean moves(Context c) {
+        if (!ready && c != null) refresh(c);
+        return moves;
     }
 
     private static void ready(View v) { if (!ready && v != null) refresh(v.getContext()); }
