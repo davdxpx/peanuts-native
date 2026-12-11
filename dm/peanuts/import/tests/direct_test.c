@@ -207,6 +207,16 @@ int main(int argc, char **argv) {
         snprintf(q, sizeof q, "%s/mv_none", dir); snprintf(r, sizeof r, "%s/mv_none_dst", dir);
         CHECK(nx_move_tree(q, r, NX_MOVE_ANY) != 0 && strstr(nximport_last_error(), "cannot move"), "a source that is not there is an error (%s)", nximport_last_error());
     }
+    {   // a folder in the way (the earlier version's, not removed) is not a refused rename: the move fails as before, and no file is mixed into it
+        char src[700], dst[700], q[800];
+        snprintf(src, sizeof src, "%s/mv_busy", dir); snprintf(dst, sizeof dst, "%s/mv_busy_dst", dir);
+        nx_mkdir(src, 0755); nx_mkdir(dst, 0755);
+        snprintf(q, sizeof q, "%s/main", src); FILE *f = fopen(q, "wb"); if (f) { fputs("new", f); fclose(f); }
+        snprintf(q, sizeof q, "%s/subsdk1", dst); f = fopen(q, "wb"); if (f) { fputs("old", f); fclose(f); }
+        CHECK(nx_move_tree(src, dst, NX_MOVE_ANY) != 0 && strstr(nximport_last_error(), "rename"), "a folder in the way stops the move (%s)", nximport_last_error());
+        snprintf(q, sizeof q, "%s/main", dst); CHECK(!file_exists(q), "nothing was moved into the folder in the way");
+        snprintf(q, sizeof q, "%s/main", src); CHECK(file_exists(q), "the source is left whole");
+    }
 
     // 2. Direct RomFS reads: plain, LZ4, XCI, DLC, and one-shot read_file
     char spec[1400];
