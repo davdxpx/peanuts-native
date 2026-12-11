@@ -14,7 +14,7 @@ combined kit version per game (kits.py next).
 --impact prints only the non-blocking impact analysis for shared-code changes (peanuts/scripts/pr_impact.py: the profiles it reaches, how many have a
 smoke route, 1 game to check and a shortlist of up to 4 to run; pr_impact.py --json gives it as JSON; always exits 0 unless git fails).
 --vk-work <dir> adds to it, for a change that can change a shader library, the translator entries of the games peanuts/scripts/vk_impact.py measured into <dir>.
---logs <file | folder | zip> (repeatable) reads the device runs' logs (Settings > Share log) and vk_pipelines.keys through dm/tools/log_digest.py and checks
+--logs <file | folder | zip> (repeatable) reads the device runs' logs (Settings > Help > Share log) and vk_pipelines.keys through dm/tools/log_digest.py and checks
 the runs (run, below); --fetch downloads the GitHub attachments the --body links to and checks them the same way (nothing is downloaded without it).
 
 Must fix (exit 1):
@@ -1097,7 +1097,7 @@ def run_findings(base, head, mb, logs, body=None, fetched=()):
         if r['r3']: fix.append(('run', f"{r['name']}: Turnip 27.0.0-R3 ({r['driver']}); run on another Turnip build, never R3"))
         c = r['commit']
         if not c or c == 'unknown':
-            warn.append(('run', f"{r['name']}: the log does not say which commit it was built from (attach the whole log, Settings > Share log)"))
+            warn.append(('run', f"{r['name']}: the log does not say which commit it was built from (attach the whole log, Settings > Help > Share log)"))
         elif subprocess.run(['git', 'rev-parse', '-q', '--verify', f'{c}^{{commit}}'], capture_output=True).returncode:
             warn.append(('run', f"{r['name']}: built from {c}, not a commit of this checkout: rerun on the PR head"))
         else:
@@ -1113,7 +1113,7 @@ def run_findings(base, head, mb, logs, body=None, fetched=()):
     for g in new:
         mine = [r for r in runs if r['gid'] == g]
         if not mine:
-            fix.append(('run', f'{g}: a new game, and no run log of it among the logs given: attach the log of each run (Settings > Share log)')); continue
+            fix.append(('run', f'{g}: a new game, and no run log of it among the logs given: attach the log of each run (Settings > Help > Share log)')); continue
         kinds = {r['kind'] for r in mine}
         # the evidence tiers (CONTRIBUTING.md, Device evidence): Tier A lands with any named phone's log; Tier B (the release list) needs PLAY_MIN minutes on a
         # named Turnip build that is not 27.0.0-R3 (an R3 run is a must-fix above); the Qualcomm system driver is a bonus, so its absence is never flagged

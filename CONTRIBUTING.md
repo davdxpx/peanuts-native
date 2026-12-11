@@ -127,7 +127,7 @@ Checks (paste the result lines)
 - `check-profiles.sh <title ID>`, `gen_runtime_profile.py check-all`. A new scalar profile key also needs `gen_runtime_profile.py c-regions --write` (the key in `game.py`, one `SCALAR` and one `LAYOUT` row in the generator first; see "Adding a key" under Keys in `dm/games/README.md`), then `sh peanuts/scripts/check-runtime-profile.sh`.
 
 Device evidence, in two tiers
-- Tier A, to land as a profile (source only): a named phone (model, chip, RAM, Android version), the driver and its exact version, a log attached (Settings > Share log), and what you played.
+- Tier A, to land as a profile (source only): a named phone (model, chip, RAM, Android version), the driver and its exact version, a log attached (Settings > Help > Share log), and what you played.
 - Tier B, to be considered for the release list: an Adreno phone (12 GB of RAM recommended; less is fine when the game runs fine on it, with no low-memory kill in the run), and a run on a named Turnip build (not 27.0.0-R3). At least 10 minutes of play past the first scene, with its log. The median and slowest frame times and the game speed at each cap the profile offers (10 game seconds should take 10 s). The memory peak. Runs on Mali, Xclipse or PowerVR phones, or only in menus, do not count.
 - A run on Qualcomm's own driver as well, with its log, counts as a bonus at either tier.
 - Say what you did not check.

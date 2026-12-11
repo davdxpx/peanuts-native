@@ -309,7 +309,7 @@ def game_problem():
             ], multiple=True, required=False),
             text('log', 'Log of the run', (
                 "Right after the problem, before you start the game again: hold the game's cover › **Help** › **Share log…** and pick "
-                "**Newest game run** when it asks, or Settings › **Share log**. After \"The game stopped unexpectedly\", the dialog's **Share log** works too. Its "
+                "**Newest game run** when it asks, or Settings › Help › **Share log**. After \"The game stopped unexpectedly\", the dialog's **Share log** works too. Its "
                 "file name starts with the game's title ID.\n"
                 "Best: save the file, zip it and drag the .zip into this box. Or paste the whole log into the block below (it is collapsed in "
                 "the issue), and keep the `<details>` lines.\n"), value=LOG_BLOCK, required=True),
@@ -444,7 +444,7 @@ def setup_problem():
             *DRIVER,
             READINESS,
             text('log', 'Log or screenshots', (
-                "Settings › **Share log**, or a screenshot of the screen with the message. For storage problems, the folder's path as the app "
+                "Settings › Help › **Share log**, or a screenshot of the screen with the message. For storage problems, the folder's path as the app "
                 "shows it. For the library, the folder tree as text (names only, never the files).\n"), 'Drag the log or screenshots here'),
             save_zip('Save zip, for a save problem', (
                 "When a save does not back up, restore, import or load: the save it is about, so the same steps can be tried with it. A save "
@@ -541,7 +541,7 @@ def host_gap():
             line('device', 'Device and GPU driver', 'Device, chip, Android version, and the driver (Turnip and its version, or the system driver).',
                  'AYN Thor Pro, Snapdragon 8 Gen 2, Android 13, Turnip 27.0.0-R2', required=True),
             line('pr', 'Profile pull request', 'Its number, if there is one.', '#1234'),
-            text('log', 'Log, if you can', 'Drag in the log of a run without the key (hold the game\'s cover, Storage, Share log).'),
+            text('log', 'Log, if you can', 'Drag in the log of a run without the key: hold the game\'s cover › **Help** › **Share log…** and pick **Newest game run** when it asks.'),
             checks('rules', 'Rules', [("My post has no game files, keys, firmware or links to them, and doesn't ask for any.", True)]),
         ],
     }

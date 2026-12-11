@@ -223,7 +223,7 @@ body:
     attributes:
       label: "Log or screenshots"
       description: |
-        Settings › **Share log**, or a screenshot of the screen with the message. For storage problems, the folder's path as the app shows it. For the library, the folder tree as text (names only, never the files).
+        Settings › Help › **Share log**, or a screenshot of the screen with the message. For storage problems, the folder's path as the app shows it. For the library, the folder tree as text (names only, never the files).
       placeholder: "Drag the log or screenshots here"
   - type: textarea
     id: save

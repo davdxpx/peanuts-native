@@ -20,4 +20,4 @@
 - Smoke route: <!-- a new or changed smoke.tsv: the run its save, keys and reach come from; or a video of the run attached with its log, for the maintainers to write it -->
 - Not checked: <!-- every item above that did not run -->
 
-Attached: the log of each run (Settings > Share log); a new game: the `vk_pipelines.keys` of each driver's run.
+Attached: the log of each run (Settings > Help > Share log); a new game: the `vk_pipelines.keys` of each driver's run.

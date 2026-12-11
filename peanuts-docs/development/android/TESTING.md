@@ -84,7 +84,7 @@ The screen stays black with the last log lines at the bottom. Give it a minute: 
 
 ## 7. Send the log back
 
-Tap **Share log** in the game list (it sends the newest run's log), or pull every log:
+Tap Settings › Help › **Share log** (it sends the newest run's log), or pull every log:
 
 ```sh
 adb pull /sdcard/Android/data/dev.nxnative.android/files/logs/

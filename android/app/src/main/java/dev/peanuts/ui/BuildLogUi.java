@@ -332,7 +332,7 @@ public final class BuildLogUi {
             m.invoke(a, log, digest);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w(TAG, "share log: " + e);
-            Toasts.makeText(a, "The log could not be shared from here. Settings › Share log sends it.", Toast.LENGTH_LONG).show();
+            Toasts.makeText(a, "The log could not be shared from here. Settings › Help › Share log sends it.", Toast.LENGTH_LONG).show();
         }
     }
 
