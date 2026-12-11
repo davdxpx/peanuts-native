@@ -174,6 +174,12 @@ public final class Feel {
         block.addView(next);
     }
 
+    /** A block of a column comes (on) or goes with a choice: it unfolds or folds away instead of popping (Motion.show); at once in another process */
+    public static void show(View v, boolean on) {
+        if (ready(v.getContext())) Motion.show(v, on);
+        else v.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
     /** Whether things move here (heights, scales), not only fade: false under reduced motion and with animators off */
     public static boolean moves(Context c) { return ready(c) && Motion.on(); }
 

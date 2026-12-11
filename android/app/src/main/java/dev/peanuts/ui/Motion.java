@@ -281,6 +281,56 @@ final class Motion {
         return a;
     }
 
+    private static final java.util.WeakHashMap<View, Animator> SHOWING = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<View, Boolean> SHOWING_TO = new java.util.WeakHashMap<>();
+
+    /**
+     * A block of a column comes or goes with a choice (Smooth Experience's parts under its switch, a row only one upscaler has): it unfolds from nothing (OPEN)
+     * or folds away (CLOSE), its margins with it, fading, so what is under it moves instead of jumping. Only while its column shows and its visibility
+     * changes; otherwise it is set at once. Reduced motion: at once, and a block that comes fades in
+     */
+    static void show(View v, boolean on) {
+        if (SHOWING.containsKey(v) && Boolean.valueOf(on).equals(SHOWING_TO.get(v))) return;   // asked again (a refresh) while it moves there: it goes on
+        Animator was = SHOWING.remove(v);
+        if (was != null) was.end();   // a choice taken back while it moves: that move to its end first
+        int want = on ? View.VISIBLE : View.GONE;
+        if (v.getVisibility() == want) return;
+        View parent = v.getParent() instanceof View ? (View) v.getParent() : null;
+        if (!on() || parent == null || !parent.isShown() || parent.getWidth() == 0) {
+            v.setVisibility(want);
+            if (on && parent != null && parent.isShown()) fadeIn(v);
+            return;
+        }
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        ViewGroup.MarginLayoutParams mp = lp instanceof ViewGroup.MarginLayoutParams ? (ViewGroup.MarginLayoutParams) lp : null;
+        int height = lp.height, top = mp == null ? 0 : mp.topMargin, bottom = mp == null ? 0 : mp.bottomMargin;
+        int full;
+        if (on) {
+            v.setVisibility(View.VISIBLE);
+            int w = parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight() - (mp == null ? 0 : mp.leftMargin + mp.rightMargin);
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            full = v.getMeasuredHeight();
+        } else full = v.getHeight();
+        java.util.function.Consumer<Float> step = f -> {
+            float k = on ? f : 1f - f;
+            lp.height = Math.round(full * k);
+            if (mp != null) { mp.topMargin = Math.round(top * k); mp.bottomMargin = Math.round(bottom * k); }
+            v.setAlpha(on ? Math.max(0f, (k - 0.25f) / 0.75f) : k);
+            v.requestLayout();
+        };
+        step.accept(0f);
+        Animator a = resize(v, !on, step, () -> {
+            lp.height = height;
+            if (mp != null) { mp.topMargin = top; mp.bottomMargin = bottom; }
+            v.setAlpha(1f);
+            if (!on) v.setVisibility(View.GONE);
+            v.requestLayout();
+            SHOWING.remove(v);
+            SHOWING_TO.remove(v);
+        });
+        if (a != null) { SHOWING.put(v, a); SHOWING_TO.put(v, on); }
+    }
+
     private static final java.util.WeakHashMap<View, Animator> REPLACING = new java.util.WeakHashMap<>();
     private static long replacedAt;
 
