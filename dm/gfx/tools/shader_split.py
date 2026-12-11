@@ -5541,13 +5541,13 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         import unityfs
         for k in unityfs.KNOWN_TREES: trees.setdefault(k, unityfs.known_tree(*k))
         byrel = {r: p for p, r in files}
-        with pool(J, common, trees, zdicts) as ex: again = ([scan_file((byrel[r], r)) for r in defer] if isinstance(ex, InProcess) else   # workers' large results through a file (scan_batch_spilled)
-                     [x for v in ex.map(scan_batch_spilled, [[(byrel[r], r)] for r in defer]) for x in unspill(v)])
-        for rel, uniq, pr, extra in again:
-            if extra == 'defer' and targeted: raise Fallback(f'found Unity serialized files without type trees ({rel}), whose trees may come from files it left out')   # PEANUTS: targeted (above)
-            if extra == 'defer': red(f'{rel}: Unity serialized file without type trees, and no bundle has a Shader type tree of the same hash to borrow')
-            consume((rel, uniq, pr, extra))
-        del again
+        with pool(J, common, trees, zdicts) as ex:
+            again = ((scan_file((byrel[r], r)) for r in defer) if isinstance(ex, InProcess) else   # workers' large results through a file (scan_batch_spilled)
+                     (x for v in ex.map(scan_batch_spilled, [[(byrel[r], r)] for r in defer]) for x in unspill(v)))
+            for rel, uniq, pr, extra in again:
+                if extra == 'defer' and targeted: raise Fallback(f'found Unity serialized files without type trees ({rel}), whose trees may come from files it left out')   # PEANUTS: targeted (above)
+                if extra == 'defer': red(f'{rel}: Unity serialized file without type trees, and no bundle has a Shader type tree of the same hash to borrow')
+                consume((rel, uniq, pr, extra))
     if dumps:
         dumps = [d for d in dumps if skey(d[2], d[3]) not in keys]
         consume(('nvn_shdump', last_entries(dumps), var_pairs(dumps), {}))

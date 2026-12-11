@@ -37,6 +37,8 @@ SAMPLE_SHARE, SAMPLE_MIN, CHECK_FROM = 50, 1, 3   # batches: one in SAMPLE_SHARE
 NLG = bytes.fromhex('5824f3a9')   # shader_split.py NLG_DICT: the magic its Next Level Games reader (nlg_shaders) goes by, whatever the file's name
 REPO = Path(__file__).resolve().parents[3]
 ENV = ('DM_GAME', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS', 'DM_NRO_DIR', 'DM_PACKER_COMMIT')
+# PEANUTS: execution/scheduling/temp-only DM_SPLIT_* vars whose values never change scan_file() outputs
+_RUNTIME_DM_SPLIT = frozenset({'DM_SPLIT_MAINS', 'DM_SPLIT_WORKER', 'DM_SPLIT_RESUME', 'DM_SPLIT_LARGE', 'DM_SPLIT_SPILL', 'DM_SPLIT_DIFF_DIR', 'DM_SPLIT_FILES'})
 
 
 _SHADER_REUSE = []
@@ -98,7 +100,7 @@ class Context:
         for name, sha in own_sources(): h.update(f'{name}\0'.encode() + sha)
         h.update(repr(canon(common)).encode()); h.update(repr(canon(zdicts)).encode())
         h.update(repr(sorted(keep) if keep is not None else None).encode())
-        h.update(repr([(k, os.environ.get(k)) for k in ENV] + sorted((k, v) for k, v in os.environ.items() if k.startswith('DM_SPLIT_') and k != 'DM_SPLIT_MAINS')).encode())   # PEANUTS: not DM_SPLIT_MAINS: main's path (shader_split.py sets it itself) differs per build and per staging folder, and an EA file's results do not depend on it (the key is checked against the file's own hash)
+        h.update(repr([(k, os.environ.get(k)) for k in ENV] + sorted((k, v) for k, v in os.environ.items() if k.startswith('DM_SPLIT_') and k not in _RUNTIME_DM_SPLIT)).encode())   # PEANUTS: not DM_SPLIT_MAINS: main's path (shader_split.py sets it itself) differs per build and per staging folder, and an EA file's results do not depend on it (the key is checked against the file's own hash)
         h.update(sys.version.encode())
         self.part = h.hexdigest()[:32]
         self.root = Path(os.environ['PN_REUSE_DIR']) / 'split' / self.part

@@ -377,6 +377,19 @@ class SplitReuse(unittest.TestCase):
         self.assertGreater(self.kept(line2), MODELS // 2)
         self.same(again, ref)
 
+    def test_runtime_dm_split_vars_preserve_reuse_part(self):
+        # Changing execution-only DM_SPLIT_* vars must not change Context.part or wipe cached results; scan-affecting vars must change part
+        base_env = {'PN_REUSE_DIR': str(self.reuse)}
+        with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': 'w1', 'DM_SPLIT_RESUME': '/tmp/r1', 'DM_SPLIT_SPILL': '1024', 'DM_SPLIT_LARGE': '4096', 'DM_SPLIT_DIFF_DIR': '/tmp/d1', 'DM_SPLIT_FILES': '/tmp/f1', 'DM_SPLIT_MAINS': '/tmp/m1'}, clear=False):
+            c1 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+        with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': '', 'DM_SPLIT_RESUME': '/tmp/r2', 'DM_SPLIT_SPILL': '999999', 'DM_SPLIT_LARGE': '8192', 'DM_SPLIT_DIFF_DIR': '/tmp/d2', 'DM_SPLIT_FILES': '/tmp/f2', 'DM_SPLIT_MAINS': '/tmp/m2'}, clear=False):
+            c2 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+        self.assertEqual(c1.part, c2.part)
+        for k, v in (('DM_SPLIT_DECODER', 'game'), ('DM_SPLIT_SELECTED', '1'), ('DM_SPLIT_TARGETED', '1'), ('DM_SPLIT_DIRECT', '1')):
+            with unittest.mock.patch.dict(os.environ, {**base_env, k: v}, clear=False):
+                c3 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+            self.assertNotEqual(c1.part, c3.part, f'{k} must remain in the reuse digest')
+
 
 if __name__ == '__main__':
     unittest.main()
