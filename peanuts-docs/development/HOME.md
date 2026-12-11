@@ -95,6 +95,7 @@ All of it off or a plain fade under reduced motion (`Motion.on`).
 | Home's colours | 320 ms crossfade |
 | another view, a pinch | the covers glide 300 ms to their new places (`FlipCovers`) |
 | a game's page | its cover flies from Home into the page, 300 ms |
+| another Settings section, the overview again | the page leaves with a 90 ms fade, then the next enters as rows do (`Motion.leave`); Back lands where the overview was scrolled |
 | a build that ended in front of the player | the peanut cracks on its cover (1.2 s), then the check pops in |
 
 The background on both screens stands still 15 s after the last input and moves on from there at the next one (`Ambient`, `peanuts-docs/players/THEMES.md`).
