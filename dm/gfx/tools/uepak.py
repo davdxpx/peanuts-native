@@ -403,6 +403,7 @@ class Pak:
         bad = (zlib.error,)   # a block its decoder refuses
         if e['method'] == 'Zlib': decode = zlib_block
         elif e['method'] == 'LZ4': import lz4.block; decode = lambda b, k: lz4.block.decompress(b, uncompressed_size=lz4_raw(b, k, path)); bad = (lz4.block.LZ4BlockError,)
+        elif e['method'].lower() == 'zstd': decode = zstd_block; bad = (zstd_mod().ZstdError,)
         elif not decode: raise ValueError(f'{path} is {e["method"]}-compressed in the pak')
         out, left = [], e['raw']
         for i, (s, n) in enumerate(e['blocks']):
@@ -418,6 +419,19 @@ def zlib_block(b, k):
     import zlib
     z = zlib.decompressobj(); out = z.decompress(b, max(k, 1))   # (a max_length of 0 means no limit)
     if not z.eof: raise zlib.error(f'the stream does not end within its {k:#x} raw bytes')
+    return out
+
+def zstd_mod():
+    """The zstd module: compression.zstd from Python 3.14, its backport before (pip install backports.zstd)"""
+    try: from compression import zstd
+    except ImportError: from backports import zstd
+    return zstd
+
+def zstd_block(b, k):
+    """A Zstd block of k raw bytes: inflated no further than k, short when the stream ends early"""
+    z = zstd_mod()
+    d = z.ZstdDecompressor(); out = d.decompress(b, max_length=max(k, 1))
+    if not d.eof: raise z.ZstdError(f'the stream does not end within its {k:#x} raw bytes')
     return out
 
 def archive(b, what='shader code archive') -> dict:
