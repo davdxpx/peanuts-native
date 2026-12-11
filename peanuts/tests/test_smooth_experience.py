@@ -60,7 +60,7 @@ class Names(unittest.TestCase):
         # under the switch's title, and the block shows while the switch is on
         self.assertRegex(lib, r'card\.addView\(smoothRow\.view\);\s*smoothBox = new LinearLayout\(a\);')
         self.assertIn('card.addView(smoothBox, bp);', lib)
-        self.assertIn('if (smoothBox != null) smoothBox.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);', lib)
+        self.assertIn('if (smoothBox != null) Feel.show(smoothBox, on);', lib)   # shown while it is on: it unfolds and folds (Motion.show)
         page = read(UI / 'SettingsPage.java')
         self.assertIn('else if (last != null) last.after.add(k);', page)
         self.assertIn('for (View v : it.after) card.addView(v);', page)
