@@ -55,14 +55,14 @@ The survey's guess, as the other Unity 2017.4 games without virtual address memo
 In this profile:
 
 - **Qualcomm's compiler crashes at the start, every run:** `SIGSEGV` in `libllvm-qgl.so` creating Unity's `TiledLightsCulling` `CullLights` (compute `336c494e5c50933f`, two ballots and a shuffle); `game.tsv` `subgroup_one_lane` (that driver only).
-- **An early crash in the game's own code, about 1 run in 10, either driver:** two threads insert into the NVN device's registry with no lock; the `obs` rows of `patches.tsv` take a guest lock around both methods (Turnip, 25 s runs: 0 crashes in 40 with it, 4 in 40 without): `docs/reference/threads.md`, "Two threads of a Unity NVN device" (added by #1212).
+- **An early crash in the game's own code, about 1 run in 10, either driver:** two threads insert into the NVN device's registry with no lock; the `obs` rows of `patches.tsv` take a guest lock around both methods (Turnip, 25 s runs: 0 crashes in 40 with it, 4 in 40 without): [Two threads of a Unity NVN device](../../../peanuts-docs/reference/threads.md#two-threads-of-a-unity-nvn-device) (added by #1212).
 
 General host and tool changes first needed here; each applies to every game:
 
-- **Program objects copied after `SetShaders`:** [Drawing with a copy of a program object](../../../docs/reference/nvn-objects.md#drawing-with-a-copy-of-a-program-object).
-- **A lock the game's own code lacks, around two methods (`OBS_GUEST_LOCK`):** `docs/reference/threads.md`, "Two threads of a Unity NVN device" (added by #1212).
-- **A device loss at the title scene on Qualcomm's driver:** [Depth and stencil state lost at a new render pass](../../../docs/reference/rendering.md#depth-and-stencil-state-lost-at-a-new-render-pass-on-qualcomms-driver-android).
-- **Characters in magenta blocks on Qualcomm's driver (`DM_VK_BLEND_COPY`):** an 89 s recording of the opening had no block with it and the blocks back from the Ku cutscene's first shot without it: [A NaN kept in a target by ONE, ZERO blending](../../../docs/reference/rendering.md#a-nan-kept-in-a-target-by-one-zero-blending-android).
+- **Program objects copied after `SetShaders`:** [Drawing with a copy of a program object](../../../peanuts-docs/reference/nvn-objects.md#drawing-with-a-copy-of-a-program-object).
+- **A lock the game's own code lacks, around two methods (`OBS_GUEST_LOCK`):** [Two threads of a Unity NVN device](../../../peanuts-docs/reference/threads.md#two-threads-of-a-unity-nvn-device) (added by #1212).
+- **A device loss at the title scene on Qualcomm's driver:** [Depth and stencil state lost at a new render pass](../../../peanuts-docs/reference/rendering.md#depth-and-stencil-state-lost-at-a-new-render-pass-on-qualcomms-driver-android).
+- **Characters in magenta blocks on Qualcomm's driver (`DM_VK_BLEND_COPY`):** an 89 s recording of the opening had no block with it and the blocks back from the Ku cutscene's first shot without it: [A NaN kept in a target by ONE, ZERO blending](../../../peanuts-docs/reference/rendering.md#a-nan-kept-in-a-target-by-one-zero-blending-android).
 
 ## Open
 
