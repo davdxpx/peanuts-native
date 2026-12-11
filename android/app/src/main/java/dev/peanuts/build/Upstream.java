@@ -203,6 +203,15 @@ final class Upstream {
     }
 
     static File jobFile(Object job) throws ReflectiveOperationException { return (File) get(job, "file"); }
+
+    /**
+     * Ondevice.Panel.programDue(dumpResult, c): the first program n &gt; 0 of a .nup game that this app has a profile for and that has no build in the app's packs/
+     * nor beside the game, as a saved job; its job file, null when every such program has a build (or the game is not a .nup)
+     */
+    static File programDue(Context c, Object dumpResult) throws ReflectiveOperationException {
+        Object j = call(k("Ondevice$Panel"), null, "programDue", new Class<?>[] {k("DumpCheck$Result"), Context.class}, dumpResult, c);
+        return j == null ? null : jobFile(j);
+    }
     static String jobState(Object job) throws ReflectiveOperationException { return str(call(job.getClass(), job, "state", new Class<?>[0])); }
     static String jobName(Object job) throws ReflectiveOperationException { return str(call(job.getClass(), job, "name", new Class<?>[0])); }
     static File jobDump(Object job) throws ReflectiveOperationException { return (File) call(job.getClass(), job, "dump", new Class<?>[0]); }

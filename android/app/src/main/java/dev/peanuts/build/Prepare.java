@@ -198,6 +198,7 @@ final class Prepare {
                 // already prepared by an earlier run: the game only needs listing
                 p.on(percent.prepared(SystemClock.elapsedRealtime()), "Already built");
                 Upstream.addGame(c, existing);
+                startProgramDue(r, dumpR);
                 return Upstream.jobPack(existing);
             }
             else if (!s.equals("done") && !s.isEmpty()) throw new BuildListener.Failure("These game files already have an unfinished build of another version. Let that build "
@@ -232,6 +233,7 @@ final class Prepare {
                 if (!code && !sh) {
                     p.on(percent.prepared(SystemClock.elapsedRealtime()), "The game's build is up to date, nothing to do");
                     Upstream.addGame(c, job);
+                    startProgramDue(r, dumpR);
                     return packDir;
                 }
                 log("prepare: redoing " + (code ? "code " : "") + (sh ? "shaders " : "") + "of " + packDir + (blocking != null ? " (" + blocking + ")" : "") + (shaders != null ? " (" + shaders + ")" : "")
@@ -433,6 +435,24 @@ final class Prepare {
             return pack != null && Upstream.packBlocking(c, pack, dump) == null && !Boolean.FALSE.equals(Upstream.packCode(c, pack, dump)) && Upstream.packShaders(packDir, id) == null && !needsShaderRepair(packDir, id)
                     && !Kits.asks(Kits.fix(c, id, packDir));   // a newer build kit that changes a step: not current
         } catch (ReflectiveOperationException | RuntimeException e) { return true; }   // cannot judge: as before
+    }
+
+    /**
+     * The game's own build fits and nothing runs for it, but another program of its .nup that this app has a profile for has no build yet (a 0.2.0 build whose
+     * program 1 found no build kit, #2666, #2603): that program's job starts now in the packer, as the on-device panel does (Ondevice.programDue). Program n is
+     * otherwise built only after a packer run of the game's own (PackService.nextProgram), which "Already built" never starts. A start the packer drops (it runs
+     * another job) is tried again at the next Build: the job is made again while the program has no build
+     */
+    private void startProgramDue(Object dumpResult, File dump) {
+        try {
+            File jf = Upstream.programDue(c, dumpResult);
+            if (jf == null) return;
+            Upstream.jobRemember(c, jf);
+            c.startForegroundService(Upstream.packStart(c, jf));
+            log("prepare: another program of " + dump.getName() + " has no build yet: its build starts now (" + jf + ")");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log("prepare: another program of " + dump.getName() + " has no build, and its build could not start: " + e);
+        }
     }
 
     /** A valid version header alone accepted old packs whose decoder silently omitted a whole shader group (issue #78). */
