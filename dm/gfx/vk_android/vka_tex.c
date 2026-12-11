@@ -2998,10 +2998,10 @@ void mtl_tex_release(tex_t *t) {
 // targets at a new size over the same memory (1530x861, 1361x766, 1516x853, ...), so every size made an image and the old ones stayed until the GPU ran out of memory.
 // Every 60 frames, whatever the cache's limit, the dead ones (vktl_dead_kind) are evicted. DM_VK_IMG_DEAD=0 (live): counted and logged only
 static void img_dead_sweep_locked(uint64_t cur_frame) {
-    static uint64_t next; static int on = -1;
+    static uint64_t next;
     if (cur_frame < next) return;
     next = cur_frame + 60;
-    if (on < 0) on = VKA_ENV("DM_VK_IMG_DEAD", 1);
+    int on = VKA_ENV("DM_VK_IMG_DEAD", 1);   // (live: VKA_ENV caches it per call site)
     static vka_img **dead; static int cap; int nd = 0, n1 = 0, n2 = 0; uint64_t b1 = 0, b2 = 0;
     if (cap < g_nlive) { vka_img **d = realloc(dead, (size_t)(g_nlive + 256) * sizeof *d); if (!d) return; dead = d; cap = g_nlive + 256; }
     uint64_t done_fence = vka_done();
