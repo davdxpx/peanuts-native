@@ -517,7 +517,8 @@ public final class GameSheet {
         String wait = BuildPipeline.goOnOffered(titleId) ? "Paused: the phone is too hot" : null;
         liveStep.setText(wait != null ? wait : step);
         livePct.setText(n.percent + " %");
-        Motion.progress(liveBar, Math.max(0, Math.min(100, n.percent)), false);
+        Motion.progress(liveBar, Math.max(0, Math.min(100, n.percent)), liveBar.getTag() == null);   // a bar just built shows where the build is; it ran up from 0 on every rebuild
+        liveBar.setTag(Boolean.TRUE);
         int total = 0, at = 0;
         for (int s = 0; s < BuildHistory.STEPS; s++) if (BuildSteps.runs(n, s)) { total++; if (s <= n.stage) at = total; }
         liveOf.setText(n.stage < 0 ? "" : "Step " + Math.max(1, at) + " of " + total);
