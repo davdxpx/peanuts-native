@@ -41,7 +41,7 @@ Plays on an AYN Odin3 on Qualcomm's driver and on Turnip Gen8 V39, from the titl
 
 The survey's keys, which are Hollow Knight's: the NPDM declares 16 MB of system resource, `main` never sets a heap, and Unity maps its memory itself in the alias region (a 5 GB block with a 4.375 GB alias region). No `mem_used`.
 
-`baseline 1`: the game takes the newest default gate (`DM_VK_IMG_DECL_REMAKE`); its runs print no `[gate]` line, so the gated switch is never read on this game's path.
+`baseline 1`: the game takes default gate 1 (`DM_VK_IMG_DECL_REMAKE`); its runs print no `[gate]` line, so the gated switch is never read on this game's path. Epoch 2 (`DM_VK_IMG_DEAD`, `DM_VK_TEX_LINGER_FRESH`) came after these runs, so the game stays at 1 until a run with them.
 
 ## Graphics
 

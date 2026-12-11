@@ -30,7 +30,7 @@ mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 16 MB of system resource
 sys_resource	0x1000000
-# checked at the newest default-gate epoch: no [gate] line in the smoke route's runs (2026-12-11)
+# checked at default-gate epoch 1: no [gate] line in the smoke route's runs (2026-12-11)
 baseline	1
 
 # ---- Graphics ----
