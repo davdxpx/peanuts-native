@@ -546,13 +546,26 @@ class Parts(unittest.TestCase):
         self.assertIn('Themes.GLASS.equals(k) || Themes.WINTER.equals(k))) return false;\n        return !reduced(c);', back)
         glass = self.src('Glass.java')
         self.assertIn('boolean live = now - liveAt >= LIVE_MS && Backdrop.live(r);', glass)
-        self.assertIn('if (live || was == null || was != at) { e.setValue(at); v.invalidate(); }', glass)
+        self.assertIn('boolean turn = live && (System.identityHashCode(v) & 1) == (tick & 1);', glass)   # half the slabs each tick
+        self.assertIn('if (turn || was == null || was != at) { e.setValue(at); v.invalidate(); }', glass)
         self.assertIn('if (Build.VERSION.SDK_INT >= 33 && !benderFailed) {', glass)
         self.assertIn('@android.annotation.TargetApi(33)\n    private static final class Bender {', glass)
         glide = self.src('FocusGlide.java')
         self.assertIn('boolean jump = alpha < 0.05f || was == null || !Motion.on();', glide)
         self.assertIn('|| !Motion.on()) { alpha = goal; invalidateSelf(); return; }', glide)   # no fade under reduced motion either
         self.assertIn('dev.peanuts.ui.FocusGlide.follow(w.getDecorView(), null);', self.src('PadFocus.java', True))   # a kept window loses its ring
+
+    def test_glass_shades_only_what_changed(self):
+        """A slab records its piece of the background again only when what shows through changed (a ripple, a press or a sliding mark over it keeps
+        the platform's shaded result); the piece reaches 8 dp past the slab with the shader (it reads only inside), 30 dp for the 9 dp blur in its place"""
+        glass = self.src('Glass.java')
+        self.assertIn('key[6] = b.left; key[7] = b.top; key[8] = w; key[9] = h; key[10] = rad; key[11] = Backdrop.version(); key[12] = pad;', glass)
+        self.assertIn('if (!recorded || !java.util.Arrays.equals(key, drawn)) {', glass)
+        self.assertIn('private float pad() { return (Build.VERSION.SDK_INT >= 33 && !benderFailed ? 8f : 30f) * d; }', glass)
+        self.assertIn('return ((Bender) bender).effect(w, h, pad(), rad, d, tint, 2f * d);', glass)
+        self.assertIn('"    float2 from = float2(pad) + h + p * (1.0 - zoom) - n * bend * s;\\n"', glass)   # inward from the rim: nothing read outside
+        self.assertIn('shader.setFloatUniform("split", 5f * d);', glass)
+        self.assertIn('version++;', self.src('Backdrop.java'))
 
     def test_every_note_goes_through_toasts(self):
         """Toasts shows a theme's glass note or Android's own Toast, so a screen that called Toast.makeText itself would skip the theme"""
