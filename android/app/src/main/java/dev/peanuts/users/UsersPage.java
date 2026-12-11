@@ -47,6 +47,11 @@ public final class UsersPage {
     private String focused;
     private LinearLayout boxHolder;   // a wide screen: the chosen user's box under the cards, made anew when another card is chosen
     private View tail;   // Settings: the section's other groups (amiibo), at the end each time the part is drawn anew
+    private final Map<String, View> rows = new HashMap<>();   // a phone: each user's row in the list
+    private LinearLayout listCard, openPart;   // a phone: the list's card, and the open user's ringed part (their row and box)
+    private android.animation.Animator moving;   // a phone: the open user's box closing or the next one's opening
+    private int gen;   // the part drawn anew: a move of the one before ends without touching it
+    private String shown;   // what the part shows (sig()), so the window's focus draws it again only when that changed
 
     private UsersPage(Activity a, LinearLayout col, boolean wide, Sink sink) {
         this.a = a; this.col = col; this.wide = wide; this.sink = sink;
@@ -78,7 +83,7 @@ public final class UsersPage {
         p.tail = tail;
         p.refresh();
         // on the window's observer only while col is in it: added there for good, every Settings laid out again left one more (and its page) behind
-        android.view.ViewTreeObserver.OnWindowFocusChangeListener focus = has -> { if (has && col.isAttachedToWindow()) p.refresh(); };
+        android.view.ViewTreeObserver.OnWindowFocusChangeListener focus = has -> { if (has && col.isAttachedToWindow() && !p.sig().equals(p.shown)) p.refresh(); };
         col.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { v.getViewTreeObserver().addOnWindowFocusChangeListener(focus); }
             @Override public void onViewDetachedFromWindow(View v) { v.getViewTreeObserver().removeOnWindowFocusChangeListener(focus); }
@@ -92,11 +97,15 @@ public final class UsersPage {
 
     /** Reads the users again and draws the part anew (after a picture, a rename, the editor) */
     public void refresh() {
+        gen++;
+        if (moving != null) { android.animation.Animator m = moving; moving = null; m.end(); }
         users = UsersPort.list(a);
         if (focused == null || find(focused) == null) focused = UsersPort.defaultUid(a);
         if (find(focused) == null) focused = users.get(0).uid;
+        shown = sig();
         while (col.getChildCount() > start) col.removeViewAt(start);
         cards.clear();
+        rows.clear();
         View focus = wide ? cardsAndBox() : list();
         LinearLayout card = PUi.add(col, PUi.listCard(a), 12);
         card.addView(new PUi.Setting(a, "", "Who's playing?", Feel.row(v -> whoPlays())).value(whoLabel()).chevron(a).view);
@@ -114,6 +123,24 @@ public final class UsersPage {
     }
 
     private UsersPort.User find(String uid) { for (UsersPort.User u : users) if (u.uid.equals(uid)) return u; return null; }
+
+    /**
+     * What the part shows, as text: the users with their pictures and saves, who plays, the Miis. The window's focus comes back after every dialog, sheet and
+     * page; the part is drawn again then only when this changed (a picture, a name, the Mii editor), not every time (each time made every picture blink)
+     */
+    private String sig() {
+        if (dev.peanuts.online.Nextendo.on()) return String.valueOf(System.nanoTime());   // the account row reads its state when drawn: drawn again every time, as before
+        StringBuilder s = new StringBuilder();
+        List<UsersPort.User> now = UsersPort.list(a);
+        for (int i = 0; i < now.size(); i++) {
+            UsersPort.User u = now.get(i);
+            UserPictures.Picture p = UserPictures.of(a.getFilesDir(), u.uid, i);
+            s.append(u.uid).append('\t').append(u.name).append('\t').append(p.source).append('\t').append(p.background).append('\t').append(saves(a, u.uid)).append('\n');
+        }
+        java.io.File miis = new java.io.File(MiiStore.dir(a.getFilesDir()), "miis.tsv");
+        return s.append(UsersPort.defaultUid(a)).append('\t').append(UsersPrefs.whoMode(a)).append('\t').append(miis.length()).append('\t').append(miis.lastModified())
+                .append('\t').append(dev.peanuts.online.Nextendo.on()).toString();
+    }
 
     // ---- A wide screen: cards, the chosen user's box under them ----
 
@@ -194,7 +221,7 @@ public final class UsersPage {
         if (!uid.equals(focused)) {
             focused = uid;
             for (Map.Entry<String, View> e : cards.entrySet()) e.getValue().setBackground(cardBg(a, e.getKey().equals(uid)));
-            if (boxHolder != null) { boxHolder.removeAllViews(); boxHolder.addView(box(find(uid))); }
+            if (boxHolder != null) Feel.replace(boxHolder, box(find(uid)));   // the boxes differ in rows of buttons: the rows under it move, they do not jump
         }
         sink.show("users:" + uid, this::view);
     }
@@ -204,24 +231,17 @@ public final class UsersPage {
     private View list() {
         boxHolder = null;
         LinearLayout card = PUi.add(col, PUi.listCard(a), 12);
+        listCard = card;
+        openPart = null;
         View focus = null;
         for (int i = 0; i < users.size(); i++) {
             UsersPort.User u = users.get(i);
             boolean open = u.uid.equals(focused);
             View row = row(u, i, open);
+            rows.put(u.uid, row);
             if (open) {   // the chosen user: their row and box in one ringed part
-                LinearLayout part = new LinearLayout(a);
-                part.setOrientation(LinearLayout.VERTICAL);
-                part.setBackground(PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 16), PUi.col(a, R.color.bn_banana), PUi.dp(a, 2)));   // the card's own colour: the tonal buttons keep their tint
-                part.setPadding(0, 0, 0, PUi.dp(a, 10));
-                part.addView(row);
-                View box = box(u);
-                LinearLayout.LayoutParams lp = PUi.fill();
-                lp.leftMargin = lp.rightMargin = PUi.dp(a, 10);
-                part.addView(box, lp);
-                LinearLayout.LayoutParams plp = PUi.fill();
-                plp.topMargin = plp.bottomMargin = PUi.dp(a, 4);
-                card.addView(part, plp);
+                openPart = part(row, box(u));
+                card.addView(openPart, partParams());
                 focus = row;
             } else card.addView(row);
         }
@@ -234,6 +254,25 @@ public final class UsersPage {
         return focus;
     }
 
+    /** The open user's part: their row and box in one ringed block */
+    private LinearLayout part(View row, View box) {
+        LinearLayout part = new LinearLayout(a);
+        part.setOrientation(LinearLayout.VERTICAL);
+        part.setBackground(PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 16), PUi.col(a, R.color.bn_banana), PUi.dp(a, 2)));   // the card's own colour: the tonal buttons keep their tint
+        part.setPadding(0, 0, 0, PUi.dp(a, 10));
+        part.addView(row);
+        LinearLayout.LayoutParams lp = PUi.fill();
+        lp.leftMargin = lp.rightMargin = PUi.dp(a, 10);
+        part.addView(box, lp);
+        return part;
+    }
+
+    private LinearLayout.LayoutParams partParams() {
+        LinearLayout.LayoutParams plp = PUi.fill();
+        plp.topMargin = plp.bottomMargin = PUi.dp(a, 4);
+        return plp;
+    }
+
     /** A user's row: their picture, name and saves; a tap opens it (the open one: its box below) */
     private View row(UsersPort.User u, int index, boolean open) {
         LinearLayout r = PUi.row(a);
@@ -243,11 +282,11 @@ public final class UsersPage {
         r.setFocusable(true);
         r.setClickable(true);
         r.setContentDescription(u.name + (open ? ", open" : ""));
-        r.addView(UserFace.box(a, u.name, UserPictures.of(a.getFilesDir(), u.uid, index), open ? 56 : 46, 13, false));
+        r.addView(UserFace.box(a, u.name, UserPictures.of(a.getFilesDir(), u.uid, index), 56, 13, false));   // drawn at the open size: it grows when opened, sharp
         LinearLayout text = new LinearLayout(a);
         text.setOrientation(LinearLayout.VERTICAL);
         text.setPadding(PUi.dp(a, 14), 0, PUi.dp(a, 8), 0);
-        TextView name = PUi.text(a, u.name, open ? 18 : 16, R.color.bn_text, 600);
+        TextView name = PUi.text(a, u.name, 18, R.color.bn_text, 600);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(name);
@@ -255,15 +294,99 @@ public final class UsersPage {
         r.addView(text, PUi.weight());
         ImageView chevron = new ImageView(a);
         chevron.setImageDrawable(PUi.icon(a, R.drawable.ic_chevron, R.color.bn_text_2));
-        chevron.setRotation(open ? -90 : 90);
         chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         r.addView(chevron, new LinearLayout.LayoutParams(PUi.dp(a, 20), PUi.dp(a, 20)));
-        r.setOnClickListener(Feel.row(v -> {
-            if (u.uid.equals(focused)) return;
-            focused = u.uid;
-            refresh();
-        }));
+        openness(r, open ? 1f : 0f);
+        r.setOnClickListener(Feel.row(v -> { if (!u.uid.equals(focused)) open(u.uid); }));
         return r;
+    }
+
+    /** A row between closed (0: picture 46 dp, name 16 sp, chevron down) and open (1: 56 dp, 18 sp, chevron up) */
+    private void openness(View row, float f) {
+        ViewGroup r = (ViewGroup) row;
+        UserFace.size(r.getChildAt(0), 46 + 10 * f);
+        ((TextView) ((ViewGroup) r.getChildAt(1)).getChildAt(0)).setTextSize(16 + 2 * f);
+        r.getChildAt(2).setRotation(90 - 180 * f);
+    }
+
+    /**
+     * A phone: another user opened in the list. The open one closes first (its box folds up into its row, its ring fades, its picture and name go back to a
+     * closed row's), then the other opens the same way out of its row: one at a time, so what is under them moves instead of jumping, and no other view is
+     * made again (no picture blinks). Reduced motion: the boxes change at once and the new one fades in
+     */
+    private void open(String uid) {
+        if (moving != null) moving.end();   // a tap while one moves: that one to its end first
+        LinearLayout part = openPart, card = listCard;
+        View was = rows.get(focused), next = rows.get(uid);
+        UsersPort.User u = find(uid);
+        if (part == null || card == null || was == null || next == null || u == null || was.getParent() != part || next.getParent() != card) { focused = uid; refresh(); return; }
+        int g = gen, margin = PUi.dp(a, 4);
+        LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) part.getLayoutParams();
+        View oldBox = part.getChildAt(1);
+        android.graphics.drawable.Drawable ring = part.getBackground();
+        int full = part.getHeight(), shut = measured(was, was, 0f, 1f);   // shut: the row's height once closed
+        moving = Feel.resize(part, true, f -> {
+            plp.height = Math.round(full + (shut - full) * f);
+            plp.topMargin = plp.bottomMargin = Math.round(margin * (1 - f));
+            oldBox.setAlpha(Math.max(0f, 1f - 1.6f * f));
+            ring.setAlpha(Math.round(255 * (1 - f)));
+            openness(was, 1 - f);
+            part.requestLayout();
+        }, () -> {
+            if (g != gen) return;
+            int at = card.indexOfChild(part);   // the closed row back in the list, where its part was
+            part.removeView(was);
+            card.removeView(part);
+            card.addView(was, at);
+            was.setContentDescription(find(focused) != null ? find(focused).name : "");
+            focused = uid;
+            unfold(card, next, u, g);
+        });
+    }
+
+    /** The second half of open(): next's row takes the ring and its box unfolds under it */
+    private void unfold(LinearLayout card, View next, UsersPort.User u, int g) {
+        boolean had = next.hasFocus();
+        int at = card.indexOfChild(next), rowH = next.getHeight();
+        card.removeView(next);
+        View box = box(u);
+        LinearLayout part = part(next, box);
+        int full = measured(part, next, 1f, 0f), margin = PUi.dp(a, 4);
+        LinearLayout.LayoutParams plp = partParams();
+        plp.height = rowH;
+        plp.topMargin = plp.bottomMargin = 0;
+        part.getBackground().setAlpha(0);
+        box.setAlpha(0f);
+        card.addView(part, at, plp);
+        if (had) next.requestFocus();
+        openPart = part;
+        next.setContentDescription(u.name + ", open");
+        sink.show("users:" + u.uid, this::view);
+        moving = Feel.resize(part, false, f -> {
+            plp.height = Math.round(rowH + (full - rowH) * f);
+            plp.topMargin = plp.bottomMargin = Math.round(margin * f);
+            part.getBackground().setAlpha(Math.round(255 * f));
+            box.setAlpha(Math.max(0f, (f - 0.25f) / 0.75f));
+            openness(next, f);
+            part.requestLayout();
+        }, () -> {
+            if (g != gen) return;
+            plp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            part.requestLayout();
+            moving = null;
+            boolean moves = Feel.moves(a);
+            if (!moves) Feel.appeared(box);
+            part.post(() -> part.requestRectangleOnScreen(new android.graphics.Rect(0, 0, part.getWidth(), part.getHeight()), !moves));   // the opened box in view
+        });
+    }
+
+    /** v's height at the list's width with row at openness f; row goes back to openness back after */
+    private int measured(View v, View row, float f, float back) {
+        openness(row, f);
+        v.measure(View.MeasureSpec.makeMeasureSpec(listCard.getWidth() - listCard.getPaddingLeft() - listCard.getPaddingRight(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        openness(row, back);
+        return v.getMeasuredHeight();
     }
 
     // ---- The chosen user's box: the same on every screen ----

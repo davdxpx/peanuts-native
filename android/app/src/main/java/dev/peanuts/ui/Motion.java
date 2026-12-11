@@ -45,8 +45,12 @@ final class Motion {
     /** SNAP: a focus lost, a press, things settling back. FOCUS: a focus gained. ENTER: something appears. EXIT: something leaves. EMPHASIS: once per event
      *  (a build's end). PROGRESS: a progress value changes. STAGGER: between two rows that enter */
     static final int SNAP = 90, FOCUS = 130, ENTER = 180, EXIT = 120, EMPHASIS = 320, PROGRESS = 300, STAGGER = 24;
+    /** CLOSE: a block of a page folds away in place (an open user's box). OPEN: a block unfolds in place. A height that moves needs longer than a fade to read
+     *  as a move; it is eased, never on the spring (a block that bounced would shake everything under it) */
+    static final int CLOSE = 200, OPEN = 260;
     static final Interpolator OUT = new PathInterpolator(0.2f, 0f, 0f, 1f), IN = new PathInterpolator(0.3f, 0f, 1f, 1f),
-            OVERSHOOT = new OvershootInterpolator(1.6f), LINEAR = new LinearInterpolator();
+            OVERSHOOT = new OvershootInterpolator(1.6f), LINEAR = new LinearInterpolator(),
+            STANDARD = new PathInterpolator(0.4f, 0f, 0.2f, 1f);   // a block that folds in place: eased both ways (IN would keep most of the fold for its last frames)
 
     /** A focused tile's scale: 3.5 % of a cover is under the 4 dp its cell keeps free on each side for the focus ring, so nothing is clipped */
     private static final float FOCUSED = 1.035f, PRESSED = 0.97f, POP_LOW = 0.95f, POP_HIGH = 1.04f;
@@ -240,6 +244,95 @@ final class Motion {
         v.animate().cancel();
         set(v, 0.88f);
         v.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(time(FOCUS)).setInterpolator(ease());
+    }
+
+    /**
+     * One block of a page changes its height in place, closing or opening (a user's box in Settings › Users): step gets the fraction from 0 to 1 each frame
+     * (CLOSE with STANDARD, or OPEN with OUT) and lays out what it moves; end runs once, also when the block
+     * leaves the window or a newer change ends this one. The height is laid out every frame, so this is for one block of a column, never a grid. Reduced
+     * motion or animators off: step(1) and end at once, and null is returned (the caller fades what is new in, see {@link #fadeIn})
+     */
+    static Animator resize(View on, boolean closing, java.util.function.Consumer<Float> step, Runnable end) {
+        if (!on() || !on.isAttachedToWindow()) { step.accept(1f); end.run(); return null; }
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(closing ? CLOSE : OPEN);
+        a.setInterpolator(closing ? STANDARD : OUT);
+        a.addUpdateListener(x -> step.accept((Float) x.getAnimatedValue()));
+        return start(on, a, () -> { step.accept(1f); end.run(); });
+    }
+
+    /** Starts a, ending it when on leaves the window; end runs once, whether a ran out or was ended */
+    private static Animator start(View on, ValueAnimator a, Runnable end) {
+        View.OnAttachStateChangeListener gone = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { a.end(); }
+        };
+        a.addListener(new AnimatorListenerAdapter() {
+            boolean done;
+            @Override public void onAnimationEnd(Animator x) {
+                if (done) return;
+                done = true;
+                on.removeOnAttachStateChangeListener(gone);
+                end.run();
+            }
+        });
+        on.addOnAttachStateChangeListener(gone);
+        a.start();
+        return a;
+    }
+
+    private static final java.util.WeakHashMap<View, Animator> REPLACING = new java.util.WeakHashMap<>();
+    private static long replacedAt;
+
+    /**
+     * What a block of a page shows is replaced by next (another user's box under the cards): the old content fades out (SNAP), then next fades in while the
+     * block's height runs from the old one to its own (OPEN), so what is under it moves instead of jumping. A change while one runs ends that one first.
+     * Reduced motion: next at once, faded in; animators off, or two changes closer than 120 ms (a held direction): next at once
+     */
+    static void replace(ViewGroup block, View next) {
+        Animator was = REPLACING.remove(block);
+        if (was != null) was.end();
+        long now = SystemClock.uptimeMillis();
+        boolean rapid = now - replacedAt < RAPID_MS;
+        replacedAt = now;
+        View old = block.getChildCount() > 0 ? block.getChildAt(0) : null;
+        int from = block.getHeight();
+        if (!on() || rapid || old == null || from == 0 || !block.isShown()) {
+            block.removeAllViews();
+            block.addView(next);
+            if (!on() && !rapid) fadeIn(next);
+            return;
+        }
+        ViewGroup.LayoutParams lp = block.getLayoutParams();
+        float cut = (float) SNAP / (SNAP + OPEN);
+        int[] to = {-1};
+        Runnable swap = () -> {   // next in, measured at the block's width; the block keeps the old height until the next frame moves it
+            lp.height = from;
+            block.removeAllViews();
+            next.setAlpha(0f);
+            block.addView(next);
+            block.measure(View.MeasureSpec.makeMeasureSpec(block.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            to[0] = block.getMeasuredHeight();
+        };
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(SNAP + OPEN);
+        a.setInterpolator(LINEAR);
+        a.addUpdateListener(x -> {
+            float t = x.getAnimatedFraction();
+            if (t < cut) { old.setAlpha(1f - t / cut); return; }
+            if (to[0] < 0) swap.run();
+            float f = OUT.getInterpolation((t - cut) / (1f - cut));
+            lp.height = Math.round(from + (to[0] - from) * f);
+            next.setAlpha(f);
+            block.requestLayout();
+        });
+        REPLACING.put(block, start(block, a, () -> {
+            if (to[0] < 0) swap.run();
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            next.setAlpha(1f);
+            block.requestLayout();
+            REPLACING.remove(block);
+        }));
     }
 
     /** A line of text that was not there before (the scan's "Looking in...", the empty library's sentence): it fades in (ENTER) */

@@ -156,6 +156,27 @@ public final class Feel {
     /** One view that was not there before (a section's buttons, once its catalog is read): it fades in (ENTER) */
     public static void appeared(View v) { if (ready(v.getContext())) Motion.fadeIn(v); }
 
+    /**
+     * A block of a page closes or opens in place (Motion.resize): step lays out the fraction from 0 to 1 each frame, end runs once. Returns the animator, so a
+     * newer change can end it first, or null when it ran at once (reduced motion, animators off, another process)
+     */
+    public static android.animation.Animator resize(View on, boolean closing, java.util.function.Consumer<Float> step, Runnable end) {
+        if (ready(on.getContext())) return Motion.resize(on, closing, step, end);
+        step.accept(1f);
+        end.run();
+        return null;
+    }
+
+    /** What block shows is replaced by next, the old faded out and the next in while the height follows (Motion.replace) */
+    public static void replace(ViewGroup block, View next) {
+        if (ready(block.getContext())) { Motion.replace(block, next); return; }
+        block.removeAllViews();
+        block.addView(next);
+    }
+
+    /** Whether things move here (heights, scales), not only fade: false under reduced motion and with animators off */
+    public static boolean moves(Context c) { return ready(c) && Motion.on(); }
+
     // ---- Dialogs ----
 
     private static View view(DialogInterface d) { return d instanceof Dialog && ((Dialog) d).getWindow() != null ? ((Dialog) d).getWindow().getDecorView() : null; }

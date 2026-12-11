@@ -55,6 +55,15 @@ public final class UserFace {
         return f;
     }
 
+    /** A box made by {@link #box} (not wide) shown at sizeDp, its letter with it; its picture stays as drawn (draw it at the largest size it is shown at) */
+    public static void size(View face, float sizeDp) {
+        ViewGroup.LayoutParams lp = face.getLayoutParams();
+        lp.width = lp.height = Math.round(sizeDp * face.getResources().getDisplayMetrics().density);
+        face.setLayoutParams(lp);
+        View letter = ((ViewGroup) face).getChildAt(0);
+        if (letter instanceof TextView) ((TextView) letter).setTextSize(sizeDp * 0.42f);
+    }
+
     /** The picture's bitmap of about px pixels, or null when it has none or it cannot be drawn (on the main thread, later) */
     public static void picture(Context c, UserPictures.Picture p, int px, Consumer<Bitmap> done) {
         String mii = p.mii();
