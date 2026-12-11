@@ -508,6 +508,7 @@ final class Motion {
         if (d == null || d.getWindow() == null) return;
         Context c = d.getContext();
         if (sheetStyle < 0) { sheetStyle = id(c, "PeanutsSheet", "style"); sheetStyleReduced = id(c, "PeanutsSheetReduced", "style"); }
+        if (!reduced && ThemeParts.partsStyle(c, Themes.current(c)) != null) return;   // Glass and Frost: their dialog's own motion (PeanutsParts.Dialog)
         int s = reduced ? sheetStyleReduced : sheetStyle;
         if (s != 0) d.getWindow().setWindowAnimations(s);
     }

@@ -181,8 +181,9 @@ public final class BottomPanel extends Presentation {
         scrim.animate().cancel();
         if (on) scrim.setVisibility(View.VISIBLE);
         float to = on ? DIM : 0f;
-        if (!Motion.on() || !scrim.isShown()) { scrim.setAlpha(to); if (!on) scrim.setVisibility(View.GONE); return; }
-        scrim.animate().alpha(to).setDuration(on ? Motion.FOCUS : Motion.SNAP).setInterpolator(Motion.OUT)
+        if (!Motion.fades() || !scrim.isShown()) { scrim.setAlpha(to); if (!on) scrim.setVisibility(View.GONE); return; }   // a fade: it stays under reduced motion
+        // as the sheet comes and goes (ENTER, EXIT); the light comes back a moment late, so a dialog that opens right after another keeps it dim
+        scrim.animate().alpha(to).setStartDelay(on ? 0 : Motion.SNAP).setDuration(on ? Motion.ENTER : Motion.EXIT).setInterpolator(Motion.OUT)
                 .withEndAction(() -> { if (!dimmed) scrim.setVisibility(View.GONE); });
     }
 
