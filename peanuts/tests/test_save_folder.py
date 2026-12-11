@@ -217,7 +217,7 @@ class Copies(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_saves_folder(self):
         kinds = (PEANUTS / 'folders/FolderKinds.java').read_text(encoding='utf-8')
-        self.assertIn('new FolderKind("saves", "Saves folder", "Saves", "saves",', kinds, '"Saves folder", apart from a game\'s own "Save folder"')
+        self.assertIn('new FolderKind("saves", "Saves folder", "Saves", "folder-saves",', kinds, '"Saves folder", apart from a game\'s own "Save folder"')
         self.assertIn('put(m, "Saves folder", ', (PEANUTS / 'ui/SettingsHelp.java').read_text(encoding='utf-8'))
         self.assertIn('" (default: in the saves folder set in Settings › Library)"', read('Folders.java'))
 

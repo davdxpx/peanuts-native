@@ -55,7 +55,7 @@ public final class FolderKinds {
      * deleting, and never over a save unasked: two different saves are asked about); a game that runs, a copy that fails, or the old folder out of reach leaves
      * the setting as it was. A game with a save folder of its own (Folders) keeps that one.
      */
-    public static final FolderKind SAVES = new FolderKind("saves", "Saves folder", "Saves", "saves",
+    public static final FolderKind SAVES = new FolderKind("saves", "Saves folder", "Saves", "folder-saves",
             "Where every game's save goes, for a sync app such as Syncthing",
             "Each game's save is in a folder named after its title ID here, its device save and other users' saves beside it. A game with its own save folder keeps that one.",
             "Pick the folder for your saves", 76, 1, false,

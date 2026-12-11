@@ -150,7 +150,7 @@ class Settings(unittest.TestCase):
         self.assertIn('LibrarySettings.askAccess(a, k.hooks.accessNeed(', read(UI / 'LibraryFolders.java'))
         self.assertIn("to write the games' files into", kinds)
         sections = read(UI / 'SettingsSections.java')
-        self.assertRegex(sections, r'r\("Build folder", "folder-build"\),\s+r\("Saves folder", "saves"\),\s+r\("Frontend pictures", "picture"\),\s+r\("Frontend folder", "external"\)')
+        self.assertRegex(sections, r'r\("Build folder", "folder-build"\),\s+r\("Saves folder", "folder-saves"\),\s+r\("Frontend pictures", "picture"\),\s+r\("Frontend folder", "external"\)')
         self.assertIn('put(m, "Frontend folder", ', read(UI / 'SettingsHelp.java'))
         self.assertTrue((APP / 'peanuts/res/drawable/pi_external.xml').is_file() or any(APP.glob('*/res/drawable*/pi_external.xml')))
 
