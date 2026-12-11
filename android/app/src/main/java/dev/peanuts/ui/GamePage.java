@@ -93,9 +93,9 @@ public final class GamePage {
     private static final Map<String, TextView> tileLines = new HashMap<>();   // the tiles' lines, for the ones that change while the page shows (Companion)
     private static View shaderView;    // the optional shader update's line (shaderLine), null when there is none
     private static CharSequence shaderWords;   // its card's words, for its sheet and the second screen
-    private static View newsView;      // the build kit's What's new line (newsLine), null when its history has nothing
+    private static View newsView;      // the build kit's What's new line (newsLine), null when the build has the newest kit or there is no history
     private static List<dev.peanuts.build.KitNotes.Version> news;   // that history, newest first, of the game newsFor
-    private static String newsFor;
+    private static String newsFor, newsKit;   // newsKit: the version of the game's kit this app builds with (Kits.version)
     private static final Presses playPress = new Presses();   // Y's presses the page saw (playKey): the panel's and the pane's, a press on one may come up on the other
 
     // ---- Hooks ----
@@ -174,7 +174,7 @@ public final class GamePage {
         shaderView = null;
         shaderWords = null;
         newsView = null;
-        if (!f.titleId.equals(newsFor)) { newsFor = f.titleId; news = dev.peanuts.build.Kits.history(a, f.titleId); }   // read once a game, not at every area
+        if (!f.titleId.equals(newsFor)) { newsFor = f.titleId; news = dev.peanuts.build.Kits.history(a, f.titleId); newsKit = dev.peanuts.build.Kits.version(a, f.titleId); }   // read once a game, not at every area
         Got got = new Got(a, f);
         GamePage.got = got;
         shown.clear();
@@ -640,12 +640,12 @@ public final class GamePage {
     /**
      * The build kit's What's new as one line of the game's, under its facts (a phone: between them and Play): the newest version, its day and its first
      * sentence. A or a tap opens every version (KitsUi.history, the sheet the Build area's row opens); the second screen shows the three newest while it has
-     * the focus. None when the app has no history of the game's kit (an APK without baked kits, before a first fetch)
+     * the focus. Only while the game's build is older than that version (KitNotes.news): none for a game that is not built or was built with it, and none
+     * when the app has no history of the game's kit (an APK without baked kits, before a first fetch). Every version stays in the Build kit row's sheet
      */
     private static View newsLine(Activity a, Facts f) {
-        List<dev.peanuts.build.KitNotes.Version> h = news;
-        if (h == null || h.isEmpty()) return null;
-        dev.peanuts.build.KitNotes.Version v = h.get(0);
+        dev.peanuts.build.KitNotes.Version v = dev.peanuts.build.KitNotes.news(news, inUse(f), newsKit);
+        if (v == null) return null;
         String day = KitsUi.day(v.date), said = firstSentence(v);
         LinearLayout t = PUi.row(a);
         t.setGravity(Gravity.CENTER_VERTICAL);

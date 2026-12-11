@@ -439,6 +439,12 @@ public final class KitsJvmTest {
         check(Kits.history(c, ID).size() == 3, "the versions as before: known rows are no version's notes");
         check(KitNotes.by(java.util.Arrays.asList("a", "b", "c")).equals("By a, b and c") && KitNotes.by(java.util.Arrays.asList("a")).equals("By a") && KitNotes.by(new java.util.ArrayList<>()).isEmpty(), "who made it");
         check(KitNotes.compare("1.10.0", "1.9.9") > 0 && KitNotes.compare("1.0.0", "1.0.0") == 0 && KitNotes.compare("", "0.0.1") < 0 && KitNotes.compare(null, "1.0.0") < 0, "versions are numbers");
+        // the game page's What's new line (h: 1.10.0, 1.9.0, 1.0.0): only while the build is older than the newest kit this app builds with
+        check(KitNotes.news(h, "1.0.0", "1.10.0") == h.get(0), "built with an older kit: the newest version shows");
+        check(KitNotes.news(h, "1.10.0", "1.10.0") == null, "rebuilt with the newest: no line");
+        check(KitNotes.news(h, "", "1.10.0") == null && KitNotes.news(h, null, "1.10.0") == null, "not built, or a pack that keeps no version: no line");
+        check(KitNotes.news(h, "1.0.0", "1.9.0") == h.get(1), "a newer kit for a later app is left out: the one a rebuild brings shows");
+        check(KitNotes.news(h, "1.9.0", "1.9.0") == null && KitNotes.news(h, "1.0.0", "") == null && KitNotes.news(null, "1.0.0", "1.10.0") == null, "built with what this app has, no kit, no history: no line");
         Kits.keep(c, ID, pack);
         check(Kits.keptVersion(pack).equals(Kits.version(c, ID)) && Kits.keptVersion(new File(root, "nowhere")).isEmpty(), "the version the pack was built with");
 
