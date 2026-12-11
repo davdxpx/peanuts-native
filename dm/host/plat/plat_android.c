@@ -468,23 +468,56 @@ static void copy_xattrs(const char *from, const char *to) {
         if (k >= 0) lsetxattr(to, names + o, v, (size_t)k, 0);
     }
 }
-int plat_clone_tree(const char *from, const char *to) {
+// PEANUTS begin: a commit's changed files and their times (#1270): .work's before the copy and the copy's, logged with the time in the save once
+// plat_rename_swap has swapped that copy in. One line per changed file and commit (16 at most)
+enum { NOTE_MAX = 16 };
+typedef struct { char rel[256]; struct timespec work, copy; } note_file;
+static __thread struct { char root[1100]; int n, more; note_file f[NOTE_MAX]; } g_note;
+static void note_changed(const char *to, const struct stat *work) {
+    size_t l = strlen(g_note.root);
+    if (!l || strncmp(to, g_note.root, l) || to[l] != '/') return;
+    if (g_note.n == NOTE_MAX) { g_note.more++; return; }
+    note_file *f = &g_note.f[g_note.n++]; struct stat sc;
+    snprintf(f->rel, sizeof f->rel, "%s", to + l + 1); f->work = work->st_mtim;
+    f->copy = lstat(to, &sc) ? (struct timespec){0, 0} : sc.st_mtim;
+}
+static void note_report(const char *a, const char *b) {
+    if (!g_note.root[0] || strcmp(a, g_note.root)) return;
+    for (int i = 0; i < g_note.n; i++) {
+        note_file *f = &g_note.f[i]; char p[4400]; struct stat ss; snprintf(p, sizeof p, "%s/%s", b, f->rel);
+        struct timespec s = lstat(p, &ss) ? (struct timespec){0, 0} : ss.st_mtim;
+        LOG("save commit: %s changed: .work mtime %lld.%09ld, its copy %lld.%09ld, in the save %lld.%09ld", f->rel, (long long)f->work.tv_sec, f->work.tv_nsec,
+            (long long)f->copy.tv_sec, f->copy.tv_nsec, (long long)s.tv_sec, s.tv_nsec);
+    }
+    if (g_note.more) LOG("save commit: and %d more changed files", g_note.more);
+    g_note.root[0] = 0;
+}
+// PEANUTS end
+static int file_same(const char *x, const struct stat *sx, const char *y);   // PEANUTS
+// PEANUTS: base (a commit's full copy, #1270): a file whose content differs from base's is written without its old time, so it has the time of this
+// write. Its .work time is no proof of a change: a write through Android's shared storage (FUSE) can leave it as it was, and the new save kept the old one's
+static int clone_tree(const char *from, const char *base, const char *to) {
     struct stat st; if (lstat(from, &st)) return -1;
     if (S_ISLNK(st.st_mode)) { char l[4096]; ssize_t k = readlink(from, l, sizeof l - 1); if (k < 0) return -1; l[k] = 0; return symlink(l, to); }
-    if (!S_ISDIR(st.st_mode)) { if (copy_file(from, to, &st, 1)) return -1; copy_xattrs(from, to); return 0; }   // PEANUTS: times
+    if (!S_ISDIR(st.st_mode)) {   // PEANUTS: times
+        int same = !base || file_same(from, &st, base);
+        if (copy_file(from, to, &st, same)) return -1;
+        copy_xattrs(from, to); if (!same) note_changed(to, &st); return 0; }
     if (mkdir(to, st.st_mode & 07777)) return -1;
     DIR *d = opendir(from); if (!d) return -1;
     int r = 0;
     for (struct dirent *e; !r && (e = readdir(d));) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char a[4096], b[4096];
-        if (snprintf(a, sizeof a, "%s/%s", from, e->d_name) >= (int)sizeof a || snprintf(b, sizeof b, "%s/%s", to, e->d_name) >= (int)sizeof b) { errno = ENAMETOOLONG; r = -1; break; }
-        r = plat_clone_tree(a, b);
+        char a[4096], b[4096], c[4096];
+        if (snprintf(a, sizeof a, "%s/%s", from, e->d_name) >= (int)sizeof a || snprintf(b, sizeof b, "%s/%s", to, e->d_name) >= (int)sizeof b
+            || (base && snprintf(c, sizeof c, "%s/%s", base, e->d_name) >= (int)sizeof c)) { errno = ENAMETOOLONG; r = -1; break; }
+        r = clone_tree(a, base ? c : NULL, b);
     }
     int e = errno; closedir(d); copy_xattrs(from, to);
     struct timespec t[2] = {st.st_atim, st.st_mtim}; utimensat(AT_FDCWD, to, t, AT_SYMLINK_NOFOLLOW);
     errno = e; return r;
 }
+int plat_clone_tree(const char *from, const char *to) { return clone_tree(from, NULL, to); }   // PEANUTS
 // PEANUTS begin: b's folder attributes (its guest name) made a's: those a lacks removed, a's copied
 static void swap_dir_meta(const char *a, const char *b) {
     char na[1024], nb[1024]; ssize_t n = llistxattr(a, na, sizeof na), m = llistxattr(b, nb, sizeof nb);
@@ -579,6 +612,7 @@ static int clone_changed(const char *from, const char *base, const char *to, con
             if (file_same(pf, &st, pb)) continue;
             if (*rel && mkdirs_like(from, to, rel)) { r = -1; break; }
             r = copy_entry(pf, &st, pt);
+            if (!r) note_changed(pt, &st);   // PEANUTS: #1270
         }
     }
     int er = errno; closedir(d); errno = er; return r;
@@ -593,11 +627,12 @@ static int fs_case_insensitive(const char *dir) {
     int r = !lstat(q, &st); unlink(p); return r;
 }
 int plat_clone_changed(const char *from, const char *base, const char *to) {
+    snprintf(g_note.root, sizeof g_note.root, "%s", to); g_note.n = g_note.more = 0;   // PEANUTS: #1270
     struct stat st, sb; char m[4200];
     snprintf(m, sizeof m, "%s/.dm-keep", from);
     if (lstat(base, &sb) || !S_ISDIR(sb.st_mode) || !lstat(m, &st)) return plat_clone_tree(from, to);
     if (lstat(from, &st) || mkdir(to, st.st_mode & 07777)) return -1;
-    if (fs_case_insensitive(to)) { if (rmdir(to)) return -1; return plat_clone_tree(from, to); }   // PEANUTS: a name differing only in case would match the old copy's file, be kept, and stage 1 would delete it
+    if (fs_case_insensitive(to)) { if (rmdir(to)) return -1; return clone_tree(from, base, to); }   // PEANUTS: a changed file written fresh (#1270)   // PEANUTS: a name differing only in case would match the old copy's file, be kept, and stage 1 would delete it
     keep_buf k = {0};
     int r = clone_changed(from, base, to, "", &k);
     if (!r) {
@@ -698,6 +733,40 @@ static int swap_stage1(const char *a, const char *b, const swap_keep *k, const c
     int er = errno; closedir(d); errno = er; return r;
 }
 // PEANUTS end
+// PEANUTS begin: a file over a file in two renames, the old one aside first (#1270). Android's shared storage (FUSE) gives a file renamed over another
+// that one's time some seconds later (on the Thor: also with the old file synced first), so the new save looked as old as the one it replaced and a sync
+// app saw no change; a rename onto a free name keeps the new file's time. Aside (.dm-old-<name> beside it), the old file keeps the save whole until the new
+// one is in place: a stop between the two leaves .pend2, and stage 2 runs again (recovery) and moves the new one in; swap_settle_aside, once no journal is left
+#define SWAP_ASIDE ".dm-old-"
+static int swap_replace(const char *pa, const char *pb, const char *b, const char *name) {
+    struct stat st; char old[4200];
+    if (lstat(pb, &st) || !S_ISREG(st.st_mode)) return rename(pa, pb);
+    if (snprintf(old, sizeof old, "%s/" SWAP_ASIDE "%s", b, name) >= (int)sizeof old) { errno = ENAMETOOLONG; return -1; }
+    if (rename(pb, old) || rename(pa, pb)) return -1;
+    unlink(old); return 0;
+}
+// With no journal left for b (never while .pend1 / .pend2 is there, so never before recovery): an old file aside goes once its name holds the new one, and comes
+// back when its name is empty (a stop that the journal did not cover). Below every folder of b
+static void settle_aside(const char *d) {
+    DIR *dd = opendir(d); if (!dd) return;
+    for (struct dirent *e; (e = readdir(dd));) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char p[4200], q[4200]; struct stat st, sq;
+        if (snprintf(p, sizeof p, "%s/%s", d, e->d_name) >= (int)sizeof p || lstat(p, &st)) continue;
+        if (S_ISDIR(st.st_mode)) { settle_aside(p); continue; }
+        if (strncmp(e->d_name, SWAP_ASIDE, sizeof SWAP_ASIDE - 1) || !S_ISREG(st.st_mode) || !e->d_name[sizeof SWAP_ASIDE - 1]) continue;
+        if (snprintf(q, sizeof q, "%s/%s", d, e->d_name + sizeof SWAP_ASIDE - 1) >= (int)sizeof q) continue;
+        if (lstat(q, &sq)) { if (rename(p, q)) LOG("[RED] save swap: %s could not go back to %s (errno=%d)", p, q, errno); else LOG("save swap: %s back to its name (its new version was missing)", p); }
+        else if (S_ISREG(sq.st_mode)) unlink(p);
+    }
+    closedir(dd);
+}
+static void swap_settle_aside(const char *b) {
+    char m[4200]; struct stat st;
+    for (int k = 1; k <= 2; k++) { snprintf(m, sizeof m, "%s.pend%d", b, k); if (!lstat(m, &st)) return; }
+    settle_aside(b);
+}
+// PEANUTS end
 static int swap_stage2(const char *a, const char *b, int top) {   // move a's files over b's (PEANUTS: top skips .dm-keep)
     DIR *d = opendir(a); if (!d) return errno == ENOENT ? 0 : -1;
     int r = 0;
@@ -712,7 +781,7 @@ static int swap_stage2(const char *a, const char *b, int top) {   // move a's fi
             else { chmod(pb, sa.st_mode & 07777); swap_dir_meta(pa, pb); if (!(r = swap_stage2(pa, pb, 0))) rmdir(pa); }   // PEANUTS: the folder's mode and guest name (xattrs) too
         }
         else if (!lstat(pb, &sb) && S_ISDIR(sb.st_mode) && swap_rm_tree(pb)) r = -1;   // PEANUTS: a file over a file is one atomic rename (a folder watcher never sees it missing)
-        else r = rename(pa, pb);
+        else r = swap_replace(pa, pb, b, e->d_name);   // PEANUTS: #1270
     }
     int er = errno; closedir(d); errno = er; return r;
 }
@@ -756,7 +825,9 @@ static int swap_apply(const char *a, const char *b, int stage1) {
     swap_dir_sync(b);
     if (swap_stage2(a, b, 1)) return -1;
     swap_sync_dirs(b);
-    unlink(m2); swap_dir_sync(b); return 0;   // PEANUTS: and .pend2's unlink
+    unlink(m2); swap_dir_sync(b);   // PEANUTS: and .pend2's unlink
+    swap_settle_aside(b);   // PEANUTS: the journal is done (#1270)
+    return 0;
 }
 int plat_rename_swap(const char *a, const char *b) {
     if (swap_sync_tree(a)) return -1;   // PEANUTS: a's files on the storage before anything points at them (#195)
@@ -765,7 +836,9 @@ int plat_rename_swap(const char *a, const char *b) {
         int e = errno; int kept = unlink(m1) && errno != ENOENT; errno = e; return kept ? -2 : -1;
     }                                                                   // from here on the commit is rolled forward, also after a crash
     swap_dir_sync(b);   // PEANUTS: the marker's directory entry on the storage before stage 1 deletes anything (FAT / exFAT / FUSE may reorder entries)
-    return swap_apply(a, b, 1) ? -2 : 0;                                // PEANUTS: -2: the marker stays, a must be kept for the roll-forward
+    if (swap_apply(a, b, 1)) return -2;                                 // PEANUTS: -2: the marker stays, a must be kept for the roll-forward
+    note_report(a, b);   // PEANUTS: #1270
+    return 0;
 }
 // The folder a marker of b may name: only b's own siblings b.new (a commit), b.re (a work directory's reclone) and b.restore (the Android launcher's save restore,
 // SaveStore.java, which keeps this journal's format and rules). Anything else is refused: the swap deletes from b what a lacks and then deletes a, so a marker naming another
@@ -808,6 +881,7 @@ void plat_swap_recover(const char *b) {
         if (!swap_apply(a, b, k == 1)) swap_rm_tree(a);
         return;
     }
+    swap_settle_aside(b);   // PEANUTS: no journal left (#1270)
 }
 // Linux keeps an application's attributes in the user. namespace
 static const char *xname(const char *name, char *b, size_t n) { snprintf(b, n, "user.%s", name); return b; }

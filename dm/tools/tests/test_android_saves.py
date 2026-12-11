@@ -33,10 +33,11 @@ HARNESS = '''#define _XOPEN_SOURCE 700
 #include <unistd.h>
 #define LOG(...) (printf(__VA_ARGS__), printf("\\n"))
 static void swap_dir_meta(const char *a, const char *b) { (void)a; (void)b; }
+static void note_report(const char *a, const char *b) { (void)a; (void)b; }
 %s
 int main(int argc, char **argv) { if (argc == 4 && !strcmp(argv[1], "swap")) { int r = plat_rename_swap(argv[2], argv[3]); return r == -2 ? 2 : r ? 1 : 0; } plat_swap_recover(argv[1]); return 0; }
 '''
-# PEANUTS: swap_dir_meta (Linux xattrs) is stubbed; plat_rename_swap's -2 (failed after its marker) exits 2
+# PEANUTS: swap_dir_meta (Linux xattrs) and note_report (the commit's log of changed files, #1270) are stubbed; plat_rename_swap's -2 (failed after its marker) exits 2
 
 
 def swap_code():
@@ -437,6 +438,103 @@ class HostDelta(unittest.TestCase):
         self.assertGreater((s / 'same.bin').stat().st_mtime, old, 'a changed file gets a new modification time')
         self.assertEqual(getx(s / 'sub'), 'Foo')
         self.assertEqual(sorted(n for n in os.listdir(s.parent) if n.endswith(('.new', '.pend1', '.pend2'))), [], 'no copy or journal left')
+
+    def test_full_copy_gives_a_changed_file_a_new_time(self):
+        """A volume that folds case (shared storage, an SD card: where a saves folder is) gets a full copy of .work at a commit. A changed file must get the commit's time
+        there too, as in the delta copy (#571): a write through Android's shared storage can leave the file's time as it was, and the new save kept the old save's time,
+        the same size and the same time, so a sync app saw no change (#1270). The content decides, never the time"""
+        import os
+        import time
+        code, probe = delta_code(), 'static int fs_case_insensitive(const char *dir) {'
+        self.assertIn(probe, code)
+        (self.d / 'ci.c').write_text(DELTA_HARNESS % code.replace(probe, probe + ' (void)dir; return 1;', 1))
+        r = subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(self.d / 'ci'), str(self.d / 'ci.c')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s, w = self.save_and_work()
+        (s / 'same.bin').write_text('AAAA'); (w / 'same.bin').write_text('AAAA')
+        old = 1_000_000_000
+        for f in (s / 'same.bin', s / 'slot0.bin', s / 'sub/x.bin', w / 'same.bin', w / 'slot0.bin', w / 'sub/x.bin'): os.utime(f, (old, old))
+        (w / 'same.bin').write_text('BBBB'); os.utime(w / 'same.bin', (old, old))   # changed, with the same size and the same time
+        start = int(time.time())   # whole seconds: a file system's clock may run a little behind
+        r = subprocess.run([str(self.d / 'ci'), 'commit', str(w), str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((s / 'same.bin').read_text(), 'BBBB')
+        self.assertGreaterEqual((s / 'same.bin').stat().st_mtime, start, 'a changed file gets the commit\'s time in a full copy too')
+        self.assertIn('save commit: same.bin changed: .work mtime 1000000000.000000000', r.stdout, 'the commit logs each changed file\'s times')
+        self.assertIn('.work mtime 1000000000.000000000, its copy ', r.stdout)
+        self.assertNotIn('slot0.bin changed', r.stdout)
+        self.assertEqual(((s / 'slot0.bin').stat().st_mtime, (s / 'sub/x.bin').stat().st_mtime), (old, old), 'unchanged files keep theirs')
+        self.assertEqual(getx(s / 'sub'), 'Foo')
+
+    # A file renamed over another on Android's shared storage (FUSE) takes that one's time some seconds later (#1270, on the Thor: also with the old one synced
+    # first), so the swap renames the old file aside first. rename is recorded; KILL_AFTER_ASIDE stops the process right after a file went aside, as a crash there would
+    RECORDER = r'''
+static int rec_rename(const char *a, const char *b) { struct stat st; const char *n = strrchr(b, '/'); n = n ? n + 1 : b;
+    int over = !lstat(b, &st) && S_ISREG(st.st_mode) && strncmp(n, ".dm-old-", 8);
+    printf("rename %s %s\n", over ? "OVER A FILE" : "onto a free name", b); fflush(stdout);
+    int r = rename(a, b);
+    if (!r && !strncmp(n, ".dm-old-", 8) && getenv("KILL_AFTER_ASIDE")) _exit(9);
+    return r; }
+#define rename(a, b) rec_rename(a, b)
+'''
+
+    def recorded_full_copy(self):
+        code, probe = delta_code(), 'static int fs_case_insensitive(const char *dir) {'
+        h = DELTA_HARNESS.replace('    return 3;\n}', '    if (argc == 3 && !strcmp(argv[1], "recover")) { plat_swap_recover(argv[2]); return 0; }\n    return 3;\n}')
+        (self.d / 'rec.c').write_text(h % (self.RECORDER + code.replace(probe, probe + ' (void)dir; return 1;', 1)))
+        r = subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(self.d / 'rec'), str(self.d / 'rec.c')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s, w = self.save_and_work()
+        (w / 'slot0.bin').write_text('new')
+        return s, w
+
+    def test_the_swap_never_renames_over_a_file(self):
+        s, w = self.recorded_full_copy()
+        r = subprocess.run([str(self.d / 'rec'), 'commit', str(w), str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('rename OVER A FILE', r.stdout, 'the old file goes aside first, the new one is renamed onto a free name')
+        self.assertIn('/.dm-old-slot0.bin', r.stdout)
+        self.assertEqual(((s / 'slot0.bin').read_text(), (s / 'sub/x.bin').read_text()), ('new', 'x'))
+        self.assertEqual(sorted(str(f.relative_to(s)) for f in s.rglob('.dm-old-*')), [], 'the old file aside is removed')
+
+    def test_a_stop_between_the_two_renames_keeps_a_save(self):
+        """Stopped right after the old file went aside: the old save is whole (aside), the new file still in .new, and the journal (.pend2) moves it in at the next
+        mount (plat_swap_recover), the old one aside removed"""
+        import os
+        s, w = self.recorded_full_copy()
+        r = subprocess.run([str(self.d / 'rec'), 'commit', str(w), str(s)], capture_output=True, text=True, env={**os.environ, 'KILL_AFTER_ASIDE': '1'})
+        self.assertEqual(r.returncode, 9, r.stdout + r.stderr)
+        old = {'slot0.bin': 'old', 'sub/x.bin': 'x'}
+        aside = list(s.rglob('.dm-old-*')); self.assertEqual(len(aside), 1, aside)
+        rel = str(aside[0].parent.relative_to(s) / aside[0].name[len('.dm-old-'):]).replace('\\', '/').removeprefix('./')
+        self.assertFalse((s / rel).exists(), 'gone from its name')
+        self.assertEqual(aside[0].read_text(), old[rel], 'the old file is whole, aside')
+        self.assertTrue((Path(str(s) + '.new') / rel).exists(), 'the new one is still in .new')
+        for k in old:
+            if k != rel: self.assertTrue((s / k).exists() or (Path(str(s) + '.new') / k).exists(), k)
+        self.assertTrue(Path(str(s) + '.pend2').exists(), 'the journal knows')
+        r = subprocess.run([str(self.d / 'rec'), 'recover', str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(((s / 'slot0.bin').read_text(), (s / 'sub/x.bin').read_text()), ('new', 'x'), 'the journal brings the new save in')
+        self.assertEqual(list(s.rglob('.dm-old-*')), [], 'and removes the old one aside')
+        self.assertFalse(Path(str(s) + '.pend2').exists())
+
+    def test_an_old_file_aside_with_its_name_empty_comes_back(self):
+        """No journal left, an old file aside and nothing under its name (a stop the journal did not cover): recovery at mount gives it its name back, never sweeps it"""
+        s, _ = self.recorded_full_copy()
+        (s / 'slot0.bin').rename(s / '.dm-old-slot0.bin'); (s / 'sub/.dm-old-x.bin').write_text('older')
+        r = subprocess.run([str(self.d / 'rec'), 'recover', str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((s / 'slot0.bin').read_text(), 'old', 'its name empty: it comes back')
+        self.assertEqual((s / 'sub/x.bin').read_text(), 'x', 'its name holding a file: that one stays')
+        self.assertEqual(list(s.rglob('.dm-old-*')), [], 'and the old one aside goes')
+
+    def test_nothing_aside_is_touched_while_a_journal_is_left(self):
+        """A journal recovery refuses (a marker naming a foreign folder) is still there: an old file aside stays as it is, with or without its name"""
+        s, _ = self.recorded_full_copy()
+        foreign = self.d / 'foreign'; foreign.mkdir(); (foreign / 'keep.bin').write_text('not a save')
+        (s / 'slot0.bin').rename(s / '.dm-old-slot0.bin'); (s / 'sub/.dm-old-x.bin').write_text('older')
+        Path(str(s) + '.pend2').write_text(str(foreign))
+        r = subprocess.run([str(self.d / 'rec'), 'recover', str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('[RED]', r.stdout)
+        self.assertEqual(((s / '.dm-old-slot0.bin').read_text(), (s / 'sub/.dm-old-x.bin').read_text()), ('old', 'older'), 'both stay aside')
+        self.assertFalse((s / 'slot0.bin').exists())
 # PEANUTS end
 
     # PEANUTS begin
