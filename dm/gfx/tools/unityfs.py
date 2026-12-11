@@ -12,7 +12,7 @@
 #   · TextAsset (class 49): name and bytes (text_assets), for games that keep whole GLSLC outputs of their own in one (FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition, Unity 2018.4)
 #   The pre-2019.3 layouts were found by armyja on Cuphead (Unity 2017.4.9f1, serialized format 17), GitHub pull request #2
 # Only depends on lz4 (the same package shader_split uses for NSOs)
-import lzma, struct
+import bisect, io, lzma, struct
 
 CLASS_SHADER = 48
 
@@ -33,30 +33,176 @@ def _decomp(raw, size, kind):
 def _cstr(d, p):
     e = d.index(b'\0', p); return d[p:e].decode('utf-8', 'replace'), e + 1
 
-def bundle_files(d):
-    """UnityFS bundle → [(path, bytes)]"""
-    if d[:8] != b'UnityFS\0': raise ValueError('not UnityFS')
-    fmt = struct.unpack_from('>I', d, 8)[0]
-    _, p = _cstr(d, 12); _, p = _cstr(d, p)
-    size, csz, usz, flags = struct.unpack_from('>qIII', d, p); p += 20
+def _read_exact(f, n):
+    if n == 0: return b''
+    d = f.read(n)
+    if len(d) < n:
+        buf = bytearray(d)
+        while len(buf) < n:
+            chunk = f.read(n - len(buf))
+            if not chunk: break
+            buf += chunk
+        d = bytes(buf)
+    if len(d) != n: raise ValueError(f'UnityFS: truncated read ({len(d)} of {n} bytes)')
+    return d
+
+def _parse_bundle_header(f):
+    """Seekable binary stream → (data_start, blocks, nodes)"""
+    f.seek(0, 2); fsize = f.tell()
+    f.seek(0)
+    hdr = f.read(4096)
+    if hdr[:8] != b'UnityFS\0': raise ValueError('not UnityFS')
+    fmt = struct.unpack_from('>I', hdr, 8)[0]
+    while True:
+        try:
+            _, p = _cstr(hdr, 12); _, p = _cstr(hdr, p)
+            if p + 20 <= len(hdr): break
+        except ValueError:
+            pass
+        more = f.read(4096)
+        if not more: raise ValueError('UnityFS: truncated header')
+        hdr += more
+    size, csz, usz, flags = struct.unpack_from('>qIII', hdr, p); p += 20
     if fmt >= 7: p = (p + 15) & ~15
-    if flags & 0x80: info_raw = d[len(d) - csz:]
-    else: info_raw = d[p:p + csz]; p += csz
+    if flags & 0x80:
+        f.seek(fsize - csz)
+        info_raw = _read_exact(f, csz)
+    else:
+        f.seek(p)
+        info_raw = _read_exact(f, csz); p += csz
     info = _decomp(info_raw, usz, flags & 0x3f)
     q = 16; nb = struct.unpack_from('>i', info, q)[0]; q += 4
     blocks = []
     for _ in range(nb):
-        u, c, f = struct.unpack_from('>IIH', info, q); q += 10; blocks.append((u, c, f))
+        u, c, fl = struct.unpack_from('>IIH', info, q); q += 10; blocks.append((u, c, fl))
     nn = struct.unpack_from('>i', info, q)[0]; q += 4
     nodes = []
     for _ in range(nn):
-        off, sz, f = struct.unpack_from('>qqI', info, q); q += 20
+        off, sz, fl = struct.unpack_from('>qqI', info, q); q += 20
         name, q = _cstr(info, q); nodes.append((off, sz, name))
     if flags & 0x200: p = (p + 15) & ~15   # BlockInfoNeedPaddingAtStart
-    out = bytearray()
-    for u, c, f in blocks:
-        out += _decomp(d[p:p + c], u, f & 0x3f); p += c
-    return [(name, bytes(out[off:off + sz])) for off, sz, name in nodes]
+    return p, blocks, nodes
+
+def _stream_blocks(f, blocks, c_starts):
+    """Yield decompressed chunks across blocks sequentially without holding an entire LZMA block in memory."""
+    for (u, c, fl), c_off in zip(blocks, c_starts):
+        kind = fl & 0x3f
+        f.seek(c_off)
+        if kind != 1:
+            yield _decomp(_read_exact(f, c), u, kind)
+            continue
+        hdr = _read_exact(f, 5)
+        props = hdr[0]; dict_size = struct.unpack_from('<I', hdr, 1)[0]
+        lc, lp, pb = props % 9, (props // 9) % 5, props // 45
+        dec = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[{'id': lzma.FILTER_LZMA1, 'dict_size': dict_size, 'lc': lc, 'lp': lp, 'pb': pb}])
+        rem_in, rem_out = c - 5, u
+        while rem_out > 0 and not dec.eof:
+            if dec.needs_input:
+                if rem_in <= 0: break
+                take = min(rem_in, 65536)
+                inp = _read_exact(f, take); rem_in -= take
+            else:
+                inp = b''
+            out = dec.decompress(inp, min(rem_out, 262144))
+            if out:
+                rem_out -= len(out)
+                yield out
+            elif not dec.needs_input:
+                break
+
+def _iter_bundle_stream(f, blocks, c_starts, nodes, only_serialized):
+    """Single forward streaming pass for ordered non-overlapping nodes (used when the bundle contains LZMA blocks)."""
+    ni, n_nodes = 0, len(nodes)
+    stream_pos = 0
+    buf = bytearray()
+    skip = False
+    while ni < n_nodes and nodes[ni][1] == 0:
+        if not only_serialized: yield nodes[ni][2], b''
+        ni += 1
+    if ni >= n_nodes: return
+    for chunk in _stream_blocks(f, blocks, c_starts):
+        mv = memoryview(chunk)
+        cp, clen = 0, len(chunk)
+        while cp < clen and ni < n_nodes:
+            off, sz, name = nodes[ni]
+            end = off + sz
+            if stream_pos < off:
+                adv = min(clen - cp, off - stream_pos)
+                cp += adv; stream_pos += adv
+                continue
+            if not skip:
+                if only_serialized and sz < 48:
+                    skip = True
+                else:
+                    take = min(clen - cp, end - stream_pos)
+                    buf += mv[cp:cp + take]
+                    cp += take; stream_pos += take
+                    if only_serialized and len(buf) >= 48 and not _is_serialized_head(buf, sz):
+                        skip = True; buf.clear()
+            else:
+                adv = min(clen - cp, end - stream_pos)
+                cp += adv; stream_pos += adv
+            if stream_pos == end:
+                if not skip:
+                    yield name, bytes(buf)
+                    buf.clear()
+                skip = False
+                ni += 1
+                while ni < n_nodes and nodes[ni][1] == 0:
+                    if not only_serialized: yield nodes[ni][2], b''
+                    ni += 1
+        if ni >= n_nodes: break
+
+def iter_bundle_files(f, only_serialized=False):
+    """Stream UnityFS nodes from a seekable binary file → yields (path, bytes) in node order.
+    With only_serialized=True, probes each node's 48-byte header first and skips non-serialized blobs (.resS/.resource)
+    without decompressing their remaining blocks."""
+    data_start, blocks, nodes = _parse_bundle_header(f)
+    if not nodes: return
+    u_starts, u_ends, c_starts = [], [], []
+    u_pos, c_pos = 0, data_start
+    for u, c, fl in blocks:
+        u_starts.append(u_pos); u_pos += u; u_ends.append(u_pos)
+        c_starts.append(c_pos); c_pos += c
+    ordered = all(off >= 0 and sz >= 0 for off, sz, _ in nodes) and all(
+        nodes[i][0] + nodes[i][1] <= nodes[i + 1][0] for i in range(len(nodes) - 1))
+    if any((fl & 0x3f) == 1 for _, _, fl in blocks) and ordered:
+        yield from _iter_bundle_stream(f, blocks, c_starts, nodes, only_serialized)
+        return
+    cache_bi, cache_data = -1, b''
+    def get_block(bi):
+        nonlocal cache_bi, cache_data
+        if bi == cache_bi: return cache_data
+        u, c, fl = blocks[bi]
+        f.seek(c_starts[bi])
+        cache_data = _decomp(_read_exact(f, c), u, fl & 0x3f)
+        cache_bi = bi
+        return cache_data
+    def read_range(off, sz):
+        if sz <= 0: return b''
+        bi = bisect.bisect_right(u_ends, off)
+        end = off + sz
+        if bi < len(blocks) and end <= u_ends[bi]:
+            b = get_block(bi)
+            s = off - u_starts[bi]
+            return b[s:s + sz]
+        out = bytearray()
+        pos = off
+        while pos < end and bi < len(blocks):
+            b = get_block(bi)
+            s = pos - u_starts[bi]
+            take = min(end - pos, u_ends[bi] - pos)
+            out += b[s:s + take]
+            pos += take; bi += 1
+        return bytes(out)
+    for off, sz, name in nodes:
+        if only_serialized:
+            if sz < 48 or not _is_serialized_head(read_range(off, 48), sz): continue
+        yield name, read_range(off, sz)
+
+def bundle_files(d):
+    """UnityFS bundle → [(path, bytes)]"""
+    return list(iter_bundle_files(io.BytesIO(d), only_serialized=False))
 
 def common_strings(image):
     """Unity's common string table in the game's main → {offset: string}"""
@@ -440,14 +586,17 @@ def _tables(d, common, want, trees):
         objs.append((pid, start, size, ti))
     return le, doff, tlist, objs
 
+def _is_serialized_head(head, total_size):
+    if total_size < 48 or len(head) < 40: return False
+    ver = struct.unpack_from('>I', head, 8)[0]
+    if not 17 <= ver <= 22 or head[16] not in (0, 1): return False
+    if ver >= 22: msz, fsz, doff = struct.unpack_from('>Iqq', head, 20)
+    else: msz, fsz, _, doff = struct.unpack_from('>IIII', head, 0)
+    return fsz == total_size and 0 < msz < fsz and doff <= fsz
+
 def is_serialized(d):
     """does it look like a serialized file (big-endian header: format 17..22; from 22 the sizes follow +0x14)"""
-    if len(d) < 48: return False
-    ver = struct.unpack_from('>I', d, 8)[0]
-    if not 17 <= ver <= 22 or d[16] not in (0, 1): return False
-    if ver >= 22: msz, fsz, doff = struct.unpack_from('>Iqq', d, 20)
-    else: msz, fsz, _, doff = struct.unpack_from('>IIII', d, 0)
-    return fsz == len(d) and 0 < msz < fsz and doff <= fsz
+    return _is_serialized_head(d, len(d))
 
 def shader_programs(sh, only=None):
     """Shader object → yields (platform, subprogram index, subprogram bytes); only = the subprogram indices to yield (None: all)"""
