@@ -208,7 +208,11 @@ public final class GameSheet {
         if (q != null) {
             String place = BuildPipeline.queueNow() == null ? "" : BuildPipeline.queueNow().placeText(q);
             p.line = "Keeps its place" + (place.isEmpty() ? "" : ", " + place) + ", with the files chosen here";
-        } else p.line = toQueue ? queueLine() : differs(a, title) ? "Imports the game files again first" : isDirectBuild() ? "Reads your NSP/XCI files directly, no .nup copy" : estimate().words();
+        } else {
+            String forAll = nupForPrograms();
+            p.line = toQueue ? queueLine() : differs(a, title) ? "Imports the game files again first" : isDirectBuild() ? "Reads your NSP/XCI files directly, no .nup copy"
+                    : forAll != null ? "One .nup for all of its games first, " + forAll : estimate().words();
+        }
         return p;
     }
 
@@ -282,9 +286,21 @@ public final class GameSheet {
         return true;
     }
 
+    /**
+     * #2603: with the direct setting on, a game that holds other programs this app runs (BuildPipeline.otherPrograms) is made into one .nup for all of them
+     * (BuildService.directTakes). The .nup's size in words ("about 20 GB", its files' size), null for any other game
+     */
+    private String nupForPrograms() {
+        if (title == null || !PeanutsPrefs.directNsp(a) || title.base == null || !(title.base.needsImport() || title.base.isDirect())) return null;
+        if (BuildPipeline.otherPrograms(title.titleId).isEmpty()) return null;
+        long bytes = 0;
+        for (File f : new java.util.HashSet<>(buildFiles(state()))) if (f != null) bytes += f.length();
+        return "about " + Reimport.size(bytes);
+    }
+
     /** Whether Build reads this game's NSP/XCI files directly (the setting on, uncompressed files, a choice direct gives) instead of importing a .nup */
     private boolean isDirectBuild() {
-        if (title == null || !PeanutsPrefs.directNsp(a) || title.base == null || !title.base.needsImport() || !directChoiceOk()) return false;
+        if (title == null || !PeanutsPrefs.directNsp(a) || title.base == null || !title.base.needsImport() || !directChoiceOk() || nupForPrograms() != null) return false;
         List<File> in = buildFiles(state());
         if (!in.equals(directFor)) { directFor = in; directCan = dev.peanuts.build.NspDirect.canDirect(in); }
         return directCan;
@@ -638,7 +654,9 @@ public final class GameSheet {
         boolean direct = title.base != null && title.base.isDirect();
         PUi.add(c, PUi.small(a, "Makes again what no longer fits this app version, and updates the dual-screen companion. "
                 + (direct ? "It reads your original NSP/XCI files directly, no .nup copy, and is quick when little changed."
-                + (directChoiceOk() ? "" : " The update or DLC chosen here needs a .nup: Rebuild makes one from your files first and removes the direct folder.")
+                + (nupForPrograms() != null ? " It holds other games too, which need a .nup: Rebuild makes one from your files first (" + nupForPrograms()
+                        + ") and removes the direct folder once the build is ready."
+                : directChoiceOk() ? "" : " The update or DLC chosen here needs a .nup: Rebuild makes one from your files first and removes the direct folder once the build is ready.")
                 : "It keeps the game's .nup and is quick when little changed.")), 4);
         Button b = PUi.button(a, BuildPipeline.queueing() ? "Add to queue" : "Rebuild", PUi.Kind.TONAL, Haptics.on(Haptics.Word.TICK, v -> startBuild()));
         b.setEnabled(blocked() == null && PeanutsPrefs.hasKeys(a) && PeanutsPrefs.hasFonts(a));

@@ -91,6 +91,18 @@ final class Upstream {
         }
     }
 
+    /** Profile.otherPrograms(titleId): the title IDs of the other programs of the game this app has profiles for (SONIC X SHADOW GENERATIONS' program 1), "" for none */
+    static String otherPrograms(String titleId) {
+        try {
+            StringBuilder s = new StringBuilder();
+            for (Object p : (java.util.List<?>) call(k("Profile"), null, "otherPrograms", new Class<?>[] {String.class}, titleId))
+                s.append(s.length() == 0 ? "" : ", ").append(str(get(p, "titleId")));
+            return s.toString();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "";
+        }
+    }
+
     // ---- Pack / titles ----
 
     /** Pack.titleIdOf(game): a .nup's or a dump folder's base title id */

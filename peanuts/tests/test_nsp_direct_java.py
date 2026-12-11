@@ -380,7 +380,7 @@ class NspDirectWiring(unittest.TestCase):
         self.assertIn('public boolean asAll(Collection<Reimport.Part> files) { return all() || !files.isEmpty() && holds(files, files); }',
                       self.read(BUILD / 'FileChoice.java'))
         g = self.read(MAIN / 'dev/peanuts/ui/GameSheet.java')
-        self.assertIn('|| !title.base.needsImport() || !directChoiceOk()) return false;', g, "the page says direct only when the build goes direct")
+        self.assertIn('|| !title.base.needsImport() || !directChoiceOk() || nupForPrograms() != null) return false;', g, "the page says direct only when the build goes direct")
         self.assertIn('getBoolean("direct_nsp", false)', self.read(MAIN / 'dev/peanuts/PeanutsPrefs.java'), 'off unless the player turns it on')
 
     def test_mods_home(self):

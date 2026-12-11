@@ -88,6 +88,11 @@ public final class BuildService extends Service {
     private long runStart;
     private String logKey = "";
     private volatile boolean afterFailedPrepare;   // the companion installs after Prepare failed: the build stopped in Prepare, so its step stays Prepare's (#1442)
+    // #2603: this run imports a .nup in place of playing the NSP/XCI directly because the game holds other programs this app runs (directTakes), with the .nup's
+    // size for the card's words; and the direct folder the .nup replaces, which goes only once this build has ended ready
+    private String nupForPrograms;
+    private long nupForProgramsBytes;
+    private File directToDrop;
     private int logBucket = -1;
     // The wait between two games: the readings PackPolicy decides on, what the queue waits for now
     private final Object waitLock = new Object();
@@ -670,6 +675,9 @@ public final class BuildService extends Service {
         String message;
         String code = BuildListener.OTHER;
         logId = r.titleId;
+        nupForPrograms = null;
+        nupForProgramsBytes = 0;
+        directToDrop = null;
         logStart(r);
         if (!place.isEmpty()) log("queue: " + place);
         BuildHistory h = BuildPipeline.history(this);   // this device's own times (BuildTime.measured), the fallback's where it timed none
@@ -721,12 +729,18 @@ public final class BuildService extends Service {
             if (prepareFailed != null) throw prepareFailed;
             if (!Kits.remote()) GenericProfile.forget(pack);
             try { Kits.keep(this, r.titleId, pack); } catch (IOException e) { log("build kit: its play files were not kept in the pack (" + e.getMessage() + ")"); }   // play takes them from the APK then
+            String nupNote = nupForPrograms == null ? "" : " It plays from one .nup" + (nupForProgramsBytes > 0 ? " of about " + Reimport.size(nupForProgramsBytes) : "")
+                    + " because it holds other games too, which playing its NSP directly leaves out.";   // #2603: why it is not played directly
             ok = true;
-            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + r.leftOutNote() + Kits.builtWith(this, r.titleId);
+            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + r.leftOutNote() + Kits.builtWith(this, r.titleId) + nupNote;
             progress("done", 100, message);
             dev.peanuts.ui.CrackedCount.never(() -> cracked(r, dump, startedAt), e -> Log.w(TAG, "peanuts cracked: the build is not counted: " + e));   // after done; a failure in it is logged, never the build's
             startCheck(r, dump);
             dev.peanuts.launch.FrontendFolder.changed(this);   // the game is on Home now: its entry in the Frontend folder
+            if (directToDrop != null) {   // the .nup build has ended ready: the direct folder it replaces is no longer needed
+                NspDirect.deleteDirectDir(directToDrop);
+                log("import: the direct NSP/XCI folder the .nup replaces is deleted now that the build is ready: " + directToDrop);
+            }
         } catch (IOException e) {
             message = e.getMessage() == null ? e.toString() : e.getMessage();
             code = category(e);
@@ -800,7 +814,8 @@ public final class BuildService extends Service {
             File out = new File(dir, r.fileName() + ".nup");
             File packVolume = buildGameDir != null ? new File(buildGameDir, "pack") : getExternalFilesDir(null);
             File nup = runNupImport(r, desired, dir, out, false, dir, packVolume);
-            NspDirect.deleteDirectDir(r.base);
+            directToDrop = r.base;   // it still plays the game as it was built: it goes only once the build of the .nup has ended ready (run)
+            log("import: the direct NSP/XCI folder stays until the build of the .nup is ready: " + r.base);
             return nup;
         }
         if (!r.needsImport()) { log("import: not needed, the base is a .nup or a dump"); for (File f : r.leftOut()) log("import: left out, a dump folder takes in only what it holds: " + f); progress("import", percent.skip(BuildPercent.IMPORT, SystemClock.elapsedRealtime()), "Game files ready"); return r.base; }
@@ -881,6 +896,14 @@ public final class BuildService extends Service {
      * cannot be read with a choice, so the build imports a .nup that honours it
      */
     private boolean directTakes(BuildRequest r, List<File> inputs) {
+        // a game with other programs this app runs (SONIC X SHADOW GENERATIONS' Sonic Generations, #2603): direct reads only program 0's code and RomFS, so the
+        // others would never be built or found; a .nup holds every program, and the packer builds each after the game's own (PackService.nextProgram)
+        String others = BuildPipeline.otherPrograms(r.titleId);
+        if (!others.isEmpty()) {
+            log("import: " + r.titleId + " holds other programs this app runs (" + others + "): playing its NSP/XCI directly reads program 0 only, so a .nup holds them all");
+            nupForPrograms = others;
+            return false;
+        }
         if (r.take.all()) return true;
         if (!Importer.available() || !dev.peanuts.ui.ImporterPort.ensureKeys(this)) return false;
         boolean ok = r.take.asAll(Importer.parts(inputs, r.titleId));
@@ -990,6 +1013,8 @@ public final class BuildService extends Service {
         final long nupBytes = sized[0], unpackBytes = sized[1], checkBytes = sized[2];
         percent.importSize(nupBytes + unpackBytes + checkBytes);   // what the importer reads and writes: the import's planned time (BuildPercent)
         long importNeed = nupBytes + unpackBytes;   // on the .nup's volume while it imports
+        if (nupForPrograms != null) nupForProgramsBytes = nupBytes;
+        final String forAll = nupForPrograms == null ? "" : "One .nup for all of its games, about " + Reimport.size(nupBytes) + ". ";   // #2603: why it is not played directly
         // SpaceEstimate's pre-flight (P4): warn-only (found in review — the multiplier is uncalibrated, so it never blocks Build; a real
         // ENOSPC further down still fails with OUT_OF_SPACE through category()). getExternalFilesDir(null), not getFilesDir(): AppStorage puts the pack there
         // (found in review). Importing: the pack's basis is the merged .nup's own size, the game-folder check's need that and the unpacking
@@ -1013,7 +1038,8 @@ public final class BuildService extends Service {
                 log("space: " + BuildLogBundle.size(free + left) + " free in " + dir + ", the import needs " + BuildLogBundle.size(importNeed) + ": not started");
                 throw new BuildListener.Failure("Not enough free space to import " + name + ": its game file needs about " + Reimport.size(importNeed)
                         + (unpackBytes > 0 ? " while the compressed files are unpacked" : "") + ", and " + Reimport.size(free + left) + " is free"
-                        + ". Nothing was written. Free up some space, then tap Retry.\n" + dir, BuildListener.OUT_OF_SPACE);
+                        + ". Nothing was written." + (nupForPrograms == null ? "" : " It needs a .nup because it holds other games too, which playing its NSP directly leaves out.")
+                        + " Free up some space, then tap Retry.\n" + dir, BuildListener.OUT_OF_SPACE);
             }
         }
         long importStart = System.currentTimeMillis();
@@ -1046,7 +1072,7 @@ public final class BuildService extends Service {
                 if (now - last[0] < 250 && done < total && !newStep) return;
                 last[0] = now;
                 progress("import", percent.at(BuildPercent.IMPORT, Compressed.percent(step, done, total, unpackBytes + checkBytes, nupBytes, 1001) / 1000.0, SystemClock.elapsedRealtime()),
-                        Compressed.stepText(step, done, total));
+                        forAll + Compressed.stepText(step, done, total));
             });
             if (cancelled) { tmp.delete(); deleteUnpacked(tmp); throw new BuildListener.Failure("Build cancelled." + kept, BuildListener.CANCELLED); }
             // the watchdog asked it to stop, and it did (an import that finished meanwhile is kept): Retry, since a stopped import starts over and what it
