@@ -406,8 +406,11 @@ final class Prepare {
      * found to come from add-on content that was not imported (job.json's "addon_missing": the count and the total, kept from that failure), how many it lacks
      */
     private static void note(File pack, JSONObject job) {
-        org.json.JSONArray a = job.optBoolean("try_anyway") ? job.optJSONArray("addon_missing") : null;
-        try { PackNote.built(pack, a == null ? 0 : a.optLong(0), a == null ? 0 : a.optLong(1)); }
+        org.json.JSONArray a = job.optBoolean("try_anyway") ? job.optJSONArray("addon_missing") : null, f = job.optJSONArray("shaders_failed");
+        try {
+            PackNote.built(pack, a == null ? 0 : a.optLong(0), a == null ? 0 : a.optLong(1));
+            if (f != null) PackNote.failed(pack, f.optLong(0), f.optLong(1));   // only a job whose shaders step ran says it: a code-only redo keeps the row
+        }
         catch (IOException e) { Log.w(TAG, "prepare: the pack's note: " + e.getMessage()); }
     }
 
@@ -447,6 +450,13 @@ final class Prepare {
         catch (IOException e) {   // a library that cannot be read, is another game's or has a cut entry table is what this repair is for: its shaders are made again
             log("prepare: the shader library of " + titleId + " cannot be checked (" + e.getMessage() + "): rebuilding shaders");
             return true;
+        }
+        // the shaders this app's translator could not make (Try anyway wrote the library without them) fail again in every build: not a library to repair (#1818)
+        // shortcut: a count, not the keys (the job keeps only counts); a cut library missing as many other shaders would pass, upgrade if one is ever seen
+        long[] failed = PackNote.failed(pack);
+        if (missing > 0 && failed != null && missing <= failed[0]) {
+            log("prepare: " + missing + " required static shaders are absent from " + titleId + ", the ones its last build could not make: kept as it is");
+            return false;
         }
         if (missing > 0) log("prepare: " + missing + " required static shaders are absent from " + titleId + ": rebuilding shaders");
         return missing > 0;

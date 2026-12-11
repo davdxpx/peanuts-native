@@ -37,6 +37,10 @@ public final class ReimportTest {
                     case "mark": System.out.println(PackNote.markStale(d)); break;
                     case "built": PackNote.built(d, Long.parseLong(a[3]), Long.parseLong(a[4])); break;
                     case "without": { long[] w = PackNote.without(d); System.out.println(w == null ? "none" : w[0] + " of " + w[1]); break; }
+                    case "failed": {   // failed [<n> <total>]: writes the row with both, else prints it
+                        if (a.length > 3) { PackNote.failed(d, Long.parseLong(a[3]), Long.parseLong(a[4])); break; }
+                        long[] f = PackNote.failed(d); System.out.println(f == null ? "none" : f[0] + " of " + f[1]); break;
+                    }
                     default: throw new IllegalArgumentException(a[2]);
                 }
                 break;
@@ -151,6 +155,22 @@ class Logic(unittest.TestCase):
         self.java('note', d, 'built', 0, 0)
         self.assertEqual(self.java('note', d, 'without'), 'none')
         self.assertFalse((d / 'peanuts-pack.tsv').exists())
+
+    def test_shaders_the_translator_could_not_make(self):
+        d = self.pack('failed')
+        self.assertEqual(self.java('note', d, 'failed'), 'none')
+        self.java('note', d, 'failed', 2, 65047)   # Hogwarts Legacy 1.0.5 (#1818): 2 shaders with more than 64 bindings in one stage
+        self.assertEqual(self.java('note', d, 'failed'), '2 of 65047')
+        self.java('note', d, 'built', 0, 0)   # a build's own note leaves the row to the shaders step
+        self.assertEqual(self.java('note', d, 'failed'), '2 of 65047')
+        self.java('note', d, 'mark')
+        self.assertEqual((d / 'peanuts-pack.tsv').read_text(), 'failed\t2\t65047\nstale\tthe game file was imported again\n')
+        self.java('note', d, 'built', 0, 0)
+        self.java('note', d, 'failed', 0, 65047)   # a shaders step that made every one
+        self.assertEqual(self.java('note', d, 'failed'), 'none')
+        self.assertFalse((d / 'peanuts-pack.tsv').exists())
+        (d / 'peanuts-pack.tsv').write_text('failed\tsome\n')
+        self.assertEqual(self.java('note', d, 'failed'), 'none')
 
     def test_a_damaged_note_says_nothing(self):
         d = self.pack('damaged')
@@ -306,6 +326,16 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (!consent && !had) {', run, 'a version the player already agreed to build is not asked about again')
         self.assertIn('note(Upstream.jobPack(j), o);', run, 'a finished build clears the mark and records what it lacks')
         self.assertIn('job.optBoolean("try_anyway") ? job.optJSONArray("addon_missing") : null', src)
+
+    def test_shaders_that_failed_are_no_library_to_repair(self):
+        src = (BUILD / 'Prepare.java').read_text(encoding='utf-8')
+        note = src[src.index('private static void note(File pack, JSONObject job) {'):src.index('boolean upToDate(File packDir')]
+        self.assertIn('f = job.optJSONArray("shaders_failed");', note)
+        self.assertIn('if (f != null) PackNote.failed(pack, f.optLong(0), f.optLong(1));', note, 'only a job whose shaders step ran changes the row')
+        repair = src[src.index('private boolean needsShaderRepair('):src.index('private File runModded0(')]
+        kept, rebuild = repair.index('if (missing > 0 && failed != null && missing <= failed[0]) {'), repair.index('": rebuilding shaders");')
+        self.assertLess(repair.index('long[] failed = PackNote.failed(pack);'), kept)
+        self.assertLess(kept, rebuild, 'the shaders the last build could not make are not asked for again (#1818)')
 
     def test_the_old_file_is_replaced_only_by_a_complete_one(self):
         src = (BUILD / 'BuildService.java').read_text(encoding='utf-8')
