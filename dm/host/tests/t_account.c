@@ -45,7 +45,8 @@ int main(void) {
     const Uid nobody = {{1, 2}};   // a user who is not one of DM_USERS gets nothing, as before
     n = 1; assert(h_acc_LoadImage(&n, img, sizeof img, &nobody) == RES_FAIL && n == 0);
     // A user with a picture in DM_USER_IMAGES gets that file, not the default: here the default's bytes with one byte of its scan changed, so it is told apart
-    char dir[] = "/tmp/t_account_XXXXXX", hex[33], path[1100]; assert(mkdtemp(dir));
+    const char *tmp = getenv("TMPDIR"); if (!tmp || !*tmp) tmp = "/tmp";   // Android has no /tmp
+    char dir[1024], hex[33], path[1100]; snprintf(dir, sizeof dir, "%s/t_account_XXXXXX", tmp); assert(mkdtemp(dir));
     uid_hex(&k_uid, hex); snprintf(path, sizeof path, "%s/%s.jpg", dir, hex);
     setenv("DM_USER_IMAGES", dir, 1);
     static uint8_t mine[sizeof k_default_image]; memcpy(mine, k_default_image, sizeof mine); mine[sizeof mine - 3] ^= 1;
