@@ -424,7 +424,8 @@ public final class BuildsPage {
         BuildSteps.Now n = BuildSteps.now(a);
         if (n == null) return;
         nowPct.setText(n.percent + " %");
-        Motion.progress(nowBar, Math.max(0, Math.min(100, n.percent)), false);
+        Motion.progress(nowBar, Math.max(0, Math.min(100, n.percent)), nowBar.getTag() == null);   // a bar just built shows where the build is; it ran up from 0 on every rebuild
+        nowBar.setTag(Boolean.TRUE);
         nowLeft.setText(n.mods ? "" : BuildTime.leftWords(n.left));
         for (int s = 0; s < BuildHistory.STEPS; s++) {
             TextView t = stepRight[s];
