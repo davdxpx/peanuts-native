@@ -83,6 +83,26 @@ public final class ModRuntimeHomeTest {
         File missing = new File(root, "gone/Sword.nup");
         check(buildDir.equals(ModRuntime.resolveHome(missing, false, buildDir, planned)), "missing non-picked falls back to buildDir");
         check(planned.equals(ModRuntime.resolveHome(null, false, null, planned)), "null builtGame and buildDir falls back to plannedHome");
+
+        // 6. Mods an earlier Mods page kept for a picked .nup in the build folder's <title ID> move to its home, once
+        File oldMod = new File(buildDir, "mods/Run/romfs/a.bin");
+        oldMod.getParentFile().mkdirs();
+        oldMod.createNewFile();
+        check(ModRuntime.adoptMods(buildDir, pickedKeyDir), "the build folder's mods move to the picked game's home");
+        check(new File(pickedKeyDir, "mods/Run/romfs/a.bin").isFile() && !new File(buildDir, "mods").exists(), "moved, not copied");
+        new File(buildDir, "mods/Other").mkdirs();
+        check(!ModRuntime.adoptMods(buildDir, pickedKeyDir), "never over mods the home has");
+
+        // 7. ... but not from a folder where a game of its own lives (its .nup, or a direct NSP folder): those mods are that game's
+        File withNup = new File(root, "builds/0100000000000001");
+        new File(withNup, "mods/Mine").mkdirs();
+        new File(withNup, "Game.nup").createNewFile();
+        check(!ModRuntime.adoptMods(withNup, new File(root, "app/picked/1111111111111111")), "a built .nup keeps its mods");
+        File withDirect = new File(root, "builds/0100000000000002");
+        new File(withDirect, "mods/Mine").mkdirs();
+        new File(withDirect, "direct").mkdirs();
+        new File(withDirect, "direct/nsp-direct.tsv").createNewFile();
+        check(!ModRuntime.adoptMods(withDirect, new File(root, "app/picked/2222222222222222")), "a direct NSP keeps its mods");
         System.out.println("ok");
     }
 }

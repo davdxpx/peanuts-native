@@ -42,7 +42,24 @@ public final class ModRuntime {
     /** The game home its mods go in: the built game's folder (the .nup's, or a dump folder itself); before the first build, where the build will put
      *  it: the build folder's <title ID> when one is set, else the planned folder beside the dump (LibraryScanner.Title.home) */
     public static File home(Context c, String titleId, File builtGame, File plannedHome) {
-        return resolveHome(builtGame, pickedStandIn(c, builtGame), dev.peanuts.PeanutsPrefs.buildGameDir(c, titleId), plannedHome);
+        File buildGameDir = dev.peanuts.PeanutsPrefs.buildGameDir(c, titleId);
+        boolean picked = pickedStandIn(c, builtGame);
+        File home = resolveHome(builtGame, picked, buildGameDir, plannedHome);
+        if (picked && buildGameDir != null) adoptMods(buildGameDir, home);
+        return home;
+    }
+
+    /**
+     * Before #2636 the Mods page of a .nup picked in place kept its mods in the build folder's &lt;title ID&gt; (without a build folder, in packs/, which all such
+     * games shared: those stay, as nothing there says whose they are). The build folder's is this title's alone, so its mods move to the game's home, where its
+     * start reads them: once, while the home has none and no game of its own lives beside them. A rename, so the same volume only; else they stay. Whether they moved
+     */
+    static boolean adoptMods(File from, File home) {
+        File old = modsRoot(from), now = modsRoot(home);
+        if (from.equals(home) || now.exists() || !old.isDirectory()) return false;
+        File[] games = from.listFiles(f -> f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".nup") || dev.peanuts.build.NspDirect.isDirect(f));
+        if (games == null || games.length > 0) return false;   // a game built there owns these mods
+        return (home.isDirectory() || home.mkdirs()) && old.renameTo(now);
     }
 
     /** {@code PickedNup.is(Context, File)} by reflection: true for a .nup picked in place, whose stand-in path never exists on disk (PickedPath) */
