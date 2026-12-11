@@ -50,6 +50,7 @@ public final class SettingsPage {
     private static final Map<View, String> rowIcons = new HashMap<>();   // the icon a row's tile shows now, for the rows whose icon follows their value
     private static boolean tablet;               // a tablet (its smaller side 600 dp or more): the sections as tiles (the hub); a phone upright has them as cards
     private static boolean direct;               // not wide: a section was opened from outside (go: Profile, Builds, About's search), so Back leaves Settings from it, not to the sections
+    private static int hubY;   // not wide: how far the sections were scrolled when a section opened, for Back
     private static boolean atHub = true;         // not wide: Settings shows its sections, not one section's page (again when Settings is opened from Home: homeBuilt)
     private static LinearLayout hubPage;
     private static final Map<String, LinearLayout> pages = new HashMap<>();   // each section's column, built once per lay()
@@ -158,7 +159,7 @@ public final class SettingsPage {
      * puts it back on them but Back from a section's page: Advanced, the GPU driver page or another screen over Settings, and Settings built again (a
      * value, a rotation, Back from Advanced), come back to the section they left
      */
-    static void homeBuilt() { atHub = true; direct = false; }
+    static void homeBuilt() { atHub = true; direct = false; hubY = 0; }
 
     /** The section that shows (its key: library, console, …), or "hub" while a tablet shows the tiles of the sections or a phone their cards */
     public static String current() { return !wide && atHub ? "hub" : current; }
@@ -190,14 +191,26 @@ public final class SettingsPage {
         if (hubPage == null || pane == null) return;
         atHub = true;
         direct = false;
-        if (hubPage.getParent() != pane) {
-            pane.removeAllViews();
-            if (hubPage.getParent() instanceof ViewGroup) ((ViewGroup) hubPage.getParent()).removeView(hubPage);
-            pane.addView(hubPage, PUi.fill());
-        }
-        if (pane.getParent() instanceof ScrollView) ((ScrollView) pane.getParent()).scrollTo(0, 0);
-        for (Runnable g : glances) g.run();   // a phone's cards: what a section's page changed in place
-        if (animate) Motion.enterPage(hubPage, 1);
+        LinearLayout hub = hubPage, in = pane;
+        View was = in.getChildCount() > 0 ? in.getChildAt(0) : null;
+        Runnable swap = () -> {
+            if (pane != in || hubPage != hub) return;   // Settings was built again meanwhile
+            if (hub.getParent() != in) {
+                in.removeAllViews();
+                if (hub.getParent() instanceof ViewGroup) ((ViewGroup) hub.getParent()).removeView(hub);
+                in.addView(hub, PUi.fill());
+            }
+            if (in.getParent() instanceof ScrollView) {   // back where the player left the sections (Back from a section); opened from Home: the top
+                ScrollView sv = (ScrollView) in.getParent();
+                int y = animate ? hubY : 0;
+                sv.scrollTo(0, 0);
+                if (y > 0) sv.post(() -> sv.scrollTo(0, y));
+            }
+            for (Runnable g : glances) g.run();   // a phone's cards: what a section's page changed in place
+            if (animate) Motion.enterPage(hub, 1);
+        };
+        if (animate && was != null && was != hub) Motion.leave(was, swap);   // the section's page fades out first, then the sections come
+        else swap.run();
         explained = null;
         if (owner != null) BottomScreen.explain(owner, null);
         if (animate && !pane.isInTouchMode()) pane.post(() -> {   // a controller: on the tile of the section it came from
@@ -698,16 +711,24 @@ public final class SettingsPage {
         LinearLayout page = pages.get(key);
         if (page == null || pane == null) return;
         boolean changed = !key.equals(current) || (!wide && atHub);   // another section opens at its top; the same one built again stays where it was
+        if (!wide && atHub && pane.getParent() instanceof ScrollView) hubY = ((ScrollView) pane.getParent()).getScrollY();   // Back comes back here
         current = key;
         atHub = false;
-        if (page.getParent() != pane) {
-            pane.removeAllViews();
-            if (page.getParent() instanceof ViewGroup) ((ViewGroup) page.getParent()).removeView(page);
-            pane.addView(page, PUi.fill());
-        }
-        for (View e : entries) style(e, e.getTag() instanceof Entry && key.equals(((Entry) e.getTag()).key));
-        if (changed && pane.getParent() instanceof ScrollView) ((ScrollView) pane.getParent()).scrollTo(0, 0);
-        if (animate) Motion.enterPage(page, 1);
+        LinearLayout in = pane;
+        View was = in.getChildCount() > 0 ? in.getChildAt(0) : null;
+        Runnable swap = () -> {
+            if (pane != in) return;   // Settings was built again meanwhile
+            if (page.getParent() != in) {
+                in.removeAllViews();
+                if (page.getParent() instanceof ViewGroup) ((ViewGroup) page.getParent()).removeView(page);
+                in.addView(page, PUi.fill());
+            }
+            if (changed && in.getParent() instanceof ScrollView) ((ScrollView) in.getParent()).scrollTo(0, 0);
+            if (animate) Motion.enterPage(page, 1);
+        };
+        for (View e : entries) style(e, e.getTag() instanceof Entry && key.equals(((Entry) e.getTag()).key));   // the picked mark moves at once
+        if (animate && was != null && was != page) Motion.leave(was, swap);   // the page before fades out first, then this one comes
+        else swap.run();
         if (changed) explainSection(key);
         dev.peanuts.ctl.Ctl.screen();
     }

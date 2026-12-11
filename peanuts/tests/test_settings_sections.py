@@ -167,7 +167,7 @@ class Wiring(unittest.TestCase):
         on = [m.start() for m in re.finditer(r'(?<!boolean )\batHub = true;', page)]   # not its first value
         self.assertEqual(len(on), 2, 'the tiles come back in two places only')
         show_hub = page.index('private static void showHub(boolean animate) {')
-        home = page.index('static void homeBuilt() { atHub = true; direct = false; }')
+        home = page.index('static void homeBuilt() { atHub = true; direct = false; hubY = 0; }')   # opened from Home: the sections at their top
         self.assertEqual(sorted(on), sorted([page.index('atHub = true;', show_hub), home + len('static void homeBuilt() { ')]))
         bottom = (UI / 'BottomScreen.java').read_text(encoding='utf-8')
         self.assertIn('SettingsPage.homeBuilt();', between(bottom, 'public static void home(Activity a, Runnable settings) {', '\n    }\n'))
