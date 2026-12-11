@@ -2858,8 +2858,12 @@ def frostbite_jobs(files, parts=64):
     jobs, taken = [], set()
     for root in sorted(roots):
         if not frostbite.is_frostbite(root): continue
-        res = frostbite.resources(root, frostbite.COMPILED_BYTECODE)
         rel_of = {p: r for p, r in files if p.startswith(root)}
+        # PEANUTS: tables that do not describe their files end the split as a damaged game file, with the file's name, and not as a bare ValueError that the
+        # build's card answers with a Retry that stops at the same place every time (PrepareText.toolStopped; as damaged() for Trinity, GitHub issue #561)
+        try: res = frostbite.resources(root, frostbite.COMPILED_BYTECODE)
+        except frostbite.Damaged as e:
+            red(f'/{rel_of.get(e.path, os.path.relpath(e.path, root))}: the game file is damaged: it is not what the game\'s tables say ({e}). Copy or dump the game again, then import it again')
         taken |= {p for p in rel_of if p.endswith(('.toc', '.cas'))}
         by_cas = collections.defaultdict(list)
         for (cas, off, stored), (size, name) in res.items(): by_cas[cas].append((off, stored, size, name))
