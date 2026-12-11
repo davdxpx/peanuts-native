@@ -511,6 +511,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Open:** `nfp` answers as a console with NFC on and no amiibo ([SDK 20 six-axis sensor and amiibo (`nfp`) calls](#sdk-20-six-axis-sensor-and-amiibo-nfp-calls)), so a game that asks both libraries gets two different consoles, and the game's message points to a System Settings switch the host does not have. Answering `IsNfcEnabled` true would match `nfp`, but the game's amiibo path after it has not been run.
 - **Found on:** [Hyrule Warriors: Definitive Edition](../../dm/games/0100AE00096EA000/README.md) 1.0.1 (SDK 3.5.1), entering amiibo from the title screen (GitHub issue #708). With the fix, the message opens, closes and opens again.
 
+### The amiibo library's state before Initialize
+
+- **Symptom:** leaving a shop aborts the game every time: `game called nn::diag abort: Result 0, call site sdk+0x145198` with `[diag] abort at :  (:0) message format ` (all empty) and no `nfp::Initialize` line anywhere in the log. The call site is `nn::diag::detail::AbortImpl`; the frame after it is `nn::os::DestroySystemEvent` (`sdk+0x346ed8` in `sdk` build `2d369d99…`).
+- **Cause:** `nn::os::DestroySystemEvent` aborts unless the event's state is 1 (an event) or 2 (an inter-process event), so the game destroyed events it never made. `nn::nfp::GetState` answered 1 (initialized) at all times, while the SDK's own answers 0 (None) when no client interface exists, before `Initialize` and after `Finalize` (`sdk+0x31c050`). A game that never initialized `nfp` heard that the amiibo library was up and took its amiibo events down.
+- **Fix:** `hle_sdk16.c` keeps the library's state: `Initialize` sets 1, `Finalize` sets 0, and `GetState` answers it. With amiibo on, `dm/peanuts/peanuts_amiibo.c` already answered this way. `dm/host/tests/t_nfc.c` checks the state before `Initialize`, after it, after `Finalize` and through a second cycle.
+- **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) 16.0.2 (SDK 11.4.3), leaving a merchant (the merchant's menu is where the game reads amiibo); GitHub issues #2604, #2628, #2643.
+
 ### An imported amiibo comes without the game data saved on the figure
 
 - **Symptom:** with amiibo on, a figure imported from a `.bin` behaves as a new one: Wolf Link comes with 3 hearts though the figure has 20 saved. The log has `amiibo: <ID>-<UID> placed (the game was searching)` and no `amiibo: area <access ID> written` after it; from the fix on, `amiibo: no area <access ID> on it`.
