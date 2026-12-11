@@ -300,7 +300,7 @@ public final class LibrarySettings {
         if (smoothRow != null) {
             boolean on = dev.peanuts.smooth.Smooth.on(a);
             smoothRow.value(dev.peanuts.smooth.SmoothItems.rowLine(on, dev.peanuts.smooth.Smooth.picked(a)));
-            if (smoothBox != null) smoothBox.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);   // the page grows under the switch while it is on
+            if (smoothBox != null) Feel.show(smoothBox, on);   // the page grows under the switch while it is on (it unfolds, it does not pop in)
         }
         if (mixAudioRow != null) mixAudioRow.value(PeanutsPrefs.mixAudio(a)
                 ? "On: music or a video keeps playing beside the game."
