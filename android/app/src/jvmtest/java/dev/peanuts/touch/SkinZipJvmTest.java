@@ -107,6 +107,13 @@ public final class SkinZipJvmTest {
             check("ARMSX2".equals(s.source) && "Thumbs".equals(s.name), "from ARMSX2, named after the file");
             SkinZip.Skin loaded = SkinZip.load(root, s.folder);
             check(loaded != null && "ARMSX2".equals(loaded.source) && loaded.images.equals(s.images) && loaded.unused.isEmpty(), "installed as read, only what it uses");
+            byte[] manifest = Files.readAllBytes(new File(new File(root, s.folder), SkinZip.MANIFEST).toPath());
+            Map<String, byte[]> reinstall = files("skin.json", manifest);   // installed again from its own files (as a .pnc carries it): the same skin.json
+            for (String n : new java.util.TreeSet<>(s.images.values())) reinstall.put(n, PNG);
+            SkinZip.Skin re = SkinZip.unpack(new ByteArrayInputStream(zip(reinstall)), root, "x");
+            check(Arrays.equals(Files.readAllBytes(new File(new File(root, SkinZip.INSTALLING), SkinZip.MANIFEST).toPath()), manifest) && re.images.equals(s.images),
+                    "installed again, byte for byte");
+            SkinZip.discard(root);
             SkinZip.delete(root, s.folder);
             s = SkinZip.unpack(new ByteArrayInputStream(zip(files("a.png", PNG, "circle.png", JPEG))), root, "Both");
             check(s.images.get("a").equals("a.png") && s.source == null && s.unused.equals(List.of("circle.png")), "our own name comes first: " + s.images);

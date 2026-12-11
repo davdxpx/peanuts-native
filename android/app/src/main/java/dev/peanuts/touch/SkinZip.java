@@ -233,7 +233,9 @@ public final class SkinZip {
         if (s.author != null) m.put("author", s.author);
         if (s.version != null) m.put("version", s.version);
         if (s.source != null) m.put("source", s.source);
-        m.put("images", new LinkedHashMap<>(s.images));
+        Map<String, String> images = new LinkedHashMap<>();   // in SLOTS order, so a skin installed again from a .pnc writes the same file
+        for (String slot : SLOTS) if (s.images.containsKey(slot)) images.put(slot, s.images.get(slot));
+        m.put("images", images);
         return m;
     }
 
