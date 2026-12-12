@@ -31,7 +31,8 @@ import dev.peanuts.ctl.Json;
  * <li>Version 1 (0.2.0): the layout for all games as JSON text (ControlsDoc), its look with the opacity and size. Still read.</li>
  * <li>Version 2: a zip. controls.json is {@code {"format": "peanuts-controls", "version": 2, "layout": <the layout for all games>, "settings": {...},
  *     "games": {"<title ID>": {"layout": ..., "settings": {...}}}, "source": {"from": "ARMSX2", "file": "Thumbs.touch.json"}}}: the controller's settings
- *     for all games (SETTINGS) and each game's own (ControllerSettings.PER_GAME), each game's own layout, and what it was converted from. Each skin in use
+ *     for all games (SETTINGS) and each game's own (ControllerSettings.PER_GAME), each game's own layout, and what it was converted from; "pictures", the
+ *     game's picture's place on each screen shape (the prefs picture@&lt;shape&gt;), and "designs", the saved colour designs (the pref designs). Each skin in use
  *     is under skins/&lt;folder&gt;/ (its skin.json and pictures). A newer version is refused. "revision" counts what was added without a new version
  *     (REVISION; none: 2): a file of a later revision loads. What this version does not know is kept: in a layout by ControlsDoc, elsewhere in the bundle's
  *     keep (the file's shape, holding only those parts), stored in the pref pnc_keep by a whole import and written back by Export; never applied.</li>
@@ -53,7 +54,7 @@ public final class Pnc {
     public static final String KEEP = "pnc_keep";
     /** The most of it kept; more is named as left out */
     static final int MAX_KEEP = 64 << 10;
-    private static final Set<String> ROOT_FIELDS = Set.of("format", "version", "revision", "layout", "settings", "games", "source"),
+    private static final Set<String> ROOT_FIELDS = Set.of("format", "version", "revision", "layout", "settings", "games", "source", "pictures", "designs"),
             GAME_FIELDS = Set.of("layout", "settings");
     /** An ARMSX2 backup's own entry: a zip that has it is read for its touch profiles only (armsx2Backup) */
     public static final String ARMSX2_BACKUP = "armsx2-backup.json";
@@ -94,6 +95,21 @@ public final class Pnc {
         /** What the file had that this version does not know, outside its layouts: the file's own shape holding only those parts (fields at its top, settings,
          *  a game's fields and settings) */
         public final Map<String, Object> keep = new LinkedHashMap<>();
+        /** The picture's place on each screen shape, {x, y} of the free space (0 left / top, 0.5 centred, 1 right / bottom), as the prefs picture@<shape> */
+        public final Map<String, float[]> pictures = new TreeMap<>();
+        /** The saved colour designs by name, as the pref designs */
+        public final LinkedHashMap<String, ControlsDoc.Look> designs = new LinkedHashMap<>();
+    }
+
+    /** A picture's place as its pref writes it (TouchControls: "x y"), and back; null when it is not one */
+    static String picturePref(float[] p) { return p[0] + " " + p[1]; }
+    static float[] picture(Object pref) {
+        if (!(pref instanceof String)) return null;
+        String[] v = ((String) pref).trim().split(" ");
+        try {
+            float x = Float.parseFloat(v[0]), y = Float.parseFloat(v[1]);
+            return v.length == 2 && x >= 0 && x <= 1 && y >= 0 && y <= 1 ? new float[] {x, y} : null;
+        } catch (RuntimeException e) { return null; }
     }
 
     /** A file a player picked: its name and bytes */
@@ -128,6 +144,12 @@ public final class Pnc {
                 b.gameSettings.computeIfAbsent(game, x -> new TreeMap<>()).put(key, v);
         }
         if (prefs.get(SOURCE) instanceof String) source(b, (String) prefs.get(SOURCE));
+        for (Map.Entry<String, ?> e : prefs.entrySet()) {
+            String k = e.getKey();
+            float[] p = k.startsWith("picture@") && ControlsDoc.isShape(k.substring(8)) ? picture(e.getValue()) : null;
+            if (p != null) b.pictures.put(k.substring(8), p);
+        }
+        if (prefs.get("designs") instanceof String) b.designs.putAll(Colors.readDesigns((String) prefs.get("designs")));
         if (prefs.get(KEEP) instanceof String) {   // what an import kept for a newer Peanuts goes out again
             try { Object k = Json.read((String) prefs.get(KEEP)); if (k instanceof Map) for (Map.Entry<?, ?> e : ((Map<?, ?>) k).entrySet()) b.keep.put(String.valueOf(e.getKey()), e.getValue()); }
             catch (IllegalArgumentException x) { /* unreadable: nothing kept */ }
@@ -168,6 +190,16 @@ public final class Pnc {
             m.put("games", games);
         }
         if (!b.source.isEmpty()) m.put("source", b.source);
+        if (!b.pictures.isEmpty()) {
+            Map<String, Object> ps = new LinkedHashMap<>();
+            for (Map.Entry<String, float[]> e : b.pictures.entrySet()) {
+                Map<String, Object> xy = new LinkedHashMap<>();
+                xy.put("x", e.getValue()[0]); xy.put("y", e.getValue()[1]);
+                ps.put(e.getKey(), plain(xy));
+            }
+            m.put("pictures", ps);
+        }
+        if (!b.designs.isEmpty()) m.put("designs", Json.read(Colors.writeDesigns(b.designs)));
         merge(m, b.keep);
         ZipOutputStream z = new ZipOutputStream(out);
         entry(z, ENTRY, Json.write(m).getBytes(StandardCharsets.UTF_8));
@@ -406,6 +438,27 @@ public final class Pnc {
             }
         }
         if (m.get("source") instanceof Map) source(b, Json.write(m.get("source")));
+        if (m.containsKey("pictures")) {
+            if (!(m.get("pictures") instanceof Map)) throw damaged("its picture places are not a list of screens");
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) m.get("pictures")).entrySet()) {
+                String shape = String.valueOf(e.getKey());
+                Map<?, ?> xy = e.getValue() instanceof Map ? (Map<?, ?>) e.getValue() : Map.of();
+                Object x = xy.get("x"), y = xy.get("y");
+                if (!ControlsDoc.isShape(shape) || !(x instanceof Number) || !(y instanceof Number)) throw damaged("the picture's place on screen " + shape + " is not one");
+                float fx = ((Number) x).floatValue(), fy = ((Number) y).floatValue();
+                if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) throw damaged("the picture's place on screen " + shape + " is outside the screen");
+                b.pictures.put(shape, new float[] {fx, fy});
+            }
+        }
+        if (m.containsKey("designs")) {
+            if (!(m.get("designs") instanceof List)) throw damaged("its saved designs are not a list");
+            for (Object o : (List<?>) m.get("designs")) {
+                Map<?, ?> dm = o instanceof Map ? (Map<?, ?>) o : Map.of();
+                String name = dm.get("name") instanceof String ? ((String) dm.get("name")).trim() : "";
+                if (name.isEmpty() || name.length() > 64 || !(dm.get("look") instanceof Map)) throw damaged("a saved design has no name or no colors");
+                b.designs.put(name, ControlsDoc.readLook((Map<?, ?>) dm.get("look")));   // a bad colour: refused in the player's words
+            }
+        }
         if (!b.keep.isEmpty() && Json.write(b.keep).length() > MAX_KEEP) { b.keep.clear(); b.left.add("what this version does not know of the file (too large to keep)"); }
         for (Map.Entry<String, byte[]> e : entries.entrySet()) {
             String n = e.getKey();
@@ -491,9 +544,23 @@ public final class Pnc {
             if (s != null) for (Map.Entry<String, Object> x : s.entrySet()) e.put(ControllerSettings.gameKey(x.getKey(), id), skin(x.getKey(), x.getValue(), folders));
         }
         if (b.whole) { if (!b.keep.isEmpty()) e.put(KEEP, Json.write(b.keep)); else if (now.containsKey(KEEP)) e.put(KEEP, null); }   // a newer Peanuts' parts, for Export
+        for (Map.Entry<String, float[]> p : b.pictures.entrySet()) e.put("picture@" + p.getKey(), picturePref(p.getValue()));   // other screens keep theirs
+        if (!b.designs.isEmpty()) {   // the file's designs in its order, then the player's other ones; one of the same name is the file's (replacedDesigns names it)
+            LinkedHashMap<String, ControlsDoc.Look> ds = new LinkedHashMap<>(b.designs);
+            for (Map.Entry<String, ControlsDoc.Look> d : Colors.readDesigns(now.get("designs") instanceof String ? (String) now.get("designs") : null).entrySet()) ds.putIfAbsent(d.getKey(), d.getValue());
+            e.put("designs", Colors.writeDesigns(ds));
+        }
         if (!b.source.isEmpty()) e.put(SOURCE, Json.write(new LinkedHashMap<>(b.source)));
         else if (b.layout != null && !b.screensOnly && now.containsKey(SOURCE)) e.put(SOURCE, null);
         return e;
+    }
+
+    /** The player's saved designs the file's replace (the same name), for the question */
+    public static List<String> replacedDesigns(Bundle b, Map<String, ?> now) {
+        List<String> out = new ArrayList<>();
+        Map<String, ControlsDoc.Look> mine = Colors.readDesigns(now.get("designs") instanceof String ? (String) now.get("designs") : null);
+        for (String n : b.designs.keySet()) if (mine.containsKey(n)) out.add(n);
+        return out;
     }
 
     /** A skin setting names the folder its skin was installed in */

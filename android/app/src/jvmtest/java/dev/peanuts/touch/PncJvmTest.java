@@ -89,6 +89,13 @@ public final class PncJvmTest {
             prefs.put("opacity@" + GAME, 0.9f);
             prefs.put("mode@" + OTHER, 2);
             prefs.put("pair", 50);   // the feel: not the page's, not carried
+            prefs.put("picture@" + LAND, "0.5 0.0");   // the picture's place per screen, as TouchControls writes it
+            prefs.put("picture@11x20", "0.5 0.25");
+            LinkedHashMap<String, ControlsDoc.Look> designs = new LinkedHashMap<>();
+            designs.put("Night", Colors.preset(Colors.FOUR));
+            ControlsDoc.Look sea = Colors.preset(Colors.DEFAULT); sea.preset = Colors.CUSTOM; sea.base = "#1E5A8C"; sea.colors.put("a", "#2EB88A");
+            designs.put("Sea", sea);
+            prefs.put("designs", Colors.writeDesigns(designs));
             Map<String, Object> from = new LinkedHashMap<>();
             from.put("from", "ARMSX2");
             from.put("file", "Thumbs.touch.json");
@@ -107,6 +114,9 @@ public final class PncJvmTest {
             check(in.skins.keySet().equals(java.util.Set.of("frost", "ice")) && Arrays.equals(in.skins.get("frost").get("a.png"), PNG) && in.skins.get("frost").containsKey(SkinZip.MANIFEST),
                     "both skins in use, packed: " + in.skins.keySet());
             check("ARMSX2".equals(in.source.get("from")), "what it was converted from");
+            check(in.pictures.keySet().equals(java.util.Set.of(LAND, "11x20")) && in.pictures.get("11x20")[1] == 0.25f, "the picture's place on each screen");
+            check(in.designs.keySet().equals(designs.keySet()) && "#2EB88A".equals(in.designs.get("Sea").colors.get("a")), "the saved designs");
+            check(json.contains("\"pictures\"") && json.contains("\"designs\"") && !json.contains("0.25000"), "written with short numbers");
 
             Map<String, Object> changed = new HashMap<>(prefs);
             changed.put("layout", layout(0.5f).write());   // one button moved
@@ -114,10 +124,25 @@ public final class PncJvmTest {
             changed.put("haptics", false);   // set after the export: back to its default
             changed.put("hide_after@" + GAME, 5);
             changed.put("skin", "");
+            changed.put("picture@" + LAND, "0.5 1.0");   // moved since: back as exported
+            changed.put("designs", Colors.writeDesigns(java.util.Map.of("Sea", Colors.preset(Colors.LIGHT))));   // a design of the same name: the file's again
             Map<String, String> folders = new HashMap<>();
             for (String k : in.skins.keySet()) folders.put(k, k);   // installed under the same names
             Map<String, Object> back = apply(changed, Pnc.edits(in, changed, ControlsDoc.read((String) changed.get("layout")), folders));
             check(back.equals(prefs), "imported back, the prefs are as exported: " + diff(prefs, back));
+            check(Pnc.replacedDesigns(in, changed).equals(List.of("Sea")), "the question names the design the file replaces");
+            Map<String, Object> mine = new HashMap<>(changed);
+            mine.put("designs", Colors.writeDesigns(java.util.Map.of("Dusk", Colors.preset(Colors.RED_BLUE))));
+            check(Colors.readDesigns((String) Pnc.edits(in, mine, drawn, folders).get("designs")).keySet().equals(java.util.Set.of("Night", "Sea", "Dusk")), "a design of the player's own stays");
+            for (String[] bad : new String[][] {
+                    {"{\"20x11\": {\"x\": 0.5, \"y\": 1.5}}", "designs", "[]", "outside the screen"},
+                    {"{\"wide\": {\"x\": 0.5, \"y\": 0.5}}", "designs", "[]", "is not one"},
+                    {"{}", "designs", "[{\"name\": \"Bad\", \"look\": {\"base\": \"red\"}}]", "colour"},
+                    {"{}", "designs", "[{\"look\": {}}]", "no name"}}) {
+                String cj = "{\"format\": \"peanuts-controls\", \"version\": 2, \"pictures\": " + bad[0] + ", \"" + bad[1] + "\": " + bad[2] + "}";
+                try { read("Bad.pnc", zip(Pnc.ENTRY, cj)); throw new AssertionError("read: " + cj); }
+                catch (IllegalArgumentException x) { check(x.getMessage().startsWith("This layout cannot be used") && x.getMessage().contains(bad[3]), "refused: " + x.getMessage()); }
+            }
 
             // ---- a skin installed under another folder: its settings name that folder
             Map<String, String> moved = new HashMap<>(folders);

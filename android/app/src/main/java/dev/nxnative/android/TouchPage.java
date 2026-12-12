@@ -477,6 +477,8 @@ public final class TouchPage extends Activity {
             SkinZip.Skin old = SkinZip.installed(root, s.folder) ? SkinZip.load(root, s.folder) : null;
             if (old != null) m.append(" The skin ").append(old.name).append(" on this device is replaced.");
         }
+        List<String> designs = Pnc.replacedDesigns(b, prefs().getAll());
+        if (!designs.isEmpty()) m.append(designs.size() == 1 ? " Your design " + designs.get(0) + " is replaced by the file's." : " Your designs " + String.join(", ", designs) + " are replaced by the file's.");
         if (!b.left.isEmpty()) m.append(" Left out, as there is no place for them here: ").append(String.join(", ", b.left)).append('.');
         if (b.revision > Pnc.REVISION) m.append(" Made by a newer Peanuts: what this version does not use is kept and goes out again with Export.");
         Ui.confirmDanger(this, title, m.toString(), yes, () -> keep(b));

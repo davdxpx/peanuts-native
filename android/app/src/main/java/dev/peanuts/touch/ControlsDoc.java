@@ -361,6 +361,9 @@ public final class ControlsDoc {
         return best;
     }
 
+    /** Whether text is a screen shape key ("20x11") */
+    public static boolean isShape(String text) { return dims(text) != null; }
+
     private static int[] dims(String shape) {
         if (shape == null || !SHAPE.matcher(shape).matches()) return null;
         int x = shape.indexOf('x'), w = Integer.parseInt(shape.substring(0, x)), h = Integer.parseInt(shape.substring(x + 1));

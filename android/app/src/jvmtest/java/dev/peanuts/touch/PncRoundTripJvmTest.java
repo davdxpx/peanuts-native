@@ -130,11 +130,13 @@ public final class PncRoundTripJvmTest {
             String json = Json.write(root);
             Pnc.Bundle in = read("Newer.pnc", zip(Pnc.ENTRY, json));
             check(in.whole && in.revision == 7, "a later revision loads: " + in.revision);
-            check(in.keep.keySet().equals(java.util.Set.of("designs", "editor", "settings", "games")), "kept outside the layouts: " + in.keep.keySet());
+            check(in.keep.keySet().equals(java.util.Set.of("editor", "settings", "games")), "kept outside the layouts: " + in.keep.keySet());
+            check(in.designs.containsKey("Night"), "the saved designs are this version's own: applied, not kept");
             check(Map.of("vibration_strength", 3).equals(in.keep.get("settings")), "an unknown setting kept, not applied: " + in.keep.get("settings"));
             check(!in.settings.containsKey("vibration_strength") && in.settings.get("grid_size").equals(24), "the known settings applied");
             Map<String, Object> prefs = imported(in, new HashMap<>());
             check(prefs.get(Pnc.KEEP) instanceof String && !prefs.containsKey("vibration_strength") && !prefs.containsKey("grid@" + GAME), "kept in pnc_keep, never applied");
+            check(Colors.readDesigns((String) prefs.get("designs")).containsKey("Night"), "the design in its pref");
             check(ControlsDoc.read((String) prefs.get(GameLayouts.ALL)).extra.containsKey("presets"), "the layout keeps its own in its pref");
             byte[] out = export(prefs, new File(tmp, "skins"));
             Map<?, ?> back = controls(out);
