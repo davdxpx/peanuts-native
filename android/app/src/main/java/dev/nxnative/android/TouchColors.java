@@ -127,7 +127,7 @@ public final class TouchColors extends Activity {
             if (!kept.equals(bak)) { SharedPreferences.Editor ed = prefs().edit(); if (bak != null) ed.putString("layout.bak2", bak); ed.putString("layout.bak", kept).commit(); }
             d = new ControlsDoc();
         }
-        d.look = Colors.copy(look);
+        d.look = Colors.replace(d.look, look);
         d.look.opacity = Float.NaN; d.look.size = Float.NaN;
         prefs().edit().putString(GameLayouts.ALL, d.write()).commit();
         fill();

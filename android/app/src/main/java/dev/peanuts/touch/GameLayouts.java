@@ -45,6 +45,15 @@ public final class GameLayouts {
         return own != null ? own : all.screens.get(shape);
     }
 
+    /** A screen screen() gave nothing for: the nearest screen of the game's own layout (ControlsDoc.nearest), else of all games'; null: the default. So a
+     *  layout made on another device's screen is drawn here, not the default */
+    public static List<ControlsDoc.Control> near(ControlsDoc game, ControlsDoc all, String shape, boolean useGame) {
+        String k = useGame && game != null ? ControlsDoc.nearest(game.screens.keySet(), shape) : null;
+        if (k != null) return game.screens.get(k);
+        k = ControlsDoc.nearest(all.screens.keySet(), shape);
+        return k == null ? null : all.screens.get(k);
+    }
+
     /** The game's layout with this screen's controls (a copy); a game without one yet gets a new layout holding this screen only */
     public static ControlsDoc with(ControlsDoc game, String shape, List<ControlsDoc.Control> cs) {
         ControlsDoc g = game != null ? game : new ControlsDoc();

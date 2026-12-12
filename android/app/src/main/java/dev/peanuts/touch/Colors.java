@@ -69,7 +69,15 @@ public final class Colors {
 
     public static ControlsDoc.Look copy(ControlsDoc.Look look) {
         ControlsDoc.Look c = new ControlsDoc.Look();
-        c.preset = look.preset; c.base = look.base; c.colors.putAll(look.colors); c.opacity = look.opacity; c.size = look.size;
+        c.preset = look.preset; c.base = look.base; c.colors.putAll(look.colors); c.opacity = look.opacity; c.size = look.size; c.extra.putAll(look.extra);
+        return c;
+    }
+
+    /** The look chosen in place of the one in use: a copy of chosen that keeps the fields of now this version does not know (a newer Peanuts' parts of the
+     *  look), where chosen has none of its own */
+    public static ControlsDoc.Look replace(ControlsDoc.Look now, ControlsDoc.Look chosen) {
+        ControlsDoc.Look c = copy(chosen);
+        for (Map.Entry<String, Object> e : now.extra.entrySet()) c.extra.putIfAbsent(e.getKey(), e.getValue());
         return c;
     }
 

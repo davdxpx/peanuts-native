@@ -32,7 +32,9 @@ import dev.peanuts.ctl.Json;
  * <li>Version 2: a zip. controls.json is {@code {"format": "peanuts-controls", "version": 2, "layout": <the layout for all games>, "settings": {...},
  *     "games": {"<title ID>": {"layout": ..., "settings": {...}}}, "source": {"from": "ARMSX2", "file": "Thumbs.touch.json"}}}: the controller's settings
  *     for all games (SETTINGS) and each game's own (ControllerSettings.PER_GAME), each game's own layout, and what it was converted from. Each skin in use
- *     is under skins/&lt;folder&gt;/ (its skin.json and pictures). A newer version is refused; unknown fields are ignored.</li>
+ *     is under skins/&lt;folder&gt;/ (its skin.json and pictures). A newer version is refused. "revision" counts what was added without a new version
+ *     (REVISION; none: 2): a file of a later revision loads. What this version does not know is kept: in a layout by ControlsDoc, elsewhere in the bundle's
+ *     keep (the file's shape, holding only those parts), stored in the pref pnc_keep by a whole import and written back by Export; never applied.</li>
  * <li>Also read, converted: an ARMSX2 touch profile (Armsx2Import), a RetroArch overlay (OverlayImport), a skin's zip (ours or ARMSX2's, SkinZip), a
  *     zip holding a profile or overlay with its skin's pictures, and an ARMSX2 backup (its active touch profile; its other profiles and the games' own
  *     layouts, kept by PlayStation 2 serial, are named). Several files picked together become one bundle (a profile and its skin); two layouts are
@@ -44,7 +46,15 @@ public final class Pnc {
     private Pnc() {}
 
     public static final int VERSION = 2, MAX_SKINS = 16, MAX_ENTRIES = 1024;
+    /** The file's revision: 1 version 1 (0.2.0), 2 version 2 (0.2.1), 3 unknown fields kept. Raise it with each set of fields added to a release */
+    public static final int REVISION = 3;
     public static final String ENTRY = "controls.json", SKINS = "skins/", SOURCE = "source";
+    /** The pref holding what a whole .pnc had that this version does not know (keep), as JSON */
+    public static final String KEEP = "pnc_keep";
+    /** The most of it kept; more is named as left out */
+    static final int MAX_KEEP = 64 << 10;
+    private static final Set<String> ROOT_FIELDS = Set.of("format", "version", "revision", "layout", "settings", "games", "source"),
+            GAME_FIELDS = Set.of("layout", "settings");
     /** An ARMSX2 backup's own entry: a zip that has it is read for its touch profiles only (armsx2Backup) */
     public static final String ARMSX2_BACKUP = "armsx2-backup.json";
     /** The most a file may be, all a zip unpacks to, and its controls.json */
@@ -79,6 +89,11 @@ public final class Pnc {
         public final Set<String> left = new LinkedHashSet<>();
         /** A whole .pnc (version 2): settings it does not have go back to their defaults, and so do those of a game it has */
         public boolean whole;
+        /** The file's revision (REVISION when written here); above ours: made by a newer Peanuts */
+        public int revision = REVISION;
+        /** What the file had that this version does not know, outside its layouts: the file's own shape holding only those parts (fields at its top, settings,
+         *  a game's fields and settings) */
+        public final Map<String, Object> keep = new LinkedHashMap<>();
     }
 
     /** A file a player picked: its name and bytes */
@@ -113,6 +128,10 @@ public final class Pnc {
                 b.gameSettings.computeIfAbsent(game, x -> new TreeMap<>()).put(key, v);
         }
         if (prefs.get(SOURCE) instanceof String) source(b, (String) prefs.get(SOURCE));
+        if (prefs.get(KEEP) instanceof String) {   // what an import kept for a newer Peanuts goes out again
+            try { Object k = Json.read((String) prefs.get(KEEP)); if (k instanceof Map) for (Map.Entry<?, ?> e : ((Map<?, ?>) k).entrySet()) b.keep.put(String.valueOf(e.getKey()), e.getValue()); }
+            catch (IllegalArgumentException x) { /* unreadable: nothing kept */ }
+        }
         Set<String> used = new LinkedHashSet<>();
         if (b.settings.get("skin") instanceof String) used.add((String) b.settings.get("skin"));
         for (Map<String, Object> s : b.gameSettings.values()) if (s.get("skin") instanceof String) used.add((String) s.get("skin"));
@@ -133,6 +152,7 @@ public final class Pnc {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("format", ControlsDoc.FORMAT);
         m.put("version", VERSION);
+        m.put("revision", REVISION);
         if (b.layout != null) m.put("layout", Json.read(b.layout.write()));
         if (!b.settings.isEmpty()) m.put("settings", plain(b.settings));
         Set<String> ids = new java.util.TreeSet<>(b.games.keySet());
@@ -148,11 +168,27 @@ public final class Pnc {
             m.put("games", games);
         }
         if (!b.source.isEmpty()) m.put("source", b.source);
+        merge(m, b.keep);
         ZipOutputStream z = new ZipOutputStream(out);
         entry(z, ENTRY, Json.write(m).getBytes(StandardCharsets.UTF_8));
         for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet())
             for (Map.Entry<String, byte[]> f : s.getValue().entrySet()) entry(z, SKINS + s.getKey() + "/" + f.getKey(), f.getValue());
         z.finish();
+    }
+
+    /** keep into the file being written: what it lacks is added, a map in both is merged the same way; nothing of the file's own is written over */
+    @SuppressWarnings("unchecked")
+    private static void merge(Map<String, Object> into, Map<?, ?> keep) {
+        for (Map.Entry<?, ?> e : keep.entrySet()) {
+            String k = String.valueOf(e.getKey());
+            Object now = into.get(k);
+            if (now == null) into.put(k, e.getValue());
+            else if (now instanceof Map && e.getValue() instanceof Map) {
+                Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) now);
+                merge(copy, (Map<?, ?>) e.getValue());
+                into.put(k, copy);
+            }
+        }
     }
 
     /** Settings as the file writes them: a float by its shortest form (0.9, not 0.8999999761581421); read back it is the same float */
@@ -337,12 +373,28 @@ public final class Pnc {
         if (!(v instanceof Integer) || (Integer) v < 2) throw damaged("its version is not one");
         if ((Integer) v > VERSION) throw new IllegalArgumentException("This layout was made by a newer version of Peanuts. Update the app to use it.");
         b.whole = true;
+        b.revision = m.get("revision") instanceof Integer ? (Integer) m.get("revision") : 2;
+        for (Map.Entry<?, ?> e : m.entrySet()) if (!ROOT_FIELDS.contains(String.valueOf(e.getKey()))) b.keep.put(String.valueOf(e.getKey()), e.getValue());
         b.layout = m.get("layout") instanceof Map ? ControlsDoc.read(Json.write(m.get("layout"))) : null;
-        if (m.get("settings") instanceof Map) settings(b.settings, (Map<?, ?>) m.get("settings"), SETTINGS.keySet());
+        if (m.get("settings") instanceof Map) {
+            settings(b.settings, (Map<?, ?>) m.get("settings"), SETTINGS.keySet());
+            Map<String, Object> other = unknownSettings((Map<?, ?>) m.get("settings"), SETTINGS.keySet());
+            if (!other.isEmpty()) b.keep.put("settings", other);
+        }
         if (m.get("games") instanceof Map) for (Map.Entry<?, ?> e : ((Map<?, ?>) m.get("games")).entrySet()) {
             String tid = String.valueOf(e.getKey()).toUpperCase(Locale.ROOT);
             if (GameLayouts.key(tid) == null || !(e.getValue() instanceof Map)) continue;
             Map<?, ?> g = (Map<?, ?>) e.getValue();
+            Map<String, Object> gk = new LinkedHashMap<>();   // the game's parts this version does not know
+            for (Map.Entry<?, ?> f : g.entrySet()) if (!GAME_FIELDS.contains(String.valueOf(f.getKey()))) gk.put(String.valueOf(f.getKey()), f.getValue());
+            if (g.get("settings") instanceof Map) {
+                Map<String, Object> other = unknownSettings((Map<?, ?>) g.get("settings"), Arrays.asList(ControllerSettings.PER_GAME));
+                if (!other.isEmpty()) gk.put("settings", other);
+            }
+            if (!gk.isEmpty()) {
+                @SuppressWarnings("unchecked") Map<String, Object> games = (Map<String, Object>) b.keep.computeIfAbsent("games", x -> new LinkedHashMap<String, Object>());
+                games.put(tid, gk);
+            }
             if (g.get("layout") instanceof Map) {
                 ControlsDoc d = ControlsDoc.read(Json.write(g.get("layout")));
                 if (!d.screens.isEmpty()) b.games.put(tid, d);
@@ -354,6 +406,7 @@ public final class Pnc {
             }
         }
         if (m.get("source") instanceof Map) source(b, Json.write(m.get("source")));
+        if (!b.keep.isEmpty() && Json.write(b.keep).length() > MAX_KEEP) { b.keep.clear(); b.left.add("what this version does not know of the file (too large to keep)"); }
         for (Map.Entry<String, byte[]> e : entries.entrySet()) {
             String n = e.getKey();
             if (!n.startsWith(SKINS)) continue;
@@ -371,6 +424,13 @@ public final class Pnc {
             Object v = keys.contains(k) ? typed(SETTINGS.get(k), e.getValue()) : null;
             if (v != null) to.put(k, v);
         }
+    }
+
+    /** The settings of a map this version does not know (not in keys), as read: kept, never applied */
+    private static Map<String, Object> unknownSettings(Map<?, ?> from, java.util.Collection<String> keys) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : from.entrySet()) if (!keys.contains(String.valueOf(e.getKey()))) m.put(String.valueOf(e.getKey()), e.getValue());
+        return m;
     }
 
     /** A value as its pref's type (f Float, i Integer, b Boolean, s String), null when it is not one or the key is not a setting */
@@ -430,6 +490,7 @@ public final class Pnc {
             Map<String, Object> s = b.gameSettings.get(id);
             if (s != null) for (Map.Entry<String, Object> x : s.entrySet()) e.put(ControllerSettings.gameKey(x.getKey(), id), skin(x.getKey(), x.getValue(), folders));
         }
+        if (b.whole) { if (!b.keep.isEmpty()) e.put(KEEP, Json.write(b.keep)); else if (now.containsKey(KEEP)) e.put(KEEP, null); }   // a newer Peanuts' parts, for Export
         if (!b.source.isEmpty()) e.put(SOURCE, Json.write(new LinkedHashMap<>(b.source)));
         else if (b.layout != null && !b.screensOnly && now.containsKey(SOURCE)) e.put(SOURCE, null);
         return e;

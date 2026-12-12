@@ -97,6 +97,19 @@ class Wiring(unittest.TestCase):
         # there, Try (the first button without a game) lights the controls instead of moving them; a game keeps This game / All games there
         self.assertIn('String label = k != T_SCOPE ? TOOL[k] : !host ? "Try" : forGame ? "This game" : "All games";', t)
         self.assertIn('if (trying) {   // Try:', t)
+    def test_pnc_keeps_and_nearest_screen(self):
+        t = VIEW.read_text(encoding='utf-8')
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        # a screen shape with no layout of its own draws the nearest one (another device's file) before the default, after the exact and the moved-in-groups ones
+        self.assertIn('cs = GameLayouts.near(game, doc, prof, gameKey != null && !(editing && !forGame));', t)
+        self.assertLess(t.index('if (legacy != null) {'), t.index('cs = GameLayouts.near('))
+        self.assertLess(t.index('cs = GameLayouts.near('), t.index('placed = false; source = "the default";'))
+        # a new look keeps a newer Peanuts' parts of the look, in the editor and on the Colors page
+        self.assertIn('d.look = Colors.replace(d.look, look);', t)
+        self.assertIn('d.look = Colors.replace(d.look, look);', (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8'))
+        # a file of a later revision says what happens to what this version does not use
+        self.assertIn('if (b.revision > Pnc.REVISION) m.append(" Made by a newer Peanuts: what this version does not use is kept and goes out again with Export.");', page)
+
     def test_look_and_colours(self):
         t = VIEW.read_text(encoding='utf-8')
         # every control drawn by the painter in its colour from the layout's look; the editor's Colors button picks a preset or a saved design
@@ -213,7 +226,7 @@ class TouchJvm(unittest.TestCase):
             src = [str(p) for p in sorted(TOUCH.glob('*.java'))] + [str(JSON)] + [str(p) for p in sorted(TESTS.glob('*.java'))]
             c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *src], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
-            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', []), ('Armsx2ImportJvmTest', []), ('PncJvmTest', []), ('SkinZipJvmTest', [])):
+            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', []), ('Armsx2ImportJvmTest', []), ('PncJvmTest', []), ('PncRoundTripJvmTest', []), ('SkinZipJvmTest', [])):
                 with self.subTest(name):
                     r = subprocess.run(['java', '-cp', d, 'dev.peanuts.touch.' + name, *args], capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stderr)

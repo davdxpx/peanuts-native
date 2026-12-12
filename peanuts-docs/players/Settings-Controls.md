@@ -81,6 +81,8 @@ A label is white, or dark on a light colour such as yellow, so it stays readable
 
 A converted layout keeps only the Peanuts format: controls the file does not have are hidden, and the colours, other screens and games with their own layout stay.
 
+**From another device, or a newer Peanuts Native.** A layout made on a screen of another shape, a phone's on the AYN Thor for example, is used on yours when the shapes are close: the same orientation and a similar width to height. Each control keeps its place relative to the screen. A screen you placed yourself always keeps your own. A file from a newer Peanuts Native loads too: what this version does not use is kept, never used, and goes out again with **Export layout**, so nothing is lost when the file goes back to the newer version. The question says so.
+
 ### Skins
 
 A skin restyles the on-screen controls with pictures. Only the look changes: where each control is, its size and what it presses stay as the layout says. **Look > Skin** opens the Skins page, for all games, or on a game's page for that game, where **As for all games** goes back to the skin for all games. A preview at the top shows the skin in use.

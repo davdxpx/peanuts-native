@@ -531,6 +531,8 @@ final class TouchControls extends View {
             }
             return cs;
         }
+        cs = GameLayouts.near(game, doc, prof, gameKey != null && !(editing && !forGame));   // a layout made on a screen of a near shape (another device's)
+        if (cs != null) { placed = true; source = "placed for a screen of a near shape"; return ControlsDoc.copy(cs); }
         placed = false; source = "the default";
         return Defaults.controls(w >= h, Defaults.band(h, unitSize(w, h)));
     }
@@ -727,7 +729,7 @@ final class TouchControls extends View {
     /** The colours for every game: kept in the layout for all games (read again first, so its screens stay), drawn at once */
     void setLook(ControlsDoc.Look look) {
         ControlsDoc d = readDoc(GameLayouts.ALL);
-        d.look = Colors.copy(look);
+        d.look = Colors.replace(d.look, look);   // a newer Peanuts' parts of the look stay
         d.look.opacity = Float.NaN; d.look.size = Float.NaN;   // those stay in their own prefs
         prefs().edit().putString(GameLayouts.ALL, d.write()).commit();
         doc = d;

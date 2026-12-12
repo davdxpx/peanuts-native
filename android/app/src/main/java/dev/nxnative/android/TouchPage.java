@@ -478,6 +478,7 @@ public final class TouchPage extends Activity {
             if (old != null) m.append(" The skin ").append(old.name).append(" on this device is replaced.");
         }
         if (!b.left.isEmpty()) m.append(" Left out, as there is no place for them here: ").append(String.join(", ", b.left)).append('.');
+        if (b.revision > Pnc.REVISION) m.append(" Made by a newer Peanuts: what this version does not use is kept and goes out again with Export.");
         Ui.confirmDanger(this, title, m.toString(), yes, () -> keep(b));
     }
 
