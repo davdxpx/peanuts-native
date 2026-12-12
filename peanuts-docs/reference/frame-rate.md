@@ -637,6 +637,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Then:** the phone A/B of the fps-recover build found the frames bound by the replay's recording (about 1.5-1.8 us a draw plus a fixed part, the GPU busy 11-21 ms): [Recording time a draw and a frame on the Vulkan replay](rendering.md#recording-time-a-draw-and-a-frame-on-the-vulkan-replay).
 - **Found on:** [Donkey Kong Bananza](../../games/040074A01BF12000/README.md) on the Honor PNM-N49 with Turnip (Mainline Turnip v32), in the Hilltop area (GitHub issue moceure/BananaNative #16's save; open: the phone A/B after cooling).
 
+### A Vulkan present still waits for a gate after its deadline
+
+- **Symptom:** the present thread can wait for a gate to open after the time set by `DM_VK_PRESENT_GATE_WAIT` has run out.
+- **Cause:** the thread checks the time under the queue lock and subtracts a second reading after releasing it. If the deadline passes between readings, the remaining unsigned duration wraps.
+- **Fix:** `present_one` and `vka_gate_drain_until` check the same deadline, including time spent switching locks.
+- **Found on:** the host present deadline test (`test_vk_present_deadline.py`) with a 30 ms budget and a queue unlock delayed by 30 ms plus one nanosecond.
+
 ### Queue submits that wait a GPU frame on Turnip's emulated timelines
 
 - **Symptom:** (Android) with Turnip on KGSL (Mainline Turnip v32, Mesa 26.3.0-devel) the replay's `vkQueueSubmit` calls take about one GPU frame: the `[vk] pace cost` line shows `queue submit` 31-55 ms a frame (`the driver`, not the lock), and the game runs at 13-24 fps with the GPU busy only part of the frame. Mesa 27 Turnip and Qualcomm's driver take 0.1-0.4 ms there.

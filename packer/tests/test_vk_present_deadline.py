@@ -9,8 +9,44 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@unittest.skipUnless(shutil.which('cc'), 'C compiler required')
 class PresentDeadline(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_gate_budget_includes_queue_unlock(self):
+        present = (ROOT / 'engine/gfx/vk_android/vka_present.c').read_text()
+        dev = (ROOT / 'engine/gfx/vk_android/vka_dev.c').read_text()
+        loop = present.index('\n', present.index('uint64_t gw_ns ='))
+        drain = dev.index('int vka_gate_drain')
+        self.run_c(r'''
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <stdint.h>
+#include <time.h>
+static int g_gate_up = 1, g_gate_in = 1, g_gate_out, g_gmu, waits;
+static struct { int qmu; } V;
+static uint64_t now, delay;
+static uint64_t now_ns(void) { return now; }
+static int vka_hung(void) { return 0; }
+static int vka_gate_pending(void) { return g_gate_in - g_gate_out; }
+static void pthread_mutex_lock(int *mu) { (void)mu; }
+static void pthread_mutex_unlock(int *mu) { if (mu == &V.qmu) now += delay; }
+#define pthread_cond_timedwait(cv, mu, dl) do { waits++; g_gate_out++; } while (0)
+''' + dev[drain:dev.index('\n}', drain) + 2] + r'''
+static int exercise(uint64_t unlock_delay) {
+    uint64_t gw_ns = 30000000, gw_t0 = now_ns();
+    int gw_had = 0, gw_left = 0;
+    delay = unlock_delay; waits = g_gate_out = 0;
+''' + present[loop:present.index('\n    }', loop) + 6] + r'''
+    assert(gw_had);
+    return waits;
+}
+int main(void) {
+    assert(exercise(1) == 1);
+    assert(exercise(30000000) == 0);
+    assert(exercise(30000001) == 0);
+    return 0;
+}
+''')
+
     def test_post_submit_deadline_and_error_paths(self):
         source = (ROOT / 'engine/gfx/vk_android/vka_present.c').read_text()
         timing_at = source.index('uint64_t want = 0, period =', source.index('static int present_one('))
@@ -105,9 +141,12 @@ int main(void) {
     return 0;
 }
 '''
+        self.run_c(preamble + body + cases)
+
+    def run_c(self, code):
         with tempfile.TemporaryDirectory() as td:
             src, exe = Path(td) / 'present.c', Path(td) / 'present'
-            src.write_text(preamble + body + cases)
+            src.write_text(code)
             compiled = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT), str(src), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             ran = subprocess.run([str(exe)], capture_output=True, text=True)
