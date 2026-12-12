@@ -864,6 +864,11 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `h_oe_DefResEv` (`hle_oe.c`) bound the event returned by `nn::oe::GetDefaultDisplayResolutionChangeEvent` with `autoclear = 0` (manual clear). In the Switch SDK (`sdk+0x338bc0` in SDK 12.3.3, build `dfa12b7019fffbe725fa4b4f1335988c`), `nn::oe::GetDefaultDisplayResolutionChangeEvent` calls `nn::os::AttachReadableHandleToSystemEvent(ev, handle, managed, EventClearMode_AutoClear)` with `w3 = 1` (`EventClearMode_AutoClear`). With manual clear, games that poll it with `nn::os::TryWaitSystemEvent` without calling `ClearSystemEvent` saw it signalled on every subsequent frame.
 - **Fix:** `h_oe_DefResEv` binds the event with `hle_bind_system_event(ev, 1)` (auto-clear); `dm/host/tests/t_oe.c` checks `defres_auto == 1`.
 - **Found on:** Five Nights at Freddy's (`0100B6200D8D2000`, Clickteam Fusion runtime, SDK 12.3.3: `main+0x57fac` polls `TryWaitSystemEvent` every frame and calls `nvnWindowInitialize` whenever it returns true).
+### nnMain is called with argc and argv
+- **Symptom:** a null read right at the start of `nnMain` in a game whose `nnMain(int argc, char **argv)` reads its arguments; the registers the host called it with hold no argc or argv.
+- **Cause:** Horizon enters `nnMain` with the process argc and argv (the host collects them into `g_argc` and `g_argv` and tells the SDK with `SetHostArgc`), but the host called the guest entry through a no-argument function type, so a game that reads w0 or x1 dereferences whatever the call left there.
+- **Fix:** `guest_main` calls `nnMain` through `fn2` with `(uint64_t)g_argc` and `(uint64_t)g_argv` (`engine/host/main.c`), as the console does.
+- **Found on:** Atelier Ayesha: The Alchemist of Dusk DX (`0100D9D00EE8C000`, base 1.0.0), whose `nnMain` reads argv while starting.
 
 ### The Switch 2's graphics scale sizes Mario Kart World's 3D scenes
 
