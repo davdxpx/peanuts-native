@@ -946,7 +946,10 @@ static int present_one(const pq_item *it) {
     // texture readback for the companion runtime (vka_readback.inc): rb is 0 unless a companion's request is queued or its copy in flight, and then this
     // present hands over the copies that rode on frame k's fence (just waited for: rb_fw says how that ended), records the queued ones below and notes their fence
     int rb = atomic_load_explicit(&vka_rb_on, memory_order_relaxed);
-    if (rb) vka_rb_poll(g_fr[k].fence, rb_fw);
+    // A failed wait can leave the copy in flight. Keep the slot and its readback for the next wait unless the device is lost.
+    if (rb_fw == VK_ERROR_DEVICE_LOST) vka_device_lost("vkWaitForFences on a present");
+    if (rb && (rb_fw == VK_SUCCESS || rb_fw == VK_ERROR_DEVICE_LOST)) vka_rb_poll(g_fr[k].fence, rb_fw);
+    if (rb_fw != VK_SUCCESS) { vka_tex_drop(im); return 0; }
     if (g_fr[k].held) { vka_tex_drop(g_fr[k].held); g_fr[k].held = NULL; }
     if (g_fsr.mid[k] && !fsr_wanted()) fsr_free(k);   // FSR switched off live: frame k's fence is signalled, so its intermediate image is no longer read
     uint32_t idx; uint64_t t0 = now_ns();
@@ -954,6 +957,7 @@ static int present_one(const pq_item *it) {
     uint64_t acq_dt = now_ns() - t0;
     g_drawable_ns += acq_dt;
     g_fg_acq_ns += acq_dt;   // per-game-frame swapchain acquire wait
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("vkAcquireNextImageKHR");
     if (r == VK_ERROR_OUT_OF_DATE_KHR) { g_recreate = 1; vka_tex_drop(im); return 0; }
     if (r == VK_SUBOPTIMAL_KHR) suboptimal();   // presented this once; the next present recreates when the size or the rotation changed
     if (vka_acq_timeout(&g_acq_to, r == VK_TIMEOUT)) {   // the presentation engine gives no image back: a new swapchain at the next present (vka_acqwait.h)

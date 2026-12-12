@@ -152,6 +152,49 @@ int main(void) {
             ran = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(ran.returncode, 0, ran.stderr)
 
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_wait_and_acquire_errors_before_submit(self):
+        src = (ROOT / 'engine/gfx/vk_android/vka_present.c').read_text(encoding='utf-8')
+        wait = src.index('    int rb = atomic_load_explicit(&vka_rb_on', src.index('static int present_one('))
+        acquire = src.index('\n', src.index('g_fg_acq_ns += acq_dt;'))
+        code = r'''
+#include <assert.h>
+#include <stdatomic.h>
+#include <vulkan/vulkan_core.h>
+static struct { VkFence fence; } g_fr[1];
+static _Atomic int vka_rb_on = 1;
+static int lost, drops, polls, acquires, g_recreate;
+static VkResult polled;
+#define VRED(...) ((void)0)
+#define vka_device_lost(what) (lost++)
+#define vka_tex_drop(im) (drops++)
+#define suboptimal() ((void)0)
+static void vka_rb_poll(VkFence fence, VkResult r) { (void)fence; polled = r; polls++; }
+static int present(VkResult rb_fw, VkResult r) {
+    int k = 0;
+''' + src[wait:src.index('    if (g_fr[k].held)', wait)] + r'''
+    acquires++;
+''' + src[acquire:src.index('    vk.vkResetFences', acquire)] + r'''
+    return 1;
+}
+int main(void) {
+    assert(!present(VK_ERROR_OUT_OF_HOST_MEMORY, VK_SUCCESS));
+    assert(!polls && !acquires && !lost && drops == 1);
+    assert(present(VK_SUCCESS, VK_SUCCESS));
+    assert(polls == 1 && polled == VK_SUCCESS && acquires == 1);
+    assert(!present(VK_SUCCESS, VK_ERROR_OUT_OF_DATE_KHR) && g_recreate && !lost);
+    assert(!present(VK_ERROR_DEVICE_LOST, VK_SUCCESS));
+    assert(polls == 3 && polled == VK_ERROR_DEVICE_LOST && acquires == 2 && lost == 1);
+    assert(!present(VK_SUCCESS, VK_ERROR_DEVICE_LOST) && lost == 2);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'present'
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(ROOT / 'third_party/vulkan-headers/include'),
+                            '-x', 'c', '-', '-o', str(exe)], input=code, encoding='utf-8', check=True)
+            subprocess.run([str(exe)], check=True)
+
 
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_failed_submission_frees_its_slot(self):

@@ -1866,6 +1866,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Then (2026-11-10):** after the hang lines come what the driver reports of the fault on a device with `VK_EXT_device_fault` (`fault_report`: its description, the faulting GPU addresses and their kind, the vendor's codes; `DM_VK_DEVICE_FAULT=0` off) and the last events of the GPU-wait scheduler and the submissions (`DM_VK_QS_TRACE`, [GPU event and sync waits](nvn-objects.md#gpu-event-and-sync-waits-order-work-across-queues-on-the-vulkan-replay)). A submission whose latest commit is the submit that failed is reported as such, no longer as handed to the queue `-1.00 s before`.
 - **Found on:** [Mario Kart World](../../games/0400C3F00006E000/README.md#found-on-this-game) on Turnip V39 (`oot30/runs/v5-mkm0-v39`, `v5-mkp-v39`, `fixstep/runs/steps1`: pc `…604`, lr `…5e0`).
 
+### A present slot reused after a failed fence wait on Android
+
+- **Symptom:** a failed fence wait can release a window image and fail its companion readback while the GPU may still be copying it.
+- **Cause:** the present thread retried timeouts, then reused the slot on any other result. The driver can report an allocation error before the work has finished.
+- **Fix:** skip that present and keep the previous image and readback until a later wait succeeds. Device loss during the wait or swapchain acquisition goes through the GPU hang handler. A lost device still fails the readback.
+- **Check:** the host test covers a failed wait followed by success, an out-of-date swapchain and device loss. No phone run yet.
+
 ### Recording held back by the driver's command recording on the Vulkan replay
 
 - **Symptom:** (Android) the replay thread's recording time (`recording … ms a frame` in the replay statistics) decides the frame rate: Donkey Kong Bananza's level recorded ~29-31 ms a frame (~3.8 us a draw, ~8,000 draws) and its frame-rate controller (frame start to GPU end) fell from 30 to 20 fps whenever the phone's CPU cap dropped to 2.0 GHz.
