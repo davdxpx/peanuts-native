@@ -295,6 +295,13 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Fix:** it answers from the host queue: appended and not yet played to the end (`hle_audio.c`).
 - **Found on:** [Pokémon Legends: Z-A](../../games/0100F43008C44000/README.md) (19.3.11; one boot).
 
+### AudioOut played sample count from the host queue
+
+- **Symptom:** a null read through the sdk table during video playback, in the video audio renderer (KTGL's `KtglVideo_AudioRenderer`) polling how much of the movie sound has played, because `nn::audio::GetAudioOutPlayedSampleCount` had no hook.
+- **Cause:** the SDK version reads the audout session the host never made, like `GetAudioOutBufferCount` above; unhooked, the game call lands in the SDK implementation and dereferences the absent session.
+- **Fix:** `pull_x` counts the bytes it hands to the output side per AudioOut (`played_bytes`, atomic), and `GetAudioOutPlayedSampleCount` answers that count in sample frames (bytes over `2 * channels`) since the output opened (`hle_audio.c`).
+- **Found on:** Atelier Ayesha: The Alchemist of Dusk DX (`0100D9D00EE8C000`, base 1.0.0), in its opening movie audio.
+
 ### Audio device output volume and names
 
 - **Symptom:** an abort in `sm::Initialize` under `audio::GetAudioDeviceOutputVolume` (the game thread, `main+0xee8edc`).
