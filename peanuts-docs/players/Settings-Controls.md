@@ -17,6 +17,7 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
   - **Buttons shown**: how many controls show, for example **15 of 17**. A tap lists every control with a switch, and **Show all**. Home and Capture are off; turn them on here or in the editor's **Buttons**. **Show all** leaves Home and Capture as they are.
   - **Snap to grid** (a switch): in the layout editor, a dragged control lands on the grid. Default on. The editor's **Grid** button is the same switch.
   - **Grid size**: 8, 12, 16, 24 or 32 dp, default 16 dp.
+  - **Editor background**: what the layout editor and the preview show where the game's picture goes: **The last game played** (default; a game's page shows that game), **A picture of your own** (pick one, for example a screenshot), or **None** (dark). A game's last picture is kept on your phone when you leave the game, so you place the controls over what you play.
 - **Share** (below)
   - **Export layout**: saves everything of the on-screen controller as one `.pnc` file: the layout for all games and each game's own, the colours and your saved colour designs, the picture's place on each screen, the settings and the skins in use.
   - **Import layout**: reads a `.pnc` file, an ARMSX2 touch profile or skin, a RetroArch overlay (`.cfg`) or a skin (`.zip`).

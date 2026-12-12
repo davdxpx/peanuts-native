@@ -1129,10 +1129,22 @@ final class TouchControls extends View {
     private int alpha(float a) { return Math.max(0, Math.min(255, Math.round(255 * a * opacity))); }
 
     private LinearGradient sample;   // without a host: the dark sample picture where the game's picture goes
+    private android.graphics.Bitmap backdrop;   // without a host: a game's last frame or the player's picture there instead (EditorBackdrop)
+    private final Paint backdropPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    /** Without a host: the picture drawn where the game's picture goes (EditorBackdrop.load), or null for the dark sample */
+    void setBackdrop(android.graphics.Bitmap b) { backdrop = b; invalidate(); }
+
+    private void drawBackdrop(Canvas c) {
+        int w = getWidth(), h = getHeight();
+        rect.set(picX * w, picY * h, (picX + picW) * w, (picY + picH) * h);
+        c.drawBitmap(backdrop, null, rect, backdropPaint);   // the game's own frame has the picture's shape; a picture of your own is fitted to it
+    }
 
     @Override protected void onDraw(Canvas c) {
         if (sample != null && editing) {   // Settings' full-screen editor: a dark grid of Grid size, and the picture's place outlined (drawEditor)
             c.drawColor(Color.rgb(16, 17, 20));
+            if (backdrop != null) drawBackdrop(c);   // the grid over it
             float g = gridDp * getResources().getDisplayMetrics().density, sw0 = line.getStrokeWidth();
             line.setColor(Color.argb(40, 255, 255, 255)); line.setStrokeWidth(1);
             for (float gx = g; gx < getWidth(); gx += g) c.drawLine(gx, 0, gx, getHeight(), line);
@@ -1140,9 +1152,12 @@ final class TouchControls extends View {
             line.setStrokeWidth(sw0);
         } else if (sample != null) {
             c.drawColor(Color.BLACK);
-            fill.setShader(sample); fill.setColor(Color.BLACK);
-            c.drawRect(picX * getWidth(), picY * getHeight(), (picX + picW) * getWidth(), (picY + picH) * getHeight(), fill);
-            fill.setShader(null);
+            if (backdrop != null) drawBackdrop(c);
+            else {
+                fill.setShader(sample); fill.setColor(Color.BLACK);
+                c.drawRect(picX * getWidth(), picY * getHeight(), (picX + picW) * getWidth(), (picY + picH) * getHeight(), fill);
+                fill.setShader(null);
+            }
         }
         if (!available || !visible() && !editing) return;
         float dp = getResources().getDisplayMetrics().density;

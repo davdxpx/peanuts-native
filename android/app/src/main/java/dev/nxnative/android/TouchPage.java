@@ -44,7 +44,8 @@ import dev.peanuts.ui.PUi;
  */
 public final class TouchPage extends Activity {
     private static final int SLIDER_STEP = 5;
-    private static final int EXPORT = 1, IMPORT = 2;
+    private static final int EXPORT = 1, IMPORT = 2, BACKDROP = 3;
+    private PUi.Setting backdropRow;
     private static final String[][] SHIFT_WORDS = {{"Spacing across", "Closer", "Wider"}, {"Spacing up and down", "Closer", "Wider"},
             {"Offset across", "Left", "Right"}, {"Offset up and down", "Up", "Down"}};
 
@@ -113,6 +114,8 @@ public final class TouchPage extends Activity {
                 }).setNegativeButton("Cancel", null).show();
             });
             layout.addView(grid.view);
+            backdropRow = row("picture", "Editor background", backdropLabel(), v -> backdrop()).chevron(this);   // under the editor and the preview
+            layout.addView(backdropRow.view);
 
             LinearLayout share = card(content, "Share");   // the file holds everything of the controller (Pnc)
             share.addView(row("share", "Export layout", "The layouts for all games and each game, the colors, the settings and the skins in use, as a .pnc file", v -> startActivityForResult(
@@ -192,6 +195,8 @@ public final class TouchPage extends Activity {
     /** What may have changed since the rows were built (the editor, Colors, a game's quick menu, Import): read again */
     private void refresh() {
         preview.reload();
+        preview.setBackdrop(EditorBackdrop.load(this, titleId));   // a game played since may have left a newer frame
+        if (backdropRow != null) backdropRow.value(backdropLabel());
         if (gamesRow != null) gamesRow.value(gamesLabel(GameLayouts.games(prefs().getAll()).size()));   // a game may have made its own since
         if (colorsRow != null) colorsRow.value(Colors.name(TouchColors.look(this)));
         skinRow.value(TouchSkins.label(this, titleId));
@@ -355,11 +360,38 @@ public final class TouchPage extends Activity {
         return box;
     }
 
+    // ---- Editor background (EditorBackdrop): the last game played, a picture of your own, or none ----
+    private String backdropLabel() { return EditorBackdrop.NAMES[java.util.Arrays.asList(EditorBackdrop.MODES).indexOf(EditorBackdrop.mode(this))]; }
+
+    private void backdrop() {
+        int at = java.util.Arrays.asList(EditorBackdrop.MODES).indexOf(EditorBackdrop.mode(this));
+        new dev.peanuts.ui.Sheet(this).setTitle("Editor background")
+                .setMessage("What the layout editor and the preview show where the game's picture goes. A game's last picture is kept on your phone when you leave the game.")
+                .setSingleChoiceItems(EditorBackdrop.NAMES, at, (d, k) -> {
+                    d.dismiss();
+                    if (EditorBackdrop.OWN.equals(EditorBackdrop.MODES[k]))
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), BACKDROP);
+                    else { prefs().edit().putString(EditorBackdrop.PREF, EditorBackdrop.MODES[k]).commit(); refresh(); }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void ownBackdrop(Uri uri) {
+        new Thread(() -> {   // decoded and written off the page's thread
+            boolean ok = EditorBackdrop.own(this, uri);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (ok) { prefs().edit().putString(EditorBackdrop.PREF, EditorBackdrop.OWN).commit(); refresh(); }
+                else new dev.peanuts.ui.Sheet(this).setTitle("Not a picture").setMessage("Nothing was changed. Pick a picture, for example a screenshot.").setPositiveButton("OK", null).show();
+            });
+        }, "backdrop").start();
+    }
+
     // ---- The file: the layout for all games, its colors, size and opacity ----
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK || data == null) return;
         if (req == EXPORT && data.getData() != null) export(data.getData());
+        if (req == BACKDROP && data.getData() != null) { ownBackdrop(data.getData()); return; }
         if (req != IMPORT) return;
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());

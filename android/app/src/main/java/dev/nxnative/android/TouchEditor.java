@@ -32,6 +32,7 @@ public final class TouchEditor extends Activity {
         controls = TouchControls.withoutHost(this);
         String titleId = getIntent().getStringExtra("title_id");
         if (titleId != null) controls.setGame(titleId);   // a game's page: its own layout first
+        controls.setBackdrop(EditorBackdrop.load(this, titleId));   // the game's last frame, or the player's picture, where the game's picture goes
         controls.onEditEnd = this::finish;
         setContentView(controls);
         controls.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {   // the editor opens once the controls are laid out for this window

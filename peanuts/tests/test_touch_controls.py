@@ -112,6 +112,26 @@ class Wiring(unittest.TestCase):
         # a .pnc's designs replacing one of the player's own are named before anything changes
         self.assertIn('List<String> designs = Pnc.replacedDesigns(b, prefs().getAll());', page)
 
+    def test_editor_backdrop(self):
+        t = VIEW.read_text(encoding='utf-8')
+        game = (VIEW.parent / 'GameActivity.java').read_text(encoding='utf-8')
+        cap = (VIEW.parent / 'GameCapture.java').read_text(encoding='utf-8')
+        bd = (VIEW.parent / 'EditorBackdrop.java').read_text(encoding='utf-8')
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        editor = (VIEW.parent / 'TouchEditor.java').read_text(encoding='utf-8')
+        # a game's last frame is kept when it pauses (not for a turn of the screen), scaled down by PixelCopy, under its title ID only
+        self.assertIn('if (started && !isChangingConfigurations() && controls != null) GameCapture.keepFrame(this, gameSurface, controls.pictureRect(), titleId());', game)
+        self.assertIn('Rect src = EditorBackdrop.titleId(titleId) ? source(surface, picture) : null;', cap)
+        self.assertIn('static boolean titleId(String id) { return id != null && id.matches("[0-9A-Fa-f]{16}"); }', bd)
+        # written to a .tmp and renamed; a picture of your own decoded at most MAX_SIDE, never whole
+        self.assertIn('return tmp.renameTo(to);', bd)
+        self.assertIn('if (m > MAX_SIDE) d.setTargetSize(', bd)
+        # drawn where the game's picture goes, in the editor (the grid over it) and the page's preview
+        self.assertIn('if (backdrop != null) drawBackdrop(c);   // the grid over it', t)
+        self.assertIn('controls.setBackdrop(EditorBackdrop.load(this, titleId));', editor)
+        self.assertIn('preview.setBackdrop(EditorBackdrop.load(this, titleId));', page)
+        self.assertIn('row("picture", "Editor background", backdropLabel(), v -> backdrop())', page)
+
     def test_look_and_colours(self):
         t = VIEW.read_text(encoding='utf-8')
         # every control drawn by the painter in its colour from the layout's look; the editor's Colors button picks a preset or a saved design
