@@ -1595,7 +1595,7 @@ public final class PackService extends Service {
         List<String> gone = j.dropMissing();
         if (!gone.isEmpty()) {
             stepLog(j, "outputs missing " + when + ": " + String.join(", ", gone) + " recorded done, but "
-                    + (gone.contains("rewrite") ? "the pack folder " + j.pack() + " has no complete " + String.join(", ", j.codeModules()) + " (patched.bin and its key)" : "")
+                    + (gone.contains("rewrite") ? "the pack folder " + j.pack() + " has no complete " + String.join(", ", j.codeModules()) + " (patched.bin, fixups.tsv and its key)" : "")
                     + (gone.contains("rewrite") && gone.contains("shaders") ? " and " : "")
                     + (gone.contains("shaders") ? "no shader library v-" + BuildConfig.NX_DMSH_VK_CHAIN + " in " + cache : "")
                     + ": running " + (gone.size() == 1 ? "it" : "them") + " again (finished shader results are kept)");

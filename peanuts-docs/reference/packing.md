@@ -511,6 +511,14 @@
 - **Check:** `engine/host/tests/t_pack_modules.c`.
 - **Found on:** [Mario Kart World](../../games/0400C3F00006E000/README.md#builds).
 
+### A build without `main.fixups.tsv` closes at its start, and building it again changes nothing (Android)
+
+- **Symptom:** the game closes at once, and the run log ends with `FATAL open <pack>/main.fixups.tsv` (`read_layout` in `engine/host/loader.c`). The card shows the game as built, and a build from the start finishes without bringing the file back.
+- **Cause:** a module counted as finished with its code (`<module>.patched.bin`) and its key (`<module>.android.key`) alone, in the launcher (`Pack.unfinishedModule`, `Outputs.codeComplete`, `ModdedBuild.variantProblem`) and in the packer. With a current key `pack_android.py` `rewrite` said "unchanged, kept" and never looked for the module's layout, which the host cannot start without. The app's copy of the module's last rewrite (`engine/peanuts/reuse/rewrite_reuse.py`) was then taken from that folder, so a build made from the start, in a new folder, got the module back without its layout too. How the file went from the player's folder is open: the rewriter writes it with the code, and both go into the pack before the key.
+- **Fix:** a finished module has its code, layout and key (`MODULE_FILES` in `scripts/pack_android.py`, `Pack.missingFile`, `Outputs.whole`). The launcher says which file is missing and offers Prepare, whose rewrite step makes that module again (`main.fixups.tsv went from the pack: rewriting`); the shaders are kept. `rewrite_reuse.py` neither records nor gives back a module without its layout, also from a copy an earlier version took. The same holds for NROs, for a profile's variants and for a build with mods. A pack that has the file is not rewritten: the keys are the same.
+- **Check:** `test_rewrite_makes_a_missing_layout_again` in `packer/tests/test_android_rewritekey.py`, `packer/tests/test_pack_android_nro.py`, `packer/tests/test_pack_android_variants.py`, `tests/test_rewrite_reuse.py`, `tests/test_mod_hardening.py`, and the JVM tests `OutputsJvmTest` and `PackZipJvmTest`. Not run on a phone.
+- **Found on:** Mario Kart 8 Deluxe 4.0.1 on an AYN Thor (GitHub issue #2080). Applies to every game.
+
 ### Every Prepare stops at the shaders step: the translator does not match the lock file (Android)
 
 - **Symptom:** on the phone, Prepare stops at "Translating shaders" on every Retry; `shaders.log` ends with `[RED] translator does not match the lock file: translator library: built from source tree 0295868e4589b4fa, this tree is e67cccd60c5f19ae (dmsh_xlate_android/build.sh builds it again)` (and a line `embedded source <X> / lock <Y> / in repo <Y>`). The card said "Tap Retry. If it stops again, Details has the log."
