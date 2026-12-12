@@ -411,6 +411,7 @@ Say what was not checked too.
 - **The PR text.** Fill in the template: what and why, what was checked (tests, games, device, drivers), and which
   docs changed.
 - **Say what you did not check.** If you only tested on the system driver, or only reached the title screen, say so.
+- **One mechanism per pull request, with its docs and its checks.** Split independent changes that happen to share a game or a file, each into its own pull request based on `dev` (stack them with `Depends on: #<n>` when one needs another). Every pull request carries its own docs entry (the reference entry its mechanism belongs to, with the symptom index regenerated, or the game note) and its own evidence: the tests you ran and their result, and for a runtime change the device, driver, game and build ID you ran it on, with what you did not check. Clear the `pr_ready.py` warnings, not only its must-fix list, before you submit: a missing docs entry, C logic changed with no test touched, and an every-game change are sent back at review, not at the gate.
 - **Before opening a pull request**, run `python3 peanuts/scripts/pr_ready.py` from a checkout of the branch (the base is the remote's `dev`;
   `--base <ref>` names another, `--body <file>` checks a stacked PR's description for `"Depends on: #<n>"`). It exits 1 on what gets a PR sent back:
   a base that is behind `dev` and conflicts with it, or is built on another PR's head without `"Depends on: #<n>"`, binaries and
