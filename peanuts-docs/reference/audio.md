@@ -339,6 +339,13 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
   - the two-argument `GetHardwareOpusDecoderWorkBufferSize` is hooked beside the three-argument one.
 - **Found on:** [Hyrule Warriors: Age of Calamity](../../games/01002B00111A2000/README.md) (SDK 9.6: only the `HardwareOpusMultiStreamDecoder` class and the four-argument size); [The Legend of Zelda: Tears of the Kingdom](../../games/0100F2C0115B6000/README.md) (1.4.3, the single-stream C interface); [Big Brain Academy: Brain vs. Brain](../../games/0100620012D6E000/README.md) (SDK 11.4.3, the two-argument size); [Unicorn Overlord](../../games/010069401ADB8000/README.md) (SDK 16.2.4, the multi-stream C interface; one boot).
 
+### HardwareOpusDecoder::Finalize called by name
+
+- **Symptom:** a fault at address 0 in `sdk` three seconds into the start (`sdk+0x22fd44` on SDK 9.3.1, called from `main+0x28aad4`), when the game closes a sound decoder.
+- **Cause:** the game calls `nn::codec::HardwareOpusDecoder::Finalize()` by name, not through the vtable. The class's constructor and `Initialize` are the host's ([Hardware Opus decoders built on the SDK's software decoders](#hardware-opus-decoders-built-on-the-sdks-software-decoders)), so the object holds the software decoder, and the sdk's own `Finalize` went through the hwopus session a console keeps in it.
+- **Fix:** `hle_codec.c` hooks the member and ends the host's software decoder (the sdk's `Initialize` is `add x0, #8; b InitializeHardwareOpusDecoder`, so the C object is at +8).
+- **Found on:** Portal Knights (`0100437004170000`, update `v524288`, SDK 9.3.1, Keen Games' engine), on an AYN Thor: with the hook the game goes on to its title and plays.
+
 ### SDK 21's hardware Opus decoder manager
 
 - **Symptom:** `game called nn::diag abort: Result 0xe15` under `nn::codec::GetHardwareOpusDecoderManagerWorkBufferSize` (`sdk+0x323180`), the game's sound setup.
