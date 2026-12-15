@@ -109,7 +109,10 @@
     "engine/gfx/vk_android/vka_enc.c": 582,
     "engine/gfx/vk_android/vka_exec.c": 2476,
     "engine/gfx/vk_android/vka_extents.h": 60,
-    "engine/gfx/vk_android/vka_fd_alias.h": 149,
+    "engine/gfx/vk_android/vka_fd_alias.h": {
+      "ceiling": 150,
+      "exception": "non-aliasing exported-fd probe guard: never write through a mapping that failed the alias check"
+    },
     "engine/gfx/vk_android/vka_fg_pace.h": 63,
     "engine/gfx/vk_android/vka_fileback.h": 170,
     "engine/gfx/vk_android/vka_fmtlist.h": 42,
