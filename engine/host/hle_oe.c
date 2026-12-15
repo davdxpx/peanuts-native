@@ -235,6 +235,14 @@ HLE_FORCE("_ZN2nn2oe29BeginAutoSleepDisabledSectionEv", "open an auto-sleep disa
 HLE_FORCE("_ZN2nn2oe27EndAutoSleepDisabledSectionEv", "close an auto-sleep disabled section (through am)", void, h_oe_NoSleepEnd, void) { if (g_nosleep > 0) g_nosleep--; }
 HLE_FORCE("_ZN2nn2oe19IsAutoSleepDisabledEv", "whether an auto-sleep disabled section is open", unsigned, h_oe_NoSleepQ, void) { return g_nosleep > 0; }
 HLE_FORCE("_ZN2nn2oe37IsUserInactivityDetectionTimeExtendedEv", "whether the application requested an inactivity extension", unsigned, h_oe_InactivityExtQ, void) { return g_inactivity_mode != 0; }
+// Super Smash Bros. Ultimate (build 21450C647B8C5940): the Sound Test scene (Vault > Sounds) switches the handheld screen's backlight for "listen with the screen off" and sets how the TV's power follows
+// the console, all through am. With oe::Initialize taken over there is no applet proxy: the SDK's own SwitchLcdBacklightOn read through 0 at sdk+0x32daa0 as the scene was built. The host never turns the screen off
+HLE_FORCE("_ZN2nn2oe20SwitchLcdBacklightOnEv", "handheld screen backlight on (through am); the host never turns the screen off", void, h_oe_LcdOn, void) {}
+HLE_FORCE("_ZN2nn2oe21SwitchLcdBacklightOffEv", "handheld screen backlight off (through am); the host never turns the screen off", void, h_oe_LcdOff, void) {}
+HLE_FORCE("_ZN2nn2oe27SetTvPowerStateMatchingModeENS0_24TvPowerStateMatchingModeE", "whether the TV's power follows the console's (through am); the host has no TV link", void, h_oe_TvPowerMatch, int mode) { (void)mode; }
+HLE_FORCE_BIG("_ZN2nn2oe28RequestToRelaunchApplicationEv", "the game asks the system to start it again (through am): the host has no relaunch, the call is logged and ignored", void, h_oe_Relaunch, void) {
+    static int once; if (!once++) LOG("[RED] oe: RequestToRelaunchApplication called: ignored (the host does not start the game again)");
+}
 // Hyrule Warriors: Age of Calamity (SDK 9.6.0, main+0x8d1238): the copyright frame buffer, an overlay the system draws only into screenshots and recordings. The SDK hands the buffer to am as transfer memory
 // (svcCreateTransferMemory, then a null applet proxy). The host has no system capture, so it keeps nothing
 HLE_FORCE("_ZN2nn2oe30InitializeCopyrightFrameBufferEPvm", "copyright overlay buffer (for screenshots / recording, through am); the host has no system screenshot", void, h_oe_CopyrightInit, void *buf, size_t n) { (void)buf; (void)n; }
