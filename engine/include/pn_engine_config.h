@@ -1732,6 +1732,10 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) bar_narrow;
     /**
+     * `DM_VK_RG_NARROW`: narrow and defer render-pass-end barriers via `rt-rendergraph` (default `false`).
+     */
+    PN_ATOMIC(bool) rg_narrow;
+    /**
      * `DM_VK_GPUPROF_LIST`: list all timestamped steps in order inside `DM_VK_GPUPROF` (default `false`).
      */
     PN_ATOMIC(bool) gpuprof_list;

@@ -503,6 +503,13 @@ void vka_xp_ts(VkCommandBuffer cb, int site);   // DM_VK_XP_TS experiment (vka_t
 #define vka_barrier(cb) vka_barrier_at(cb, __FILE_NAME__, __LINE__)   // the site names the step that ends there in DM_VK_GPUPROF's report (vka_gprof.c)
 #define vka_barrier_stages(cb, s, sa, d, da) vka_barrier_stages_at(cb, s, sa, d, da, __FILE_NAME__, __LINE__)   // PEANUTS
 int vka_bar_scoped(void);   // PEANUTS: DM_VK_BAR_SCOPED (live, default 1); 0: every vka_barrier_stages is a full barrier again and vka_gbar.c classifies barriers as before #505/#562
+void vka_rg_on_full_barrier(VkCommandBuffer cb);
+void vka_rg_flush_all(VkCommandBuffer cb);
+void vka_rg_flush_stages(VkCommandBuffer cb, VkPipelineStageFlags dst, VkAccessFlags acc);
+void vka_rg_prepare_image(VkCommandBuffer cb, const vka_img *im, int is_write, VkPipelineStageFlags dst, VkAccessFlags acc);
+void vka_rg_prepare_images2(VkCommandBuffer cb, const vka_img *a, int a_write, VkPipelineStageFlags a_dst, VkAccessFlags a_acc, const vka_img *b, int b_write, VkPipelineStageFlags b_dst, VkAccessFlags b_acc);
+int vka_rg_record_clear_write(VkCommandBuffer cb, const vka_img *im, VkPipelineStageFlags src, VkAccessFlags acc);
+void vka_rg_stats(char *b, size_t n, double frames);
 // The barrier a dispatch leaves pending (vka_draw.c vka_dispatch, "Dispatch order"): NVN orders one dispatch against the next only through the game's own barriers, so the
 // replay records the barrier after a dispatch only before other GPU work in the same command buffer (vka_disp_settle). Any full barrier recorded into it meanwhile settles it
 extern _Atomic(VkCommandBuffer) vka_disp_pend;
@@ -782,6 +789,7 @@ int vka_texstats_room(void);   // 1 = a `tex stats:` value line may be logged (c
 int vka_texstats_desc_new(uint64_t fs, int bind, int tid);   // 1 = log this input's description (first time for this value of DM_VK_TEX_STATS)
 int vka_texstats_table_new(int tid);   // 1 = scan this texture (DM_VK_TEX_STATS): not yet scanned this frame
 vka_img *vka_tex_id_img(int id, VkCommandBuffer cb);
+vka_img *vka_tex_id_img_rec(int id, uint8_t dim);
 void vka_tex_id_dump(int id);
 void vka_tex_id_check(int id);                      // DM_VK_NANSCAN: has texture ID id's storage changed since its upload, and does the tracker know
 // GPU writes into guest memory, as recorded (vka_tex.c gw_t): textures over them are uploaded with their bytes, or again once they are done

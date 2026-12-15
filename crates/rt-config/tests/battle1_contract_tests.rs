@@ -6,26 +6,25 @@ use std::collections::{BTreeSet, HashMap};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::ptr;
-use std::sync::atomic::Ordering;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
 use rt_config::{
     ALL_LIVE_KEYS, AUTO_ENV_KEYS, CONFIG_STR_COUNT, PN_DBG_BIND_LOG, PN_DBG_BISECT,
-    PN_DBG_BOOT_PROF, PN_DBG_COMPILE_TRACE, PN_DBG_DEV_MASK, PN_DBG_DISPATCH_LOG,
-    PN_DBG_DISPATCH_SKIP, PN_DBG_DISPATCH_SKIP_KEY, PN_DBG_DISP_OBJ, PN_DBG_DONE_LAST,
-    PN_DBG_DRAW_MASK, PN_DBG_DRAW_SKIP_KEY, PN_DBG_EAGER_TEX, PN_DBG_EVENT_LOG, PN_DBG_FS_LOG,
-    PN_DBG_GMEM_REACH, PN_DBG_GPL_PROBE, PN_DBG_GPUPROF, PN_DBG_GPUPROF_LIST,
-    PN_DBG_GPU_FLOOR_LOG, PN_DBG_GUEST_DBG, PN_DBG_GUEST_FPCR, PN_DBG_LIVE_MASK,
-    PN_DBG_LSFG_DUMP, PN_DBG_MEMLOG_IMG, PN_DBG_MESH_LOG, PN_DBG_NANSCAN, PN_DBG_NANSCAN_DUMP,
-    PN_DBG_NVN_CAPTURE, PN_DBG_NVN_SHDUMP, PN_DBG_PARTLOG, PN_DBG_PEEK_DUMP,
-    PN_DBG_POOL_SLOT_BIND, PN_DBG_PRESENT_MASK, PN_DBG_PRESENT_TRACE, PN_DBG_PROF,
-    PN_DBG_PSO_MASK, PN_DBG_RANGE_WATCH, PN_DBG_RC_LOG, PN_DBG_RT_LOG, PN_DBG_SAMP_LOG,
-    PN_DBG_SB_PEEK, PN_DBG_SB_WATCH, PN_DBG_SHADER_STATS, PN_DBG_SHARE_MISS, PN_DBG_SHLIB_CHECK,
-    PN_DBG_SKIP_FS, PN_DBG_STATS_OVERLAY, PN_DBG_SYNCLOG, PN_DBG_TBUF_LOG, PN_DBG_TEST_HANG,
-    PN_DBG_TEX_MASK, PN_DBG_TEX_PEEK, PN_DBG_TEX_STATS, PN_DBG_TEX_STATS_TABLE, PN_DBG_TL_POLL,
-    PN_DBG_TS_LOG, PN_DBG_UB_PEEK, PN_DBG_VK_VALIDATE, PN_DBG_XP_TS, PN_DBG_ZEROLOG, PN_DBG_ZLOG,
-    PnConfigStrId, PnConfigStrTable, PnEngineConfig, PnGpuFloorPolicy, PnLiveControls,
-    PnOpModePolicy, pn_engine_config_from_env, pn_live_controls_apply_kv,
+    PN_DBG_BOOT_PROF, PN_DBG_COMPILE_TRACE, PN_DBG_DEV_MASK, PN_DBG_DISP_OBJ, PN_DBG_DISPATCH_LOG,
+    PN_DBG_DISPATCH_SKIP, PN_DBG_DISPATCH_SKIP_KEY, PN_DBG_DONE_LAST, PN_DBG_DRAW_MASK,
+    PN_DBG_DRAW_SKIP_KEY, PN_DBG_EAGER_TEX, PN_DBG_EVENT_LOG, PN_DBG_FS_LOG, PN_DBG_GMEM_REACH,
+    PN_DBG_GPL_PROBE, PN_DBG_GPU_FLOOR_LOG, PN_DBG_GPUPROF, PN_DBG_GPUPROF_LIST, PN_DBG_GUEST_DBG,
+    PN_DBG_GUEST_FPCR, PN_DBG_LIVE_MASK, PN_DBG_LSFG_DUMP, PN_DBG_MEMLOG_IMG, PN_DBG_MESH_LOG,
+    PN_DBG_NANSCAN, PN_DBG_NANSCAN_DUMP, PN_DBG_NVN_CAPTURE, PN_DBG_NVN_SHDUMP, PN_DBG_PARTLOG,
+    PN_DBG_PEEK_DUMP, PN_DBG_POOL_SLOT_BIND, PN_DBG_PRESENT_MASK, PN_DBG_PRESENT_TRACE,
+    PN_DBG_PROF, PN_DBG_PSO_MASK, PN_DBG_RANGE_WATCH, PN_DBG_RC_LOG, PN_DBG_RT_LOG,
+    PN_DBG_SAMP_LOG, PN_DBG_SB_PEEK, PN_DBG_SB_WATCH, PN_DBG_SHADER_STATS, PN_DBG_SHARE_MISS,
+    PN_DBG_SHLIB_CHECK, PN_DBG_SKIP_FS, PN_DBG_STATS_OVERLAY, PN_DBG_SYNCLOG, PN_DBG_TBUF_LOG,
+    PN_DBG_TEST_HANG, PN_DBG_TEX_MASK, PN_DBG_TEX_PEEK, PN_DBG_TEX_STATS, PN_DBG_TEX_STATS_TABLE,
+    PN_DBG_TL_POLL, PN_DBG_TS_LOG, PN_DBG_UB_PEEK, PN_DBG_VK_VALIDATE, PN_DBG_XP_TS,
+    PN_DBG_ZEROLOG, PN_DBG_ZLOG, PnConfigStrId, PnConfigStrTable, PnEngineConfig, PnGpuFloorPolicy,
+    PnLiveControls, PnOpModePolicy, pn_engine_config_from_env, pn_live_controls_apply_kv,
     pn_live_controls_debug_flags, pn_live_controls_from_env, pn_live_controls_generation,
     pn_live_controls_init, pn_live_controls_sync_env, pn_rt_config_auto_key_is_set,
     pn_rt_config_fd_alias_env, pn_rt_config_force_no_null_desc_env,
@@ -407,18 +406,34 @@ fn battle1_key_coverage_is_complete_and_unique() {
 
     // Verify ALL_LIVE_KEYS has no duplicates
     let live_set: BTreeSet<&str> = ALL_LIVE_KEYS.iter().copied().collect();
-    assert_eq!(live_set.len(), ALL_LIVE_KEYS.len(), "duplicate in ALL_LIVE_KEYS");
+    assert_eq!(
+        live_set.len(),
+        ALL_LIVE_KEYS.len(),
+        "duplicate in ALL_LIVE_KEYS"
+    );
 
     // Verify AUTO_ENV_KEYS has no duplicates
     let auto_set: BTreeSet<&str> = AUTO_ENV_KEYS.iter().copied().collect();
-    assert_eq!(auto_set.len(), AUTO_ENV_KEYS.len(), "duplicate in AUTO_ENV_KEYS");
+    assert_eq!(
+        auto_set.len(),
+        AUTO_ENV_KEYS.len(),
+        "duplicate in AUTO_ENV_KEYS"
+    );
 
     // Verify PnConfigStrId::ALL covers CONFIG_STR_COUNT distinct keys
     let str_set: BTreeSet<&str> = PnConfigStrId::ALL.iter().map(|id| id.env_key()).collect();
-    assert_eq!(str_set.len(), CONFIG_STR_COUNT, "duplicate in PnConfigStrId");
+    assert_eq!(
+        str_set.len(),
+        CONFIG_STR_COUNT,
+        "duplicate in PnConfigStrId"
+    );
 
     // Verify key count exceeds 227 (217 monolith keys + extra live/auto/ctl keys)
-    assert!(keys.len() >= 227, "expected >= 227 distinct keys, got {}", keys.len());
+    assert!(
+        keys.len() >= 227,
+        "expected >= 227 distinct keys, got {}",
+        keys.len()
+    );
 }
 
 #[test]
@@ -685,7 +700,10 @@ fn startup_env_parses_all_subsystem_overrides_and_sentinels() {
     env.insert("DM_VK_SKIP_WARN".into(), "12".into());
     env.insert("DM_VK_TS_LOG".into(), "4".into());
     env.insert("DM_VK_RC_LOG".into(), "40".into());
-    env.insert("DM_VK_NANSCAN".into(), "2,big=65504,lines=50,from=120".into());
+    env.insert(
+        "DM_VK_NANSCAN".into(),
+        "2,big=65504,lines=50,from=120".into(),
+    );
     env.insert("DM_VK_NANSCAN_SERIAL".into(), "4242".into());
     env.insert("DM_VK_NANSCAN_FS".into(), "0xdeadbeef1234".into());
     env.insert("DM_VK_NANSCAN_STEP".into(), "16".into());
@@ -1023,7 +1041,11 @@ fn debug_flags_stay_zero_unless_explicitly_enabled() {
         ("DM_VK_DRAW_SKIP_KEY", "deadbeef", PN_DBG_DRAW_SKIP_KEY),
         ("DM_VK_DISPATCH_LOG", "1", PN_DBG_DISPATCH_LOG),
         ("DM_VK_DISPATCH_SKIP", "1,5", PN_DBG_DISPATCH_SKIP),
-        ("DM_VK_DISPATCH_SKIP_KEY", "deadbeef", PN_DBG_DISPATCH_SKIP_KEY),
+        (
+            "DM_VK_DISPATCH_SKIP_KEY",
+            "deadbeef",
+            PN_DBG_DISPATCH_SKIP_KEY,
+        ),
         ("DM_VK_DISP_OBJ", "1", PN_DBG_DISP_OBJ),
         ("DM_VK_MESH_LOG", "1", PN_DBG_MESH_LOG),
         ("DM_VK_SAMP_LOG", "1", PN_DBG_SAMP_LOG),
@@ -1054,14 +1076,22 @@ fn debug_flags_stay_zero_unless_explicitly_enabled() {
         ("DM_VK_TEX_STATS", "0xdeadbeef", PN_DBG_TEX_STATS),
         ("DM_VK_SHLIB_CHECK", "1", PN_DBG_SHLIB_CHECK),
         ("DM_NVN_SHDUMP", "/data/local/tmp/shdump", PN_DBG_NVN_SHDUMP),
-        ("DM_NVN_CAPTURE", "10:1:/data/local/tmp/cap.nvncap", PN_DBG_NVN_CAPTURE),
+        (
+            "DM_NVN_CAPTURE",
+            "10:1:/data/local/tmp/cap.nvncap",
+            PN_DBG_NVN_CAPTURE,
+        ),
     ];
     for (k, v, bit) in startup_cases {
         let mut single = HashMap::<String, String>::new();
         single.insert(k.to_owned(), v.to_owned());
         let mut c = PnEngineConfig::cool_baseline();
         c.apply_env_with(|key| single.get(key).cloned());
-        assert_ne!(c.debug.flags & bit, 0, "key {k}={v} did not set expected debug bit");
+        assert_ne!(
+            c.debug.flags & bit,
+            0,
+            "key {k}={v} did not set expected debug bit"
+        );
         assert!(c.debug.any_active, "key {k}={v} did not set any_active");
     }
 }
@@ -1072,7 +1102,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.debug_flags.load(Ordering::Acquire), 0);
     assert!(live.overlay_visible.load(Ordering::Acquire));
 
-    let overrides: [(&str, &str); 210] = [
+    let overrides: [(&str, &str); 211] = [
         ("DM_FPS_LIMIT", "45"),
         ("DM_FPS_TARGET", "60"),
         ("DM_FPS_HOLD", "0"),
@@ -1258,6 +1288,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_ENC_SPIN", "50"),
         ("DM_VK_ENC_TAIL", "4096"),
         ("DM_VK_BAR_NARROW", "0"),
+        ("DM_VK_RG_NARROW", "1"),
         ("DM_VK_GPUPROF", "8"),
         ("DM_VK_GPUPROF_LIST", "1"),
         ("DM_VK_GPUPROF_SPLIT", "4"),
@@ -1280,9 +1311,15 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_AFF_ALL", "255"),
         ("DM_VK_FSR3_WAVE", "1"),
         ("DM_VK_FSR3_OUT", "1920x1080"),
-        ("DM_VK_UPSCALE_DEBUG", "jx=-1,jy=-1,mx=-1,my=-1,mv=-1,unjitter=0,reset=1"),
+        (
+            "DM_VK_UPSCALE_DEBUG",
+            "jx=-1,jy=-1,mx=-1,my=-1,mv=-1,unjitter=0,reset=1",
+        ),
         ("DM_VK_GSR2_TUNE", "5"),
-        ("DM_VK_GSR2_OVR", "vrej=0.5,vlo=0.2,kfov=0.8,minlerp=0.4,hmin=0.2"),
+        (
+            "DM_VK_GSR2_OVR",
+            "vrej=0.5,vlo=0.2,kfov=0.8,minlerp=0.4,hmin=0.2",
+        ),
     ];
 
     assert_eq!(overrides.len(), ALL_LIVE_KEYS.len());
@@ -1299,11 +1336,23 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!live.overlay_visible.load(Ordering::Acquire));
     assert!(live.picture_stretch.load(Ordering::Acquire));
     assert_eq!(live.picture_size_pct.load(Ordering::Acquire), 80);
-    assert_eq!(live.picture_aspect_packed.load(Ordering::Acquire), (16 << 16) | 9);
-    assert_eq!(live.drs_range_packed.load(Ordering::Acquire), (70 << 16) | 100);
-    assert_eq!(live.opmode.load(Ordering::Acquire), PnOpModePolicy::Docked as u32);
+    assert_eq!(
+        live.picture_aspect_packed.load(Ordering::Acquire),
+        (16 << 16) | 9
+    );
+    assert_eq!(
+        live.drs_range_packed.load(Ordering::Acquire),
+        (70 << 16) | 100
+    );
+    assert_eq!(
+        live.opmode.load(Ordering::Acquire),
+        PnOpModePolicy::Docked as u32
+    );
     assert_eq!(live.crt_mode.load(Ordering::Acquire), 3);
-    assert_eq!(f32::from_bits(live.crt_lines_bits.load(Ordering::Acquire)), 240.0);
+    assert_eq!(
+        f32::from_bits(live.crt_lines_bits.load(Ordering::Acquire)),
+        240.0
+    );
     assert_eq!(live.gpu_floor_via.load(Ordering::Acquire), 2);
     assert_eq!(live.gpu_floor_pct.load(Ordering::Acquire), 55);
     assert_eq!(live.pso_slots.load(Ordering::Acquire), 2);
@@ -1318,11 +1367,26 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.skip_fs_count.load(Ordering::Acquire), 2);
     assert_eq!(live.skip_fs_keys[0].load(Ordering::Acquire), 0x11);
     assert_eq!(live.skip_fs_keys[1].load(Ordering::Acquire), 0x22);
-    assert_eq!(f32::from_bits(live.sparse_res_mb_bits.load(Ordering::Acquire)), 16.0);
-    assert_eq!(f32::from_bits(live.sparse_dense_mb_bits.load(Ordering::Acquire)), 64.0);
-    assert_eq!(f32::from_bits(live.img_psi_hold_bits.load(Ordering::Acquire)), 4.0);
-    assert_eq!(f32::from_bits(live.img_psi_ease_bits.load(Ordering::Acquire)), 1.5);
-    assert_eq!(f32::from_bits(live.img_psi_shrink_bits.load(Ordering::Acquire)), 12.0);
+    assert_eq!(
+        f32::from_bits(live.sparse_res_mb_bits.load(Ordering::Acquire)),
+        16.0
+    );
+    assert_eq!(
+        f32::from_bits(live.sparse_dense_mb_bits.load(Ordering::Acquire)),
+        64.0
+    );
+    assert_eq!(
+        f32::from_bits(live.img_psi_hold_bits.load(Ordering::Acquire)),
+        4.0
+    );
+    assert_eq!(
+        f32::from_bits(live.img_psi_ease_bits.load(Ordering::Acquire)),
+        1.5
+    );
+    assert_eq!(
+        f32::from_bits(live.img_psi_shrink_bits.load(Ordering::Acquire)),
+        12.0
+    );
     assert_eq!(live.nanscan_dump_fmt.load(Ordering::Acquire), 0x81);
     assert_eq!(live.nanscan_dump_w.load(Ordering::Acquire), 1024);
     assert!(live.nanscan_dump_active.load(Ordering::Acquire));
@@ -1408,8 +1472,14 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.upscale_debug_jx.load(Ordering::Acquire), -1);
     assert_eq!(live.upscale_debug_reset.load(Ordering::Acquire), 1);
     assert_eq!(live.gsr2_tune.load(Ordering::Acquire), 5);
-    assert_eq!(f32::from_bits(live.gsr2_ovr_vrej_bits.load(Ordering::Acquire)), 0.5);
-    assert_eq!(f32::from_bits(live.gsr2_ovr_kfov_bits.load(Ordering::Acquire)), 0.8);
+    assert_eq!(
+        f32::from_bits(live.gsr2_ovr_vrej_bits.load(Ordering::Acquire)),
+        0.5
+    );
+    assert_eq!(
+        f32::from_bits(live.gsr2_ovr_kfov_bits.load(Ordering::Acquire)),
+        0.8
+    );
 
     // Unknown keys return false
     assert!(!live.apply_kv("DM_UNKNOWN_KEY_1234", Some("1")));
@@ -1445,7 +1515,10 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(unsafe {
         pn_live_controls_apply_kv(&raw mut ffi_live, k_trace.as_ptr(), v_on.as_ptr())
     });
-    assert_eq!(unsafe { pn_live_controls_generation(&raw const ffi_live) }, 2);
+    assert_eq!(
+        unsafe { pn_live_controls_generation(&raw const ffi_live) },
+        2
+    );
     assert_ne!(
         unsafe { pn_live_controls_debug_flags(&raw const ffi_live) } & PN_DBG_PRESENT_TRACE,
         0
@@ -1454,7 +1527,10 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!unsafe {
         pn_live_controls_apply_kv(&raw mut ffi_live, k_unknown.as_ptr(), v_on.as_ptr())
     });
-    assert_eq!(unsafe { pn_live_controls_generation(&raw const ffi_live) }, 2);
+    assert_eq!(
+        unsafe { pn_live_controls_generation(&raw const ffi_live) },
+        2
+    );
 }
 
 #[test]
@@ -1490,18 +1566,16 @@ fn config_str_table_handles_unset_empty_utf8_long_and_live_updates() {
     unsafe { pn_rt_config_set_live_str(PnConfigStrId::RtLog, test_val.as_ptr()) };
 
     let mut small = [0 as c_char; 5];
-    let full_len = unsafe {
-        pn_rt_config_live_str(PnConfigStrId::RtLog, small.as_mut_ptr(), small.len())
-    };
+    let full_len =
+        unsafe { pn_rt_config_live_str(PnConfigStrId::RtLog, small.as_mut_ptr(), small.len()) };
     assert_eq!(full_len, 8);
     let prefix = unsafe { CStr::from_ptr(small.as_ptr()) }.to_str().unwrap();
     assert_eq!(prefix, "1280");
 
     let empty = CString::new("").unwrap();
     unsafe { pn_rt_config_set_live_str(PnConfigStrId::RtLog, empty.as_ptr()) };
-    let cleared_len = unsafe {
-        pn_rt_config_live_str(PnConfigStrId::RtLog, small.as_mut_ptr(), small.len())
-    };
+    let cleared_len =
+        unsafe { pn_rt_config_live_str(PnConfigStrId::RtLog, small.as_mut_ptr(), small.len()) };
     assert_eq!(cleared_len, 0);
     assert_eq!(small[0], 0);
 
@@ -1509,7 +1583,10 @@ fn config_str_table_handles_unset_empty_utf8_long_and_live_updates() {
     let fallback = CString::new("/fallback/tmp").unwrap();
     if pn_rt_config_str(PnConfigStrId::PeekDump).is_null() {
         let p = unsafe { pn_rt_config_str_or(PnConfigStrId::PeekDump, fallback.as_ptr()) };
-        assert_eq!(unsafe { CStr::from_ptr(p) }.to_str().unwrap(), "/fallback/tmp");
+        assert_eq!(
+            unsafe { CStr::from_ptr(p) }.to_str().unwrap(),
+            "/fallback/tmp"
+        );
     }
 
     // Verify FFI pn_engine_config_from_env + pn_live_controls_from_env + pn_live_controls_sync_env
@@ -1577,14 +1654,16 @@ fn audit_fixes_memlog_img_live_dbg_mask_and_selftest_env() {
     ]);
     cfg_dbg.apply_env_with(|k| dbg_env.get(k).cloned());
     let live = PnLiveControls::from_env_with(|k| dbg_env.get(k).cloned());
-    let effective0 = (cfg_dbg.debug.flags & !PN_DBG_LIVE_MASK) | live.debug_flags.load(Ordering::Acquire);
+    let effective0 =
+        (cfg_dbg.debug.flags & !PN_DBG_LIVE_MASK) | live.debug_flags.load(Ordering::Acquire);
     assert_ne!(effective0 & PN_DBG_PRESENT_TRACE, 0);
     assert_ne!(effective0 & PN_DBG_BIND_LOG, 0);
     assert_ne!(effective0 & PN_DBG_VK_VALIDATE, 0);
 
     assert!(live.apply_kv("DM_VK_PRESENT_TRACE", Some("0")));
     assert!(live.apply_kv("DM_VK_BIND_LOG", None));
-    let effective1 = (cfg_dbg.debug.flags & !PN_DBG_LIVE_MASK) | live.debug_flags.load(Ordering::Acquire);
+    let effective1 =
+        (cfg_dbg.debug.flags & !PN_DBG_LIVE_MASK) | live.debug_flags.load(Ordering::Acquire);
     assert_eq!(effective1 & PN_DBG_PRESENT_TRACE, 0);
     assert_eq!(effective1 & PN_DBG_BIND_LOG, 0);
     assert_ne!(effective1 & PN_DBG_VK_VALIDATE, 0);

@@ -218,6 +218,8 @@ def build_device_cli(
             "-p",
             "rt-gpu-hal",
             "-p",
+            "rt-rendergraph",
+            "-p",
             "rt-framegen",
             "-p",
             "rt-companion",
@@ -234,6 +236,7 @@ def build_device_cli(
     libs = {
         "rt_config": release / "librt_config.a",
         "rt_gpu_hal": release / "librt_gpu_hal.a",
+        "rt_rendergraph": release / "librt_rendergraph.a",
         "rt_framegen": release / "librt_framegen.a",
         "rt_companion": release / "librt_companion.a",
     }
@@ -260,6 +263,7 @@ def build_device_cli(
         "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
         f"-DPN_RT_CONFIG_LIB={libs['rt_config'].as_posix()}",
         f"-DPN_RT_GPU_HAL_LIB={libs['rt_gpu_hal'].as_posix()}",
+        f"-DPN_RT_RENDERGRAPH_LIB={libs['rt_rendergraph'].as_posix()}",
         f"-DPN_RT_FRAMEGEN_LIB={libs['rt_framegen'].as_posix()}",
         f"-DPN_RT_COMPANION_LIB={libs['rt_companion'].as_posix()}",
         f"-DTESTLAB_INJECT={inject}",

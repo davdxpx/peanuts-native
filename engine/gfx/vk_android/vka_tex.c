@@ -253,6 +253,7 @@ void vka_xp_ts(VkCommandBuffer cb, int site) {
 void vka_barrier_at(VkCommandBuffer cb, const char *file, int line) {
     vka_n_bar++;
     vka_ub_trk_clear(cb);
+    vka_rg_on_full_barrier(cb);
     { extern uint64_t vka_disp_cleared; VkCommandBuffer p = cb; if (cb && atomic_compare_exchange_strong(&vka_disp_pend, &p, VK_NULL_HANDLE)) vka_disp_cleared++; }   // this barrier also orders the dispatches before it (vka_disp_settle)
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
@@ -272,7 +273,7 @@ void vka_barrier_stages_at(VkCommandBuffer cb, VkPipelineStageFlags src, VkAcces
         if (cb && atomic_compare_exchange_strong(&vka_disp_pend, &p, VK_NULL_HANDLE)) vka_disp_cleared++;
     }
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = src_acc, .dstAccessMask = dst_acc};
-    vk.vkCmdPipelineBarrier(cb, src, dst, 0, 1, &mb, 0, NULL, 0, NULL);
+    vk.vkCmdPipelineBarrier(cb, src, dst, 0, (src_acc || dst_acc) ? 1 : 0, (src_acc || dst_acc) ? &mb : NULL, 0, NULL, 0, NULL);
     if (vka_gp_active) vka_gp_mark(cb, file, line);
     vka_xp_ts(cb, 8);
 }
@@ -5098,6 +5099,21 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
         vk.vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
     }
     return vw;
+}
+vka_img *vka_tex_id_img_rec(int id, uint8_t dim) {
+    if (id <= 0) return NULL;
+    if (id < (1 << 20) && TEX_LIVE_BOOL(tex_memo, 1)) {
+        const vmemo *m = vm_slot(id, dim);
+        if (m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire)
+            && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && vksm_stamp_valid(g_tmap_gen, m->stamp) && m->im)
+            return m->im;
+    }
+    pthread_mutex_lock(&g_tmu);
+    const treg_ent *te = treg_lookup(id);
+    vka_img *im = NULL;
+    if (te->t.serial) { smap_ent *e = map_get(te->t.serial); if (e) im = e->im; }
+    pthread_mutex_unlock(&g_tmu);
+    return im;
 }
 vka_img *vka_tex_id_img(int id, VkCommandBuffer cb) {   // the image of texture ID id (DM_VK_NANSCAN), NULL = none
     pthread_mutex_lock(&g_tmu);

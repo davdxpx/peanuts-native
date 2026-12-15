@@ -9,6 +9,47 @@
 #include "vka.h"
 #include "vka_hal.h"
 #include "../../include/pn_rt_env.h"
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+#include "../../include/pn_rendergraph.h"
+_Static_assert(PN_RG_STAGE_VERTEX_SHADER == VK_PIPELINE_STAGE_VERTEX_SHADER_BIT && PN_RG_STAGE_FRAGMENT_SHADER == VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+               && PN_RG_STAGE_EARLY_FRAG_TESTS == VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT && PN_RG_STAGE_LATE_FRAG_TESTS == VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+               && PN_RG_STAGE_COLOR_ATT_OUTPUT == VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT && PN_RG_STAGE_COMPUTE_SHADER == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+               && PN_RG_STAGE_TRANSFER == VK_PIPELINE_STAGE_TRANSFER_BIT && PN_RG_STAGE_ALL_GRAPHICS == VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT
+               && PN_RG_STAGE_ALL_COMMANDS == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, "pn_rendergraph stage bits");
+_Static_assert(PN_RG_ACC_SHADER_READ == VK_ACCESS_SHADER_READ_BIT && PN_RG_ACC_SHADER_WRITE == VK_ACCESS_SHADER_WRITE_BIT
+               && PN_RG_ACC_COLOR_READ == VK_ACCESS_COLOR_ATTACHMENT_READ_BIT && PN_RG_ACC_COLOR_WRITE == VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+               && PN_RG_ACC_DS_READ == VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT && PN_RG_ACC_DS_WRITE == VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+               && PN_RG_ACC_TRANSFER_READ == VK_ACCESS_TRANSFER_READ_BIT && PN_RG_ACC_TRANSFER_WRITE == VK_ACCESS_TRANSFER_WRITE_BIT
+               && PN_RG_ACC_MEM_READ == VK_ACCESS_MEMORY_READ_BIT && PN_RG_ACC_MEM_WRITE == VK_ACCESS_MEMORY_WRITE_BIT, "pn_rendergraph access bits");
+static PnRenderGraph *g_rg;
+static int g_rg_narrow;
+static _Atomic(VkCommandBuffer) g_rg_cb;
+static inline PnRgResKey rg_img_key(const vka_img *im) {
+    if (!im) return (PnRgResKey){0, 0};
+    return im->m.fam ? (PnRgResKey){(uint64_t)(uintptr_t)im->m.dm, PnRgResKind_FamMem}
+                     : (PnRgResKey){(uint64_t)(uintptr_t)im->img, PnRgResKind_Image};
+}
+static inline uint32_t rg_stage_of(int st) {
+    switch (st) {
+    case 0: return VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+    case 1: return VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    case 2: return VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
+    case 3: return VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT;
+    case 4: return VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT;
+    case 5: return VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    case 6: return VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT;
+    case 7: return VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
+    default: return VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+    }
+}
+static inline void rg_emit_bar(VkCommandBuffer cb, const PnRgBarrier *b) {
+    if (b->emit && cb) vka_barrier_stages(cb, b->src_stage, b->src_access, b->dst_stage, b->dst_access);
+}
+static uint32_t rg_collect_draw_uses(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], PnRgImageUse *out, uint32_t max_out, uint32_t *pool_stages);
+static int draw_writes(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d);
+#else
+static int g_rg_narrow;
+#endif
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define DRAW_DBG(mask) (__builtin_expect((vka_rt_debug_flags() & (uint64_t)(mask)) != 0, 0))
@@ -333,6 +374,12 @@ static int ub_trk_overlaps_q(const vka_ub_q *q) {
 }
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot) {
     g_cb = cb; g_slot = slot % NSLOT; vka_dyn_invalidate();
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (!g_rg) g_rg = pn_rg_create();
+    g_rg_narrow = DRAW_LIVE_BOOL(rg_narrow, 0) && vka_bar_scoped() && g_rg != NULL;
+    atomic_store_explicit(&g_rg_cb, cb, memory_order_release);
+    if (g_rg) pn_rg_reset_cb(g_rg);
+#endif
     atomic_store_explicit(&g_ub_trk_cb, cb, memory_order_release);
     { const char *s = pn_env_get("DM_VK_UB_PREBAR_ELIDE"); g_ub_prebar_elide = !s ? 1 : atoi(s); if (g_ub_prebar_elide != 1) g_ub_trk.backoff = 0; }
     ub_trk_reset_local();
@@ -391,6 +438,11 @@ static struct {
     int oqsys;                                           // PEANUTS: a draw of the pass announced the feedback loop for an occlusion query (DM_VK_OQ_SYSMEM, vka_oqsys.h)
     struct { vka_img *im, *sh; uint32_t lv, l0, nl, bw, bh, mw, mh; VkBuffer zb; VkDeviceSize zo; uint8_t sw_bcn, nbpb; } bc[8]; int nbc;   // block-compressed targets drawn through their shadows (bcrt_attach), copied back at the pass end   // PEANUTS: zb is the staging buffer of a depth texture drawn through a colour view (zrt_attach); sw_bcn: software-decoded BCn target
     int rsc; float rsf;                                  // PEANUTS: its targets are scaled images (DM_RES_SCALE, vka_rp_rs), and the factor (1.0 when not): viewports and scissors are scaled by it
+    vka_img *dim;                                        // PEANUTS: depth/stencil attachment image for rt-rendergraph
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    uint64_t rg_target_hash; uint32_t rg_pool_stages, rg_nreads;
+    PnRgImageUse rg_reads[64];
+#endif
 } R;
 // Inline uniform updates (OP_UPDATE_UB) that came with a render pass open (DM_VK_UB_DEFER, default 1): Vulkan forbids vkCmdCopyBuffer inside a rendering pass, and ending the
 // pass for each update split Splatoon Raiders' 6400x6400 ink-map occlusion-query pass 150-1,550 times a frame (7 inline updates per query). While R.on is open, the updates are
@@ -661,13 +713,31 @@ void vka_rp_end(void) {
     g_zlog_pass = 0;
     vka_oq_pass_end();   // an occlusion query active in the pass ends inside it
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
-    // PEANUTS begin: scope pass-end barrier to the stages that wrote in this pass
-    VkPipelineStageFlags src = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    VkAccessFlags acc = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    if (R.df || R.sf) { src |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; acc |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; }
-    if (R.swrite) { src |= VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT; acc |= VK_ACCESS_SHADER_WRITE_BIT; }
-    vka_barrier_stages(g_cb, src, acc, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
-    // PEANUTS end
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (g_rg_narrow && g_rg) {
+        PnRgResKey cw[8]; uint32_t ncw = 0;
+        for (uint32_t i = 0; i < R.ncolor && i < 8; i++) if (R.catt[i] && !(R.c_dc >> i & 1)) cw[ncw++] = rg_img_key(R.catt[i]);
+        PnRgPassEndDesc ed = {
+            .color_writes = cw, .color_write_count = ncw,
+            .depth_key = rg_img_key(R.dim), .has_depth = R.dim != NULL, .depth_wrote = R.dwrote != 0,
+            .pass_reads = R.rg_reads, .pass_read_count = R.rg_nreads, .pass_pool_read_stages = R.rg_pool_stages,
+            .has_shader_writes = R.swrite != 0, .has_kept_barrier = R.bar_pending != 0,
+            .need_transfer_after = (R.nbc > 0) || (vka_nan_on() != 0),
+        };
+        PnRgBarrier bar;
+        pn_rg_on_pass_end(g_rg, &ed, &bar);
+        rg_emit_bar(g_cb, &bar);
+    } else
+#endif
+    {
+        // PEANUTS begin: scope pass-end barrier to the stages that wrote in this pass
+        VkPipelineStageFlags src = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        VkAccessFlags acc = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        if (R.df || R.sf) { src |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; acc |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; }
+        if (R.swrite) { src |= VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT; acc |= VK_ACCESS_SHADER_WRITE_BIT; }
+        vka_barrier_stages(g_cb, src, acc, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+        // PEANUTS end
+    }
     vka_xp_ts(g_cb, 1);
     bcrt_flush();        // block-compressed targets drawn through shadows: their blocks back (bcrt_attach)
     // PEANUTS begin: queue BC alias sync for colour targets using the pass's exact dirty write box (or full if cleared/unbounded)
@@ -913,6 +983,7 @@ int vka_rp_rs(const p_set_rt *rt, int has_rt) {
     if (all && !could) return 1;               // all scaled already
     if (!all && !any) { g_rs_forced = 1; return 0; }
     if (PC.n) pc_flush();                      // clears waiting for these targets measured their rectangles at the scale the targets had
+    if (g_rg_narrow) vka_rg_flush_stages(g_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
     if (all) for (int i = 0; i < n; i++) if (!im[i]->rsc) { int r = vka_tex_rs_up(im[i], g_cb); if (r < 0) return -1; if (!r) { all = 0; break; } }
     if (!all) { g_rs_forced = 1; for (int i = 0; i < n; i++) if (im[i]->rsc && !vka_tex_rs_down(im[i], g_cb, RS_WHY_PASS_MIX)) return -1; }
     return all;
@@ -1017,7 +1088,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
                 da = (VkRenderingAttachmentInfo){VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = v, .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
                 if (im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) { dp = &da; R.df = im->f.vk; }
                 if (im->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) { sp = &da; R.sf = im->f.vk; }
-                samples = im->samples; fb_im[nfb] = im; fb_lv[nfb++] = lv; s_im[8] = im; s_lv[8] = lv; s_nl[8] = nl;
+                samples = im->samples; fb_im[nfb] = im; fb_lv[nfb++] = lv; s_im[8] = im; s_lv[8] = lv; s_nl[8] = nl; R.dim = im;
                 uint32_t lw = im->w >> lv ? im->w >> lv : 1, lh = im->h >> lv ? im->h >> lv : 1;
                 R.dnl = nl; R.dext = (VkExtent2D){lw, lh};
                 rt_peek("depth", 0, rt->depth, im, lv, l0, nl);
@@ -1090,6 +1161,31 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         if (dp || sp) snprintf(b + bn, bn < sizeof b ? sizeof b - bn : 0, " d:%d%s", R.df ? R.df : R.sf, (dp ? dp : sp)->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? "C" : "");
         vka_gp_pass(b);
     }
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (g_rg_narrow && g_rg) {
+        PnRgImageUse atts[9]; uint32_t natts = 0; uint64_t th = (uint64_t)w << 32 | (uint64_t)h;
+        for (int i = 0; i < n && i < 8; i++) if (s_im[i]) {
+            PnRgResKey k = rg_img_key(s_im[i]);
+            th ^= k.handle * 0x9e3779b97f4a7c15ull + (uint64_t)i;
+            atts[natts++] = (PnRgImageUse){k, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                           VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, !(R.c_dc >> i & 1)};
+        }
+        if (s_im[8]) {
+            PnRgResKey k = rg_img_key(s_im[8]);
+            th ^= k.handle * 0xbf58476d1ce4e5b9ull;
+            atts[natts++] = (PnRgImageUse){k, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                                           VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, true};
+        }
+        R.rg_target_hash = th; R.rg_nreads = 0; R.rg_pool_stages = 0;
+        uint32_t fpool = 0;
+        uint32_t nf = rg_collect_draw_uses(d, sh, R.rg_reads, 64, &fpool);
+        R.rg_nreads = nf; R.rg_pool_stages = fpool;
+        PnRgPassBeginDesc bd = {th, atts, natts, R.rg_reads, nf, fpool, draw_writes(sh, d) != 0};
+        PnRgBarrier bar;
+        pn_rg_prepare_pass_begin(g_rg, &bd, &bar);
+        rg_emit_bar(g_cb, &bar);
+    }
+#endif
     R.classic = 0;
     if (vka_classic_rp()) {   // DM_VK_CLASSIC_RP: the same pass as a VkRenderPass with an imageless framebuffer
         rpkey k; memset(&k, 0, sizeof k); fbkey fk; memset(&fk, 0, sizeof fk);
@@ -1210,7 +1306,13 @@ int vka_rp_open_for(const p_set_rt *rt, int has_rt) { return R.on && rt_same(rt,
 int vka_rp_depth(uint32_t *w, uint32_t *h) { if (w) *w = R.area.extent.width; if (h) *h = R.area.extent.height; return R.on && (R.df || R.sf); }
 // The draw about to come may start a new part of the submission: no pass is open over its targets and no clear waits for them (an open pass over other targets ends at it anyway)
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt) { return R.on ? !rt_same(rt, has_rt, &R.rt, R.has_rt) : PC.n ? has_rt && !rt_same(rt, has_rt, &PC.rt, 1) : 1; }
-void vka_draw_cb_switch(VkCommandBuffer cb) { g_cb = cb; vka_dyn_invalidate(); }   // the submission goes on in another command buffer (vka_exec.c chunk): its bound state is gone
+void vka_draw_cb_switch(VkCommandBuffer cb) {
+    g_cb = cb; vka_dyn_invalidate();
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    atomic_store_explicit(&g_rg_cb, cb, memory_order_release);
+    if (g_rg) pn_rg_reset_cb(g_rg);
+#endif
+}   // the submission goes on in another command buffer (vka_exec.c chunk): its bound state is gone
 // Before a clear of these targets records anything (vka_tex_get may record a first upload): a pass over other targets ends, pending clears of other targets are done
 void vka_rp_prep_clear(const p_set_rt *rt, int has_rt) {
     if (R.on) { if (!rt_same(rt, has_rt, &R.rt, R.has_rt)) vka_rp_end(); }
@@ -2641,6 +2743,38 @@ static void rs_fetch_fix(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) 
 }
 // PEANUTS end
 // Images first used by a draw (from the walk, walk_all), or remade with storage use (vka_tex.c img_storage_upgrade): dry = only whether there is one
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+static uint32_t rg_collect_draw_uses(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], PnRgImageUse *out, uint32_t max_out, uint32_t *pool_stages) {
+    uint32_t n = 0;
+    *pool_stages = 0;
+    for (int st = 0; st < VKA_NSTAGE; st++) {
+        if (!sh[st] || (st == 1 && d->rast_discard)) continue;
+        uint32_t st_bit = rg_stage_of(st);
+        if ((g_wk.pool[st] & VKA_POOL_READS) || g_wk.n[st] < 0) *pool_stages |= st_bit;
+        const vka_res *r = g_wk.r[st];
+        for (int i = 0; i < g_wk.n[st]; i++) {
+            if ((r[i].what != VKA_R_TEX && r[i].what != VKA_R_IMG && r[i].what != VKA_R_TBUF) || !r[i].tid) continue;
+            if (r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER || r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) continue;
+            vka_img *im = vka_tex_id_img_rec(r[i].tid, r[i].dim);
+            if (!im) continue;
+            PnRgResKey key = rg_img_key(im);
+            bool rw = (r[i].what == VKA_R_IMG) && ((r[i].flags & (DMSH_VK_BF_RW | DMSH_VK_BF_ATOMIC)) != 0);
+            uint32_t acc = VK_ACCESS_SHADER_READ_BIT | (rw ? VK_ACCESS_SHADER_WRITE_BIT : 0u);
+            int dup = 0;
+            for (uint32_t j = 0; j < n; j++) {
+                if (out[j].key.handle == key.handle && out[j].key.kind == key.kind && out[j].stage == st_bit && out[j].is_write == rw) {
+                    out[j].access |= acc; dup = 1; break;
+                }
+            }
+            if (!dup) {
+                if (n < max_out) out[n++] = (PnRgImageUse){key, st_bit, acc, rw};
+                else *pool_stages |= st_bit;
+            }
+        }
+    }
+    return n;
+}
+#endif
 static int make_images(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int dry) {
     int any = 0, tbuf_gw = vka_tex_gw_tbuf_pending(0, UINT64_MAX);   // PEANUTS: (d is read: the tables below)
     for (int st = 0; st < VKA_NSTAGE; st++) {
@@ -3668,18 +3802,49 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         if (images_pending && make_sampled_images(sh, 1)) {   // (none without images_pending: make_images' test covers these bindings)
             if (R.on) vka_rp_end();   // sampled images that need first-use work are prepared outside the pass
             if (!g_cb) { g_skipped++; return; }
+            if (g_rg_narrow) vka_rg_flush_stages(g_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
             make_sampled_images(sh, 0);
         }
         bc_sync_reads(sh, !images_pending && rp_keeps(rt, has_rt, sc, has_sc, d), "draw sampled texture");   // (images_pending: the pass ends below anyway, so its targets are copied too)
         if (!g_cb) { g_skipped++; return; }
     }
-    if (images_pending) { vka_rp_end(); if (!g_cb) { g_skipped++; return; } make_images(d, sh, 0); }
+    if (images_pending) { vka_rp_end(); if (!g_cb) { g_skipped++; return; } if (g_rg_narrow) vka_rg_flush_stages(g_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT); make_images(d, sh, 0); }
     // PEANUTS end
     if (vka_rs_on()) { rs_fetch_fix(sh, d); if (!g_cb) { g_skipped++; return; } }   // PEANUTS: DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
     if (R.on && R.bar_pending && bar_hazard(sh, d)) { g_bar_late++; vka_rp_end(); if (!g_cb) { g_skipped++; return; } }   // the game barrier taken inside the pass is needed here: the pass ends (its full barrier) first
     if (R.on && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) { vka_rp_end(); if (!g_cb) { g_skipped++; return; } }   // PEANUTS: bounded draw ranges
     // PEANUTS(upstream-candidate) begin: reuse the attachment comparison and depth scan if the pass stays open
     int same_targets = R.on && rt_same(rt, has_rt, &R.rt, R.has_rt);
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (g_rg_narrow && g_rg && same_targets) {
+        PnRgImageUse uses[64]; uint32_t pool_st = 0;
+        uint32_t nuses = rg_collect_draw_uses(d, sh, uses, 64, &pool_st);
+        if (pn_rg_has_pending(g_rg)) {
+            PnRgResKey patts[9]; uint32_t npatts = 0;
+            for (uint32_t i = 0; i < R.ncolor && i < 8; i++) if (R.catt[i]) patts[npatts++] = rg_img_key(R.catt[i]);
+            if (R.dim) patts[npatts++] = rg_img_key(R.dim);
+            if (pn_rg_check_mid_pass_draw(g_rg, R.rg_target_hash, uses, nuses, pool_st, patts, npatts, draw_writes(sh, d) != 0)) {
+                vka_rp_end();
+                same_targets = 0;
+            }
+        }
+        if (same_targets) {
+            R.rg_pool_stages |= pool_st;
+            for (uint32_t i = 0; i < nuses; i++) {
+                int dup = 0;
+                for (uint32_t j = 0; j < R.rg_nreads; j++) {
+                    if (R.rg_reads[j].key.handle == uses[i].key.handle && R.rg_reads[j].key.kind == uses[i].key.kind && R.rg_reads[j].stage == uses[i].stage) {
+                        dup = 1; break;
+                    }
+                }
+                if (!dup) {
+                    if (R.rg_nreads < 64) R.rg_reads[R.rg_nreads++] = uses[i];
+                    else R.rg_pool_stages |= uses[i].stage;
+                }
+            }
+        }
+    }
+#endif
     uint64_t depth_checked_pass = UINT64_MAX;
     if (same_targets && (R.df || R.sf)) {
         int ds = 0;
@@ -4574,6 +4739,8 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (!d->inited) vka_dstate_reset(d);
     vka_rp_end();
     if (!g_cb) { g_skipped++; return; }
+    if (g_rg_narrow) vka_rg_flush_stages(g_cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
     vka_shader *sh[VKA_NSTAGE] = {0}; unsigned bad = 0;
     if (!resolve(d->cprog, 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
     if (bad) { g_skipped++; g_skip_dev[VKS_SHADER]++; return; }
@@ -4773,5 +4940,92 @@ uint64_t vka_draw_warm_skips(void) { return g_skip_warm; }   // PEANUTS: for the
 void vka_draw_skips(uint64_t dev[VKS_N], uint64_t *work, uint64_t *other) {
     uint64_t t = 0; for (int i = 0; i < VKS_N; i++) { dev[i] = g_skip_dev[i]; t += dev[i]; }
     *work = g_draws + g_dispatches; *other = g_skipped > t ? g_skipped - t : 0;
+}
+void vka_rg_on_full_barrier(VkCommandBuffer cb) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (g_rg && cb && cb == atomic_load_explicit(&g_rg_cb, memory_order_acquire)) pn_rg_on_full_barrier(g_rg);
+#else
+    (void)cb;
+#endif
+}
+void vka_rg_flush_all(VkCommandBuffer cb) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (!g_rg_narrow || !g_rg || !cb || cb != atomic_load_explicit(&g_rg_cb, memory_order_acquire)) return;
+    if (!pn_rg_has_pending(g_rg)) return;
+    PnRgBarrier bar;
+    pn_rg_flush_all(g_rg, &bar);
+    rg_emit_bar(cb, &bar);
+#else
+    (void)cb;
+#endif
+}
+void vka_rg_flush_stages(VkCommandBuffer cb, VkPipelineStageFlags dst, VkAccessFlags acc) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (!g_rg_narrow || !g_rg || !cb || cb != atomic_load_explicit(&g_rg_cb, memory_order_acquire)) return;
+    if (!pn_rg_has_pending(g_rg)) return;
+    PnRgBarrier bar;
+    pn_rg_flush_stages(g_rg, dst, acc, &bar);
+    rg_emit_bar(cb, &bar);
+#else
+    (void)cb; (void)dst; (void)acc;
+#endif
+}
+void vka_rg_prepare_image(VkCommandBuffer cb, const vka_img *im, int is_write, VkPipelineStageFlags dst, VkAccessFlags acc) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (!g_rg_narrow || !g_rg || !im || !cb || cb != atomic_load_explicit(&g_rg_cb, memory_order_acquire)) return;
+    if (!pn_rg_has_pending(g_rg)) return;
+    PnRgImageUse op = {rg_img_key(im), dst, acc, is_write != 0};
+    PnRgBarrier bar;
+    pn_rg_prepare_image_ops(g_rg, &op, 1, &bar);
+    rg_emit_bar(cb, &bar);
+#else
+    (void)cb; (void)im; (void)is_write; (void)dst; (void)acc;
+#endif
+}
+void vka_rg_prepare_images2(VkCommandBuffer cb, const vka_img *a, int a_write, VkPipelineStageFlags a_dst, VkAccessFlags a_acc,
+                            const vka_img *b, int b_write, VkPipelineStageFlags b_dst, VkAccessFlags b_acc) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (!g_rg_narrow || !g_rg || !cb || cb != atomic_load_explicit(&g_rg_cb, memory_order_acquire)) return;
+    if (!pn_rg_has_pending(g_rg)) return;
+    PnRgImageUse ops[2]; uint32_t n = 0;
+    if (a) ops[n++] = (PnRgImageUse){rg_img_key(a), a_dst, a_acc, a_write != 0};
+    if (b) ops[n++] = (PnRgImageUse){rg_img_key(b), b_dst, b_acc, b_write != 0};
+    if (!n) return;
+    PnRgBarrier bar;
+    pn_rg_prepare_image_ops(g_rg, ops, n, &bar);
+    rg_emit_bar(cb, &bar);
+#else
+    (void)cb; (void)a; (void)a_write; (void)a_dst; (void)a_acc; (void)b; (void)b_write; (void)b_dst; (void)b_acc;
+#endif
+}
+int vka_rg_record_clear_write(VkCommandBuffer cb, const vka_img *im, VkPipelineStageFlags src, VkAccessFlags acc) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    if (!g_rg_narrow || !g_rg || !im || !cb || cb != atomic_load_explicit(&g_rg_cb, memory_order_acquire)) return 0;
+    pn_rg_record_image_write(g_rg, rg_img_key(im), src, acc);
+    return 1;
+#else
+    (void)cb; (void)im; (void)src; (void)acc;
+    return 0;
+#endif
+}
+void vka_rg_stats(char *b, size_t n, double frames) {
+#if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
+    static PnRgStats prev;
+    if (n) b[0] = 0;
+    if (!g_rg_narrow || !g_rg || frames <= 0) return;
+    PnRgStats cur;
+    pn_rg_stats(g_rg, &cur);
+    uint64_t pd = cur.passes_deferred - prev.passes_deferred, pi = cur.passes_immediate - prev.passes_immediate;
+    uint64_t bn = cur.barriers_narrow_no_ta - prev.barriers_narrow_no_ta, bt = cur.barriers_ta - prev.barriers_ta;
+    uint64_t be = cur.barriers_elided - prev.barriers_elided, ms = cur.mid_pass_splits - prev.mid_pass_splits;
+    uint64_t ff = cur.full_flushes - prev.full_flushes, cd = cur.clears_deferred - prev.clears_deferred;
+    prev = cur;
+    if (!(pd + pi + bn + bt + be + ms + ff + cd)) return;
+    snprintf(b, n, "rendergraph barriers per frame: %.1f passes deferred (%.1f immediate), %.1f narrow no-TA, %.1f TA, %.1f elided, %.1f mid-pass splits, %.1f full flushes, %.1f clears deferred (DM_VK_RG_NARROW)",
+             pd / frames, pi / frames, bn / frames, bt / frames, be / frames, ms / frames, ff / frames, cd / frames);
+#else
+    (void)n; (void)frames;
+    if (n) b[0] = 0;
+#endif
 }
 #endif
