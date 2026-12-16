@@ -349,6 +349,19 @@ class Telemetry(unittest.TestCase):
         self.assertEqual((j['shadow_mb_per_frame'], j['shadow_cpu_ms']), (2.2, 0.25))   # 3500 is before the window
         self.assertEqual(ds.read_log(log.replace('; a frame: copied', '; old line'))['shadow'], [])   # older builds print no per-frame part
 
+    def test_pass_end_causes(self):   # vka_perf.c's "pass ends" line a window: causes summed over the route window, a frame; unnamed ends counted
+        log = ('[dm] [vk] pass ends up to frame 3500 (150 frames, 900 ends): targets 600, barrier 300\n'
+               '[dm] [vk] pass ends up to frame 3800 (300 frames, 3600 ends): targets 2400, barrier 900, bar_hazard 300; flags area_crop 30\n'
+               '[dm] [vk] pass ends up to frame 4100 (300 frames, 3630 ends): targets 2400, barrier 900, bar_hazard 300, unknown 30\n'
+               '[dm] [vk] pass ends up to frame 4400 (300 frames, 0 ends): none\n')
+        x = ds.read_log(log)
+        self.assertEqual(x['pass_ends'][1], (3800, 300, {'targets': 2400, 'barrier': 900, 'bar_hazard': 300, 'area_crop': 30}))
+        self.assertEqual(x['pass_ends'][3], (4400, 300, {}))
+        j = ds.judge_run(run(ticks=ticks((60, 3600), (100, 6000)), pace=[], pass_ends=x['pass_ends']), ds.read_route(ROUTE))
+        self.assertEqual(j['pass_ends_unknown'], 30)   # 3500 is before the window
+        self.assertEqual(j['pass_ends_per_frame'], round(7230 / 900, 2))
+        self.assertEqual(j['pass_end_causes']['targets'], round(4800 / 900, 3))
+
     def test_screenshots(self):   # PNG thumbnails with every filter type, and shots judged against the baseline's own spread as regress.py does
         import struct, zlib
 

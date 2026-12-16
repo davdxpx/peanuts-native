@@ -87,7 +87,7 @@ class TestWatchdog(unittest.TestCase):
 
     def test_breadcrumbs_are_written_after_the_pass_on_the_gpu(self) -> None:
         draw = (VKA / "vka_draw.c").read_text(encoding="utf-8")
-        end = _func(draw, "void vka_rp_end(void) {")
+        end = _func(draw, "static void rp_end(void) {")   # the body of every pass end (vka_rp_end_why)
         self.assertEqual(end.count("vka_wd_pass_done(g_cb, vka_n_rp);"), 1)   # one call, no logic in vka_draw.c
         self.assertLess(end.index("vkCmdEndRendering(g_cb)"), end.index("vka_wd_pass_done"))
         crumb = _func(self.dev, "void vka_wd_pass_done(")

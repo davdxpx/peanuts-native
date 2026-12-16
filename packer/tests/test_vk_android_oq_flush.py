@@ -67,6 +67,8 @@ static void post(pop o) { assert(g_npost < 64); g_post[g_npost++] = o; }
 static void vka_draw_run_break(void) {}
 static int vka_rp_depth(uint32_t *w, uint32_t *h) { (void)w; (void)h; return 0; }
 static void vka_rp_end(void) {}
+static void vka_rp_end_why(unsigned why) { (void)why; }
+#define PN_RG_END_QUERY 26
 static void dm_guest_write_prepare(void *p, size_t n) { (void)p; (void)n; }   // the host announces its own guest writes (dm_guest_write_prepare): nothing to release here
 static void vka_draw_stats(uint64_t *a, uint64_t *b, uint64_t *c, uint64_t *d) { (void)a; if (b) *b = 0; (void)c; (void)d; }
 '''
@@ -151,8 +153,8 @@ class OcclusionFlush(unittest.TestCase):
         source = SOURCE.read_text()
         body = source[source.index('static uint64_t sub_commit('):]
         body = body[:body.index('\n}\n')]
-        flush = re.search(r'vka_rp_end\(\);\s*oq_flush\(\);', body)
-        self.assertIsNotNone(flush, 'sub_commit: vka_rp_end then oq_flush')
+        flush = re.search(r'vka_rp_end(_why\(PN_RG_END_SUBMISSION\)|\(\));\s*oq_flush\(\);', body)
+        self.assertIsNotNone(flush, 'sub_commit: the pass end then oq_flush')
         self.assertLess(flush.start(), body.index('int n = g_npost; g_npost = 0;'))
 
 

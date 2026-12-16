@@ -16,6 +16,7 @@
 // as before this file: skipped under rasterizer discard, else drawn without capture
 #if defined(__ANDROID__)
 #include "vka_tf.h"
+#include "../../include/pn_rendergraph.h"   // PN_RG_END_*: the cause each pass end names (vka_rp_end_why)
 #include "../../peanuts/peanuts_swtf.h"   // Smoother next start: pn_swtf_holds, a variant made ahead checked at its first use (learned_holds)
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,7 +209,7 @@ vka_shader *vka_tf_capture(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d
     for (int b = 0; b < 4; b++) { A.len[b] = n * L->stride[b]; A.off[b] = total; total += (A.len[b] + 15) & ~(VkDeviceSize)15; if (A.len[b] > longest) longest = A.len[b]; }
     if (longest > g_max_size) { VRED_ONCE("transform feedback: a capture of %llu bytes into one buffer, the device takes %llu: not captured", (unsigned long long)longest, (unsigned long long)g_max_size); return NULL; }
     // Staging memory is free again once the pass that captured into it has ended (vka_tf_flush): end it when this capture does not fit behind the earlier ones
-    if (g_npend && (stage_fits(total) < 0 || g_npend + 4 > NPEND)) { vka_rp_end(); if (!vka_rp_cb()) return NULL; }
+    if (g_npend && (stage_fits(total) < 0 || g_npend + 4 > NPEND)) { vka_rp_end_why(PN_RG_END_TF); if (!vka_rp_cb()) return NULL; }
     A.ch = stage_get(total);
     if (A.ch < 0) { VRED_ONCE("transform feedback: no staging memory for a capture of %llu bytes: not captured", (unsigned long long)total); return NULL; }
     A.mask = 0;
@@ -281,7 +282,7 @@ void vka_tf_state(const p_tf_state *s, VkCommandBuffer cb) {
     g_saved[k].ctl = s->ctl; memcpy(g_saved[k].off, g_off, sizeof g_off); g_saved[k].verts = g_verts;
     if (!cb) return;
     g_tf_defer_bar = 1; g_tf_bar_owed = 0;   // PEANUTS(upstream-candidate)
-    vka_rp_end();   // what was captured is read next (as vertex streams): the pass ends and its captures are copied (vka_tf_flush)
+    vka_rp_end_why(PN_RG_END_TF);   // what was captured is read next (as vertex streams): the pass ends and its captures are copied (vka_tf_flush)
     g_tf_defer_bar = 0;   // PEANUTS(upstream-candidate)
     if (!vka_rp_cb()) return;
     // The control buffer as nvn_feedback.h has it: four byte offsets, then the arguments of the draw DrawTransformFeedback makes (vertices, 1 instance, first 0, base 0)

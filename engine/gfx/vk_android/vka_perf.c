@@ -287,7 +287,7 @@ static void pace_tick(double period_s) {
     static vkpace P; static uint64_t sampled;
     int ms = PERF_LIVE_I32(pace_log_ms, 5000); if (ms <= 0) return;
     uint64_t now = now_ns(), f = vka_frame(), draws = 0, rec = 0, cpu = vka_worker_sub_cpu(); mtl_stats(NULL, &draws); vka_worker_waits(NULL, &rec);
-    if (!P.t0) { vkpace_reset(&P, now, f, draws, rec, cpu); sampled = f > 10 ? f - 10 : 0; return; }   // (sampled <= f - 10 from here on: the catch-up below cannot wrap)
+    if (!P.t0) { char e0[8]; uint64_t n0; vka_rp_end_stats(e0, sizeof e0, &n0); vkpace_reset(&P, now, f, draws, rec, cpu); sampled = f > 10 ? f - 10 : 0; return; }   // (the pass-end totals start with the first window)   // (sampled <= f - 10 from here on: the catch-up below cannot wrap)
     vkpace_frame(&P, period_s);
     if (f > 10 + 64 && f - 10 - sampled > 64) sampled = f - 10 - 64;   // (the rings keep 64 frames)
     for (uint64_t g = sampled + 1; f > 10 && g <= f - 10; g++) { double sp = vka_floor_span_of(g) / 1e6; vkpace_gpu(&P, mtl_gpu_ms(g), sp); }   // GPU times come in a few frames late
@@ -325,6 +325,8 @@ static void pace_tick(double period_s) {
         }
         sh_sync0 = syncs; sh_skip0 = fast_skips; sh_pg0 = pages_copied; sh_b0 = b; sh_ns0 = ns;
     }
+    { char eb[640]; uint64_t ends = 0; vka_rp_end_stats(eb, sizeof eb, &ends);   // the window's pass ends by cause (render-graph spec "Pass end causes")
+      VLOG("pass ends up to frame %llu (%.0f frames, %llu ends): %s", (unsigned long long)f, nf, (unsigned long long)ends, eb); }
     pace_cost(f, nf, draws - P.draws0, nf ? (rec - P.rec0) / 1e6 / nf : 0.0);
     vkpace_reset(&P, now, f, draws, rec, cpu);
 }
