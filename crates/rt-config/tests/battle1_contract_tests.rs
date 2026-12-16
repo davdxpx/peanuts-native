@@ -1294,6 +1294,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_UB_INC", "0"),
         ("DM_VK_REUP_SAME", "0"),
         ("DM_VK_REUP_LOG", "500"),
+        ("DM_VK_PSO_MISS_BUDGET_MS", "8"),
         ("DM_VK_GAR_MEMO", "0"),
     ];
 
@@ -1432,6 +1433,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.ub_inc.load(Ordering::Acquire), 0);
     assert_eq!(live.reup_same.load(Ordering::Acquire), 0);
     assert_eq!(live.reup_log_ms.load(Ordering::Acquire), 500);
+    assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), 8);
     assert!(!live.gar_memo.load(Ordering::Acquire));
 
     // Unknown keys return false

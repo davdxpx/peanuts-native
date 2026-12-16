@@ -46,7 +46,7 @@ pub struct PnLiveControls {
     /// `DM_VK_TEX_STATS`: up to 8 fragment shader keys to inspect sampled textures.
     pub tex_stats_keys: [AtomicU64; 8],
 
-    // ---- 32-bit atomic controls (136 fields: generation + 24 quick-menu + 111 Vulkan live controls) ----
+    // ---- 32-bit atomic controls (137 fields: generation + 24 quick-menu + 112 Vulkan live controls) ----
     /// Monotonic generation bumped when any control updates, replacing `vka_env_gen`.
     pub generation: AtomicU32,
 
@@ -334,6 +334,9 @@ pub struct PnLiveControls {
     pub reup_same: AtomicI32,
     /// `DM_VK_REUP_LOG`: texture re-upload log interval in ms (`<= 0` = off, default `0`).
     pub reup_log_ms: AtomicI32,
+    /// `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making pipelines that background threads
+    /// were to make, instead of skipping their draws (unset or negative = the HAL's per-backend default, `0` = off).
+    pub pso_miss_budget_ms: AtomicI32,
 
     // ---- Boolean atomic controls (103 fields: 17 quick-menu + 86 Vulkan live controls) ----
     /// `DM_FPS_HOLD`: allow late frames to raise hold above vsync target.
@@ -725,6 +728,7 @@ impl PnLiveControls {
             ub_inc: AtomicI32::new(-1),
             reup_same: AtomicI32::new(-1),
             reup_log_ms: AtomicI32::new(0),
+            pso_miss_budget_ms: AtomicI32::new(-1),
 
             lsfg_gen_prewait: AtomicBool::new(true),
             present_frame_rate: AtomicBool::new(true),
@@ -1474,6 +1478,10 @@ impl PnLiveControls {
             "DM_VK_REUP_LOG" => {
                 self.reup_log_ms.store(v.and_then(parse_c_i32).unwrap_or(0), Ordering::Release);
             }
+            "DM_VK_PSO_MISS_BUDGET_MS" => {
+                self.pso_miss_budget_ms
+                    .store(v.and_then(parse_c_i32).map_or(-1, |x| x.max(-1)), Ordering::Release);
+            }
             "DM_VK_GAR_MEMO" => {
                 self.gar_memo.store(v.and_then(parse_c_bool).unwrap_or(true), Ordering::Release);
             }
@@ -2025,6 +2033,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_UB_INC",
     "DM_VK_REUP_SAME",
     "DM_VK_REUP_LOG",
+    "DM_VK_PSO_MISS_BUDGET_MS",
     "DM_VK_GAR_MEMO",
 ];
 

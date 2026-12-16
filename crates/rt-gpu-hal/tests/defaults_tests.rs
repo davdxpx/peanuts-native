@@ -43,7 +43,7 @@ fn today(driver_id: i32, driver_version: u32, adreno_740: bool) -> PnBackendDefa
         dyn_filter: !old,                         // vka_draw.c
         push_delta: t || q,                       // vka_draw.c push_same
         mesh_prepass_skip: q,                     // vka_draw.c mesh_cut (with !memu)
-        d16_depth_split: t,                      // vka_draw.c
+        d16_depth_split: t,                       // vka_draw.c
         oq_sysmem: t,                             // vka_oqsys.h mode 1
         desc_lock: old,                           // vka_dev.c desc_lock_install
         mesh_through_compute: q,                  // vka_dev.c mesh_qcom
@@ -55,6 +55,7 @@ fn today(driver_id: i32, driver_version: u32, adreno_740: bool) -> PnBackendDefa
         present_gate_wait_ms: if t { 30 } else { 0 }, // vka_present.c
         zshare_big_color: t,                      // vka_tex.c vkz_max
         fsr3_wave: t,                             // vka_fsr3.c
+        pso_miss_frame_budget_ms: 0, // vka_draw.c: skipped while made in the background
     }
 }
 
@@ -213,7 +214,7 @@ fn ffi_fills_and_rejects_null() {
 #[test]
 fn layout_is_stable() {
     assert_eq!(core::mem::size_of::<PnBackendDefaultsInput>(), 16);
-    assert_eq!(core::mem::size_of::<PnBackendDefaults>(), 44);
+    assert_eq!(core::mem::size_of::<PnBackendDefaults>(), 48);
     assert_eq!(
         core::mem::offset_of!(PnBackendDefaults, prewarm_threads),
         12
@@ -231,6 +232,10 @@ fn layout_is_stable() {
         36
     );
     assert_eq!(core::mem::offset_of!(PnBackendDefaults, fsr3_wave), 41);
+    assert_eq!(
+        core::mem::offset_of!(PnBackendDefaults, pso_miss_frame_budget_ms),
+        44
+    );
     assert_eq!(
         core::mem::offset_of!(PnBackendDefaultsInput, adreno_740),
         12

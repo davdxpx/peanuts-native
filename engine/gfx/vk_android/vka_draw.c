@@ -3900,6 +3900,17 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         float rf = R.rsf > 0.f ? R.rsf : 1.f;   // (the target in the game's own pixels: DM_RES_SCALE)
         vkps_draw q = {.writes = d->rast_discard || draw_writes(sh, d), .w = (uint32_t)(R.full_w / rf + 0.5f), .h = (uint32_t)(R.full_h / rf + 0.5f), .layers = R.layers};
         int why = vkps_why(&q);
+        if (!why && warm) {   // a miss a background thread is making: made now while the frame's budget lasts (DM_VK_PSO_MISS_BUDGET_MS, the HAL's per-backend default)
+            static uint64_t bf, bns;   // (the replay thread's only)
+            int bc = DRAW_LIVE_I32(pso_miss_budget_ms, -1);
+            uint32_t bms = bc < 0 ? vka_hal_defaults()->pso_miss_frame_budget_ms : (uint32_t)bc;
+            if (vkps_budget_take(vka_frame(), &bf, &bns, bms)) {
+                uint64_t t0 = now_ns();
+                p = vka_gfx_pipeline_now(sh, VKPS_BUDGET, ind != 0 || mdi != 0 ? -1 : (long long)(dw ? dw->count : di->count), q.w, q.h);
+                warm = vka_pso_last_pending();   // (none now: refused, or a thread makes it already and the budget does not wait for it)
+                bns += now_ns() - t0;
+            }
+        }
         if (why) { p = vka_gfx_pipeline_now(sh, why, ind != 0 || mdi != 0 ? -1 : (long long)(dw ? dw->count : di->count), q.w, q.h); warm = 0; }   // (none now: refused)
     }
     // PEANUTS end

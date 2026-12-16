@@ -10,7 +10,7 @@
 /**
  * Layout version of `PnBackendDefaults`; bump on any field change.
  */
-#define PN_BACKEND_DEFAULTS_VERSION 1
+#define PN_BACKEND_DEFAULTS_VERSION 2
 
 #define VK_DRIVER_ID_IMAGINATION_PROPRIETARY 7
 
@@ -443,6 +443,12 @@ typedef struct PnBackendDefaults {
      * `DM_VK_FSR3_WAVE`.
      */
     bool fsr3_wave;
+    /**
+     * `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making the pipelines that
+     * background threads were to make (`DM_VK_PSO_ASYNC`) instead of skipping their draws.
+     * 0 on every backend until measured: their draws are skipped, as before.
+     */
+    uint32_t pso_miss_frame_budget_ms;
 } PnBackendDefaults;
 
 typedef struct PnLsfgDefaults {

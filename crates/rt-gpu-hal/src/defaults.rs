@@ -8,7 +8,7 @@
 use crate::hal::{PnGpuBackend, VK_DRIVER_ID_MESA_RADV, VK_DRIVER_ID_QUALCOMM_PROPRIETARY};
 
 /// Layout version of `PnBackendDefaults`; bump on any field change.
-pub const PN_BACKEND_DEFAULTS_VERSION: u32 = 1;
+pub const PN_BACKEND_DEFAULTS_VERSION: u32 = 2;
 
 /// What the defaults depend on besides the backend.
 #[repr(C)]
@@ -97,6 +97,11 @@ pub struct PnBackendDefaults {
     pub zshare_big_color: bool,
     /// `DM_VK_FSR3_WAVE`.
     pub fsr3_wave: bool,
+    // Pipelines not made yet (vka_draw.c)
+    /// `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making the pipelines that
+    /// background threads were to make (`DM_VK_PSO_ASYNC`) instead of skipping their draws.
+    /// 0 on every backend until measured: their draws are skipped, as before.
+    pub pso_miss_frame_budget_ms: u32,
 }
 
 /// Qualcomm's own driver before 512.800: driver ID 8 and version 512.x with x below 800
@@ -157,6 +162,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         present_gate_wait_ms: if turnip { 30 } else { 0 },
         zshare_big_color: turnip,
         fsr3_wave: turnip,
+        pso_miss_frame_budget_ms: 0,
     }
 }
 

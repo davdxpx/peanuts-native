@@ -164,6 +164,7 @@ Switches whose unset value depends on the driver read a typed field of `PnBacken
 | `prewarm_threads`, `prewarm_startup`, `dyn_filter` | `DM_VK_PREWARM`, `DM_VK_DYN_FILTER` | 4 threads / on; 0 / off on Qualcomm's driver before 512.800 |
 | `depth_only_blend`, `desc_lock`, `vin_dyn_off`, `push_desc_profile_off`, `vin_scaled_cvt` | `DM_VK_DEPTH_ONLY_BLEND`, `DM_VK_DESC_LOCK`, `DM_VK_VIN_DYN`, `DM_VK_PUSH_DESC`, `DM_VK_VIN_SCALED_CVT` | on Qualcomm's driver before 512.800 only |
 | `skip_timeline_probe` | `DM_VK_TL_HOST` probe | Mesa RADV driver ID |
+| `pso_miss_frame_budget_ms` | `DM_VK_PSO_MISS_BUDGET_MS` (live) | 0 on every backend: with `DM_VK_PSO_ASYNC` a miss's draws are skipped until a background thread made its pipeline; above 0, a frame takes such pipelines that are still queued back and makes them on the frame path until it spent that many ms (`vka_psosync.h` `vkps_budget_take`); a build a thread has started is not waited for |
 
 `present_gate_wait_ms`, `zshare_big_color` and `fsr3_wave` are defined for `vka_present.c`, `vka_tex.c` and `vka_fsr3.c`; those call sites still test the driver ID and move to the fields in their own change. `vka_auto.h` builds the `[auto]` log lines from the same fields.
 

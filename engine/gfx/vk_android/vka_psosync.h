@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 enum { VKPS_SMALL = 1, VKPS_WRITES = 2,   // the reason vkps_why returns
+       VKPS_BUDGET = 3,                   // not a vkps_why reason: made within the frame's budget (vkps_budget_take)
        VKPS_SMALL_PX = 64,                // a small target's side at most
        VKPS_LAYERED_PX = 128 };           // a small layered target's side at most (more than one layer; PEANUTS)
 
@@ -38,5 +39,15 @@ static inline int vkps_why(const vkps_draw *d) {
     if (d->writes) return VKPS_WRITES;
     return 0;
 }
-static inline const char *vkps_name(int why) { return why == VKPS_SMALL ? "a small target" : why == VKPS_WRITES ? "it writes memory" : "none"; }
+static inline const char *vkps_name(int why) {
+    return why == VKPS_SMALL ? "a small target" : why == VKPS_WRITES ? "it writes memory" : why == VKPS_BUDGET ? "within the frame's budget" : "none";
+}
+// The frame's budget for the pipelines background threads were to make (DM_VK_PSO_MISS_BUDGET_MS, the HAL's pso_miss_frame_budget_ms): whether this miss is made
+// now, on the frame path, instead of its draw being skipped. frame: the replay's frame; *bf, *bns: the frame the time is counted for and the ns spent on such builds
+// in it (restarted when the frame changes); budget_ms 0: off. Checked before each build, so the last one of a frame may run past the budget by its own time
+static inline int vkps_budget_take(uint64_t frame, uint64_t *bf, uint64_t *bns, uint32_t budget_ms) {
+    if (!budget_ms) return 0;
+    if (frame != *bf) { *bf = frame; *bns = 0; }
+    return *bns < (uint64_t)budget_ms * 1000000ull;
+}
 #endif

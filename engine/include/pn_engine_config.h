@@ -1406,6 +1406,11 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(int32_t) reup_log_ms;
     /**
+     * `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making pipelines that background threads
+     * were to make, instead of skipping their draws (unset or negative = the HAL's per-backend default, `0` = off).
+     */
+    PN_ATOMIC(int32_t) pso_miss_budget_ms;
+    /**
      * `DM_FPS_HOLD`: allow late frames to raise hold above vsync target.
      */
     PN_ATOMIC(bool) fps_hold;
