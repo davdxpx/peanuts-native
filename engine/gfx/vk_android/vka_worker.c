@@ -207,6 +207,8 @@ static int qs_run_cb(void *c, qs_sub *s) {
     (void)c;
     vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
     vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_sub_begin(s->fence);   // PEANUTS: the texture prepare's GPU work belongs to this fence
+    if (s->nh && !(s->resumed || s->hi > 0)) s->rg_on = vka_rg_begin(s->serial, s->fence, (const uint64_t *)s->h, (uint32_t)s->nh);   // PEANUTS: DM_VK_RG_SHADOW (vka_rg_facts.c)
+    if (s->rg_on) vka_rg_enter(s->fence, &s->rg_seq);
     int parked = 0;
     while (s->hi < s->nh) {
         int r = s->resumed ? vka_rp_resume(&s->cont, s->fence, &s->cont) : vka_rp_exec_pk(s->h[s->hi], s->fence, &s->cont);
@@ -214,7 +216,9 @@ static int qs_run_cb(void *c, qs_sub *s) {
         s->resumed = 0; s->hi++;
     }
     uint64_t sig = qs_commit(&g_qs, s->fence, !parked);
+    if (s->rg_on) vka_rg_commit(parked);
     vka_rp_sub_commit_sig(s->fence, sig);
+    if (s->rg_on) vka_rg_leave(parked);
     vka_qtrace(QT_COMMIT, s->serial, s->fence, sig, !parked, (uint32_t)vka_done(), (uint32_t)vka_fence_queued(), 0, NULL);
     qs_publish();
     g_last_serial = s->serial; g_last_fence = s->fence;
@@ -341,8 +345,12 @@ static void *worker_main(void *arg) {
         } else if (j.kind == J_SUB) {
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_sub_begin(j.fence);   // PEANUTS: pass the reserved fence before any commands are recorded
+            uint32_t rg_seq = 0; int rg_on = j.nh && vka_rg_begin(j.serial, j.fence, (const uint64_t *)j.h, (uint32_t)j.nh);   // PEANUTS: DM_VK_RG_SHADOW (vka_rg_facts.c)
+            if (rg_on) vka_rg_enter(j.fence, &rg_seq);
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
+            if (rg_on) vka_rg_commit(0);
             vka_rp_sub_commit(j.fence);
+            if (rg_on) vka_rg_leave(0);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
             if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); qs_publish(); }
