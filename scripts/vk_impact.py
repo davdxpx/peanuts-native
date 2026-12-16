@@ -7,7 +7,7 @@ counts (no hashes, no game data) to <work>/reports/<merge base>..<head>.tsv, whi
 
   vk_impact.py <base>..<head> --game <dump folder or .nup> [--game ...] --work <dir> [--every N] [-J N] [--publish]
 
-Each revision is taken from git (git archive of what its shaders step runs: scripts, packer, games, engine/gfx/nvn, engine/peanuts, third_party/ryujinx) into <work>/trees/<sha12>, and builds each game as
+The tool extracts the shader tools and requested game profiles from each revision into <work>/trees/<sha12>. It builds each game as
 its scripts/pack_android.py does: the split, then vk_android_build.py through vk_android_win.py with the phone's settings, the profile's selected set when
 it has one. Both revisions build into <work>/games/<title ID>/, where the split's package and the build's results are shared while the tools that make them
 are the same: a revision that changes no chain file reuses every result. Game files and what is made from them stay in <work>: keep it outside the repository.
@@ -23,8 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 # what can change a game's library: the translator and the chain's tools (DMSH_CHAIN, DMSH_VK_CHAIN: ios_metal.py is in its files, so it moves every library's
 # version), the ABI headers, and the split that makes its package. It holds every file pr_ready.py's chain guardrail counts (test_vk_impact checks it)
-CHAIN = re.compile(r'^(packer/(dmsh_|vk_android_|shader_split)|engine/gfx/nvn/dmsh_|third_party/ryujinx/|packer/(romfs|nup)\.py$|packer/ios_metal\.py$)')
-TREE_PARTS = ('scripts', 'packer', 'games', 'engine/gfx/nvn', 'engine/peanuts', 'third_party/ryujinx')
+CHAIN = re.compile(r'^(crates/spv-passes/src/[^/]+\.rs$|packer/(dmsh_|vk_android_|shader_split)|engine/gfx/nvn/dmsh_|third_party/ryujinx/|packer/(romfs|nup)\.py$|packer/ios_metal\.py$)')
 REPORT_HEAD = '# vk_impact.py: the Android shader library entries of the games built here, merge base against head (counts only)'
 
 
@@ -46,14 +45,26 @@ def report_path(work, mb, head):
 
 # ---- the build of one game at one revision, run in that revision's tree (--in-tree): its own pack_android.py, split and shaders step
 
-def tree(work, sha):
+def tree(work, sha, gid):
     """<work>/trees/<sha12>: the revision's files its shaders step runs, from git"""
     d = Path(work) / 'trees' / sha[:12]
-    if not (d / '.complete').is_file():
-        p = subprocess.Popen(['git', 'archive', '--format=tar', sha, *TREE_PARTS], cwd=REPO, stdout=subprocess.PIPE)
+    marker = d / f'.profile-{gid}'
+    if not marker.is_file():
+        parts = [f'games/{gid}']
+        if not git('ls-tree', '--name-only', sha, '--', *parts):
+            raise RuntimeError(f'no profile for {gid} at {sha[:12]}')
+        if not (d / '.tools').is_file():
+            # Older revisions may predate the Rust passes.
+            parts += git('ls-tree', '--name-only', sha, '--', 'scripts', 'packer', 'engine', 'third_party',
+                         'crates/spv-passes/src', 'games/game.py', 'games/profile_guess.py').splitlines()
+        p = subprocess.Popen(['git', 'archive', '--format=tar', sha, *parts], cwd=REPO, stdout=subprocess.PIPE)
         with tarfile.open(fileobj=p.stdout, mode='r|') as t: t.extractall(d, filter='data')
         if p.wait(): raise RuntimeError(f'git archive {sha}: exit code {p.returncode}')
-        (d / '.complete').write_text(sha + '\n')
+        (d / '.tools').touch()
+        marker.touch()
+    # Contributor PRs leave generated headers out of Git. Refresh only the extracted copy.
+    for tool in ('dmsh_chain.py', 'vk_android_build.py'):
+        subprocess.run([sys.executable, f'packer/{tool}', '--header'], cwd=d, check=True)
     return d
 
 
@@ -195,11 +206,11 @@ def main(argv):
     mb, h = revs(base, head or 'HEAD')
     sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(REPO / 'packer'))
     import pack_dump, vk_android_delta as delta
-    trees = {mb: tree(work, mb), h: tree(work, h)}
     rows, versions = {}, ['', '']
     for gp in a.game:
         app = pack_dump.scan(Path(gp))[0]
         gid = app if isinstance(app, str) else f'{app:016X}'
+        trees = {sha: tree(work, sha, gid) for sha in (mb, h)}
         gwork = work / 'games' / gid
         gwork.mkdir(parents=True, exist_ok=True)
         info = []

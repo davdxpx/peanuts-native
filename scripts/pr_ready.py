@@ -777,7 +777,7 @@ def script_findings(base, head, mb):
 
 # The modular guardrails (peanuts-docs/project/ARCHITECTURE.md, "Guardrails"): warnings for one release, then must-fix
 CHAIN_FALLBACK = re.compile(r'^packer/(dmsh_[^/]+(/.*)?|vk_android_(build|spv|delta|spvn)\.py|vk_android_spv_native/spvn\.c)$'
-                            r'|^engine/gfx/nvn/dmsh_abi(_vk)?\.h$|^third_party/ryujinx/src/Ryujinx\.Graphics\.Shader/')
+                            r'|^crates/spv-passes/src/[^/]+\.rs$|^engine/gfx/nvn/dmsh_abi(_vk)?\.h$|^third_party/ryujinx/src/Ryujinx\.Graphics\.Shader/')
 CHAIN_LISTS = (('packer/dmsh_chain.py', 'FILES'), ('packer/vk_android_build.py', 'VK_FILES'))
 # PEANUTS: the translator's vendored source, the three projects it is compiled from (packer/xlate_tree.py DIRS): the file lists name only
 # Ryujinx.Graphics.Shader, so an edit of Spv.Generator or Ryujinx.Common was not counted as a chain change (#2029). CONTRIBUTING.md asks a change
