@@ -225,6 +225,13 @@ def io_locations(m, sc):
     return {r[1 + 2 * i]: r[2 + 2 * i] for i in range(n)}
 
 
+def geometry_viewport_cap(m):
+    py = spv.Module(m.data())
+    added = spv.geometry_viewport_cap(py)
+    if added: m._reload(py.data())
+    return added
+
+
 def split_input_arrays(m):
     """By vk_android_spv.py on a fresh copy, as dual_source, for a module with an Input array (the library counts them: list_io_locations)"""
     m.call(P_IO_LOCATIONS, spv.SC_INPUT)

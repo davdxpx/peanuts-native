@@ -524,8 +524,20 @@ def maybe_ids(x):
 
 
 SC_PRIVATE = 6
+BUILTIN_VIEWPORT_INDEX = 10
+CAP_MULTI_VIEWPORT, CAP_SHADER_VIEWPORT_INDEX = 57, 70
 BUILTIN_VIEWPORT_MASK_NV = 5253
 CAP_VIEWPORT_MASK_NV, CAP_VIEWPORT_INDEX_LAYER = 5255, 5254
+
+
+def geometry_viewport_cap(m):
+    """Add MultiViewport only when no existing capability covers the geometry output."""
+    if any(c in m.caps for c in (CAP_MULTI_VIEWPORT, CAP_SHADER_VIEWPORT_INDEX, CAP_VIEWPORT_INDEX_LAYER)): return []
+    if m.builtin_var(SC_OUTPUT, BUILTIN_VIEWPORT_INDEX)[0] is None: return []
+    at = max(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_CAPABILITY) + 1
+    m.ins.insert(at, [2 << 16 | OP_CAPABILITY, CAP_MULTI_VIEWPORT])
+    m.caps.append(CAP_MULTI_VIEWPORT)
+    return [CAPS[CAP_MULTI_VIEWPORT]]
 
 
 def private_viewport_mask(m):

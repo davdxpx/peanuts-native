@@ -717,6 +717,7 @@ def finish_with(S, key, w, job, c1, data):
     if stage == 'vs': S.split_input_arrays(m)   # PEANUTS(upstream-candidate): an input array as one input per attribute, which the replay can retype (vk_android_spv.py split_input_arrays)
     dropped = S.strip_unused_caps(m)
     added = S.formatless_storage_caps(m)
+    if stage == 'gs': added += S.geometry_viewport_cap(m)
     added += S.extended_format_caps(m)   # PEANUTS: the capability of an image format outside the base set (vk_android_spv.py)
     S.workgroup_plain_arrays(m)   # PEANUTS: no ArrayStride on a workgroup variable's type (vk_android_spv.py)
     n_precise = S.precise_minmax(m)

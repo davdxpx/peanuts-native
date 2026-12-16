@@ -996,6 +996,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** general, in the replay at pipeline time, where the three modules are known (`vka_spvpatch.c` `vka_spv_gs_link`, `vka_shader_gs_link_module` per vertex / pixel pair, after the one-invocation subgroup and claim rewrites): each 32-bit scalar or vector pixel input at a location the geometry module does not write gets an output, stored before every `OpEmitVertex` from the vertex shader's output at that location for the vertex emitted (the `gl_in` index of the position read the translator writes just before; else vertex 0), or a null value when the vertex shader does not write it either. The red line names the geometry and tessellation shaders too. Checked by `t_android_spvpatch` (`selftest/pass.geom` between the selftest's shaders, `spirv-val`) and on the phone (Qualcomm and Turnip).
 - **Found on:** [Donkey Kong Bananza](../../games/040074A01BF12000/README.md): the terrain's culling geometry shader `5d537f7630ec3671` between vertex `f9c807930abd1234` and pixel `7f7781d3621f0ce6` (location 19).
 
+### Geometry shaders with a ViewportIndex output
+
+- **Symptom:** `spirv-val` rejects a geometry shader at `BuiltIn ViewportIndex` and the library omits it.
+- **Cause:** The translator emitted the output without declaring `MultiViewport`.
+- **Fix:** The Vulkan packer adds the missing capability for both standalone outputs and interface block members.
+- **Found on:** Alien: Isolation 1.1.5_64113, two geometry shaders.
+
 ### Integer textures and images through float declarations keep their bits
 
 - Integer textures and images read and written through float declarations (an `RGBA8_UINT` texture read by `texture3d<float>` and bit-cast, `R16_UINT` / `R32_UINT` buffers through `texture_buffer<float>`, integer stores into a float-declared `texture3d` image) were checked on an Apple GPU: all keep the integer bits, so they need no facts.

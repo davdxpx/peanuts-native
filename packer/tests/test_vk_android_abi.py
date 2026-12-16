@@ -1,5 +1,8 @@
 """The Android Vulkan shader library ABI (engine/gfx/nvn/dmsh_abi_vk.h): the C structs have the sizes the build packs, every binding kind the build may write has a number,
 the library version header is current, and the SPIR-V rewrites keep a module valid. No game files needed; the spirv-val check is skipped without SPIRV-Tools."""
+import ast
+import json
+import os
 import re
 import shutil
 import struct
@@ -8,6 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, mock_open
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / 'packer'
@@ -282,6 +286,30 @@ OpFunctionEnd
 '''
 
 
+# Geometry output declared either directly or in an interface block.
+GS_VIEWPORT = '''OpCapability Geometry
+OpMemoryModel Logical GLSL450
+OpEntryPoint Geometry %main "main" %out
+OpExecutionMode %main InputPoints
+OpExecutionMode %main OutputPoints
+OpExecutionMode %main OutputVertices 1
+{decorations}
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%int = OpTypeInt 32 1
+{block}
+%ptr = OpTypePointer Output {output}
+%out = OpVariable %ptr Output
+%main = OpFunction %void None %fn
+%entry = OpLabel
+OpReturn
+OpFunctionEnd
+'''
+GS_INDEX = GS_VIEWPORT.format(decorations='OpDecorate %out BuiltIn ViewportIndex', block='', output='%int')
+GS_MEMBER = GS_VIEWPORT.format(decorations='OpDecorate %b Block\nOpMemberDecorate %b 0 BuiltIn ViewportIndex',
+                               block='%b = OpTypeStruct %int', output='%b')
+
+
 # PEANUTS(upstream-candidate): a vertex shader as the translator writes one that indexes its generic attributes at run time: one vec4[16] Input at location 0, read at a
 # computed index (here the vertex index) and at a constant one
 VS_ARRAY = '''OpCapability Shader
@@ -450,6 +478,42 @@ class Rewrites(unittest.TestCase):
         self.assertNotIn(5255, m.caps)
         self.assertEqual(m.exts, [])
         if text: self.assertIn('Private', text); self.assertNotIn('ViewportMaskNV', text)
+
+    def test_geometry_viewport_index(self):
+        import vk_android_spvn as spvn
+        for source in (GS_INDEX, GS_MEMBER):
+            m = self.module(source)
+            before = m.data()
+            self.assertEqual(spv.geometry_viewport_cap(m), ['MultiViewport'])
+            self.assertEqual(spv.geometry_viewport_cap(m), [])
+            self.assertEqual(m.caps.count(57), 1)
+            self.valid(m)
+            if spvn.available:
+                native = spvn.Module(before)
+                self.assertEqual(spvn.geometry_viewport_cap(native), ['MultiViewport'])
+                self.assertEqual(native.data(), m.data())
+
+    def test_valid_geometry_outputs_unchanged(self):
+        plain = GS_INDEX.replace('BuiltIn ViewportIndex', 'Location 0')
+        ext = 'OpCapability ShaderViewportIndexLayerEXT\nOpExtension "SPV_EXT_shader_viewport_index_layer"\n'
+        for m in (self.module(plain), self.module(GS_INDEX.replace('OpMemoryModel', ext + 'OpMemoryModel')),
+                  self.module('OpCapability ShaderViewportIndex\n' + GS_INDEX, 'spv1.5')):
+            before = m.data()
+            self.assertEqual(spv.geometry_viewport_cap(m), [])
+            self.assertEqual(m.data(), before)
+            self.valid(m)
+
+    def test_finish_geometry_viewport_index(self):
+        # The build script runs at import. Capture the module it hands to the validator.
+        tree = ast.parse((TOOLS / 'vk_android_build.py').read_text())
+        finish = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'finish_with')
+        validate = Mock(return_value='stop before packing')
+        env = dict(os=os, json=json, VK=vk_values(), open=mock_open(read_data='{}'),
+                   validate=validate, storage_slots=Mock(), place=Mock())
+        exec(compile(ast.Module([finish], []), 'vk_android_build.py', 'exec'), env)
+        env['finish_with'](spv, 'k', '.', {'stage': 'gs'}, b'', self.module(GS_MEMBER).data())
+        validate.assert_called_once()
+        self.valid(spv.Module(validate.call_args.args[0]))
 
 
 class Dominance(unittest.TestCase):
