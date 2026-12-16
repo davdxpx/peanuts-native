@@ -183,13 +183,13 @@ pub fn auto_env_key_bit(key: &str) -> Option<u32> {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PnVulkanDevConfig {
-    /// `DM_VK_DESC_LOCK`: `-1` = auto (`V.qcom_old`), `0` = off, `1` = on.
+    /// `DM_VK_DESC_LOCK`: `-1` = auto (the HAL's `desc_lock`), `0` = off, `1` = on.
     pub desc_lock: i32,
     /// `DM_VK_MESH`: `-1` = auto (`!(mesh_ext && driver_id == QCOM)`), `0` = off, `1` = on.
     pub mesh: i32,
     /// `DM_VK_MESH_EMU`: `-1` = auto (`!V.task`), `0` = off, `1` = on.
     pub mesh_emu: i32,
-    /// `DM_VK_VIN_DYN`: `-1` = auto (`!V.qcom_old`), `0` = off, `1` = on.
+    /// `DM_VK_VIN_DYN`: `-1` = auto (off where the HAL's `vin_dyn_off`), `0` = off, `1` = on.
     pub vin_dyn: i32,
     /// `DM_VK_VIN_SCALED_CVT`: `-1` = auto (`driver_id == QCOM`), `0` = off, `1` = on.
     pub vin_scaled_cvt: i32,
@@ -335,7 +335,7 @@ impl Default for PnPresentConfig {
 pub struct PnPsoConfig {
     /// `DM_VK_PCACHE_KEEP`: max stale shader % before discarding pipeline cache (default `50`).
     pub pcache_keep_pct: i32,
-    /// `DM_VK_PREWARM`: `-1` = auto (`V.qcom_old ? 0 : 4`), `0` = off, `1..=4` threads.
+    /// `DM_VK_PREWARM`: `-1` = auto (the HAL's `prewarm_threads`: 0 or 4), `0` = off, `1..=4` threads.
     pub prewarm: i32,
     /// `DM_VK_PREWARM_MAX`: max pipelines compiled by prewarm threads (default `8192`).
     pub prewarm_max: u32,
@@ -343,7 +343,7 @@ pub struct PnPsoConfig {
     pub prewarm_mem_mb: u32,
     /// `DM_VK_PREWARM_WHY`: diagnostic log limit for prewarm misses (default `64`).
     pub prewarm_why: i32,
-    /// `DM_VK_DEPTH_ONLY_BLEND`: `-1` = auto (`V.qcom_old`), `0` = off, `1` = on.
+    /// `DM_VK_DEPTH_ONLY_BLEND`: `-1` = auto (the HAL's `depth_only_blend`), `0` = off, `1` = on.
     pub depth_only_blend: i32,
     /// `DM_VK_CS_WARM`: `-1` = auto (`Turnip`), `0` = off, `1` = on.
     pub cs_warm: i32,

@@ -796,7 +796,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
         if (!atomic_exchange(&n_na, 1)) VLOG("image memory aliasing (zero-shared/family) disabled by HAL quirk");
     }
     int zs = !no_alias && g_zwant && TEX_LIVE_BOOL(zshare, 1) && vkz_candidate(t->L.size, (uint64_t)(4.0 * 1048576.0),
-                                                                    vkz_max(f->kind >= 3, V.driver_id == VK_DRIVER_ID_MESA_TURNIP, (int64_t)TEX_LIVE_F32(zshare_max_mb_bits, -1.0f)), res, im->samples, is3d, compressed(f),
+                                                                    vkz_max(f->kind >= 3, vka_hal_defaults()->zshare_big_color, (int64_t)TEX_LIVE_F32(zshare_max_mb_bits, -1.0f)), res, im->samples, is3d, compressed(f),
                                                                     (d->flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_DISPLAY)) != 0);
     if (zs) fl |= VK_IMAGE_CREATE_ALIAS_BIT;
     if (g_rswant) { im->w = vkrs_dim(im->w, vka_rs_q); im->h = vkrs_dim(im->h, vka_rs_q); im->rsc = 1; zs = 0; fl &= ~(VkImageCreateFlags)VK_IMAGE_CREATE_ALIAS_BIT; }   // PEANUTS: a scaled render target (vka_resscale.inc): its format list above is the texture's own size's, so it shares as before

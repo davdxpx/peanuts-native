@@ -600,7 +600,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     for (int i = 0; i < k->ncolor; i++)
         P->cb[i] = (VkPipelineColorBlendAttachmentState){k->att[i].en, (VkBlendFactor)k->att[i].src, (VkBlendFactor)k->att[i].dst, (VkBlendOp)k->att[i].op,
                                                           (VkBlendFactor)k->att[i].srca, (VkBlendFactor)k->att[i].dsta, (VkBlendOp)k->att[i].opa, k->att[i].mask};
-    // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (vka_zonly.h): on Qualcomm's own driver before 512.800 (V.qcom_old) a draw that writes no colour channel gets wrong pixel shader
+    // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (vka_zonly.h): on Qualcomm's own driver before 512.800 (the HAL's qcom_old) a draw that writes no colour channel gets wrong pixel shader
     // inputs, so its fixed-point targets the pixel shader writes are written through blend ZERO, ONE (unchanged; not with a logic op, which would replace them). Read at
     // pipeline creation: restart. The edited P->cb is what gpl_link keys the fragment output library on (fokey), so pipelines that differ only in it do not share one
     int dob_cfg = PSO_CFG_GET(depth_only_blend, -1);
@@ -1323,7 +1323,7 @@ static void pw_mark_bad(size_t off) {   // the record at off of the loaded list:
 }
 // PEANUTS begin: Smoother next start, learning on (the quick menu's Peanuts tab, a switch per game: PN_SHADERWATCH=1 from dev.peanuts.shaders.HostWatch at the start,
 // Bridge.shaderWatchLearn while the game runs; engine/peanuts/peanuts_shaderwatch.c). The prewarm list above holds every pipeline any run made, and the next start makes all
-// of it ahead, except where that is off: on Qualcomm's driver before 512.800 (V.qcom_old) a pipeline holds about 6 MB outside the process, so the whole list made ahead ran
+// of it ahead, except where that is off: on Qualcomm's driver before 512.800 (the HAL's qcom_old) a pipeline holds about 6 MB outside the process, so the whole list made ahead ran
 // games out of memory, and every start there made its pipelines again while it played, its draws skipped until each was there (the AYN Thor's own driver, 512.676:
 // 2,300-2,700 draws skipped in each of eight runs of one game with the pipeline cache warm, where those 226 pipelines took 59 ms to make; Pokemon Legends: Z-A 11,253 in
 // 70 s; peanuts-docs/reference/rendering.md "Pipelines made again while playing at every start (Android)"). With learning on, each run also keeps the pipelines it used: those it made
@@ -1711,7 +1711,7 @@ static void *pw_main(void *a) {
 // DM_VK_PREWARM threads (default 4, at most 4; 2 before 2026-11-08). With the pipeline cache warm a key costs a few milliseconds (297 in 0.1 s on 2 threads); with it
 // cold each is a compile of 60-100 ms, some vertex and mesh ones 2-9 s on Qualcomm's compiler, and Ocarina of Time's title scene alone needs about 130, so the list is
 // done before the game's first 3D frame only on more threads. They run at nice 10, under the game's threads, during logos and menus that leave most cores idle.
-// Default off on Qualcomm's driver before 512.800 (V.qcom_old): 512.676 appears to keep about 6 MB of memory outside the process per pipeline (MemAvailable against the pipeline count), and the list's ~650 pipelines
+// Default off on Qualcomm's driver before 512.800 (the HAL's qcom_old): 512.676 appears to keep about 6 MB of memory outside the process per pipeline (MemAvailable against the pipeline count), and the list's ~650 pipelines
 // took MemAvailable from 3.3 GB to 1.1-1.6 GB in Fire Emblem Fortune's Weave's opening (321 made without it); the low-memory killer then ended the game in the class showcase. DM_VK_PREWARM=<n> wins
 // PEANUTS: prepare one ordered list, then either detach or join its workers.
 static void pw_start(int wait) {

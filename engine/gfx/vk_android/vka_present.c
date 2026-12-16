@@ -9,6 +9,7 @@
 // hle_nvn.c's frame statistics read (mtl_presented_time)
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_hal.h"
 #include <stdio.h>
 #include "vk_android.h"
 #include "../nvn/nvn_mtl.h"
@@ -1217,12 +1218,12 @@ static int present_one(const pq_item *it) {
         g_fg_gpu_ns += now_ns() - gt0;   // PEANUTS(upstream-candidate): game's GPU wait (excludes present's copy fence)
     }
     // No gate pending when the copy goes to the queue (vka_dev.c vka_gate_drain): on Turnip the driver would hold the copy back behind the gated work while Android
-    // already shows the image. DM_VK_PRESENT_GATE_WAIT=<ms> (live; 30 on Turnip, 0 = off elsewhere): the longest wait, after which the present goes on as before
+    // already shows the image. DM_VK_PRESENT_GATE_WAIT=<ms> (live; the HAL's present_gate_wait_ms: 30 on Turnip, 0 = off elsewhere): the longest wait, after which the present goes on as before
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
     float gw_raw = live ? pres_live_f32(&live->present_gate_wait_ms_bits, -1.0f) : -1.0f;
-    double gw_ms = gw_raw < 0.0f ? (V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 30.0 : 0.0) : (double)gw_raw;
+    double gw_ms = gw_raw < 0.0f ? (double)vka_hal_defaults()->present_gate_wait_ms : (double)gw_raw;
 #else
-    double gw_ms = V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 30.0 : 0.0;
+    double gw_ms = (double)vka_hal_defaults()->present_gate_wait_ms;
 #endif
     uint64_t gw_ns = (uint64_t)(gw_ms * 1e6), gw_t0 = now_ns(); int gw_had = 0, gw_left = 0;
     for (;;) {

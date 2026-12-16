@@ -288,7 +288,7 @@ static int oq_on(void) {
     VLOG("occlusion queries: counted on the GPU (%s; a ring of %d; DM_VK_OCCLUSION=0: the constant 1)", OQ.precise ? "precise counts" : "not precise: a nonzero count for any sample", OQ_N);
     { int m = (int)EXEC_LIVE_U32(oq_sysmem, 0);   // PEANUTS: (vka_oqsys.h)
       if (m) VLOG("occlusion queries: DM_VK_OQ_SYSMEM=%d: %s", m, !V.fb_loop ? "no effect (no attachment feedback loop dynamic state on this device)"
-                  : (m == 2 || V.driver_id == VK_DRIVER_ID_MESA_TURNIP) ? "a pass where a query begins is announced as a feedback loop (a tiler renders it in system memory, Turnip without its autotuner)"
+                  : (m == 2 || vka_hal_defaults()->oq_sysmem) ? "a pass where a query begins is announced as a feedback loop (a tiler renders it in system memory, Turnip without its autotuner)"
                   : "no effect (the driver is not Turnip; 2: any driver)"); }
     return g_oq = 1;
 }

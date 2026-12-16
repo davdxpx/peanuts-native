@@ -1,4 +1,4 @@
-"""The profile key push_desc_qcom_old (games/README.md): on Qualcomm's own driver before 512.800 (V.qcom_old), `off` makes the Android replay create draw and
+"""The profile key push_desc_qcom_old (games/README.md): on Qualcomm's own driver before 512.800 (the HAL's qcom_old), `off` makes the Android replay create draw and
 compute pipeline layouts without push descriptors, as the default of DM_VK_PUSH_DESC (engine/gfx/vk_android/vka_pso.c layout_slow). Untitled Goose Game, Sea of
 Stars, Hollow Knight: Silksong and TRIANGLE STRATEGY set it (#888, #907, c3b1393e, #1153) until the replay's rule for those drivers replaced it (descriptor
 writes one thread at a time, DM_VK_DESC_LOCK in vka_dev.c): no profile sets it now, and the key stays readable as a fallback that forces descriptor sets
@@ -109,7 +109,7 @@ static int push_before(uint32_t ndesc) { return V.push_desc && ndesc <= V.max_pu
 int main(void) {   // per state: the replay's push (now / before) and whether vka_auto.h prints DM_VK_PUSH_DESC=0
     static const int drivers[] = {VKA_DRV_QCOM, VKA_DRV_TURNIP, 9, 5};
     for (int d = 0; d < 4; d++) for (int qo = 0; qo < 2; qo++) for (int pd = 0; pd < 2; pd++) for (uint32_t mp = 0; mp <= 32; mp += 16) for (uint32_t nd = 0; nd <= 33; nd += 11) {
-        if (qo && drivers[d] != VKA_DRV_QCOM) continue;   // V.qcom_old is only set for driverID 8 (vka_dev.c)
+        if (qo && drivers[d] != VKA_DRV_QCOM) continue;   // qcom_old (the HAL's) is only set for driverID 8 (vka_dev.c)
         V.push_desc = pd; V.qcom_old = qo; V.max_push = mp; g_d.push_desc_profile_off = qo;
         vka_auto_rule r[16]; int n = vka_auto_rules(&(vka_auto_in){.driver_id = drivers[d], .d = &g_d, .prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF}, r, 16), rule = 0;
         for (int i = 0; i < n; i++) if (!strcmp(r[i].key, "DM_VK_PUSH_DESC")) rule = 1 + !strcmp(r[i].val, "0");

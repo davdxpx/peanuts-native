@@ -115,7 +115,7 @@ class OffMeansOff(unittest.TestCase):
         launch = body(self.s, 'void vka_pso_prepare_launch(void)')
         self.assertIn('int sw = sw_on();', launch)
         self.assertIn('(seed || sw)', launch)
-        self.assertIn('(!V.qcom_old || enabled || sw)', launch)
+        self.assertIn('(vka_hal_defaults()->prewarm_startup || prewarm_set || sw)', launch)   # the HAL's prewarm_startup: off on Qualcomm's driver before 512.800
 
     def test_an_explicit_prewarm_off_wins(self):
         start = body(self.s, 'static void pw_start(int wait)')

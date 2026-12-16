@@ -194,6 +194,9 @@ int vka_hal_live_lsfg_paused(void);
 uint8_t vka_hal_live_thermal(void);
 uint32_t vka_hal_mem_avail_mb(void);
 const char *vka_hal_backend_name(void);
+const char *vka_hal_backend_name_of(int driver_id, uint32_t vendor_id);   // without a device (readiness)
+const char *vka_hal_mem_strategy_name_of(int driver_id, uint32_t vendor_id, uint32_t api_version, int placed, int fd_alias);   // without a device (readiness)
+const char *vka_hal_vulkan_impl(int driver_id);                         // "mesa:turnip", "mesa:panvk", "mesa:radv" or "native"
 // Typed per-backend defaults of the driver-dependent switches (rt-gpu-hal PnBackendDefaults). Code outside the HAL reads these instead of the driver ID;
 // a switch that is set still wins at its call site. vka_hal_defaults_init: once, in device setup, when the driver's properties are known
 void vka_hal_defaults_init(int driver_id, uint32_t vendor_id, uint32_t driver_version, int adreno_740);

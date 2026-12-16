@@ -2105,20 +2105,6 @@ static int conf_battery_charging(void) {
     return (!strncmp(st, "Charging", 8) || !strncmp(st, "Full", 4)) ? 1 : 0;
 }
 
-static const char *conf_vulkan_impl(const char *backend, const char *driver_name, int driver_id) {
-    if (driver_id == 21 || (driver_name && (strstr(driver_name, "Proprietary") || strstr(driver_name, "Samsung")))) {
-        return "native";
-    }
-    if (!backend) return "native";
-    if (strstr(backend, "Turnip")) return "mesa:turnip";
-    if (strstr(backend, "PanVK")) return "mesa:panvk";
-    if ((strstr(backend, "Radv") || strstr(backend, "RADV")) &&
-        (driver_id == 3 || (driver_name && (strstr(driver_name, "Mesa") || strstr(driver_name, "radv") || strstr(driver_name, "RADV"))))) {
-        return "mesa:radv";
-    }
-    return "native";
-}
-
 static const char *conf_platform_arch(void) {
 #if defined(__aarch64__)
     return "aarch64";
@@ -2392,7 +2378,7 @@ __attribute__((visibility("default"))) int nxhost_vk_conformance(ANativeWindow *
     jput(&jb, "  \"filter\": "); jstr_esc(&jb, filter ? filter : ""); jput(&jb, ",\n");
     jput(&jb, "  \"platform\": \"android\",\n");
     jput(&jb, "  \"arch\": "); jstr_esc(&jb, conf_platform_arch()); jput(&jb, ",\n");
-    jput(&jb, "  \"vulkan_impl\": "); jstr_esc(&jb, conf_vulkan_impl(selected_backend, driver_name, driver_id)); jput(&jb, ",\n");
+    jput(&jb, "  \"vulkan_impl\": "); jstr_esc(&jb, vka_hal_vulkan_impl(driver_id)); jput(&jb, ",\n");
     jput(&jb, "  \"device\": {\n");
     jput(&jb, "    \"model\": "); jstr_esc(&jb, dev_model); jput(&jb, ",\n");
     jput(&jb, "    \"soc\": "); jstr_esc(&jb, soc_model); jput(&jb, ",\n");

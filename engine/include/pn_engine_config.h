@@ -1980,7 +1980,7 @@ typedef struct PnDebugConfig {
  */
 typedef struct PnVulkanDevConfig {
     /**
-     * `DM_VK_DESC_LOCK`: `-1` = auto (`V.qcom_old`), `0` = off, `1` = on.
+     * `DM_VK_DESC_LOCK`: `-1` = auto (the HAL's `desc_lock`), `0` = off, `1` = on.
      */
     int32_t desc_lock;
     /**
@@ -1992,7 +1992,7 @@ typedef struct PnVulkanDevConfig {
      */
     int32_t mesh_emu;
     /**
-     * `DM_VK_VIN_DYN`: `-1` = auto (`!V.qcom_old`), `0` = off, `1` = on.
+     * `DM_VK_VIN_DYN`: `-1` = auto (off where the HAL's `vin_dyn_off`), `0` = off, `1` = on.
      */
     int32_t vin_dyn;
     /**
@@ -2161,7 +2161,7 @@ typedef struct PnPsoConfig {
      */
     int32_t pcache_keep_pct;
     /**
-     * `DM_VK_PREWARM`: `-1` = auto (`V.qcom_old ? 0 : 4`), `0` = off, `1..=4` threads.
+     * `DM_VK_PREWARM`: `-1` = auto (the HAL's `prewarm_threads`: 0 or 4), `0` = off, `1..=4` threads.
      */
     int32_t prewarm;
     /**
@@ -2177,7 +2177,7 @@ typedef struct PnPsoConfig {
      */
     int32_t prewarm_why;
     /**
-     * `DM_VK_DEPTH_ONLY_BLEND`: `-1` = auto (`V.qcom_old`), `0` = off, `1` = on.
+     * `DM_VK_DEPTH_ONLY_BLEND`: `-1` = auto (the HAL's `depth_only_blend`), `0` = off, `1` = on.
      */
     int32_t depth_only_blend;
     /**

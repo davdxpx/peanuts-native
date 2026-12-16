@@ -173,7 +173,7 @@ Switches whose unset value depends on the driver read a typed field of `PnBacken
 | `classic_rp` | `DM_VK_CLASSIC_RP` default (a game's `render_pass = classic_rp` policy turns it on; only the switch turns it off) | off on every backend until measured |
 | `robust_buffer_access` | `DM_VK_ROBUST_BUFFER` | off on every backend until measured |
 
-`present_gate_wait_ms`, `zshare_big_color` and `fsr3_wave` are defined for `vka_present.c`, `vka_tex.c` and `vka_fsr3.c`; those call sites still test the driver ID and move to the fields in their own change. `vka_auto.h` builds the `[auto]` log lines from the same fields.
+No code outside `vka_dev.c` and the HAL tests the driver: `vka_readiness.c` (which probes before device setup) takes its backend and memory strategy from `vka_hal_backend_name_of` and `vka_hal_mem_strategy_name_of`, and the conformance report its Vulkan implementation from `vka_hal_vulkan_impl` (`scripts/check_driver_branches.py`, baseline empty). `vka_auto.h` builds the `[auto]` log lines from the same fields.
 
 "Qualcomm's driver before 512.800" (`qcom_old`) is driver ID 8 with version 512.x, x below 800 (`qcom_driver_before_512_800`). The table test (`crates/rt-gpu-hal/tests/defaults_tests.rs`) checks every field against the driver-ID expressions the call sites used before, for every backend, Qualcomm driver age and unknown driver ID. `vka_hal_defaults_init` classifies by the driver ID alone, so a driver ID the HAL does not know gets the generic values whatever the vendor, as before. Without `librt_gpu_hal.a` (host tests, `-PnxRust=false`) `vka_hal.c` applies the same rules in C until the Rust HAL is mandatory.
 

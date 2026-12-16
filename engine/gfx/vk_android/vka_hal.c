@@ -809,6 +809,45 @@ const char *vka_hal_backend_name(void) {
 #endif
 }
 
+// The backend's name for a driver and vendor ID, without a device (vka_readiness.c probes before device setup)
+const char *vka_hal_backend_name_of(int driver_id, uint32_t vendor_id) {
+#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
+    return pn_hal_backend_name(pn_hal_classify_backend((int32_t)driver_id, vendor_id, 0u));
+#else
+    switch (classify_backend(driver_id, vendor_id, 0u)) {
+    case VKA_BACKEND_TURNIP: return "TurnipAdreno";
+    case VKA_BACKEND_QUALCOMM_STOCK: return "QualcommStock";
+    case VKA_BACKEND_MALI_STOCK: return "MaliStock";
+    case VKA_BACKEND_MALI_PANVK: return "MaliPanVk";
+    case VKA_BACKEND_XCLIPSE: return "XclipseRadv";
+    case VKA_BACKEND_POWERVR: return "PowerVr";
+    case VKA_BACKEND_GENERIC_FALLBACK: default: return "GenericFallback";
+    }
+#endif
+}
+
+// The memory strategy readiness reports, without a device: as evaluate_hal (hal.rs) decides it, the exported alias first on Qualcomm's own driver; a device below
+// Vulkan 1.3 is the generic backend there (hal_select_backend), so it gets no such preference
+const char *vka_hal_mem_strategy_name_of(int driver_id, uint32_t vendor_id, uint32_t api_version, int placed, int fd_alias) {
+#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
+    int qcom = pn_hal_classify_backend((int32_t)driver_id, vendor_id, 0u) == PnGpuBackend_QualcommStock;
+#else
+    int qcom = classify_backend(driver_id, vendor_id, 0u) == VKA_BACKEND_QUALCOMM_STOCK;
+#endif
+    if (api_version >= VK_API_VERSION_1_3 && qcom && fd_alias) return "ExportedAlias";
+    return placed ? "PlacedMap" : fd_alias ? "ExportedAlias" : "ShadowBufferPool";
+}
+
+// The Vulkan implementation a driver ID is, for the conformance report: a Mesa driver by name, else the vendor's own ("native")
+const char *vka_hal_vulkan_impl(int driver_id) {
+    switch (driver_id) {
+    case VK_DRIVER_ID_MESA_TURNIP: return "mesa:turnip";
+    case VK_DRIVER_ID_MESA_PANVK: return "mesa:panvk";
+    case VK_DRIVER_ID_MESA_RADV: return "mesa:radv";
+    default: return "native";
+    }
+}
+
 const char *vka_hal_mem_name(void) {
 #if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     return pn_hal_mem_strategy_name((PnMemStrategy)vka_hal_mem_strategy());

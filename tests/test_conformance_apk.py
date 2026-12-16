@@ -140,7 +140,7 @@ class ConformanceApkTests(unittest.TestCase):
         self.assertIn('\\"simulation\\"', vka_conf)
         self.assertIn("rgba8_max_diff(", vka_conf)
         self.assertIn("slope_rss > 2.0", vka_conf)
-        self.assertIn("driver_id == 21", vka_conf)
+        self.assertIn("vka_hal_vulkan_impl(driver_id)", vka_conf)   # the Vulkan implementation by driver ID is the HAL's (vka_hal.c)
         for sym in (
             '"hal.adaptive"',
             "run_hal_adaptive",

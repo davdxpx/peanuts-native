@@ -5,6 +5,7 @@
 // whose keys the profiles' readiness.tsv rows name (games/README.md "Readiness rows"), and a key the driver does not report is simply absent (it reads as missing)
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_hal.h"
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -452,17 +453,7 @@ static void jput_esc(outbuf *o, const char *s) {
 
 static const char *hal_select_backend(int driver_id, uint32_t vendor_id, uint32_t api_version) {
     if (api_version < VK_API_VERSION_1_3) return "GenericFallback";
-    if (driver_id == VK_DRIVER_ID_MESA_TURNIP) return "TurnipAdreno";
-    if (driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY) return "QualcommStock";
-    if (driver_id == VK_DRIVER_ID_ARM_PROPRIETARY) return "MaliStock";
-    if (driver_id == VK_DRIVER_ID_MESA_PANVK) return "MaliPanVk";
-    if (driver_id == VK_DRIVER_ID_SAMSUNG_PROPRIETARY ||
-        (driver_id == VK_DRIVER_ID_MESA_RADV && (vendor_id == 0x144d || vendor_id == 0x1002))) return "XclipseRadv";
-    if (driver_id == 7 /* VK_DRIVER_ID_IMAGINATION_PROPRIETARY */) return "PowerVr";
-    if (vendor_id == 0x13b5) return "MaliStock";
-    if (vendor_id == 0x1010) return "PowerVr";
-    if (vendor_id == 0x5143) return "QualcommStock";
-    return "GenericFallback";
+    return vka_hal_backend_name_of(driver_id, vendor_id);   // the HAL's classification (vka_hal.c)
 }
 
 typedef struct { const char *name; VkFormat fmt; } hal_fmt_ent;
@@ -672,10 +663,7 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     for (uint32_t i = 0; i < mp.memoryHeapCount; i++) if (mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) local_bytes += mp.memoryHeaps[i].size;
 
     const char *backend = hal_select_backend((v12 || drv_ext) ? (int)pdr.driverID : 0, p.vendorID, p.apiVersion);
-    const char *mem_strategy = (!strcmp(backend, "QualcommStock") && mres.fd_alias) ? "ExportedAlias"
-                             : mres.placed_ok ? "PlacedMap"
-                             : mres.fd_alias ? "ExportedAlias"
-                             : "ShadowBufferPool";
+    const char *mem_strategy = vka_hal_mem_strategy_name_of((v12 || drv_ext) ? (int)pdr.driverID : 0, p.vendorID, p.apiVersion, mres.placed_ok, mres.fd_alias);
     const char *tier = v13 ? "1.3+" : v11 ? "1.1/1.2" : "1.0";
     const char *custom_tag = vka_driver_tag();
 

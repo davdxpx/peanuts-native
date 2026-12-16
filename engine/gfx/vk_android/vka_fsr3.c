@@ -7,6 +7,7 @@
 // replay's command buffer where the game's DLSS evaluation is. Every image stays in GENERAL. DM_VK_DLSS=4 picks it (the Upscaler row's FSR 3.1) (the caller then uses FSR 1 or the linear copy)
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_hal.h"
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -179,7 +180,7 @@ static int f3_ready(void) {
     VkPhysicalDeviceProperties2 pp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &sg};
     if (vk.vkGetPhysicalDeviceProperties2) vk.vkGetPhysicalDeviceProperties2(V.pd, &pp);
     int wave_cfg = FSR3_LIVE_I32(fsr3_wave, -1);
-    int wave_on = wave_cfg < 0 ? (V.driver_id == VK_DRIVER_ID_MESA_TURNIP) : (wave_cfg != 0);
+    int wave_on = wave_cfg < 0 ? vka_hal_defaults()->fsr3_wave : (wave_cfg != 0);
     int quads = (sg.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT) && (sg.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && wave_on;
     if (quads) {
         g_code[P_LUMA].code = FSR3_UPSCALER_LUMA_PYRAMID_COMP_SPV; g_code[P_LUMA].size = sizeof FSR3_UPSCALER_LUMA_PYRAMID_COMP_SPV;
