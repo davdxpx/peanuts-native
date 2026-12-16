@@ -15,6 +15,7 @@ REPO = Path(__file__).resolve().parent.parent
 UNITTEST_MODULES = [
     "tests/test_check_no_hotpath_env.py",
     "tests/test_no_new_c_subsystems.py",
+    "tests/test_check_driver_branches.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_copyright_headers.py",
     "tests/test_core_purity.py",
@@ -87,14 +88,17 @@ LF_CHECK_ROOTS = [
     "app/src/main/java/dev/peanuts/ui/FrameGenSheet.java",
     "scripts/check_no_hotpath_env.py",
     "scripts/check_no_new_c_subsystems.py",
+    "scripts/check_driver_branches.py",
     "scripts/check_no_internal_reflection.py",
     "scripts/check_copyright_headers.py",
     "scripts/check_core_purity.py",
     "scripts/check_game_ids.py",
     "scripts/c_subsystem_baseline.json",
+    "scripts/driver_branch_baseline.json",
     "scripts/rust_core_gate.py",
     "tests/test_check_no_hotpath_env.py",
     "tests/test_no_new_c_subsystems.py",
+    "tests/test_check_driver_branches.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_copyright_headers.py",
     "tests/test_core_purity.py",
@@ -226,9 +230,18 @@ def main() -> int:
     if rc != 0:
         return rc
 
+    base = ["--base", args.check_publish] if args.check_publish else []   # raised ceilings need a recorded exception
     rc = run_step(
-        "3b. No-new-C-subsystems guardrail",
-        [py, "scripts/check_no_new_c_subsystems.py"],
+        "3b. No-new-C-subsystems guardrail and C line ratchet",
+        [py, "scripts/check_no_new_c_subsystems.py", *base],
+        env,
+    )
+    if rc != 0:
+        return rc
+
+    rc = run_step(
+        "3b2. Driver-branch ratchet (driver checks only in the HAL)",
+        [py, "scripts/check_driver_branches.py"],
         env,
     )
     if rc != 0:

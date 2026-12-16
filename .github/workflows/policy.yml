@@ -62,8 +62,15 @@ jobs:
           fi
       - name: Enforce zero hot-path getenv/VKA_ENV calls
         run: python3 scripts/check_no_hotpath_env.py
-      - name: Enforce no new C subsystems outside Rust crates
-        run: python3 scripts/check_no_new_c_subsystems.py
+      - name: Enforce no new C subsystems and no C file growth (line ratchet)
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python3 scripts/check_no_new_c_subsystems.py --base "${{ github.event.pull_request.base.sha }}"
+          else
+            python3 scripts/check_no_new_c_subsystems.py
+          fi
+      - name: Enforce driver checks only in the HAL (driver-branch ratchet)
+        run: python3 scripts/check_driver_branches.py
       - name: Enforce static Java dispatch (no internal reflection)
         run: python3 scripts/check_no_internal_reflection.py
       - name: Syntax-check guard scripts
@@ -75,6 +82,7 @@ jobs:
             tests/test_core_purity.py \
             tests/test_check_no_hotpath_env.py \
             tests/test_no_new_c_subsystems.py \
+            tests/test_check_driver_branches.py \
             tests/test_no_internal_reflection.py \
             tests/test_protected_files.py
       - name: Enforce publish hygiene on pull requests

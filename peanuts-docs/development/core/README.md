@@ -303,7 +303,7 @@ Architectural boundaries are enforced continuously across eleven GitHub Actions 
 python3 scripts/rust_core_gate.py
 ```
 
-Running `rust_core_gate.py` executes `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, all six static guard scripts (`check_no_hotpath_env.py`, `check_no_new_c_subsystems.py`, `check_no_internal_reflection.py`, `check_copyright_headers.py`, `check_game_ids.py --new`, `check_core_purity.py --check-tree`), 18 Python and JVM unit test suites, and repository-wide LF line-ending verification. See [ci-and-governance.md](ci-and-governance.md) for the complete specification of every workflow, ratchet baseline, and governance rule.
+Running `rust_core_gate.py` executes `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, all seven static guard scripts (`check_no_hotpath_env.py`, `check_no_new_c_subsystems.py` with its C line ratchet, `check_driver_branches.py` (driver checks only in the HAL), `check_no_internal_reflection.py`, `check_copyright_headers.py`, `check_game_ids.py --new`, `check_core_purity.py --check-tree`), 23 Python and JVM unit test suites, and repository-wide LF line-ending verification. See [ci-and-governance.md](ci-and-governance.md) for the complete specification of every workflow, ratchet baseline, and governance rule.
 
 ### Local developer quick-start commands
 

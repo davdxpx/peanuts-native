@@ -14,11 +14,19 @@
 # Architecture guardrails and ratchet baselines
 /release/game-ids-allowlist.tsv @igawa6 @davdxpx
 /scripts/c_subsystem_baseline.json @igawa6 @davdxpx
+/scripts/driver_branch_baseline.json @igawa6 @davdxpx
+# The C ABI headers: a cbindgen marker exempts a header from the C line ratchet
+/engine/include/pn_core_host_api.h @igawa6 @davdxpx
+/engine/include/pn_engine_config.h @igawa6 @davdxpx
+/engine/include/pn_framegen.h @igawa6 @davdxpx
+/engine/include/pn_gpu_hal.h @igawa6 @davdxpx
+/engine/include/pn_rt_env.h @igawa6 @davdxpx
 /packer/lint_python_baseline.tsv @igawa6 @davdxpx
 /scripts/check_copyright_headers.py @igawa6 @davdxpx
 /scripts/check_core_purity.py @igawa6 @davdxpx
 /scripts/check_game_ids.py @igawa6 @davdxpx
 /scripts/check_no_hotpath_env.py @igawa6 @davdxpx
 /scripts/check_no_new_c_subsystems.py @igawa6 @davdxpx
+/scripts/check_driver_branches.py @igawa6 @davdxpx
 /scripts/check_no_internal_reflection.py @igawa6 @davdxpx
 /scripts/rust_core_gate.py @igawa6 @davdxpx
