@@ -21,6 +21,7 @@
 #include "vka_warmnote.h"   // PEANUTS
 #include "vka_rcgpu.h"   // PEANUTS: DM_VK_RC_GPU
 #include "vka_hal.h"
+#include "../../include/pn_rendergraph.h"   // PEANUTS: PnRgShadowSwitches (vka_rg_switches)
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define EXEC_DBG(mask) (__builtin_expect((vka_rt_debug_flags() & (uint64_t)(mask)) != 0, 0))
@@ -819,6 +820,13 @@ int vka_rp_flush_wait(void) {
 // PEANUTS: DM_VK_CHUNK_PASS's default, on its own line to change after a wider comparison: 150 since 2026-11-21 (was 600), measured only on Breath of the Wild with
 // Turnip (see DM_VK_CHUNK above). Each in-pass split ends the pass and opens it again with loadOp LOAD, a store and a load of its targets on a tiler, in every game
 #define VKA_CHUNK_PASS_DEFAULT 150   // PEANUTS: DM_VK_CHUNK_PASS default
+static int chunk_pass_eff(int set) { return set >= 0 ? set : vka_hal_no_midpass_split() ? 0 : VKA_CHUNK_PASS_DEFAULT; }   // PEANUTS: DM_VK_CHUNK_PASS as set (-1: the HAL decides, 0 on TBDR Mali/PowerVR)
+// PEANUTS: DM_VK_RG_SHADOW: the part and pass switches this submission is replayed with, for the render graph to plan with (vka_rg_facts.c)
+int vka_rg_switches(struct PnRgShadowSwitches *s) {
+    *s = (struct PnRgShadowSwitches){.chunk_draws = g_chunk_draws > 0 ? (uint32_t)g_chunk_draws : 0, .chunk_pass_draws = (uint32_t)chunk_pass_eff(EXEC_LIVE_I32(chunk_pass_draws, -1)), .max_parts = NCHUNK,
+                                     .pass_keep = vka_pass_keep(), .bar_keep = EXEC_LIVE_BOOL(bar_keep, 1), .pass_clears = EXEC_LIVE_BOOL(pass_clears, 1)};
+    return g_cb != VK_NULL_HANDLE;
+}
 // DM_VK_CHUNK_PASS=n (live; default VKA_CHUNK_PASS_DEFAULT, 0 = off): a pass that has had n draws in the part in progress is also ended there and the part submitted; the next draw opens it again over the
 // same targets (loadOp LOAD, after the pass end's barrier), so its contents and the draws' order are kept. A pass of 1,700 draws whose GPU work (14-18 ms) only began after
 // all of it was recorded then starts on the GPU while the rest is recorded. Donkey Kong Bananza's level (Adreno 840, DM_VK_GPUPROF): the extra splits cost no measurable GPU
@@ -835,8 +843,7 @@ static inline void chunk_check(void) {
     if (!g_cb || g_nx >= NCHUNK) return;   // no part left: chunk() would do nothing and leave the draw count, so every later draw would end its pass
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end_why(PN_RG_END_SPLIT_BETWEEN); chunk(); return; }
-    int cp = EXEC_LIVE_I32(chunk_pass_draws, -1), cp_set = cp;   // PEANUTS: -1 delegates to HAL (0 on TBDR Mali/PowerVR)
-    if (cp < 0) cp = vka_hal_no_midpass_split() ? 0 : VKA_CHUNK_PASS_DEFAULT;
+    int cp_set = EXEC_LIVE_I32(chunk_pass_draws, -1), cp = chunk_pass_eff(cp_set);   // PEANUTS: -1 delegates to HAL (0 on TBDR Mali/PowerVR)
     static int cp_logged = -2, cp_set_logged = -2;   // the value in effect, once and at each change: rt-config's "chunk=a/b" shows the config value, while this reads the live control (-1: the GPU decides)
     if (cp != cp_logged || (cp_set < 0) != (cp_set_logged < 0)) {
         cp_logged = cp; cp_set_logged = cp_set;
@@ -1014,7 +1021,7 @@ static void buf_update(const void *data, uint64_t dst, uint64_t n) {   // inline
 // ---------- Clears ----------
 static float srgb_enc(float c) { c = c < 0 ? 0 : c > 1 ? 1 : c; return c <= 0.0031308f ? 12.92f * c : 1.055f * powf(c, 1 / 2.4f) - 0.055f; }
 // PEANUTS begin: the channels a colour format has as a clear mask so a mask that covers them all is a whole clear
-static uint32_t fmt_chan_mask(VkFormat v) {
+uint32_t vka_fmt_chan_mask(VkFormat v) {
     switch (v) {
     case VK_FORMAT_R8_UNORM: case VK_FORMAT_R8_SNORM: case VK_FORMAT_R8_UINT: case VK_FORMAT_R8_SINT: case VK_FORMAT_R8_SRGB:
     case VK_FORMAT_R16_UNORM: case VK_FORMAT_R16_SNORM: case VK_FORMAT_R16_UINT: case VK_FORMAT_R16_SINT: case VK_FORMAT_R16_SFLOAT:
@@ -1140,7 +1147,7 @@ static void clear_color(const p_clear_color *c) {
     if (atomic_load_explicit(&vka_rb_track, memory_order_relaxed) && !im->is_video) vka_rb_color = (uint8_t)(1 + (f.srgb != 0));   // PEANUTS: texture readback: a colour clear counts as a use as a colour target, as a pass does (noted with the write on the next line: vka_readback.inc)
     vka_img_written(im); g_stat_ops++;
     // PEANUTS: a channel-masked clear is drawn outside the pass (color_masked)
-    uint32_t has = fmt_chan_mask(f.view);   // PEANUTS: a mask that covers every channel of the format is a whole clear
+    uint32_t has = vka_fmt_chan_mask(f.view);   // PEANUTS: a mask that covers every channel of the format is a whole clear
     if ((c->mask & has) != has) { vka_rp_end_why(PN_RG_END_CLEAR); if (!g_cb) return; color_masked(im, f.vk, f.kind, lv, l0, nl, rc, c->mask, &pc.out.color); vka_barrier(g_cb); return; }
     int inpass = clear_in_pass(&pc);
     if (!g_cb) return;
@@ -1313,7 +1320,7 @@ static void clear_tex(const p_clear_tex *c) {
     VkClearValue val;
     if (c->is_uint) for (int i = 0; i < 4; i++) val.color.uint32[i] = c->c.u[i]; else val.color = color_value(&f, c->c.f);
     // PEANUTS begin: channel-masked ClearTexture
-    uint32_t has = fmt_chan_mask(f.view);   // PEANUTS: a mask that covers every channel of the format is a whole clear
+    uint32_t has = vka_fmt_chan_mask(f.view);   // PEANUTS: a mask that covers every channel of the format is a whole clear
     if ((c->mask & has) != has) {
         if (is3d) { VRED_ONCE("ClearTexture with channel mask %#x of a 3D texture is not on Vulkan yet: skipped", c->mask); return; }
         vka_rp_end_why(PN_RG_END_CLEAR);
@@ -2317,6 +2324,7 @@ static void hint_stats(char *b, size_t n, double frames) {
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         op_hdr h; memcpy(&h, p, sizeof h);
+        vka_rg_rec(h.op);   // PEANUTS: DM_VK_RG_SHADOW: the record's index in its submission (vka_rg_facts.c)
         const void *a = p + 8;
         if ((h.op == OP_DRAW || h.op == OP_DRAW_IDX) && h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
         if (g_memu_cover && !memu_allowed(h.op) && !(h.op == OP_BARRIER && memu_cross())) g_memu_cover = 0;   // (mesh draws through compute: the look-ahead stopped here)

@@ -748,6 +748,18 @@ void vka_rp_end_stats(char *b, size_t n, uint64_t *ends);   // the pass ends sin
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)
+// PEANUTS begin: DM_VK_RG_SHADOW (vka_rg_facts.c): the render graph plans each submission's passes next to the replay, and the passes the replay ends are compared
+extern uint32_t *vka_rg_n;   // the record count of the submission being replayed (its qs_sub.rg_seq) when it is compared; NULL: it is not
+extern uint32_t vka_rg_at;   // the index of the record being replayed (exec), the count after the submission's last at its final commit
+static inline void vka_rg_rec(uint32_t op) { if (vka_rg_n && op != OP_JUMP && op != OP_CALL && op != OP_END) vka_rg_at = (*vka_rg_n)++; }   // (the render graph counts no JUMP, CALL or END)
+int vka_rg_begin(uint64_t queue, uint64_t sub, const uint64_t *h, uint32_t n);   // the submission's first run, after vka_rp_sub_begin: 1 = compared
+void vka_rg_enter(uint64_t sub, uint32_t *count);   // each run of a compared submission (the first and each resume): its record count
+void vka_rg_commit(int parked);                    // before its commit
+void vka_rg_leave(int parked);                     // after its commit: the final one compares
+void vka_rg_end(uint32_t bits);                    // a pass ended (vka_draw.c): its PN_RG_END_* cause and flags
+struct PnRgShadowSwitches; int vka_rg_switches(struct PnRgShadowSwitches *s);   // vka_exec.c: the part and pass switches this submission is replayed with; 0 = no command buffer
+uint32_t vka_fmt_chan_mask(VkFormat v);           // vka_exec.c: the channels a colour format has (bit 0 red .. 3 alpha)
+// PEANUTS end
 int vka_pass_keep(void);                             // DM_VK_PASS_KEEP=0: a SET_RT ends the pass, as before
 void vka_rp_set_rt(const p_set_rt *rt);              // OP_SET_RT while a pass stays open: notes a continuation of the same targets
 int vka_rp_ub_defer(uint64_t dst, uint64_t n, const void *data);   // OP_UPDATE_UB while a pass is open (PEANUTS: or outside with DM_VK_UB_DEFER_OUTSIDE): 1 = kept for the pass's UBOs and flushed at vka_rp_end / vka_ub_flush

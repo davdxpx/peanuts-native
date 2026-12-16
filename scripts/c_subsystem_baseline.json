@@ -67,6 +67,7 @@
     "engine/gfx/vk_android/vka_rcgpu.c",
     "engine/gfx/vk_android/vka_readiness.c",
     "engine/gfx/vk_android/vka_replay.c",
+    "engine/gfx/vk_android/vka_rg_facts.c",
     "engine/gfx/vk_android/vka_rt_config.c",
     "engine/gfx/vk_android/vka_selftest.c",
     "engine/gfx/vk_android/vka_shader.c",
