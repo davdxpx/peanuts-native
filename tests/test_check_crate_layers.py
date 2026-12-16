@@ -98,6 +98,19 @@ class CheckCrateLayersTest(unittest.TestCase):
         with mock.patch.dict(ccl.HEADER_GAPS, {}, clear=True):
             self.assertEqual(ccl.problems(self.tmp), ["crates/rt-memory (runtime) is a static library: only a link crate (rt-host) is; a host links that one"])
 
+    def test_harness_uses_base_runtime_and_tool_and_nothing_depends_on_it(self) -> None:
+        self.crate("rt-config")
+        self.crate("rt-memory")
+        self.crate("conformance")
+        self.crate("desktop-host", {"rt-config": "rt-config", "rt-memory": "rt-memory", "conformance": "conformance"})
+        with mock.patch.dict(ccl.HEADER_GAPS, {}, clear=True):
+            self.assertEqual(ccl.problems(self.tmp), [])
+        for layer in ("base", "runtime", "backend", "build", "tool", "link", "harness"):
+            self.assertFalse(ccl.allowed(layer, "desktop-host"), f"{layer} may not depend on a harness crate")
+        self.crate("archives", {"desktop-host": "desktop-host"})
+        with mock.patch.dict(ccl.HEADER_GAPS, {}, clear=True):
+            self.assertEqual(ccl.problems(self.tmp), ["crates/archives (build) depends on desktop-host (harness): against the crate layers"])
+
     def test_repository(self) -> None:
         self.assertEqual(ccl.problems(ROOT), [])
 

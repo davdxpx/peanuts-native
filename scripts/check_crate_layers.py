@@ -9,6 +9,7 @@
   build    the build engine (archives, shader-split, spv-passes, rewriter, android-pack-jni, peanuts-pack, golden): build crates and rt-config
   tool     generators and test runners (nvn-ir-gen, conformance): base only
   link     rt-host (the one static library a host binary links): base, runtime and backend crates
+  harness  desktop-host (the test host binary): base, runtime and tool crates; no crate depends on a harness crate
 
 Only a link crate is a static library (crate-type "staticlib"; the others are rlibs, or a cdylib of their own): a host binary carries one copy of std and of each crate
 (separate static libraries each brought their own std, allocator and panic handler, and the linker kept whichever it met first).
@@ -35,6 +36,7 @@ LAYERS = {
     "peanuts-pack": "build", "golden": "build",
     "nvn-ir-gen": "tool", "conformance": "tool",
     "rt-host": "link",
+    "desktop-host": "harness",
 }
 HEADER_GAPS: dict[str, str] = {}
 
@@ -51,6 +53,8 @@ def allowed(layer: str, dep: str) -> bool:
         return d == "build" or dep == "rt-config"
     if layer == "link":
         return d in ("base", "runtime", "backend")
+    if layer == "harness":
+        return d in ("base", "runtime", "tool")
     return False
 
 
