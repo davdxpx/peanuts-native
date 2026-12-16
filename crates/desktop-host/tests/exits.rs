@@ -258,3 +258,42 @@ fn refuses_device_baseline_paths_before_removing_or_writing_them() {
 }
 
 skip_without_x86_64_linux!(refuses_device_baseline_paths_before_removing_or_writing_them);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn missing_parent_dotdot_symlink_is_refused_and_leaves_baseline_untouched() {
+    let dir = std::env::temp_dir().join(format!(
+        "desktop-host-baseline-missing-dotdot-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let baselines = dir.join("tests").join("conformance").join("baselines");
+    fs::create_dir_all(&baselines).expect("create baselines dir");
+    let baseline = baselines.join("qualcommstock.json");
+    let baseline_bytes = b"{\"baseline_marker\":true}\n";
+    fs::write(&baseline, baseline_bytes).expect("write baseline");
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&baselines, &link).expect("symlink baselines dir");
+
+    let out = dir
+        .join("missing")
+        .join("..")
+        .join("link")
+        .join("qualcommstock.json");
+    assert_baseline_path_refused(&dir, &out);
+    assert_eq!(
+        fs::read(&baseline).expect("read baseline"),
+        baseline_bytes,
+        "missing/../link refusal modified the baseline"
+    );
+    assert!(
+        !dir.join("missing").exists(),
+        "missing/../link refusal created the missing component"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+skip_without_x86_64_linux!(missing_parent_dotdot_symlink_is_refused_and_leaves_baseline_untouched);

@@ -31,10 +31,21 @@ def device_report_name(device_key_value: str, shortsha: str, timestamp: str) -> 
 def baseline_path_for(device_key_value: str, baselines_dir: Path = DEFAULT_BASELINES_DIR) -> Path:
     return Path(baselines_dir) / f"{device_key_value}.json"
 
+def is_desktop_report_info(info: dict[str, Any]) -> bool:
+    if info.get("is_desktop"):
+        return True
+    platform = str(info.get("platform") or "").strip().lower()
+    return platform.startswith(("desktop", "software"))
+
 def device_baseline(
     info: dict[str, Any],
     baselines_dir: Path = DEFAULT_BASELINES_DIR,
 ) -> tuple[str, Path | None]:
+    if is_desktop_report_info(info):
+        raise InputError(
+            "desktop/software reports are correctness-only and cannot be used as "
+            "device baselines"
+        )
     key = str(info["device_key"])
     path = baseline_path_for(key, baselines_dir)
     return key, (path if path.is_file() else None)
@@ -67,6 +78,8 @@ def find_preflight_baseline(
         try:
             info = report_info(path)
         except InputError:
+            continue
+        if is_desktop_report_info(info):
             continue
         key = str(info["device_key"])
         if key.endswith("-sim") != bool(sim_mali):

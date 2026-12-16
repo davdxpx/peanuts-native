@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .baselines import is_desktop_report_info
 from .errors import InputError
 from .judge_client import _scenarios_path, report_info, scenario_ids
 from .util import _as_number
@@ -69,13 +70,14 @@ def format_matrix(
     loaded: list[tuple[Path, dict[str, Any]]],
     scenarios: list[str] | None = None,
 ) -> str:
-    groups: dict[tuple[str, str, bool, str], tuple[Path, dict[str, Any]]] = {}
+    groups: dict[tuple[bool, str, str, bool, str], tuple[Path, dict[str, Any]]] = {}
     for path, info in loaded:
+        desktop = is_desktop_report_info(info)
         key = str(info["device_key"])
         simulated = bool(info["simulated"]) or key.endswith("-sim")
         ram = ram_class_for_report(info)
         injected = str(info.get("injected") or "")
-        groups[(key, ram, simulated, injected)] = (path, info)
+        groups[(desktop, key, ram, simulated, injected)] = (path, info)
     scenario_ids: list[str] = []
     if scenarios:
         scenario_ids.extend(scenarios)
@@ -92,13 +94,19 @@ def format_matrix(
     scenario_ids = deduped
     headers = ["device_key", "ram_gb", "build", "kind", "injected", *scenario_ids]
 
-    def make_rows(simulated: bool) -> list[list[str]]:
+    def make_rows(desktop: bool, simulated: bool) -> list[list[str]]:
         out: list[list[str]] = []
-        for (key, ram, is_sim, injected), (_path, info) in sorted(
+        for (is_desktop, key, ram, is_sim, injected), (_path, info) in sorted(
             groups.items(),
-            key=lambda item: (item[0][0], item[0][1], item[0][3], item[0][2]),
+            key=lambda item: (
+                item[0][0],
+                item[0][1],
+                item[0][2],
+                item[0][4],
+                item[0][3],
+            ),
         ):
-            if is_sim != simulated:
+            if is_desktop != desktop or is_sim != simulated:
                 continue
             by_id = {
                 str(row.get("id", "")): row
@@ -107,7 +115,12 @@ def format_matrix(
             }
             commit = info.get("commit")
             build = str(commit) if isinstance(commit, str) and commit else "unknown"
-            kind = "simulated" if is_sim else "real"
+            if desktop:
+                kind = "desktop/software"
+                if is_sim:
+                    kind += " [sim]"
+            else:
+                kind = "simulated" if is_sim else "real"
             if info.get("legacy"):
                 kind += " [legacy]"
             row_out = [
@@ -134,8 +147,9 @@ def format_matrix(
             lines.append("| " + " | ".join(escape(cell) for cell in row) + " |")
         return "\n".join(lines)
 
-    real_rows = make_rows(False)
-    sim_rows = make_rows(True)
+    real_rows = make_rows(False, False)
+    sim_rows = make_rows(False, True)
+    desktop_rows = make_rows(True, False) + make_rows(True, True)
     chunks: list[str] = []
     if real_rows:
         chunks.append(md_table(real_rows))
@@ -145,6 +159,12 @@ def format_matrix(
         chunks.append("### Simulated (separate from real)")
         chunks.append("")
         chunks.append(md_table(sim_rows))
+    if desktop_rows:
+        if chunks:
+            chunks.append("")
+        chunks.append("### Desktop/software (correctness-only, not device evidence)")
+        chunks.append("")
+        chunks.append(md_table(desktop_rows))
     return "\n".join(chunks) + "\n"
 
 def cmd_matrix(args: argparse.Namespace) -> int:
