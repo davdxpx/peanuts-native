@@ -24,11 +24,28 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
+RUST_LIBS = ('config', 'gpu_hal', 'framegen', 'companion')   # app/host/CMakeLists.txt requires all four (PN_RT_*_LIB)
+
+
+def rust_libs():
+    # As scripts/testlab/device.py: the static libraries for arm64 Android, linked with the NDK's clang
+    host = 'darwin-x86_64' if sys.platform == 'darwin' else 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64'
+    tools = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', host, 'bin')
+    cc = os.path.join(tools, 'aarch64-linux-android33-clang' + ('.cmd' if os.name == 'nt' else ''))
+    ar = os.path.join(tools, 'llvm-ar' + ('.exe' if os.name == 'nt' else ''))
+    env = dict(os.environ, CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=cc, CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=ar, CC_aarch64_linux_android=cc, AR_aarch64_linux_android=ar,
+               CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384')
+    pkgs = [x for n in RUST_LIBS for x in ('-p', 'rt-' + n.replace('_', '-'))]
+    sh(['cargo', 'build', '--manifest-path', os.path.join(ROOT, 'crates', 'Cargo.toml'), '--release', '--target', 'aarch64-linux-android', '--locked'] + pkgs, check=True, env=env)
+    rel = os.path.join(ROOT, 'crates', 'target', 'aarch64-linux-android', 'release')
+    return ['-DPN_RT_%s_LIB=%s' % (n.upper(), os.path.join(rel, 'librt_%s.a' % n)) for n in RUST_LIBS]
+
+
 def build(a):
-    if not os.path.exists(os.path.join(a.build, 'build.ninja')):
-        sh([os.path.join(CMAKE, 'cmake'), '-S', os.path.join(ROOT, 'app/host'), '-B', a.build, '-G', 'Ninja', '-DCMAKE_MAKE_PROGRAM=' + os.path.join(CMAKE, 'ninja'),
-            '-DCMAKE_TOOLCHAIN_FILE=' + os.path.join(NDK, 'build', 'cmake', 'android.toolchain.cmake'), '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=33',
-            '-DGAME=' + a.game, '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'], check=True)
+    # Configured every time (cheap once configured): a build folder from before the Rust libraries became required has none in its cache
+    sh([os.path.join(CMAKE, 'cmake'), '-S', os.path.join(ROOT, 'app/host'), '-B', a.build, '-G', 'Ninja', '-DCMAKE_MAKE_PROGRAM=' + os.path.join(CMAKE, 'ninja'),
+        '-DCMAKE_TOOLCHAIN_FILE=' + os.path.join(NDK, 'build', 'cmake', 'android.toolchain.cmake'), '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=33',
+        '-DGAME=' + a.game, '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'] + rust_libs(), check=True)
     sh(['nice', os.path.join(CMAKE, 'cmake'), '--build', a.build, '--target', 'nxreplay', '-j6'], check=True)
 
 

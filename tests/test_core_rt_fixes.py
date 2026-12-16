@@ -364,7 +364,9 @@ class CoreRtStructuralTests(unittest.TestCase):
 
         self.assertIn("PN_QUIRK_NO_MIDPASS_SPLIT", hal_h)
         self.assertIn("vka_hal_no_midpass_split", hal_h)
-        self.assertIn("PN_QUIRK_NO_MIDPASS_SPLIT", hal_c)
+        # the quirk is set by rt-gpu-hal alone (vka_hal.c has no C quirk table)
+        self.assertIn("PN_QUIRK_NO_MIDPASS_SPLIT", (ROOT / "crates/rt-gpu-hal/src/hal.rs").read_text(encoding="utf-8"))
+        self.assertIn("pn_hal_evaluate(", hal_c)
         self.assertIn("vka_hal_no_midpass_split()", exec_c)
         self.assertIn("vka_spv_dual_src", spv_c)
         self.assertIn("vka_shader_has_dual", shader_c)

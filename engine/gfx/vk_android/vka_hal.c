@@ -1,4 +1,4 @@
-// Peanuts Native — Multi-GPU HAL Dispatch (Rust FFI Bridge & Fallback)
+// Peanuts Native — Multi-GPU HAL Dispatch (Rust FFI Bridge)
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
 // Based on upstream Peanuts Native vka_hal.c by igawa6.
@@ -9,9 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
 #include "../../include/pn_gpu_hal.h"
-#endif
 
 #if defined(__ANDROID__)
 #include "vka.h"
@@ -123,133 +121,6 @@ static vka_hal_info_t g_hal_info = {
     .packer_mem_budget_mb = 1536u,
 };
 
-#if !(defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL)
-static vka_backend_class_t classify_backend(int driver_id, uint32_t vendor_id, uint32_t api_version) {
-    (void)api_version;
-    if (driver_id == VK_DRIVER_ID_MESA_TURNIP) return VKA_BACKEND_TURNIP;
-    if (driver_id == VK_DRIVER_ID_IMAGINATION_PROPRIETARY) return VKA_BACKEND_POWERVR;
-    if (driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY) return VKA_BACKEND_QUALCOMM_STOCK;
-    if (driver_id == VK_DRIVER_ID_ARM_PROPRIETARY) return VKA_BACKEND_MALI_STOCK;
-    if (driver_id == VK_DRIVER_ID_MESA_PANVK) return VKA_BACKEND_MALI_PANVK;
-    if (driver_id == VK_DRIVER_ID_SAMSUNG_PROPRIETARY ||
-        (driver_id == VK_DRIVER_ID_MESA_RADV && (vendor_id == 0x144du || vendor_id == 0x1002u))) {
-        return VKA_BACKEND_XCLIPSE;
-    }
-    if (vendor_id == 0x1010u) return VKA_BACKEND_POWERVR;
-    if (vendor_id == 0x13b5u) return VKA_BACKEND_MALI_STOCK;
-    if (vendor_id == 0x5143u) return VKA_BACKEND_QUALCOMM_STOCK;
-    return VKA_BACKEND_GENERIC_FALLBACK;
-}
-
-static uint32_t recommended_flow_for_backend(vka_backend_class_t backend, int *async_out) {
-    switch (backend) {
-    case VKA_BACKEND_TURNIP:
-        if (async_out) *async_out = 1;
-        return 75u;
-    case VKA_BACKEND_QUALCOMM_STOCK:
-        if (async_out) *async_out = 0;
-        return 65u;
-    case VKA_BACKEND_XCLIPSE:
-        if (async_out) *async_out = 1;
-        return 65u;
-    case VKA_BACKEND_MALI_PANVK:
-        if (async_out) *async_out = 1;
-        return 50u;
-    case VKA_BACKEND_MALI_STOCK:
-    case VKA_BACKEND_POWERVR:
-    case VKA_BACKEND_GENERIC_FALLBACK:
-    default:
-        if (async_out) *async_out = 0;
-        return 50u;
-    }
-}
-
-static uint32_t compute_quirks(vka_backend_class_t backend, const vka_hal_caps_in_t *caps,
-                               uint8_t effective_mask, int has_null_desc) {
-    uint32_t q = PN_QUIRK_NONE;
-    if (!has_null_desc) q |= PN_QUIRK_NO_NULL_DESCRIPTOR;
-    if (effective_mask != VKA_BCN_MASK_ALL) q |= PN_QUIRK_NO_NATIVE_BCN;
-    if (!caps->placed) q |= PN_QUIRK_NO_PLACED_MEMORY;
-    if (!caps->has_d24_s8) q |= PN_QUIRK_NO_D24_S8;
-    if (caps->max_push_constants_size > 0u && caps->max_push_constants_size < 256u) {
-        q |= PN_QUIRK_SMALL_PUSH_CONSTANTS;
-    }
-    if (!caps->has_sparse_binding) q |= PN_QUIRK_NO_SPARSE_BINDING;
-    if (!caps->has_sampler_minmax) q |= PN_QUIRK_NO_SAMPLER_MINMAX;
-    if (!caps->has_occlusion_precise) q |= PN_QUIRK_NO_OCCLUSION_PRECISE;
-    switch (backend) {
-    case VKA_BACKEND_TURNIP:
-        q |= PN_QUIRK_HOST_SIGNALED_TIMELINE | PN_QUIRK_PREFER_AFBC_READONLY;
-        break;
-    case VKA_BACKEND_QUALCOMM_STOCK:
-        q |= PN_QUIRK_SLOW_DYNAMIC_PIPELINE | PN_QUIRK_PREFER_AFBC_READONLY;
-        if (!caps->scaled_vertex_probed) q |= PN_QUIRK_SCALED_VERTEX_CVT;
-        break;
-    case VKA_BACKEND_MALI_STOCK:
-        q |= PN_QUIRK_SLOW_DYNAMIC_PIPELINE | PN_QUIRK_PREFER_AFBC_READONLY
-           | PN_QUIRK_NO_IMAGE_ALIASING | PN_QUIRK_NO_MIDPASS_SPLIT;
-        break;
-    case VKA_BACKEND_MALI_PANVK:
-        q |= PN_QUIRK_PREFER_AFBC_READONLY | PN_QUIRK_NO_MIDPASS_SPLIT;
-        break;
-    case VKA_BACKEND_XCLIPSE:
-        q |= PN_QUIRK_PREFER_AFBC_READONLY;
-        break;
-    case VKA_BACKEND_POWERVR:
-        q |= PN_QUIRK_SLOW_DYNAMIC_PIPELINE | PN_QUIRK_PREFER_AFBC_READONLY
-           | PN_QUIRK_NO_IMAGE_ALIASING | PN_QUIRK_NO_MIDPASS_SPLIT;
-        break;
-    case VKA_BACKEND_GENERIC_FALLBACK:
-    default:
-        q |= PN_QUIRK_SLOW_DYNAMIC_PIPELINE | PN_QUIRK_PREFER_AFBC_READONLY;
-        break;
-    }
-    if (caps->scaled_vertex_probed && caps->scaled_vertex_missing > 0u) {
-        q |= PN_QUIRK_SCALED_VERTEX_CVT;
-    }
-    return q & ~(uint32_t)PN_QUIRK_RESERVED_MASK;   // as hal.rs evaluate_hal: bits without a reader are not set
-}
-
-static uint8_t bcn_nvn_bit_c(int nvn_format) {
-    switch (nvn_format) {
-    case 0x41: case 0x42: case 0x45: case 0x46: return (uint8_t)(1u << 0);
-    case 0x43: case 0x47: return (uint8_t)(1u << 1);
-    case 0x44: case 0x48: return (uint8_t)(1u << 2);
-    case 0x49: case 0x4A: return (uint8_t)(1u << 3);
-    case 0x4B: case 0x4C: return (uint8_t)(1u << 4);
-    case 0x4F: case 0x50: return (uint8_t)(1u << 5);
-    case 0x4D: case 0x4E: return (uint8_t)(1u << 6);
-    default: return 0u;
-    }
-}
-
-static uint8_t thermal_from_sample_c(const vka_adapt_sample_t *s) {
-    uint8_t from_temp = VKA_THERMAL_COOL;
-    if (s->temp_c_tenths > 0) {
-        if (s->temp_c_tenths >= 850) from_temp = VKA_THERMAL_CRITICAL;
-        else if (s->temp_c_tenths >= 750) from_temp = VKA_THERMAL_HOT;
-        else if (s->temp_c_tenths >= 650) from_temp = VKA_THERMAL_WARM;
-    }
-    uint8_t from_status = VKA_THERMAL_COOL;
-    if (s->android_thermal_status == 1u || s->android_thermal_status == 2u) {
-        from_status = VKA_THERMAL_WARM;
-    } else if (s->android_thermal_status == 3u) {
-        from_status = VKA_THERMAL_HOT;
-    } else if (s->android_thermal_status >= 4u) {
-        from_status = VKA_THERMAL_CRITICAL;
-    }
-    return from_status > from_temp ? from_status : from_temp;
-}
-
-static int can_step_down_thermal_c(uint8_t cur, const vka_adapt_sample_t *s) {
-    int32_t t = s->temp_c_tenths;
-    uint8_t st = s->android_thermal_status;
-    if (cur == VKA_THERMAL_CRITICAL) return (t <= 0 || t <= 810) && st < 4u;
-    if (cur == VKA_THERMAL_HOT) return (t <= 0 || t <= 710) && st < 3u;
-    if (cur == VKA_THERMAL_WARM) return (t <= 0 || t <= 610) && st == 0u;
-    return 0;
-}
-#endif
 
 static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, int force_bcn_fb) {
     int has_null_desc = 1;
@@ -257,7 +128,6 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
     has_null_desc = V.null_desc != 0;
 #endif
 
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     struct PnHalProbeInput in = {
         .driver_id = (int32_t)caps->driver_id,
         .vendor_id = caps->vendor_id,
@@ -329,67 +199,6 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .gw_rows = prof.gw_rows ? 1 : 0,
         .ahb_alias = prof.ahb_alias ? 1 : 0,
     };
-#else
-    vka_backend_class_t backend = classify_backend(caps->driver_id, caps->vendor_id, caps->api_version);
-    int prefer_fd = backend == VKA_BACKEND_QUALCOMM_STOCK && caps->fd_alias;
-    vka_mem_strategy_t mem = force_shadow   ? VKA_MEM_SHADOW
-                           : prefer_fd      ? VKA_MEM_FD_ALIAS
-                           : caps->placed   ? VKA_MEM_PLACED
-                           : caps->fd_alias ? VKA_MEM_FD_ALIAS
-                                            : VKA_MEM_SHADOW;
-    uint8_t eff_mask = force_bcn_fb ? 0u
-                     : caps->bcn_mask_probed ? (uint8_t)(caps->bcn_native_mask & VKA_BCN_MASK_ALL)
-                     : caps->bcn_native ? VKA_BCN_MASK_ALL : 0u;
-    int bcn_nat = eff_mask != 0u ? 1 : 0;
-    int bcn_fb = eff_mask != VKA_BCN_MASK_ALL ? 1 : 0;
-    int async_compute = 0;
-    uint32_t flow_pct = recommended_flow_for_backend(backend, &async_compute);
-    uint32_t quirks = compute_quirks(backend, caps, eff_mask, has_null_desc);
-
-    uint32_t ram_mb = caps->ram_total_mb ? caps->ram_total_mb : 8192u;
-    uint8_t tier = VKA_TIER_MID_RANGE;
-    if (ram_mb <= 4096u) tier = VKA_TIER_LOW_MEM;
-    else if (ram_mb > 8192u) tier = VKA_TIER_HIGH_END;
-
-    uint8_t budget_tier = tier;
-    if (g_init_ram_avail_mb > 0u && g_init_ram_avail_mb < 1536u) {
-        budget_tier = VKA_TIER_LOW_MEM;
-    } else if (g_init_ram_avail_mb > 0u && g_init_ram_avail_mb < 2560u && tier == VKA_TIER_HIGH_END) {
-        budget_tier = VKA_TIER_MID_RANGE;
-    }
-
-    uint32_t tex_mb = 512u, stg_mb = 64u, workers = 2u, pmem_mb = 1536u;
-    if (budget_tier == VKA_TIER_LOW_MEM) {
-        tex_mb = 256u; stg_mb = 32u; workers = 1u; pmem_mb = 768u;
-    } else if (budget_tier == VKA_TIER_HIGH_END) {
-        tex_mb = 1024u; stg_mb = 96u; workers = 4u; pmem_mb = 3072u;
-    }
-
-    g_hal_info = (vka_hal_info_t){
-        .backend = backend,
-        .mem_strategy = mem,
-        .quirks = quirks,
-        .bcn_native = bcn_nat,
-        .bcn_fallback = bcn_fb,
-        .recommended_flow_pct = flow_pct,
-        .recommended_mult = 2u,
-        .use_dummy_descriptor = !has_null_desc,
-        .prefer_async_compute = async_compute,
-        .prefer_slab_aliasing = 1,
-        .prefer_afbc_readonly_layouts = 1,
-        .inited = 1,
-        .bcn_native_mask = eff_mask,
-        .device_tier = tier,
-        .tex_cache_budget_mb = tex_mb,
-        .staging_budget_mb = stg_mb,
-        .packer_recommended_workers = workers,
-        .packer_mem_budget_mb = pmem_mb,
-        .shadow_cached = 0,
-        .dirty_chunk = 0,
-        .gw_rows = 0,
-        .ahb_alias = 0,
-    };
-#endif
 
     atomic_store_explicit(&g_hal_backend, (int)g_hal_info.backend, memory_order_release);
     atomic_store_explicit(&g_hal_mem, (int)g_hal_info.mem_strategy, memory_order_release);
@@ -408,7 +217,7 @@ void vka_hal_init_caps(const vka_hal_caps_in_t *caps) {
 
     int force_shadow = 0;
     int force_bcn_fb = 0;
-#if defined(__ANDROID__) && defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+#if defined(__ANDROID__)
     vka_rt_hal_force_flags(&force_shadow, &force_bcn_fb);
 #endif
 
@@ -515,12 +324,7 @@ uint8_t vka_hal_bcn_mask(void) {
 
 int vka_hal_bcn_needs_fallback(int nvn_format) {
     uint8_t mask = vka_hal_bcn_mask();
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     return pn_hal_bcn_needs_fallback(mask, (int32_t)nvn_format) ? 1 : 0;
-#else
-    uint8_t bit = bcn_nvn_bit_c(nvn_format);
-    return (bit != 0u && (mask & bit) == 0u) ? 1 : 0;
-#endif
 }
 
 uint8_t vka_hal_device_tier(void) {
@@ -530,26 +334,10 @@ uint8_t vka_hal_device_tier(void) {
 uint64_t vka_hal_tex_cache_cap_bytes(uint64_t mem_avail_bytes, int pressed) {
     if (!atomic_load_explicit(&g_hal_inited, memory_order_acquire)) return 0ull;
     uint32_t avail_mb = (uint32_t)(mem_avail_bytes >> 20);
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     uint32_t cap_mb = pn_hal_tex_cache_cap_mb((PnDeviceTier)g_hal_info.device_tier,
                                               g_hal_info.tex_cache_budget_mb,
                                               avail_mb,
                                               pressed != 0);
-#else
-    uint32_t cap_mb = 0u;
-    uint8_t tier = g_hal_info.device_tier;
-    uint32_t budget = g_hal_info.tex_cache_budget_mb;
-    if (tier == VKA_TIER_LOW_MEM) {
-        cap_mb = 512u;
-    } else if (tier == VKA_TIER_MID_RANGE) {
-        int tight = pressed || (avail_mb > 0u && avail_mb < 1024u);
-        if (tight) cap_mb = (budget > 512u && budget < 640u) ? budget : 512u;
-        else cap_mb = budget > 768u ? budget : 768u;
-    } else {
-        int tight = pressed || (avail_mb > 0u && avail_mb < 1536u);
-        if (tight) cap_mb = budget > 1024u ? budget : 1024u;
-    }
-#endif
     return (uint64_t)cap_mb << 20;
 }
 
@@ -574,19 +362,13 @@ int vka_hal_gw_rows(void) {
 }
 
 int vka_hal_default_ahb_alias(int driver_id, uint32_t vendor_id) {
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     struct PnHalProbeInput in = {.driver_id = (int32_t)driver_id, .vendor_id = vendor_id};
     struct PnHalProfile prof = {0};
     return pn_hal_evaluate(&in, &prof) && prof.ahb_alias;
-#else
-    (void)driver_id; (void)vendor_id;
-    return 0;
-#endif
 }
 
 void vka_hal_adapt_init(vka_adapt_state_t *state, uint32_t base_flow_pct) {
     if (!state) return;
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     PnAdaptiveState rs = {0};
     pn_hal_adapt_init(&rs, base_flow_pct);
     state->thermal_level = (uint8_t)rs.thermal_level;
@@ -594,19 +376,11 @@ void vka_hal_adapt_init(vka_adapt_state_t *state, uint32_t base_flow_pct) {
     state->base_flow_pct = rs.base_flow_pct;
     state->consecutive_cool_ticks = rs.consecutive_cool_ticks;
     state->consecutive_relief_ticks = rs.consecutive_relief_ticks;
-#else
-    state->thermal_level = VKA_THERMAL_COOL;
-    state->mem_pressure = VKA_MEM_PRESSURE_NORMAL;
-    state->base_flow_pct = base_flow_pct > 100u ? 100u : base_flow_pct;
-    state->consecutive_cool_ticks = 0u;
-    state->consecutive_relief_ticks = 0u;
-#endif
 }
 
 int vka_hal_adapt_step(vka_adapt_state_t *state, const vka_adapt_sample_t *sample, vka_adapt_advice_t *out) {
     if (!state || !sample || !out) return 0;
     if (state->thermal_level > VKA_THERMAL_CRITICAL || state->mem_pressure > VKA_MEM_PRESSURE_CRITICAL) return 0;
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     PnAdaptiveState rs = {
         .thermal_level = (PnThermalLevel)state->thermal_level,
         .mem_pressure = (PnMemPressure)state->mem_pressure,
@@ -637,91 +411,6 @@ int vka_hal_adapt_step(vka_adapt_state_t *state, const vka_adapt_sample_t *sampl
     out->gpu_floor_cap_pct = adv.gpu_floor_cap_pct;
     out->pause_lsfg = adv.pause_lsfg ? 1 : 0;
     return 1;
-#else
-    uint8_t target_th = thermal_from_sample_c(sample);
-    if (target_th > state->thermal_level) {
-        state->thermal_level = target_th;
-        state->consecutive_cool_ticks = 0u;
-    } else if (target_th < state->thermal_level && can_step_down_thermal_c(state->thermal_level, sample)) {
-        if (state->consecutive_cool_ticks < 255u) state->consecutive_cool_ticks++;
-        if (state->consecutive_cool_ticks >= 3u) {
-            if (state->thermal_level == VKA_THERMAL_CRITICAL) state->thermal_level = VKA_THERMAL_HOT;
-            else if (state->thermal_level == VKA_THERMAL_HOT) state->thermal_level = VKA_THERMAL_WARM;
-            else state->thermal_level = VKA_THERMAL_COOL;
-            state->consecutive_cool_ticks = 0u;
-        }
-    } else {
-        state->consecutive_cool_ticks = 0u;
-    }
-
-    if (sample->avail_ram_mb == 0u) {
-        state->consecutive_relief_ticks = 0u;
-    } else {
-        uint64_t total64 = (uint64_t)sample->total_ram_mb;
-        uint64_t pct8 = (total64 * 8u) / 100u;
-        uint64_t pct4 = (total64 * 4u) / 100u;
-        uint64_t tight_enter = pct8 > 768u ? pct8 : 768u;
-        uint64_t crit_enter = pct4 > 384u ? pct4 : 384u;
-        uint64_t margin = pct4 > 250u ? pct4 : 250u;
-        uint64_t avail = (uint64_t)sample->avail_ram_mb;
-        if (avail <= crit_enter) {
-            state->mem_pressure = VKA_MEM_PRESSURE_CRITICAL;
-            state->consecutive_relief_ticks = 0u;
-        } else if (avail <= tight_enter && state->mem_pressure < VKA_MEM_PRESSURE_TIGHT) {
-            state->mem_pressure = VKA_MEM_PRESSURE_TIGHT;
-            state->consecutive_relief_ticks = 0u;
-        } else if (state->mem_pressure == VKA_MEM_PRESSURE_CRITICAL) {
-            if (avail >= crit_enter + margin) {
-                if (state->consecutive_relief_ticks < 255u) state->consecutive_relief_ticks++;
-                if (state->consecutive_relief_ticks >= 3u) {
-                    state->mem_pressure = VKA_MEM_PRESSURE_TIGHT;
-                    state->consecutive_relief_ticks = 0u;
-                }
-            } else {
-                state->consecutive_relief_ticks = 0u;
-            }
-        } else if (state->mem_pressure == VKA_MEM_PRESSURE_TIGHT) {
-            if (avail >= tight_enter + margin) {
-                if (state->consecutive_relief_ticks < 255u) state->consecutive_relief_ticks++;
-                if (state->consecutive_relief_ticks >= 3u) {
-                    state->mem_pressure = VKA_MEM_PRESSURE_NORMAL;
-                    state->consecutive_relief_ticks = 0u;
-                }
-            } else {
-                state->consecutive_relief_ticks = 0u;
-            }
-        } else {
-            state->consecutive_relief_ticks = 0u;
-        }
-    }
-
-    int pause = (state->thermal_level == VKA_THERMAL_CRITICAL ||
-                 state->mem_pressure == VKA_MEM_PRESSURE_CRITICAL) ? 1 : 0;
-    uint32_t flow = 0u;
-    if (!pause) {
-        if (state->thermal_level == VKA_THERMAL_COOL) flow = state->base_flow_pct;
-        else if (state->thermal_level == VKA_THERMAL_WARM) flow = (state->base_flow_pct * 85u) / 100u;
-        else if (state->thermal_level == VKA_THERMAL_HOT) flow = (state->base_flow_pct * 65u) / 100u;
-    }
-    uint32_t stg = pause ? 25u
-                 : (state->thermal_level == VKA_THERMAL_HOT) ? 50u
-                 : (state->thermal_level == VKA_THERMAL_WARM || state->mem_pressure == VKA_MEM_PRESSURE_TIGHT) ? 75u
-                 : 100u;
-    uint8_t trim = state->mem_pressure == VKA_MEM_PRESSURE_CRITICAL ? 2u
-                 : state->mem_pressure == VKA_MEM_PRESSURE_TIGHT ? 1u : 0u;
-    uint32_t cap = state->thermal_level == VKA_THERMAL_COOL ? 100u
-                 : state->thermal_level == VKA_THERMAL_WARM ? 75u
-                 : state->thermal_level == VKA_THERMAL_HOT ? 40u : 0u;
-
-    out->thermal_level = state->thermal_level;
-    out->mem_pressure = state->mem_pressure;
-    out->lsfg_flow_pct = flow;
-    out->staging_burst_pct = stg;
-    out->cache_trim_level = trim;
-    out->gpu_floor_cap_pct = cap;
-    out->pause_lsfg = pause;
-    return 1;
-#endif
 }
 
 void vka_hal_live_adapt_tick(int android_thermal_status, uint32_t frame_ms_tenths, uint32_t target_frame_ms_tenths) {
@@ -794,46 +483,18 @@ uint32_t vka_hal_mem_avail_mb(void) {
 }
 
 const char *vka_hal_backend_name(void) {
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     return pn_hal_backend_name((PnGpuBackend)vka_hal_backend());
-#else
-    switch (vka_hal_backend()) {
-    case VKA_BACKEND_TURNIP: return "TurnipAdreno";
-    case VKA_BACKEND_QUALCOMM_STOCK: return "QualcommStock";
-    case VKA_BACKEND_MALI_STOCK: return "MaliStock";
-    case VKA_BACKEND_MALI_PANVK: return "MaliPanVk";
-    case VKA_BACKEND_XCLIPSE: return "XclipseRadv";
-    case VKA_BACKEND_POWERVR: return "PowerVr";
-    case VKA_BACKEND_GENERIC_FALLBACK: default: return "GenericFallback";
-    }
-#endif
 }
 
 // The backend's name for a driver and vendor ID, without a device (vka_readiness.c probes before device setup)
 const char *vka_hal_backend_name_of(int driver_id, uint32_t vendor_id) {
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     return pn_hal_backend_name(pn_hal_classify_backend((int32_t)driver_id, vendor_id, 0u));
-#else
-    switch (classify_backend(driver_id, vendor_id, 0u)) {
-    case VKA_BACKEND_TURNIP: return "TurnipAdreno";
-    case VKA_BACKEND_QUALCOMM_STOCK: return "QualcommStock";
-    case VKA_BACKEND_MALI_STOCK: return "MaliStock";
-    case VKA_BACKEND_MALI_PANVK: return "MaliPanVk";
-    case VKA_BACKEND_XCLIPSE: return "XclipseRadv";
-    case VKA_BACKEND_POWERVR: return "PowerVr";
-    case VKA_BACKEND_GENERIC_FALLBACK: default: return "GenericFallback";
-    }
-#endif
 }
 
 // The memory strategy readiness reports, without a device: as evaluate_hal (hal.rs) decides it, the exported alias first on Qualcomm's own driver; a device below
 // Vulkan 1.3 is the generic backend there (hal_select_backend), so it gets no such preference
 const char *vka_hal_mem_strategy_name_of(int driver_id, uint32_t vendor_id, uint32_t api_version, int placed, int fd_alias) {
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     int qcom = pn_hal_classify_backend((int32_t)driver_id, vendor_id, 0u) == PnGpuBackend_QualcommStock;
-#else
-    int qcom = classify_backend(driver_id, vendor_id, 0u) == VKA_BACKEND_QUALCOMM_STOCK;
-#endif
     if (api_version >= VK_API_VERSION_1_3 && qcom && fd_alias) return "ExportedAlias";
     return placed ? "PlacedMap" : fd_alias ? "ExportedAlias" : "ShadowBufferPool";
 }
@@ -849,15 +510,7 @@ const char *vka_hal_vulkan_impl(int driver_id) {
 }
 
 const char *vka_hal_mem_name(void) {
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     return pn_hal_mem_strategy_name((PnMemStrategy)vka_hal_mem_strategy());
-#else
-    switch (vka_hal_mem_strategy()) {
-    case VKA_MEM_PLACED: return "PlacedMap";
-    case VKA_MEM_FD_ALIAS: return "ExportedAlias";
-    case VKA_MEM_SHADOW: default: return "ShadowBufferPool";
-    }
-#endif
 }
 
 // Per-backend defaults of the driver-dependent switches (crates/rt-gpu-hal defaults.rs). Set once in device setup, before any reader: vka_dev.c calls
@@ -870,7 +523,6 @@ _Static_assert(sizeof(PnBackendDefaults) == 52 && offsetof(PnBackendDefaults, ps
 void vka_hal_defaults_init(int driver_id, uint32_t vendor_id, uint32_t driver_version, int adreno_740) {
     (void)vendor_id;   // the defaults key on the driver ID alone (a driver ID the HAL does not know is the generic driver, whatever the vendor)
     PnBackendDefaults d = g_hal_defaults;
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     PnBackendDefaultsInput in = {
         .backend = (uint8_t)pn_hal_classify_backend((int32_t)driver_id, 0u, 0u),
         .driver_id = (int32_t)driver_id,
@@ -882,17 +534,6 @@ void vka_hal_defaults_init(int driver_id, uint32_t vendor_id, uint32_t driver_ve
         return;
     }
     d = g_hal_defaults;   // (not reached: the call fails only on null pointers or a panic) the generic driver's values
-#else
-    // Builds without librt_gpu_hal.a (host tests, -PnxRust=false) until the Rust HAL is mandatory (0.F2): the same rules as defaults.rs backend_defaults
-    int t = driver_id == VK_DRIVER_ID_MESA_TURNIP, q = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
-    int old = q && (driver_version >> 22) == 512u && (driver_version >> 12 & 0x3ffu) < 800u;
-    d = (PnBackendDefaults){.version = PN_BACKEND_DEFAULTS_VERSION, .qcom_old = old, .subgroup_pin = !q, .subgroup_gs = !t, .shuffle_lds = t, .one_lane_profile = q,
-                            .gs_fill = q, .quad_shfl = t, .img_decl = !q, .prewarm_threads = old ? 0u : 4u, .prewarm_startup = !old, .push_desc_profile_off = old,
-                            .depth_only_blend = old, .pso_single_slot = t, .cs_warm = t, .terrain_normal_centroid = t && adreno_740, .dyn_filter = !old,
-                            .push_delta = t || q, .mesh_prepass_skip = q, .d16_depth_split = t, .oq_sysmem = t, .desc_lock = old, .mesh_through_compute = q,
-                            .vin_dyn_off = old, .vin_scaled_cvt = q && old, .scaled_formats_missing = q, .turnip_debug_env = t, .skip_timeline_probe = driver_id == VK_DRIVER_ID_MESA_RADV,
-                            .present_gate_wait_ms = t ? 30u : 0u, .zshare_big_color = t, .fsr3_wave = t};
-#endif
     g_hal_defaults = d;
 }
 
@@ -904,11 +545,7 @@ const PnBackendDefaults *vka_hal_defaults(void) {
 // The driver build by name (crates/rt-gpu-hal PnDriverProfile): for the log; no behaviour depends on it yet
 static uint8_t g_hal_driver_profile;
 uint8_t vka_hal_driver_profile_init(int driver_id, const char *driver_info) {
-#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
     g_hal_driver_profile = pn_hal_driver_profile((int32_t)driver_id, driver_info);
-#else
-    (void)driver_id; (void)driver_info;   // builds without librt_gpu_hal.a: no profile until the Rust HAL is mandatory
-#endif
     return g_hal_driver_profile;
 }
 uint8_t vka_hal_driver_profile(void) { return g_hal_driver_profile; }

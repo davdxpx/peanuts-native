@@ -73,8 +73,12 @@ class HalRtMigrationTests(unittest.TestCase):
         ):
             self.assertIn(sym, hal_h)
 
-        self.assertIn("#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL", hal_c)
-        self.assertIn("pn_gpu_hal.h", hal_c)
+        # one path: vka_hal.c always forwards to rt-gpu-hal, with no C classification beside it
+        self.assertNotIn("PN_HAS_RT_GPU_HAL", hal_c)
+        self.assertIn('#include "../../include/pn_gpu_hal.h"', hal_c)
+        for c_only in ("classify_backend(int", "compute_quirks(", "recommended_flow_for_backend(",
+                       "bcn_nvn_bit_c(", "thermal_from_sample_c(", "can_step_down_thermal_c("):
+            self.assertNotIn(c_only, hal_c)
         for fn in (
             "pn_hal_evaluate(",
             "pn_hal_classify_backend(",

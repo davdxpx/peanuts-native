@@ -42,6 +42,8 @@ Prior to `crates/rt-gpu-hal`, Vulkan replay code in `engine/gfx/vk_android/` ass
 
 Centralizing classification and policy evaluation in `crates/rt-gpu-hal` guarantees zero overhead on `TurnipAdreno` while routing fallback strategies cleanly for `QualcommStock`, `MaliStock`, `MaliPanVk`, `XclipseRadv`, and `GenericFallback`.
 
+`vka_hal.c` has a single path: it forwards to the `pn_hal_*` functions and keeps no C copy of the classification, quirk, tier, or adaptive logic. Every host links the four Rust core libraries (`librt_config.a`, `librt_gpu_hal.a`, `librt_framegen.a`, `librt_companion.a`): `app/host/CMakeLists.txt` stops at configure with a `FATAL_ERROR` naming any `PN_RT_*_LIB` that is empty or missing, and `app/build.gradle` always runs `nxRustAndroid` and passes all four (`-PnxRust=false` fails the build).
+
 ## Backend classification (`PnGpuBackend`)
 
 `pn_hal_classify_backend(driver_id, vendor_id, api_version)` inspects `VkPhysicalDeviceDriverProperties.driverID` first and falls back to `VkPhysicalDeviceProperties.vendorID` when `driverID` is zero or unrecognized:

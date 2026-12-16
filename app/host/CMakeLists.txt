@@ -1,6 +1,7 @@
 # libnxhost.so: the Horizon host (engine/host) and the parts of engine/gfx that are not Metal, for Android arm64-v8a, API 33+ (peanuts-docs/development/android/PORTING.md).
 # Configure with the NDK's toolchain file and a game profile (there is no default game, as in engine/host/Makefile):
 #   cmake -S app/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=<title ID>
+#         -DPN_RT_CONFIG_LIB=<librt_config.a> -DPN_RT_GPU_HAL_LIB=<librt_gpu_hal.a> -DPN_RT_FRAMEGEN_LIB=<librt_framegen.a> -DPN_RT_COMPANION_LIB=<librt_companion.a>
 #   cmake --build <build>
 # The launcher APK builds one host per game instead: -DNX_GAMES=<title ID>,<title ID>,… makes libnxhost_<title ID>.so for each (the same sources, each with its own
 # profile header), and no plain nxhost or nxreplay (app/src/main/cpp/CMakeLists.txt links a libnxlaunch_<title ID>.so to each)
@@ -62,10 +63,27 @@ list(APPEND HOST_C ${HOST}/plat/plat_android.c ${HOST}/plat/movie_avc_android.c 
 # Tested dependency: Dittobyte/Recompia runtime/third_party/pokopia-coop at 75dae2f2ccdada74e6b8ba12ea7de30560a84221.
 # Preserve the MIT originals' notices and Recompia extension attribution. Vendoring/licence changes are a separate maintainer-owned version bump.
 set(NX_COOP_VENDOR_DIR "${ROOT}/engine/peanuts/coop" CACHE PATH "The portable co-op module's sources (coop.h and its .c files)")   # PEANUTS: Peanuts Co-op
-set(PN_RT_CONFIG_LIB "" CACHE FILEPATH "Optional static Rust librt_config.a for arm64-v8a")
-set(PN_RT_GPU_HAL_LIB "" CACHE FILEPATH "Optional static Rust librt_gpu_hal.a for arm64-v8a")
-set(PN_RT_FRAMEGEN_LIB "" CACHE FILEPATH "Optional static Rust librt_framegen.a for arm64-v8a")
-set(PN_RT_COMPANION_LIB "" CACHE FILEPATH "Optional static Rust librt_companion.a for arm64-v8a")
+# The Rust core (crates/rt-*): four static libraries every host links. Gradle's nxRustAndroid task builds them (app/build.gradle) and scripts/testlab's device build
+# passes them too; a configure without one of them stops here instead of building a host without the Rust core
+set(PN_RT_CONFIG_LIB "" CACHE FILEPATH "Static Rust librt_config.a for arm64-v8a (required)")
+set(PN_RT_GPU_HAL_LIB "" CACHE FILEPATH "Static Rust librt_gpu_hal.a for arm64-v8a (required)")
+set(PN_RT_FRAMEGEN_LIB "" CACHE FILEPATH "Static Rust librt_framegen.a for arm64-v8a (required)")
+set(PN_RT_COMPANION_LIB "" CACHE FILEPATH "Static Rust librt_companion.a for arm64-v8a (required)")
+foreach(rt CONFIG GPU_HAL FRAMEGEN COMPANION)
+  if(NOT PN_RT_${rt}_LIB OR NOT EXISTS "${PN_RT_${rt}_LIB}")
+    string(TOLOWER ${rt} rt_name)
+    message(FATAL_ERROR "PN_RT_${rt}_LIB: librt_${rt_name}.a is required and was not found ('${PN_RT_${rt}_LIB}'). "
+      "Gradle's nxRustAndroid task builds it (cargo build --release --target aarch64-linux-android, crates/), as does the scripts/testlab device build; "
+      "pass -DPN_RT_${rt}_LIB=<path to librt_${rt_name}.a>")
+  endif()
+endforeach()
+# Links the four Rust libraries into <tgt> and turns on their C bridges (PN_HAS_RT_*)
+function(pn_rt_link tgt)
+  foreach(rt CONFIG GPU_HAL FRAMEGEN COMPANION)
+    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_${rt}=1)
+    target_link_libraries(${tgt} PRIVATE "${PN_RT_${rt}_LIB}")
+  endforeach()
+endfunction()
 if(NOT EXISTS "${NX_COOP_VENDOR_DIR}/coop.h" AND EXISTS "${ROOT}/engine/peanuts/coop/coop.h")   # PEANUTS: a build tree configured with an earlier default
   set(NX_COOP_VENDOR_DIR "${ROOT}/engine/peanuts/coop" CACHE PATH "The portable co-op module's sources (coop.h and its .c files)" FORCE)   # PEANUTS
 endif()   # PEANUTS
@@ -185,22 +203,7 @@ function(nxhost_add tgt game)
   endif()
   set_target_properties(${tgt} PROPERTIES LINKER_LANGUAGE CXX)   # PEANUTS: link with the C++ driver so libc++ comes in (the host is C)
   target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${ROOT}/engine/include ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
-  if(PN_RT_CONFIG_LIB AND EXISTS "${PN_RT_CONFIG_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_CONFIG=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_CONFIG_LIB}")
-  endif()
-  if(PN_RT_GPU_HAL_LIB AND EXISTS "${PN_RT_GPU_HAL_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_GPU_HAL=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_GPU_HAL_LIB}")
-  endif()
-  if(PN_RT_FRAMEGEN_LIB AND EXISTS "${PN_RT_FRAMEGEN_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_FRAMEGEN=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_FRAMEGEN_LIB}")
-  endif()
-  if(PN_RT_COMPANION_LIB AND EXISTS "${PN_RT_COMPANION_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_COMPANION=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_COMPANION_LIB}")
-  endif()
+  pn_rt_link(${tgt})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (engine/host/nup_image.h)
   target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
   # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
@@ -237,22 +240,7 @@ function(nxhost_add_generic tgt)
   endif()
   set_target_properties(${tgt} PROPERTIES LINKER_LANGUAGE CXX)
   target_include_directories(${tgt} PRIVATE ${GEN_INC} ${GEN} ${PROFILE_DIR} ${ROOT}/engine/include ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})   # (the co-op module, as the per-title hosts)
-  if(PN_RT_CONFIG_LIB AND EXISTS "${PN_RT_CONFIG_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_CONFIG=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_CONFIG_LIB}")
-  endif()
-  if(PN_RT_GPU_HAL_LIB AND EXISTS "${PN_RT_GPU_HAL_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_GPU_HAL=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_GPU_HAL_LIB}")
-  endif()
-  if(PN_RT_FRAMEGEN_LIB AND EXISTS "${PN_RT_FRAMEGEN_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_FRAMEGEN=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_FRAMEGEN_LIB}")
-  endif()
-  if(PN_RT_COMPANION_LIB AND EXISTS "${PN_RT_COMPANION_LIB}")
-    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_COMPANION=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_COMPANION_LIB}")
-  endif()
+  pn_rt_link(${tgt})
   target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
   target_compile_options(${tgt} PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
   file(GLOB VKA_C ${GFX}/vk_android/*.c)

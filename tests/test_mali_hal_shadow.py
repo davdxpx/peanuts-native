@@ -27,6 +27,25 @@ def _find_host_cc() -> str | None:
 
 HOST_CC = _find_host_cc()
 
+
+def _host_rt_gpu_hal_lib() -> Path:
+    """Builds rt-gpu-hal's static library for the host (cargo's default target) and returns its path."""
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        raise unittest.SkipTest("cargo not found: the host HAL test links rt-gpu-hal")
+    res = subprocess.run(
+        [cargo, "build", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), "-p", "rt-gpu-hal", "--locked"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"cargo build -p rt-gpu-hal failed:\n{res.stdout}\n{res.stderr}")
+    lib = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "crates" / "target") / "debug" / "librt_gpu_hal.a"
+    if not lib.is_file():
+        raise AssertionError(f"missing {lib}")
+    return lib
+
 OWNED_C_FILES = (
     "vka_hal.c",
     "vka_shadow.c",
@@ -72,6 +91,7 @@ class TestMaliHalShadow(unittest.TestCase):
     def test_hal_names_and_enums_match_readiness(self) -> None:
         hal_h = (VKA_DIR / "vka_hal.h").read_text(encoding="utf-8")
         hal_c = (VKA_DIR / "vka_hal.c").read_text(encoding="utf-8")
+        hal_rs = (ROOT / "crates" / "rt-gpu-hal" / "src" / "hal.rs").read_text(encoding="utf-8")
         for sym in (
             "VKA_BACKEND_TURNIP",
             "VKA_BACKEND_QUALCOMM_STOCK",
@@ -108,7 +128,10 @@ class TestMaliHalShadow(unittest.TestCase):
             '"ExportedAlias"',
             '"ShadowBufferPool"',
         ):
-            self.assertIn(label, hal_c)
+            self.assertIn(label, hal_rs)
+        # the names come from rt-gpu-hal alone: vka_hal.c forwards to it
+        self.assertIn("return pn_hal_backend_name((PnGpuBackend)vka_hal_backend());", hal_c)
+        self.assertIn("return pn_hal_mem_strategy_name((PnMemStrategy)vka_hal_mem_strategy());", hal_c)
 
     def test_vulkan_12_and_shadow_wiring_in_sources(self) -> None:
         dev_src = (VKA_DIR / "vka_dev.c").read_text(encoding="utf-8")
@@ -398,6 +421,8 @@ int main(void) {
             test_c = tmp_dir / "host_test.c"
             exe = tmp_dir / ("host_test.exe" if os.name == "nt" else "host_test")
             test_c.write_text(c_test, encoding="utf-8")
+            # vka_hal.c has no C classification of its own: link the host build of rt-gpu-hal
+            hal_lib = _host_rt_gpu_hal_lib()
             cmd = [
                 HOST_CC,
                 "-O2",
@@ -409,6 +434,10 @@ int main(void) {
                 str(VKA_DIR / "vka_hal.c"),
                 str(VKA_DIR / "vka_bcn_fallback.c"),
                 str(test_c),
+                str(hal_lib),
+                "-lpthread",
+                "-ldl",
+                "-lm",
                 "-o",
                 str(exe),
             ]

@@ -20,12 +20,19 @@ Build:
 
 ```sh
 NDK=$HOME/Library/Android/sdk/ndk/28.2.13676358
+CC=$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android33-clang
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CC CC_aarch64_linux_android=$CC \
+  cargo build --manifest-path crates/Cargo.toml --release --target aarch64-linux-android --locked \
+  -p rt-config -p rt-gpu-hal -p rt-framegen -p rt-companion
+RT=crates/target/aarch64-linux-android/release
 cmake -S app/host -B <build folder> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
-      -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=040074A01BF12000
+      -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=040074A01BF12000 \
+      -DPN_RT_CONFIG_LIB=$PWD/$RT/librt_config.a -DPN_RT_GPU_HAL_LIB=$PWD/$RT/librt_gpu_hal.a \
+      -DPN_RT_FRAMEGEN_LIB=$PWD/$RT/librt_framegen.a -DPN_RT_COMPANION_LIB=$PWD/$RT/librt_companion.a
 cmake --build <build folder>          # → <build folder>/libnxhost.so
 ```
 
-`GAME` picks the profile, as `make GAME=` does for the Mac host. Keep the build folder outside the repository.
+`GAME` picks the profile, as `make GAME=` does for the Mac host. The four Rust libraries are required: configure stops without any of them. Keep the build folder outside the repository.
 
 ## The platform layer
 

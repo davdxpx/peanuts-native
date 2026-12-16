@@ -572,6 +572,13 @@ class CMakeInjectionTests(unittest.TestCase):
             "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
         ]
+        # configure only checks that the four required Rust libraries exist (nothing is linked here)
+        rt_dir = build_dir / "rt-libs"
+        rt_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("config", "gpu_hal", "framegen", "companion"):
+            lib = rt_dir / f"librt_{name}.a"
+            lib.touch()
+            cmd.append(f"-DPN_RT_{name.upper()}_LIB={lib.as_posix()}")
         if inject:
             cmd.append(f"-DTESTLAB_INJECT={inject}")
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)

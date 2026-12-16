@@ -27,6 +27,7 @@ UNITTEST_MODULES = [
     "tests/test_malistock_bcn_copy.py",
     "tests/test_watchdog.py",
     "tests/test_hal_rt_migration.py",
+    "tests/test_rust_libs_mandatory.py",
     "tests/test_framegen_ui.py",
     "tests/test_conformance_apk.py",
     "tests/test_ctl.py",
@@ -106,6 +107,7 @@ LF_CHECK_ROOTS = [
     "tests/test_malistock_bcn_copy.py",
     "tests/test_watchdog.py",
     "tests/test_hal_rt_migration.py",
+    "tests/test_rust_libs_mandatory.py",
     "tests/test_framegen_ui.py",
     "tests/test_conformance_apk.py",
     "tests/test_ctl.py",
@@ -198,6 +200,7 @@ def main() -> int:
     cargo_flags = ["--manifest-path", "crates/Cargo.toml", "--workspace"]
     if args.offline:
         cargo_flags.append("--offline")
+        env["CARGO_NET_OFFLINE"] = "true"   # the cargo builds inside the unit tests (test_mali_hal_shadow) stay offline too
 
     rc = run_step(
         "1. Rust workspace tests (--locked)",
