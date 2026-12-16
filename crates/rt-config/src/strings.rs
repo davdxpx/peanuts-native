@@ -60,9 +60,11 @@ pub enum PnConfigStrId {
     GuestVulkan = 44,
     OneLane = 45,
     Ir3ShaderDebug = 46,
+    ResScale = 47,
+    ResScalePot = 48,
 }
 
-pub const CONFIG_STR_COUNT: usize = 47;
+pub const CONFIG_STR_COUNT: usize = 49;
 
 impl PnConfigStrId {
     pub const ALL: [Self; CONFIG_STR_COUNT] = [
@@ -113,6 +115,8 @@ impl PnConfigStrId {
         Self::GuestVulkan,
         Self::OneLane,
         Self::Ir3ShaderDebug,
+        Self::ResScale,
+        Self::ResScalePot,
     ];
 
     /// Canonical environment variable name for this string ID.
@@ -166,6 +170,8 @@ impl PnConfigStrId {
             Self::GuestVulkan => "DM_GUEST_VULKAN",
             Self::OneLane => "DM_VK_ONE_LANE",
             Self::Ir3ShaderDebug => "IR3_SHADER_DEBUG",
+            Self::ResScale => "DM_RES_SCALE",
+            Self::ResScalePot => "DM_RES_SCALE_POT",
         }
     }
 

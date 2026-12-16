@@ -26,7 +26,7 @@ class Battle3EnvBoundaryTests(unittest.TestCase):
         _, violations = env_lint.run_check(ROOT)
         self.assertEqual(violations, [], f"Env boundary violations found: {violations}")
 
-        checked = set(env_lint.MIGRATED_C_FILES)
+        checked = set(env_lint.collect_targets(ROOT, None, None))
         for base in ("engine/gfx/nvn", "engine/mods", "engine/host"):
             for p in (ROOT / base).rglob("*"):
                 if not p.is_file() or p.suffix not in (".c", ".h", ".inc"):
@@ -34,7 +34,7 @@ class Battle3EnvBoundaryTests(unittest.TestCase):
                 rel = p.relative_to(ROOT).as_posix()
                 if "/tests/" in rel:
                     continue
-                self.assertIn(rel, checked, f"Missing from MIGRATED_C_FILES: {rel}")
+                self.assertIn(rel, checked, f"Not checked by check_no_hotpath_env: {rel}")
 
         for p in (ROOT / "engine/peanuts").rglob("*"):
             if not p.is_file() or p.suffix not in (".c", ".h", ".inc"):
@@ -44,7 +44,7 @@ class Battle3EnvBoundaryTests(unittest.TestCase):
                 continue
             if rel.startswith(("engine/peanuts/import/", "engine/peanuts/pack_worker/", "engine/peanuts/rt/")):
                 continue
-            self.assertIn(rel, checked, f"Missing from MIGRATED_C_FILES: {rel}")
+            self.assertIn(rel, checked, f"Not checked by check_no_hotpath_env: {rel}")
 
     def test_header_and_mod_bridge_contracts(self) -> None:
         env_h = (ROOT / "engine/include/pn_rt_env.h").read_text(encoding="utf-8")

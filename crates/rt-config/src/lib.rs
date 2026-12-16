@@ -390,8 +390,7 @@ thermal_cap_30fps = true
         assert_eq!(size_of::<AtomicBool>(), size_of::<bool>());
         assert_eq!(align_of::<AtomicBool>(), align_of::<bool>());
 
-        // 22 * 8 (176) + 142 * 4 (568) + 104 * 1 (104) = 848 bytes of fields; the switch after the
-        // last 32-bit field pads the end to 856, aligned to 8.
+        // 22 * 8 (176) + 143 * 4 (572) + 104 * 1 (104) = 852 bytes of fields, padded to 856 (aligned to 8).
         assert_eq!(align_of::<PnLiveControls>(), 8);
         assert_eq!(size_of::<PnLiveControls>(), 856);
 
@@ -581,5 +580,21 @@ thermal_cap_30fps = true
         cfg.apply_env_with(|k| env.get(k).map(|v| (*v).to_owned()));
         assert_eq!(cfg.dev.robust_buffer, 1);
         assert_eq!(PnConfigStrId::Ir3ShaderDebug.env_key(), "IR3_SHADER_DEBUG");
+    }
+
+    #[test]
+    fn env_deny_switches_keep_their_defaults() {
+        let ctl = PnLiveControls::new();
+        assert_eq!(ctl.readback_log.load(Ordering::Relaxed), 0);
+        assert!(ctl.apply_kv("DM_VK_READBACK_LOG", Some("1")));
+        assert_eq!(ctl.readback_log.load(Ordering::Relaxed), 1);
+        ctl.apply_kv("DM_VK_READBACK_LOG", Some("0.5"));   // (int)strtod, as VKA_ENV read it
+        assert_eq!(ctl.readback_log.load(Ordering::Relaxed), 0);
+        ctl.apply_kv("DM_VK_READBACK_LOG", None);
+        assert_eq!(ctl.readback_log.load(Ordering::Relaxed), 0);
+
+        assert_eq!(PnConfigStrId::ResScale.env_key(), "DM_RES_SCALE");
+        assert_eq!(PnConfigStrId::ResScalePot.env_key(), "DM_RES_SCALE_POT");
+        assert!(!PnConfigStrId::ResScale.is_live() && !PnConfigStrId::ResScalePot.is_live());
     }
 }

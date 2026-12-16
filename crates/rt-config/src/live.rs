@@ -46,7 +46,7 @@ pub struct PnLiveControls {
     /// `DM_VK_TEX_STATS`: up to 8 fragment shader keys to inspect sampled textures.
     pub tex_stats_keys: [AtomicU64; 8],
 
-    // ---- 32-bit atomic controls (142 fields: generation + 24 quick-menu + 117 Vulkan live controls) ----
+    // ---- 32-bit atomic controls (143 fields: generation + 24 quick-menu + 118 Vulkan live controls) ----
     /// Monotonic generation bumped when any control updates, replacing `vka_env_gen`.
     pub generation: AtomicU32,
 
@@ -337,8 +337,10 @@ pub struct PnLiveControls {
     /// `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making pipelines that background threads
     /// were to make, instead of skipping their draws (unset or negative = the HAL's per-backend default, `0` = off).
     pub pso_miss_budget_ms: AtomicI32,
+    /// `DM_VK_READBACK_LOG`: non-zero = log the images a companion texture readback looked at, at most every 5 s (default `0`).
+    pub readback_log: AtomicI32,
 
-    // ---- Boolean atomic controls (103 fields: 17 quick-menu + 86 Vulkan live controls) ----
+    // ---- Boolean atomic controls (104 fields: 17 quick-menu + 87 Vulkan live controls) ----
     /// `DM_FPS_HOLD`: allow late frames to raise hold above vsync target.
     pub fps_hold: AtomicBool,
     /// `DM_FPS_HOLD60`: hold fixed-step frameworks at one step per frame at 60 fps.
@@ -731,6 +733,7 @@ impl PnLiveControls {
             reup_same: AtomicI32::new(-1),
             reup_log_ms: AtomicI32::new(0),
             pso_miss_budget_ms: AtomicI32::new(-1),
+            readback_log: AtomicI32::new(0),
 
             lsfg_gen_prewait: AtomicBool::new(true),
             present_frame_rate: AtomicBool::new(true),
@@ -1485,6 +1488,9 @@ impl PnLiveControls {
                 self.pso_miss_budget_ms
                     .store(v.and_then(parse_c_i32).map_or(-1, |x| x.max(-1)), Ordering::Release);
             }
+            "DM_VK_READBACK_LOG" => {
+                self.readback_log.store(v.and_then(parse_c_i32).unwrap_or(0), Ordering::Release);
+            }
             "DM_VK_GAR_MEMO" => {
                 self.gar_memo.store(v.and_then(parse_c_bool).unwrap_or(true), Ordering::Release);
             }
@@ -2042,6 +2048,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_PSO_MISS_BUDGET_MS",
     "DM_VK_GAR_MEMO",
     "DM_VK_RG_SHADOW",
+    "DM_VK_READBACK_LOG",
 ];
 
 /// Initializes `out` in-place with safe cool default `PnLiveControls` (no-op if `out` is null).

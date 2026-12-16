@@ -202,7 +202,7 @@ Run the relevant automated gates locally and report exact results in your PR:
 ## Coding conventions
 
 - **New core/packer logic goes in Rust (`crates/`)** behind clean `cbindgen` headers (`engine/include/`) or JNI (`android-pack-jni`), never as new C subsystems (`check_no_new_c_subsystems.py`).
-- **No hot-path `getenv()`** in migrated Vulkan/runtime C files (`check_no_hotpath_env.py`); pass options via `rt-config` / `PnEngineConfig` / `PnLiveControls`.
+- **No hot-path `getenv()`**: every C/C++ file under `engine/gfx/` and `engine/host/` is checked deny-by-default (`check_no_hotpath_env.py`); pass options via `rt-config` / `PnEngineConfig` / `PnLiveControls`. A real exception (a test, a tool) needs an entry with its reason in `scripts/hotpath_env_allowlist.tsv` (at most 20).
 - **No internal Java reflection** (`Class.forName("dev.peanuts.*")` or `"dev.nxnative.*"` is banned by `check_no_internal_reflection.py`).
 - **Keep diffs minimal and focused:** do not reformat unrelated files; use LF line endings everywhere.
 - **English everywhere** in code, comments, logs, docs, and commit messages, keeping `[RED] ` for unimplemented or broken runtime conditions.

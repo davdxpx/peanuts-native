@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Progressive lint enforcing the Core v2 single-config-boundary rule.
+"""Lint enforcing the Core v2 single-config-boundary rule.
 
-Runtime Rust crates (``crates/rt-*`` except ``crates/rt-config``) and migrated C/C++
-files listed in ``MIGRATED_C_FILES`` must read configuration from ``PnEngineConfig`` /
-``PnLiveControls`` rather than calling ``getenv()``, ``std::env::var*``, or ``VKA_ENV*``.
+Runtime Rust crates (``crates/rt-*`` except ``crates/rt-config``), every C/C++ file under
+``DENY_ROOTS`` (deny-by-default) and the files listed in ``MIGRATED_C_FILES`` must read
+configuration from ``PnEngineConfig`` / ``PnLiveControls`` / ``pn_env_get`` rather than calling
+``getenv()``, ``std::env::var*``, or ``VKA_ENV*``. Exceptions live in ``ALLOWLIST_FILE``
+(``<path or glob>`` TAB ``<reason>``, at most ``ALLOWLIST_MAX`` entries); an entry that matches no
+file or no remaining hit fails the check.
 
 Usage:
-  check_no_hotpath_env.py                  Check all migrated C files and runtime crates
+  check_no_hotpath_env.py                  Check the deny roots, listed C files and runtime crates
   check_no_hotpath_env.py --paths A B ...  Check specific files (exempts crates/rt-config/)
-  check_no_hotpath_env.py --list-migrated  Print the configured migrated file list
+  check_no_hotpath_env.py --list-migrated  Print every C/C++ file the rule checks
 """
 
 from __future__ import annotations
@@ -21,77 +24,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Progressive list of C/C++/header files migrated onto PnEngineConfig / PnLiveControls / rt-gpu-hal.
-# Append files here as each monolith moves off raw getenv() / VKA_ENV().
+# Every C/C++ source and header under these roots is checked (deny-by-default). An exception needs an entry
+# with a reason in ALLOWLIST_FILE; entries that no longer match a hit fail the check, so the list only shrinks.
+DENY_ROOTS: tuple[str, ...] = ("engine/gfx/", "engine/host/")
+ALLOWLIST_FILE = "scripts/hotpath_env_allowlist.tsv"
+ALLOWLIST_MAX = 20
+
+# Files outside DENY_ROOTS that are checked by name (Peanuts host services, coop, net, profile, mod libraries).
 MIGRATED_C_FILES: tuple[str, ...] = (
-    "engine/gfx/vk_android/vka_hal.h",
-    "engine/gfx/vk_android/vka_rt_config.c",
-    "engine/gfx/vk_android/vka_shadow.c",
-    "engine/gfx/vk_android/vka_bcn_fallback.c",
-    "engine/gfx/vk_android/lsfg/lsfg_dll.c",
-    "engine/gfx/vk_android/lsfg/lsfg_pacer.c",
-    "engine/gfx/vk_android/vka_bind.c",
-    "engine/gfx/vk_android/vka_ctl.c",
-    "engine/gfx/vk_android/vka_fps.c",
-    "engine/gfx/vk_android/vka_gl.c",
-    "engine/gfx/vk_android/vka_rcgpu.c",
-    "engine/gfx/vk_android/vka_spvpatch.c",
-    "engine/gfx/vk_android/vka_dev.c",
-    "engine/gfx/vk_android/vka_present.c",
-    "engine/gfx/vk_android/vka_pso.c",
-    "engine/gfx/vk_android/vka_draw.c",
-    "engine/gfx/vk_android/vka_tex.c",
-    "engine/gfx/vk_android/vka_exec.c",
-    "engine/gfx/vk_android/vka_enc.c",
-    "engine/gfx/vk_android/vka_gbar.c",
-    "engine/gfx/vk_android/vka_gprof.c",
-    "engine/gfx/vk_android/vka_memu.c",
-    "engine/gfx/vk_android/vka_mem.c",
-    "engine/gfx/vk_android/vka_imgmem.c",
-    "engine/gfx/vk_android/vka_sparse.c",
-    "engine/gfx/vk_android/vka_tbuf.c",
-    "engine/gfx/vk_android/vka_fd_alias.h",
-    "engine/gfx/vk_android/vka_shader.c",
-    "engine/gfx/vk_android/vka_shlib.c",
-    "engine/gfx/vk_android/vka_selftest.c",
-    "engine/gfx/vk_android/vka_capture.c",
-    "engine/gfx/vk_android/vka_nanscan.c",
-    "engine/gfx/vk_android/vka_framegen.c",
-    "engine/gfx/vk_android/lsfg/lsfg_chain.c",
-    "engine/gfx/vk_android/vka_hal.c",
-    "engine/gfx/vk_android/vka_perf.c",
-    "engine/gfx/vk_android/vka_worker.c",
-    "engine/gfx/vk_android/vka_fsr3.c",
-    "engine/gfx/vk_android/vka_dlss.c",
-    "engine/gfx/vk_android/vka_guest.c",
-    # Battle 3: NVN bridge, Peanuts host services/coop/net/profile, mod libraries, Horizon host runtime
-    "engine/gfx/nvn/dmsh_abi.h",
-    "engine/gfx/nvn/dmsh_abi_vk.h",
-    "engine/gfx/nvn/dmsh_chain.h",
-    "engine/gfx/nvn/dmsh_chain_vk.h",
-    "engine/gfx/nvn/hle_nvn.c",
-    "engine/gfx/nvn/include/nvn.h",
-    "engine/gfx/nvn/nvn_capture.c",
-    "engine/gfx/nvn/nvn_capture.h",
-    "engine/gfx/nvn/nvn_cmdarena.h",
-    "engine/gfx/nvn/nvn_count.h",
-    "engine/gfx/nvn/nvn_dirty.c",
-    "engine/gfx/nvn/nvn_dirty.h",
-    "engine/gfx/nvn/nvn_dpool.h",
-    "engine/gfx/nvn/nvn_fstep.h",
-    "engine/gfx/nvn/nvn_gpu_ts.h",
-    "engine/gfx/nvn/nvn_hmap.h",
-    "engine/gfx/nvn/nvn_mtl.h",
-    "engine/gfx/nvn/nvn_obj.h",
-    "engine/gfx/nvn/ir/nvn_ir_gen.h",
-    "engine/gfx/nvn/nvn_pace.h",
-    "engine/gfx/nvn/nvn_progkeys.h",
-    "engine/gfx/nvn/nvn_progsnap.h",
-    "engine/gfx/nvn/nvn_protos.h",
-    "engine/gfx/nvn/nvn_shpcache.h",
-    "engine/gfx/nvn/nvn_tex.c",
-    "engine/gfx/nvn/nvn_tex.h",
-    "engine/gfx/nvn/nvn_timestamp.h",
     "engine/peanuts/coop/coop.h",
     "engine/peanuts/coop/coop_auth.c",
     "engine/peanuts/coop/coop_disc.c",
@@ -147,111 +87,12 @@ MIGRATED_C_FILES: tuple[str, ...] = (
     "engine/mods/dbfz/dbfz.h",
     "engine/mods/dbfz/dbfz_aspect.c",
     "engine/mods/dbfz/mod_dbfz.c",
-    "engine/host/android/aac_android.c",
-    "engine/host/android/aac_android.h",
-    "engine/host/android/av_android.h",
-    "engine/host/android/input_android.c",
-    "engine/host/android/input_android.h",
-    "engine/host/android/input_map.c",
-    "engine/host/android/input_map.h",
-    "engine/host/android/jni_android.c",
-    "engine/host/android/pad_motion.h",
-    "engine/host/android/wide_shape.h",
-    "engine/host/aspect_plan.h",
-    "engine/host/crash.c",
-    "engine/host/dm.h",
-    "engine/host/dm_input.h",
-    "engine/host/dm_mod.h",
-    "engine/host/eos_exports.h",
-    "engine/host/eos_standin.h",
-    "engine/host/fps_pace.h",
-    "engine/host/fpslocker_plan.h",
-    "engine/host/fpslocker_rows.h",
-    "engine/host/front.h",
-    "engine/host/game_args.h",
-    "engine/host/guest_layout.h",
-    "engine/host/hle.c",
-    "engine/host/hle.h",
-    "engine/host/hle_account.c",
-    "engine/host/hle_audio.c",
-    "engine/host/hle_audren.c",
-    "engine/host/hle_audren_svc.c",
-    "engine/host/hle_bigstack.c",
-    "engine/host/hle_cheats.c",
-    "engine/host/hle_codec.c",
-    "engine/host/hle_codec_video.c",
-    "engine/host/hle_coop.c",
-    "engine/host/hle_coop.h",
-    "engine/host/hle_count.c",
-    "engine/host/hle_eos.c",
-    "engine/host/hle_fdstat.c",
-    "engine/host/hle_fontll.c",
-    "engine/host/hle_fpslock.c",
-    "engine/host/hle_friends.c",
-    "engine/host/hle_fs.c",
-    "engine/host/hle_glslc.c",
-    "engine/host/hle_guestthread.c",
-    "engine/host/hle_haptics.c",
-    "engine/host/hle_haptics.h",
-    "engine/host/hle_hid.c",
-    "engine/host/hle_hooks.c",
-    "engine/host/hle_lifecycle.c",
-    "engine/host/hle_mii.c",
-    "engine/host/hle_misc.c",
-    "engine/host/hle_mod.c",
-    "engine/host/hle_movie.c",
-    "engine/host/hle_movie_av1.c",
-    "engine/host/hle_movie_av1.h",
-    "engine/host/hle_movie_avc.c",
-    "engine/host/hle_movie_avc.h",
-    "engine/host/hle_movie_yuv.h",
-    "engine/host/hle_net.c",
-    "engine/host/hle_nvdrv.c",
-    "engine/host/hle_oe.c",
-    "engine/host/hle_offline.c",
-    "engine/host/hle_oodle.c",
-    "engine/host/hle_os.c",
-    "engine/host/hle_ro.c",
-    "engine/host/hle_sdk16.c",
-    "engine/host/hle_sdkinit.c",
-    "engine/host/hle_sf.c",
-    "engine/host/hle_svc.c",
-    "engine/host/hle_swkbd.c",
-    "engine/host/hle_table.c",
-    "engine/host/hle_thread.c",
-    "engine/host/hle_time.c",
-    "engine/host/hle_touch.c",
-    "engine/host/hle_uecvar.c",
-    "engine/host/hle_uemalloc.c",
-    "engine/host/loader.c",
-    "engine/host/main.c",
-    "engine/host/map_limit.h",
-    "engine/host/motion_fusion.h",
-    "engine/host/movie_vui.h",
-    "engine/host/nsp_toc.h",
-    "engine/host/nup_image.h",
-    "engine/host/option_patch.h",
-    "engine/host/pack_modules.h",
-    "engine/host/pad_join.h",
-    "engine/host/pad_slots.h",
-    "engine/host/plat/front_android.c",
-    "engine/host/plat/movie_avc_android.c",
-    "engine/host/plat/plat.h",
-    "engine/host/plat/plat_android.c",
-    "engine/host/plat/plat_guestmap.h",
-    "engine/host/plat/plat_thread_name.h",
-    "engine/host/probe.c",
-    "engine/host/romfs_identity.h",
-    "engine/host/romfs_image.h",
-    "engine/host/sa_align.h",
-    "engine/host/save_sync.c",
-    "engine/host/save_sync.h",
-    "engine/host/thread.c",
-    "engine/host/ue_malloc_row.h",
 )
 
 ALLOWED_PREFIXES: tuple[str, ...] = ("crates/rt-config/",)
-VKA_ENV_PROVIDER_FILES: frozenset[str] = frozenset({"engine/gfx/vk_android/vka_ctl.c"})
+# The VKA_ENV boundary itself: vka.h declares the cached readers and their macros, vka_ctl.c implements them on pn_env_get.
+# Only the VKA_ENV kind is exempt there; getenv() stays forbidden.
+VKA_ENV_PROVIDER_FILES: frozenset[str] = frozenset({"engine/gfx/vk_android/vka.h", "engine/gfx/vk_android/vka_ctl.c"})
 RUST_RUNTIME_DIR_PREFIX = "crates/rt-"
 C_SUFFIXES: tuple[str, ...] = (".c", ".cc", ".cpp", ".h", ".hpp", ".inc")
 RUST_SUFFIX = ".rs"
@@ -277,6 +118,8 @@ class Violation:
     snippet: str
 
 
+# Known limits: backslash-continued string literals, C++ raw strings, and a call split from its "(" across lines are not handled;
+# reads that walk environ directly (vka_capture.c's capture metadata, for one) are not detected.
 class CodeStripper:
     """Strips C/C++/Rust comments, char literals, and string/raw-string literals while preserving line numbers."""
 
@@ -430,6 +273,68 @@ def load_migrated_manifest(root: Path, manifest: Path | None) -> list[str]:
     return ordered
 
 
+@dataclass(frozen=True)
+class AllowEntry:
+    pattern: str
+    reason: str
+    line: int
+
+
+def glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """``*`` and ``?`` stay inside one path segment, ``**`` spans segments (``a/**/b`` also matches ``a/b``)."""
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def load_allowlist(root: Path) -> tuple[list[AllowEntry], list[str]]:
+    """Entries of ALLOWLIST_FILE (missing file = none) and format errors."""
+    path = root / ALLOWLIST_FILE
+    entries: list[AllowEntry] = []
+    errors: list[str] = []
+    if not path.is_file():
+        return entries, errors
+    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        parts = raw.split("\t")
+        if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+            errors.append(f"{ALLOWLIST_FILE}:{line_no}: expected '<path or glob>\\t<reason>'")
+            continue
+        entries.append(AllowEntry(parts[0].strip(), parts[1].strip(), line_no))
+    if len(entries) > ALLOWLIST_MAX:
+        errors.append(f"{ALLOWLIST_FILE}: {len(entries)} entries, at most {ALLOWLIST_MAX}")
+    return entries, errors
+
+
+def discover_deny_root_files(root: Path) -> list[str]:
+    found: list[str] = []
+    for base in DENY_ROOTS:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for p in sorted(base_dir.rglob("*")):
+            if p.is_file() and p.name.endswith(C_SUFFIXES):
+                found.append(to_posix_rel(root, p))
+    return found
+
+
 def discover_runtime_rust_files(root: Path) -> list[str]:
     crates_dir = root / "crates"
     if not crates_dir.is_dir():
@@ -463,9 +368,39 @@ def collect_targets(
                 targets.append(rel)
         return targets
 
-    targets = load_migrated_manifest(root, manifest)
-    targets.extend(discover_runtime_rust_files(root))
+    targets = discover_deny_root_files(root)
+    seen = set(targets)
+    for rel in load_migrated_manifest(root, manifest) + discover_runtime_rust_files(root):
+        if rel not in seen:
+            seen.add(rel)
+            targets.append(rel)
     return targets
+
+
+def apply_allowlist(
+    root: Path,
+    targets: list[str],
+    violations: list[Violation],
+    check_stale: bool,
+) -> tuple[list[Violation], list[AllowEntry], list[str]]:
+    """Drops allowlisted violations; returns the rest, the entries, and allowlist errors (format, size, stale)."""
+    entries, errors = load_allowlist(root)
+    compiled = [(e, glob_to_regex(e.pattern)) for e in entries]
+    hits = {e.line: 0 for e in entries}
+    kept: list[Violation] = []
+    for v in violations:
+        match = next((e for e, rx in compiled if rx.match(v.path)), None)
+        if match is None:
+            kept.append(v)
+        else:
+            hits[match.line] += 1
+    if check_stale:
+        for e, rx in compiled:
+            if not any(rx.match(t) for t in targets):
+                errors.append(f"{ALLOWLIST_FILE}:{e.line}: stale entry {e.pattern!r}: matches no checked file")
+            elif hits[e.line] == 0:
+                errors.append(f"{ALLOWLIST_FILE}:{e.line}: stale entry {e.pattern!r}: no env read left there, remove it")
+    return kept, entries, errors
 
 
 def run_check(
@@ -473,16 +408,28 @@ def run_check(
     explicit_paths: list[str] | None = None,
     manifest: Path | None = None,
 ) -> tuple[list[str], list[Violation]]:
+    targets, violations, _, errors = run_check_full(root, explicit_paths, manifest)
+    if errors:
+        raise ValueError("; ".join(errors))
+    return targets, violations
+
+
+def run_check_full(
+    root: Path,
+    explicit_paths: list[str] | None = None,
+    manifest: Path | None = None,
+) -> tuple[list[str], list[Violation], list[AllowEntry], list[str]]:
     targets = collect_targets(root, explicit_paths, manifest)
-    all_violations: list[Violation] = []
+    raw: list[Violation] = []
     for rel in targets:
-        all_violations.extend(scan_file(root, rel))
-    return targets, all_violations
+        raw.extend(scan_file(root, rel))
+    violations, entries, errors = apply_allowlist(root, targets, raw, check_stale=explicit_paths is None)
+    return targets, violations, entries, errors
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check migrated C files and Rust rt-* crates for forbidden env reads."
+        description="Check engine C/C++ files and Rust rt-* crates for forbidden env reads."
     )
     parser.add_argument(
         "--root",
@@ -494,38 +441,44 @@ def main(argv: list[str] | None = None) -> int:
         "--paths",
         nargs="+",
         default=None,
-        help="Specific file paths to check instead of default migrated + crates/rt-* scope.",
+        help="Specific file paths to check instead of the default scope (the allowlist still applies).",
     )
     parser.add_argument(
         "--manifest",
         type=Path,
         default=None,
-        help="Optional newline-delimited list of additional migrated C/C++ files.",
+        help="Optional newline-delimited list of additional C/C++ files to check.",
     )
     parser.add_argument(
         "--list-migrated",
         action="store_true",
-        help="Print configured migrated files and exit 0.",
+        help="Print every C/C++ file the rule checks (allowlisted files excluded) and exit 0.",
     )
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
     if args.list_migrated:
-        for rel in load_migrated_manifest(root, args.manifest):
-            print(rel)
+        entries, _ = load_allowlist(root)
+        allowed = [glob_to_regex(e.pattern) for e in entries]
+        for rel in collect_targets(root, None, args.manifest):
+            if rel.endswith(C_SUFFIXES) and not any(rx.match(rel) for rx in allowed):
+                print(rel)
         return 0
 
-    targets, violations = run_check(root, args.paths, args.manifest)
-    if violations:
-        for v in violations:
-            print(f"{v.path}:{v.line}: forbidden {v.kind}: {v.snippet}", file=sys.stderr)
+    targets, violations, entries, errors = run_check_full(root, args.paths, args.manifest)
+    for err in errors:
+        print(err, file=sys.stderr)
+    for v in violations:
+        print(f"{v.path}:{v.line}: forbidden {v.kind}: {v.snippet}", file=sys.stderr)
+    if violations or errors:
         print(
-            f"check_no_hotpath_env: {len(violations)} violation(s) across {len(targets)} file(s)",
+            f"check_no_hotpath_env: {len(violations)} violation(s) across {len(targets)} file(s), "
+            f"{len(errors)} allowlist error(s)",
             file=sys.stderr,
         )
         return 1
 
-    print(f"check_no_hotpath_env: ok ({len(targets)} file(s) checked)")
+    print(f"check_no_hotpath_env: ok ({len(targets)} file(s) checked) allowlist {len(entries)}/{ALLOWLIST_MAX} entries")
     return 0
 
 

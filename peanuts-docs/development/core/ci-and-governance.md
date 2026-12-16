@@ -36,7 +36,7 @@ Peanuts Native transitions from monolithic C and Python subsystems into the Rust
 | Migration Stage | Target Crates / Boundaries | Mandatory Exit Bar |
 |---|---|---|
 | **Build Engine & `.pnk` Foundation** | `archives`, `shader-split`, `spv-passes`, `rewriter`, `golden`, `peanuts-pack`, `android-pack-jni`, `davdxpx/pnk-crates` | 100% SHA-256 parity in `crates/golden`; zero Scudo OOMs on large UE/Unity titles; on-device `profile.bin` compile |
-| **Control Plane & Epochs** | `rt-config`, `vka_rt_config.c`, `vka_ctl.c` | Zero `getenv()` / `VKA_ENV` in `MIGRATED_C_FILES` and `crates/rt-*`; 271/271 `game.tsv` -> `runtime.toml` -> `PnEngineConfig` tests passing |
+| **Control Plane & Epochs** | `rt-config`, `vka_rt_config.c`, `vka_ctl.c` | Zero `getenv()` / `VKA_ENV` in `engine/gfx/**`, `engine/host/**` (deny-by-default, allowlist <= 20 entries), `MIGRATED_C_FILES` and `crates/rt-*`; 271/271 `game.tsv` -> `runtime.toml` -> `PnEngineConfig` tests passing |
 | **Multi-GPU HAL & Frame Generation** | `rt-gpu-hal`, `rt-framegen`, `vka_hal.c`, `vka_shadow.c`, `vka_bcn_fallback.c`, `lsfg/*` | 9/9 PASS on `nxconformance` Standard and Simulated Mali modes; `fg.chain_smoke <= 4.0 MiB` RSS delta; `PN_GPU_FLOOR_BEAT=0` verified |
 | **Host, Companion & App Shell** | `rt-companion`, `CompanionDisplayController`, `PnkImporter`, `PnkStore`, `PnkCapabilitySheet` | Zero internal `Class.forName` reflection; `pn_companion_is_active() == 0` zero-idle verified; static Java dispatch |
 
@@ -176,12 +176,13 @@ Refactored or ported upstream subsystems include the upstream credit line:
 
 Enforces the single-configuration-boundary rule ([runtime-config.md](runtime-config.md)):
 
-- **Scope:** Scans every `.rs` file in `crates/rt-*` (exempting `crates/rt-config/` exclusively) plus every C/C++/header file registered in `MIGRATED_C_FILES` (39 Vulkan C/H files spanning `vka_hal`, `vka_rt_config`, `vka_shadow`, `vka_bcn_fallback`, `lsfg_*`, `vka_bind`, `vka_fps`, `vka_gl`, `vka_rcgpu`, `vka_spvpatch`, `vka_dev`, `vka_present`, `vka_pso`, `vka_draw`, `vka_tex`, `vka_exec`, `vka_enc`, `vka_gbar`, `vka_gprof`, `vka_memu`, `vka_mem`, `vka_imgmem`, `vka_sparse`, `vka_tbuf`, `vka_fd_alias.h`, `vka_shader`, `vka_shlib`, `vka_selftest`, `vka_capture`, `vka_nanscan`, `vka_framegen`, `vka_perf`, `vka_worker`, `vka_fsr3`, `vka_dlss`, `vka_guest`). Only intentional bootstrap and standalone CLI entry points (`vka_ctl.c`, `vka_driver.c`, `vka_conformance.c`, `vka_replay.c`) stay outside `MIGRATED_C_FILES`.
+- **Scope (deny-by-default):** Scans every `.rs` file in `crates/rt-*` (exempting `crates/rt-config/` exclusively), every C/C++ source and header under `engine/gfx/` and `engine/host/` (`DENY_ROOTS`, no list to maintain), and the `engine/peanuts/` and `engine/mods/` files named in `MIGRATED_C_FILES`. `vka.h` and `vka_ctl.c` implement the `VKA_ENV` boundary and may use that kind only.
+- **Allowlist:** `scripts/hotpath_env_allowlist.tsv` (`<path or glob>` TAB `<reason>`, `#` comments, at most 20 entries) holds the exceptions: unit tests, the conformance runner, the driver loader, and the replay tool. An entry that matches no checked file or no remaining env read fails the check, so the list only shrinks; a run reports `allowlist <n>/20 entries`.
 - **Forbidden patterns (`FORBIDDEN_PATTERNS`):** Strips comments and string literals (`CodeStripper`) and fails on any match of:
   - `getenv()` or `secure_getenv()` (`\b(?:secure_)?getenv\s*\(`)
   - `std::env::var` (`\b(?:std::)?env::(?:var|var_os|vars|vars_os)\b`)
   - `VKA_ENV` (`\b(?:VKA_ENV(?:F|_OPT|_STR)?|vka_env_(?:slow|opt_slow|str))\s*\(`)
-- **CLI flags:** `--paths <files>` (targeted PR check), `--manifest <file>`, and `--list-migrated`.
+- **CLI flags:** `--paths <files>` (targeted PR check; the allowlist applies, stale entries are not checked), `--manifest <file>`, and `--list-migrated` (every C/C++ file the rule checks, allowlisted files left out).
 
 ### `scripts/check_no_new_c_subsystems.py`
 
@@ -283,7 +284,7 @@ Single-game profile PRs follow a dedicated fast lane:
 |---|---|---|
 | `check_core_purity.py` layer boundary error | PR edits both `games/` and `crates/` or `engine/` | Split into stacked PRs (`Depends on: #<n>`) or request maintainer `core-and-profile` label |
 | `check_game_ids.py --new` failure | Switch title ID or build ID added inside `crates/` or shared `engine/` | Move per-game tuning into `.pnk` `runtime.toml` / `patches.toml` or `games/<title ID>/` |
-| `check_no_hotpath_env.py` failure | `getenv()` or `VKA_ENV*` added inside `crates/rt-*` or `MIGRATED_C_FILES` | Add typed field to `PnEngineConfig` / `PnLiveControls` in `crates/rt-config` and regenerate `pn_engine_config.h` |
+| `check_no_hotpath_env.py` failure | `getenv()` or `VKA_ENV*` added inside `crates/rt-*`, `engine/gfx/`, `engine/host/` or `MIGRATED_C_FILES`, or a stale allowlist entry | Add typed field to `PnEngineConfig` / `PnLiveControls` in `crates/rt-config` and regenerate `pn_engine_config.h` (or `pn_env_get` for a start-time read outside the hot path); remove allowlist entries whose file has no env read left |
 | `check_no_new_c_subsystems.py` failure | New `.c`/`.cpp` file created under `engine/` or `app/host/` | Implement new subsystem under `crates/` and expose via `cbindgen` in `engine/include/` |
 | `check_no_internal_reflection.py` failure | `Class.forName("dev.peanuts...")` or `"dev.nxnative..."` in Java | Replace with direct static Java method or callback interface |
 | `check_copyright_headers.py` failure | Non-maintainer modified a copyright header or used combined text | Leave existing headers intact; keep per-file headers strictly to maintainer format |

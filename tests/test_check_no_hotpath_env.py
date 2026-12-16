@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -115,6 +116,69 @@ class CheckNoHotpathEnvTest(unittest.TestCase):
             ],
         )
 
+    def test_deny_roots_are_checked_without_a_list(self) -> None:
+        self.write("engine/gfx/vk_android/vka_new.c", 'int f(void) { return VKA_ENV("DM_VK_NEW", 0); }\n')
+        self.write("engine/host/hle_new.h", 'static const char *g(void) { return getenv("DM_NEW"); }\n')
+        self.write("engine/host/notes.txt", 'getenv("NOT_C")\n')
+        targets, violations = lint.run_check(self.tmp)
+        self.assertEqual(sorted(targets), ["engine/gfx/vk_android/vka_new.c", "engine/host/hle_new.h"])
+        self.assertEqual([(v.path, v.kind) for v in violations], [
+            ("engine/gfx/vk_android/vka_new.c", "VKA_ENV"),
+            ("engine/host/hle_new.h", "getenv()"),
+        ])
+
+    def test_vka_env_boundary_files_may_use_vka_env_but_not_getenv(self) -> None:
+        self.write("engine/gfx/vk_android/vka.h", "#define VKA_ENV(key, def) ((int)VKA_ENVF(key, def))\n")
+        self.write(
+            "engine/gfx/vk_android/vka_ctl.c",
+            'double vka_env_slow(vka_envc *c, const char *key, double def) { return 0; }\nconst char *h(void) { return getenv("X"); }\n',
+        )
+        _, violations = lint.run_check(self.tmp)
+        self.assertEqual([(v.path, v.line, v.kind) for v in violations], [("engine/gfx/vk_android/vka_ctl.c", 2, "getenv()")])
+
+    def test_allowlist_glob_suppresses_and_counts(self) -> None:
+        self.write("engine/gfx/tests/t_a.c", 'int main(void) { return getenv("T_A") != 0; }\n')
+        self.write("engine/host/tests/sub/t_b.c", 'int main(void) { return getenv("T_B") != 0; }\n')
+        self.write("engine/gfx/vk_android/vka_tool.c", 'int t(void) { return getenv("DM_TOOL") != 0; }\n')
+        self.write(lint.ALLOWLIST_FILE, "# comment\nengine/**/tests/**\tunit tests\nengine/gfx/vk_android/vka_tool.c\ta tool\n")
+        targets, violations, entries, errors = lint.run_check_full(self.tmp)
+        self.assertEqual((violations, errors), ([], []))
+        self.assertEqual([e.pattern for e in entries], ["engine/**/tests/**", "engine/gfx/vk_android/vka_tool.c"])
+        self.assertIn("engine/gfx/tests/t_a.c", targets)
+
+    def test_stale_or_malformed_allowlist_entries_fail(self) -> None:
+        self.write("engine/gfx/vk_android/vka_clean.c", "int f(void) { return 0; }\n")
+        self.write(
+            lint.ALLOWLIST_FILE,
+            "engine/gfx/vk_android/vka_clean.c\tmigrated already\nengine/gfx/gone/**\tnothing there\nengine/host/x.c no tab\n",
+        )
+        _, violations, _, errors = lint.run_check_full(self.tmp)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(errors), 3, errors)
+        self.assertIn("no env read left", errors[1])
+        self.assertIn("matches no checked file", errors[2])
+        self.assertIn("expected", errors[0])
+        with self.assertRaises(ValueError):
+            lint.run_check(self.tmp)
+
+    def test_allowlist_over_limit_fails(self) -> None:
+        lines = []
+        for i in range(lint.ALLOWLIST_MAX + 1):
+            self.write(f"engine/host/t{i}.c", f'int f{i}(void) {{ return getenv("X{i}") != 0; }}\n')
+            lines.append(f"engine/host/t{i}.c\treason {i}")
+        self.write(lint.ALLOWLIST_FILE, "\n".join(lines) + "\n")
+        _, violations, _, errors = lint.run_check_full(self.tmp)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"at most {lint.ALLOWLIST_MAX}", errors[0])
+
+    def test_glob_to_regex(self) -> None:
+        rx = lint.glob_to_regex("engine/**/tests/**")
+        self.assertTrue(rx.match("engine/host/tests/t_fs.c"))
+        self.assertTrue(rx.match("engine/gfx/tex/tests/t_tex.c"))
+        self.assertFalse(rx.match("engine/host/hle_fs.c"))
+        self.assertFalse(lint.glob_to_regex("engine/host/*.c").match("engine/host/plat/plat.c"))
+
     def test_cli_exit_codes_and_repo_passes(self) -> None:
         bad = self.write("engine/host/hle_coop.c", 'void f(void) { getenv("DM_COOP"); }\n')
         env = dict(os.environ, PYTHONUTF8="1")
@@ -137,6 +201,10 @@ class CheckNoHotpathEnvTest(unittest.TestCase):
         )
         self.assertEqual(r_repo.returncode, 0, r_repo.stdout + r_repo.stderr)
         self.assertIn("check_no_hotpath_env: ok", r_repo.stdout)
+        m = re.search(r"allowlist (\d+)/(\d+) entries", r_repo.stdout)
+        self.assertIsNotNone(m, r_repo.stdout)
+        self.assertLessEqual(int(m.group(1)), lint.ALLOWLIST_MAX)
+        self.assertEqual(int(m.group(2)), 20)
 
 
 if __name__ == "__main__":

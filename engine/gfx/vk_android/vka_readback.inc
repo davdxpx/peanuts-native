@@ -171,7 +171,7 @@ static void rb_hand(rb_slot *s) {   // present thread
 // DM_VK_READBACK_LOG=1 (live): what a request looked at, at most every 5 s: the images at its address, or sharing a side with it (the texture cache locked)
 static void rb_list_locked(const vka_rb_request *rq, const char *what, uint32_t ncand) {
     static uint64_t next; uint64_t t = now_ns();
-    if (!VKA_ENV("DM_VK_READBACK_LOG", 0) || t < next) return;
+    if (!TEX_LIVE_I32(readback_log, 0) || t < next) return;
     next = t + 5000000000ull;
     char b[3600]; size_t p = 0; int shown = 0;
     for (int i = 0; i < g_nlive && shown < 24 && p + 160 < sizeof b; i++) {

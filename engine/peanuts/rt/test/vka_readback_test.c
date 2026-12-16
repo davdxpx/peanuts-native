@@ -96,7 +96,7 @@ static uint32_t vka_mem_type(uint32_t bits, VkFlags want, VkFlags avoid) { (void
 static void vka_barrier(VkCommandBuffer cb) { (void)cb; g_barriers++; }
 static char g_log[16384];
 #define VLOG(...) do { size_t l_ = strlen(g_log); snprintf(g_log + l_, sizeof g_log - l_, __VA_ARGS__); l_ = strlen(g_log); snprintf(g_log + l_, sizeof g_log - l_, "\n"); } while (0)
-#define VKA_ENV(key, def) (1)
+#define TEX_LIVE_I32(field, def) (1)
 
 #include "../../../gfx/vk_android/vka_readback.inc"
 

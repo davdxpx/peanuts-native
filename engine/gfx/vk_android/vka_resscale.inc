@@ -26,6 +26,12 @@
 // once: by the callback queued for the submission after the last one reserved, or, while im is held, from im->zold when the last holder lets go (im_unhold_locked) or
 // im itself goes (img_destroy). im keeps its identity: its references, holds, map entries, place in the live list and lingering are untouched. Nothing is evicted
 // here (no prune: the next new image's creation makes room), so no other image is freed while a caller holds pointers from this pass.
+// DM_RES_SCALE and DM_RES_SCALE_POT (restart only) come from rt-config's startup string table; a build without it reads them as unset (off)
+#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+#define RS_ENV_STR(id) vka_rt_str(PnConfigStrId_##id)
+#else
+#define RS_ENV_STR(id) ((const char *)NULL)
+#endif
 uint32_t vka_rs_q = VKRS_ONE;
 vka_rs_stat vka_rs_st;
 _Atomic uint32_t vka_rs_sh[3];
@@ -49,7 +55,7 @@ void vka_rs_init(void) {
         k += (size_t)snprintf(b + k, sizeof b - k, "%s%s %s", i ? ", " : "", df[i].n, !at ? "no attachment" : s && d ? "blit" : s ? "blit source only" : d ? "blit destination only" : "no blit");
     }
     VLOG("res scale: depth and stencil formats of this device: %s (a scaled depth target keeps its content across a change of scale only with a blit)", b);
-    const char *e = getenv("DM_RES_SCALE"); uint32_t q = vkrs_parse(e);
+    const char *e = RS_ENV_STR(ResScale); uint32_t q = vkrs_parse(e);
     if (e && *e && q == VKRS_ONE && strtod(e, NULL) != 1.0) VRED("res scale: DM_RES_SCALE=%s is not one of 0.5, 0.75, 1, 1.25, 1.5, 2: off", e);
     if (q == VKRS_ONE) return;
     vka_rs_q = q;
@@ -60,7 +66,7 @@ void vka_rs_init(void) {
 static int rs_can_locked(vka_img *im) {
     if (im->rs_no || !im->inited) return 0;
     const nvn_texdesc *d = &im->d; int no = 0;
-    static int pot = -1; if (pot < 0) { const char *e = getenv("DM_RES_SCALE_POT"); pot = e && atoi(e) != 0; }
+    static int pot = -1; if (pot < 0) { const char *e = RS_ENV_STR(ResScalePot); pot = e && atoi(e) != 0; }
     uint32_t lim = V.props.limits.maxImageDimension2D;
     if (im->mode != ST_ZERO || im->from_mem || im->track || im->vtrack || im->wt || im->is_video || im->rs || im->vpool || im->soft || im->base) no = 1;   // not GPU content alone
     else if (d->target != NVN_TEXTURE_TARGET_2D || im->layers != 1 || im->levels != 1 || im->samples != 1 || im->depth != 1 || compressed(&im->f)) no = 1;   // PEANUTS: #734
