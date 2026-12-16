@@ -834,8 +834,13 @@ static inline void chunk_check(void) {
     if (!g_cb || g_nx >= NCHUNK) return;   // no part left: chunk() would do nothing and leave the draw count, so every later draw would end its pass
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
-    int cp = EXEC_LIVE_I32(chunk_pass_draws, -1);   // PEANUTS: -1 delegates to HAL (0 on TBDR Mali/PowerVR)
+    int cp = EXEC_LIVE_I32(chunk_pass_draws, -1), cp_set = cp;   // PEANUTS: -1 delegates to HAL (0 on TBDR Mali/PowerVR)
     if (cp < 0) cp = vka_hal_no_midpass_split() ? 0 : VKA_CHUNK_PASS_DEFAULT;
+    static int cp_logged = -2, cp_set_logged = -2;   // the value in effect, once and at each change: rt-config's "chunk=a/b" shows the config value, while this reads the live control (-1: the GPU decides)
+    if (cp != cp_logged || (cp_set < 0) != (cp_set_logged < 0)) {
+        cp_logged = cp; cp_set_logged = cp_set;
+        VLOG("chunk pass in effect: %d draws (%s)", cp, cp_set < 0 ? (cp ? "the engine default" : "off: no split inside a pass on this GPU") : (cp ? "set" : "off: set"));
+    }
     if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
         if ((uint64_t)w * h >= (16ull << 20)) return;   // a 6400x6400 ink map costs ~400 MB to store and load on a tiler: never split it mid-pass for chunking
