@@ -46,7 +46,7 @@ pub struct PnLiveControls {
     /// `DM_VK_TEX_STATS`: up to 8 fragment shader keys to inspect sampled textures.
     pub tex_stats_keys: [AtomicU64; 8],
 
-    // ---- 32-bit atomic controls (137 fields: generation + 24 quick-menu + 112 Vulkan live controls) ----
+    // ---- 32-bit atomic controls (142 fields: generation + 24 quick-menu + 117 Vulkan live controls) ----
     /// Monotonic generation bumped when any control updates, replacing `vka_env_gen`.
     pub generation: AtomicU32,
 
