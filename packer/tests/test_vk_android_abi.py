@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 import unittest
-from unittest.mock import Mock, mock_open
+from unittest.mock import Mock, mock_open, patch
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / 'packer'
@@ -490,10 +490,13 @@ class Rewrites(unittest.TestCase):
             self.valid(m)
             if spvn.available:
                 native = spvn.Module(before)
-                self.assertEqual(spvn.geometry_viewport_cap(native), ['MultiViewport'])
+                with patch.object(spv, 'geometry_viewport_cap', wraps=spv.geometry_viewport_cap) as fallback:
+                    self.assertEqual(spvn.geometry_viewport_cap(native), ['MultiViewport'])
+                    if spvn._rust_passes() is not None: fallback.assert_not_called()
                 self.assertEqual(native.data(), m.data())
 
     def test_valid_geometry_outputs_unchanged(self):
+        import vk_android_spvn as spvn
         plain = GS_INDEX.replace('BuiltIn ViewportIndex', 'Location 0')
         ext = 'OpCapability ShaderViewportIndexLayerEXT\nOpExtension "SPV_EXT_shader_viewport_index_layer"\n'
         for m in (self.module(plain), self.module(GS_INDEX.replace('OpMemoryModel', ext + 'OpMemoryModel')),
@@ -502,6 +505,10 @@ class Rewrites(unittest.TestCase):
             self.assertEqual(spv.geometry_viewport_cap(m), [])
             self.assertEqual(m.data(), before)
             self.valid(m)
+            if spvn.available:
+                native = spvn.Module(before)
+                self.assertEqual(spvn.geometry_viewport_cap(native), [])
+                self.assertEqual(native.data(), before)
 
     def test_finish_geometry_viewport_index(self):
         # The build script runs at import. Capture the module it hands to the validator.

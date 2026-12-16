@@ -129,7 +129,12 @@ class NativeSameAsPython(unittest.TestCase):
         """The library makes the modules too, so its sources move DMSH_VK_CHAIN as vk_android_spv.py does (peanuts-docs/development/android/SHADERS.md, Versions)"""
         src = (ROOT / 'packer/vk_android_build.py').read_text()
         for f in ('packer/vk_android_spvn.py', 'packer/vk_android_spv_native/spvn.c'): self.assertIn(f"'{f}'", src)
-        self.assertIn("include 'packer/vk_android_spv_native/spvn.c'", (ROOT / 'app/build.gradle').read_text())
+        gradle = (ROOT / 'app/build.gradle').read_text()
+        self.assertIn("include 'packer/vk_android_spv_native/spvn.c'", gradle)
+        self.assertIn("include 'crates/spv-passes/src/*.rs'", gradle)
+        self.assertIn("inputs.dir(new File(cratesDir, 'spv-passes/src'))", gradle)
+        for path in (ROOT / 'crates/spv-passes/src').glob('*.rs'):
+            self.assertIn(f"'{path.relative_to(ROOT).as_posix()}'", src)
 
 
 class Switch(unittest.TestCase):

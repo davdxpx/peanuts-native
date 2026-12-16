@@ -6,7 +6,7 @@ post-passes); a pass it does not have, or a shape the Python would raise on, rai
 Which library (DMSH_VK_SPVN): unset, on Android libdmsh_spvn.so (the APK's lib/, as libdmsh_xlate.so), elsewhere one built from spvn.c with the C compiler into a
 cache folder named after the source's SHA-256 (DMSH_VK_SPVN_CACHE, default ~/.cache/dmsh_spvn; built once per source, by `cc`, or CC); 0 = none (the Python passes);
 a path = that library. The library must carry spvn.c's SHA-256 (spvn_source), so one built from other sources is not used. Without one the Python runs: same output."""
-import ctypes, hashlib, os, struct, subprocess, sys, tempfile
+import ctypes, functools, hashlib, os, struct, subprocess, sys, tempfile
 import vk_android_spv as spv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +64,11 @@ def _load():
     L.spvn_source.restype = ctypes.c_char_p
     src = L.spvn_source().decode()
     if os.path.exists(SOURCE) and src != source_sha(): WHY = f'{path} was built from other sources than {SOURCE}'; return
+    _bind(L)
+    LIB = L
+
+
+def _bind(L):
     L.spvn_new.argtypes, L.spvn_new.restype = [ctypes.c_char_p, ctypes.c_size_t], ctypes.c_void_p
     L.spvn_free.argtypes, L.spvn_free.restype = [ctypes.c_void_p], None
     L.spvn_copy.argtypes, L.spvn_copy.restype = [ctypes.c_void_p], ctypes.c_void_p
@@ -71,7 +76,6 @@ def _load():
     L.spvn_res.argtypes, L.spvn_res.restype = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t)], ctypes.POINTER(ctypes.c_int64)
     L.spvn_call.argtypes, L.spvn_call.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int64), ctypes.c_size_t], ctypes.c_int64
     L.spvn_why.argtypes, L.spvn_why.restype = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)], ctypes.c_char_p
-    LIB = L
 
 
 _load()
@@ -225,8 +229,38 @@ def io_locations(m, sc):
     return {r[1 + 2 * i]: r[2 + 2 * i] for i in range(n)}
 
 
+@functools.cache
+def _rust_passes():
+    """Only pass 40 uses the Rust library. Keep its module handles separate from spvn.c."""
+    if sys.platform != 'android': return None
+    try:
+        lib = ctypes.CDLL('libpeanuts_pack.so')
+        if lib.spvn_abi() != 1: return None
+        _bind(lib)
+        return lib
+    except (OSError, AttributeError):
+        return None
+
+
 def geometry_viewport_cap(m):
-    py = spv.Module(m.data())
+    data = m.data()
+    lib = _rust_passes()
+    if lib is not None:
+        h = lib.spvn_new(data, len(data))
+        if h:
+            try:
+                added = lib.spvn_call(h, 40, None, 0)
+                if added == 0: return []
+                if added == 1:
+                    size = ctypes.c_size_t()
+                    p = lib.spvn_data(h, ctypes.byref(size))
+                    if p:
+                        m._reload(ctypes.string_at(p, size.value))
+                        return ['MultiViewport']
+            finally:
+                lib.spvn_free(h)
+    # Older builds may lack libpeanuts_pack or report an unknown pass.
+    py = spv.Module(data)
     added = spv.geometry_viewport_cap(py)
     if added: m._reload(py.data())
     return added

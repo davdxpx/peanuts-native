@@ -579,6 +579,8 @@ if (nxRust) {
     def nxRustAndroid = tasks.register('nxRustAndroid') {
         inputs.dir(new File(cratesDir, 'archives/src'))
         inputs.dir(new File(cratesDir, 'shader-split/src'))
+        inputs.dir(new File(cratesDir, 'spv-passes/src'))
+        inputs.file(new File(cratesDir, 'spv-passes/Cargo.toml'))
         inputs.dir(new File(cratesDir, 'rewriter/src'))
         inputs.dir(new File(cratesDir, 'rt-config/src'))
         inputs.dir(new File(cratesDir, 'rt-gpu-hal/src'))
@@ -806,6 +808,7 @@ if (nxPackEngine == 'native') {
             include 'packer/ios_metal.py', 'third_party/ryujinx/src/**/*.cs', 'third_party/ryujinx/src/**/*.csproj'
             // and the translator library's own sources: xlate_tree.py checks libdmsh_xlate.so was built from this tree
             include 'packer/dmsh_xlate_android/*.cs', 'packer/dmsh_xlate_android/*.csproj'
+            include 'crates/spv-passes/src/*.rs'   // Rust post-passes in vk_android_build.py VK_FILES
             include 'packer/vk_android_spv_native/spvn.c'   // PEANUTS: in the tools digest (vk_android_build.py VK_FILES), and what vk_android_spvn.py checks libdmsh_spvn.so against
             include 'packer/rwspin_native/rwspin.c'   // PEANUTS: the source of libdmsh_rwspin.so (patch_nso.py RWSPIN_SHA names its SHA-256)
             exclude '**/bin/**', '**/obj/**'

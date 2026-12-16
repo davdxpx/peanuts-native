@@ -49,7 +49,9 @@ except ImportError:
     except ImportError: zstd = None
 ABI_VK = os.path.join(GFX, 'nvn', 'dmsh_abi_vk.h'); HEADER_VK = os.path.join(GFX, 'nvn', 'dmsh_chain_vk.h')
 VK_FILES = ['packer/vk_android_build.py', 'packer/vk_android_spv.py', 'packer/vk_android_delta.py', 'engine/gfx/nvn/dmsh_abi_vk.h',
-            'packer/vk_android_spvn.py', 'packer/vk_android_spv_native/spvn.c']   # PEANUTS: the native post-passes make the modules too
+            'packer/vk_android_spvn.py', 'packer/vk_android_spv_native/spvn.c',
+            'crates/spv-passes/src/ffi.rs', 'crates/spv-passes/src/index.rs', 'crates/spv-passes/src/lib.rs',
+            'crates/spv-passes/src/module.rs', 'crates/spv-passes/src/passes.rs']
 SAME_TSV = os.path.join(HERE, 'vk_android_same.tsv')
 vk_values = delta.vk_values
 
@@ -84,7 +86,7 @@ def vk_version():
 def header_text(v, a):
     return ('// Generated file (packer/vk_android_build.py --header): the Android Vulkan shader library version this source tree expects. It covers DMSH_CHAIN\n'
             '// (the translator front half), vk_android_build.py, vk_android_spv.py, vk_android_delta.py, dmsh_abi_vk.h and the native post-passes (vk_android_spvn.py,\n'
-            '// vk_android_spv_native/spvn.c); the replay loads <library dir>/v-<V>/dmsh_vk.lib.\n'   # PEANUTS: the native post-passes
+            '// vk_android_spv_native/spvn.c and crates/spv-passes); the replay loads <library dir>/v-<V>/dmsh_vk.lib.\n'   # PEANUTS: the native post-passes
             '// DMSH_VK_ABI: what the replay reads of a library (vk_android_delta.py abi_digest); a library of another version with this ABI is played while its update runs\n'
             f'#define DMSH_VK_CHAIN "{v}"\n'
             f'#define DMSH_VK_ABI "{a}"\n')

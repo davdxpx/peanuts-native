@@ -737,7 +737,8 @@ lines.append(f"ds.tms={tms};sha={sha(m5.data())}")
 
 for member in (0, 1):
     gs = spv.Module((work / f'gs-{member}.spv').read_bytes())
-    assert spv.geometry_viewport_cap(gs) == ['MultiViewport']
+    added = spv.geometry_viewport_cap(gs)
+    assert added == ['MultiViewport']
     lines.append(f"gs.sha={sha(gs.data())}")
 
 try:
