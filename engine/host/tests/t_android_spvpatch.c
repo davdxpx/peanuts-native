@@ -1278,6 +1278,21 @@ int main(void) {
         CHECK(ref == NULL && err[0] != 0, "single-output module refused (%s)", err);
         free(ref);
     }
+    {   // vka_spv_has_cap: the selftest geometry shader declares Geometry, not MultiViewport; with MultiViewport added after its header it does
+        size_t gn = sizeof SPV_PASS_GEOM / 4;
+        CHECK(vka_spv_has_cap(SPV_PASS_GEOM, gn, 2), "Geometry capability found");
+        CHECK(!vka_spv_has_cap(SPV_PASS_GEOM, gn, 57), "no MultiViewport in the selftest geometry shader");
+        uint32_t *mv = malloc((gn + 2) * 4);
+        memcpy(mv, SPV_PASS_GEOM, 5 * 4); mv[5] = 2u << 16 | 17u; mv[6] = 57; memcpy(mv + 7, SPV_PASS_GEOM + 5, (gn - 5) * 4);
+        CHECK(vka_spv_has_cap(mv, gn + 2, 57), "MultiViewport found when declared");
+        CHECK(!vka_spv_has_cap(mv, 6, 57), "a capability cut off by the module's end is not read");
+        CHECK(!vka_spv_has_cap(mv, 5, 57), "a header-only module declares nothing");
+        mv[5] = 1u << 16 | 0u;   // OpNop before it: the capability section has ended, 57 is not read
+        CHECK(!vka_spv_has_cap(mv, gn + 2, 57), "a capability after another instruction is not read");
+        mv[5] = 0;   // a zero word count ends the scan
+        CHECK(!vka_spv_has_cap(mv, gn + 2, 57), "a zero-length instruction ends the scan");
+        free(mv);
+    }
     // PEANUTS end
     printf("t_android_spvpatch: %s%s\n", g_fail ? "FAILED" : "ok", val ? "" : " (no spirv-val: structure only)");
     return g_fail != 0;

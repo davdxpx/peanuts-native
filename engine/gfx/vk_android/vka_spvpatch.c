@@ -2508,6 +2508,15 @@ static int spv_walk(const char *k, const uint32_t *in, size_t len, size_t *j, ui
     }
     return 1;
 }
+int vka_spv_has_cap(const uint32_t *w, size_t nw, uint32_t cap) {
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16;
+        if (!len || len > nw - i || (w[i] & 0xffff) != 17) return 0;   // 17: OpCapability
+        if (len == 2 && w[i + 1] == cap) return 1;
+        i += len;
+    }
+    return 0;
+}
 int vka_spv_ids(const uint32_t *in, size_t len, uint32_t *pos, size_t *npos, size_t *res, size_t *rtype) {
     *npos = 0; *res = *rtype = 0;
     if (!len) return 0;

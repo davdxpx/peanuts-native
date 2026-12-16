@@ -1162,6 +1162,15 @@ static void rs_scan(vka_shader *s, const vka_shlib *L, const dmsh_vk_entry *e, c
              stage_name(e->stage), (unsigned long long)s->key);
 }
 // PEANUTS end
+// PEANUTS begin: a geometry module that declares MultiViewport (the packer adds it for a ViewportIndex output, vk_android_spv.py geometry_viewport_cap) needs the device's
+// multiViewport feature, which vka_dev.c enables only where the device has it (Mali's stock driver does not): there the shader is refused like any other it cannot run
+static int gs_multi_vp(const vka_shlib *L, const dmsh_vk_module *m) {
+    size_t nb = 0; char err[96]; uint32_t *w = vka_shlib_spirv(L, m, &nb, err, sizeof err);
+    int r = w && vka_spv_has_cap(w, nb / 4, 57);   // 57: MultiViewport
+    free(w);
+    return r;
+}
+// PEANUTS end
 static _Atomic uint64_t g_idecl;   // PEANUTS: the shaders that declare an image's format (vka_shader_make's log at 1, 2, 4, 8, ...; ctl stats: vka_shader_imgdecl_count)
 unsigned vka_shader_imgdecl_count(void) { return (unsigned)atomic_load(&g_idecl); }   // PEANUTS: the exact total, for the ctl stats line (vka_ctl.c)
 vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
@@ -1180,6 +1189,7 @@ vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
         { const csimg_ent *ci = why ? NULL : csimg_of(L, e); if (ci) { s->e = ci->e; s->b = ci->b; } }   // PEANUTS: compute UBO_PTR NOSLOT storage image arrays -> scalar IMG_UBO
         const dmsh_vk_module *m = why ? NULL : vka_shlib_module(L, e, DMSH_VK_MOD_BASE);
         if (!why && !m) why = "no base module";
+        if (!why && e->stage == DMSH_VK_STAGE_GS && !V.multi_vp && gs_multi_vp(L, m)) why = "a geometry shader that writes ViewportIndex on a device without multiViewport";   // PEANUTS (gs_multi_vp)
         memset(s->fcomp, 0xf, sizeof s->fcomp);
         if (m && V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) {}   // drawn through compute: its converted modules are made at its first draw (vka_memu.c)
         else if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && SHADER_CFG_GET(fout_comps, true) ? s->fcomp : NULL, DMSH_VK_MOD_BASE); // PEANUTS (PR #164)

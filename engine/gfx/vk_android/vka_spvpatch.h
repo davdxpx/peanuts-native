@@ -97,6 +97,8 @@ uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_bindin
 // (vka_spv_operands.h): pos (room for len) gets each one but the result id, *res the result id's index and *rtype the result type's (0: none). 1 when the layout
 // read the instruction; 0 when its opcode is not in the table or its words do not fit the layout: pos then has every word from 1 on (any may be an id)
 int vka_spv_ids(const uint32_t *in, size_t len, uint32_t *pos, size_t *npos, size_t *res, size_t *rtype);
+// 1 when module w (nw words) declares capability cap; the module's OpCapability instructions come first, so the scan stops at the first other instruction
+int vka_spv_has_cap(const uint32_t *w, size_t nw, uint32_t cap);
 // A module whose 64-bit integers only carry physical storage buffer addresses (the translator's uvec2 -> OpBitcast to a 64-bit integer -> OpConvertUToPtr) made
 // without them, for a device without shaderInt64 (vka_spvpatch.c): each such OpConvertUToPtr becomes an OpBitcast of the uvec2 to the pointer, and the 64-bit
 // bit-casts, the 64-bit integer type, their names and decorations and the Int64 capability go. A malloc'd copy (lo->nwords words; lo->lowered the conversions
