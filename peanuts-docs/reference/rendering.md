@@ -1851,6 +1851,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Fix:** `DM_VK_IR3_NOPREAMBLE=1` (off by default, for a game option): the launcher adds `IR3_SHADER_DEBUG=nopreamble` to the game's environment (`GameActivity.settingsEnv`; Turnip reads it once, at its first device, so the host cannot set it itself), and `vka_dev.c` logs what Turnip got. Measure it per game and per GPU: it is a trade, not a fix.
 - **Found on:** DOOM Eternal (`0100B1A00D8CE000`, 1.15) on an Adreno 740 with Turnip 27.0.0-R2: thousands of draws a frame, 17.7 fps without and 21.8 fps with it at the same spot (occlusion queries off in both).
 
+### GPU hangs and lost devices on the Vulkan replay
+
+- **Symptom:** (Android, any GPU driver) the game ends with `GPU hang: …`, `VK_ERROR_DEVICE_LOST` / `-4 (the device is lost)` or `upload batch N not done in …`; the launcher shows `Code: gpu-hang` or `Code: gpu-lost`.
+- **What it means:** the GPU or its driver stopped finishing work, so nothing more can be drawn: a driver fault, a hang the kernel driver detected, or a command the driver could not run. The replay declares the hang at the first call that returns `VK_ERROR_DEVICE_LOST`, or when a fence is not reached within the hang time (`no progress`), and the host exits unless `DM_VK_HANG_EXIT=0` (`vka_device_lost`, `hang_declare`, `vka_dev.c`; [A crash in the driver after the device is lost on the Vulkan replay](#a-crash-in-the-driver-after-the-device-is-lost-on-the-vulkan-replay)).
+- **What to try:** another GPU driver for the game (⋯ › Game settings › GPU driver; the system driver or a custom one), then a restart of the phone. The run's log names the driver that ran (`[readiness] …; driver …`).
+- **Known cases by driver:** Turnip: [Turnip hangs in the first 3D frame of a cold run](#turnip-hangs-in-the-first-3d-frame-of-a-cold-run). The other entries on this page that end in a lost device name their driver in their symptom.
+
 ### Turnip hangs in the first 3D frame of a cold run
 
 - **Symptom:** (Android, Turnip) the device is lost in the first heavy 3D frame of a run without a pipeline cache: `[RED] vk: upload batch N: the wait failed after 0.00 s (-4: the device is lost)`, `part of a submission: -4`, then `GPU hang: vkWaitSemaphores -4 (the device is lost)` and the host exits. Before 2026-11-08 the first line read `upload batch N not done in 60.0 s (-4)`, which looked like the replay's own timeout firing behind slow pipeline compiles: it printed the hang time, not the wait's, and -4 is `VK_ERROR_DEVICE_LOST`, returned at once. Runs with a pipeline cache of the library went on.
