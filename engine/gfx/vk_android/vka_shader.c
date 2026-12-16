@@ -1360,6 +1360,15 @@ static int mem_read(uint64_t addr, void *out, size_t n) {
     return !plat_mem_read(addr, out, n);
 }
 
+// PEANUTS begin: a program's shaders only when they were resolved before, loading, making and logging nothing (the render graph's comparison reads a
+// submission's programs before the replay draws them). Takes g_mu alone, holds it only for the copy and calls nothing that locks or logs while holding it. 0: not resolved yet (memory that holds no program is never)
+int vka_prog_shaders_peek(const prog_t *p, vka_progsh *out) {
+    memset(out, 0, sizeof *out);
+    if (!p || !p->serial) return 0;
+    pthread_mutex_lock(&g_mu); prent *e = pr_find(p->serial); if (e) *out = e->ps; pthread_mutex_unlock(&g_mu);
+    return e != NULL;
+}
+// PEANUTS end
 int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
     memset(out, 0, sizeof *out);
     if (!p || !p->serial) return 0;
