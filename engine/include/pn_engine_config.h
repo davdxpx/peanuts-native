@@ -1826,6 +1826,10 @@ typedef struct PnLiveControls {
      * `DM_VK_WATCHDOG`: IEEE-754 f32 bits for the stall watchdog's threshold in seconds; `0` = off (default `0.0`).
      */
     PN_ATOMIC(uint32_t) watchdog_s_bits;
+    /**
+     * `DM_VK_RG_SHADOW`: plan each submission's passes in the render graph next to the replay and count where the two end passes differently (default `false`).
+     */
+    PN_ATOMIC(bool) rg_shadow;
 } PnLiveControls;
 
 /**
