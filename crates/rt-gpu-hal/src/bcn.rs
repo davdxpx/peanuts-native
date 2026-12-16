@@ -949,17 +949,25 @@ pub fn decode_surface(
     let nx = width.div_ceil(4) as usize;
     let ny = height.div_ceil(4) as usize;
     let bpb = info.block_bytes as usize;
+    let px_bytes = info.bytes_per_pixel as usize;
+    let (Some(min_src), Some(min_dst)) =
+        (nx.checked_mul(bpb), (width as usize).checked_mul(px_bytes))
+    else {
+        return false;
+    };
     let src_stride = if src_row_bytes == 0 {
-        nx.saturating_mul(bpb)
+        min_src
     } else {
         src_row_bytes
     };
-    let px_bytes = info.bytes_per_pixel as usize;
     let dst_stride = if dst_row_bytes == 0 {
-        (width as usize).saturating_mul(px_bytes)
+        min_dst
     } else {
         dst_row_bytes
     };
+    if src_stride < min_src || dst_stride < min_dst {
+        return false;
+    }
 
     let req_src = (depth as usize)
         .checked_mul(ny)

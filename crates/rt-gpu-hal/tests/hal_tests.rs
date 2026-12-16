@@ -821,6 +821,43 @@ fn bcn_decode_surface_honours_row_padding_and_cuts_edge_blocks() {
 }
 
 #[test]
+fn bcn_rejects_short_rows_before_writing() {
+    // Five BC1 pixels need two compressed blocks and 20 decoded bytes per row.
+    // Spare buffer capacity must not make overlapping rows valid.
+    let src = [0; 32];
+    let mut dst = [0xAA; 100];
+    for (src_pitch, dst_pitch) in [(15, 20), (16, 19)] {
+        assert!(!decode_surface(
+            0x42, 5, 5, 1, &src, src_pitch, &mut dst, dst_pitch
+        ));
+        assert_eq!(dst, [0xAA; 100]);
+    }
+}
+
+#[test]
+fn bcn_decodes_partial_blocks_with_tight_and_padded_rows() {
+    // Two 5x5 BC4 slices. Each block selects its first endpoint for every pixel.
+    for (src_pitch, dst_pitch, src_step, dst_step) in [(0, 0, 16, 5), (24, 8, 24, 8)] {
+        let mut src = vec![0; 4 * src_step];
+        for (i, row) in src.chunks_exact_mut(src_step).enumerate() {
+            row[0] = 1 + 2 * i as u8;
+            row[8] = row[0] + 1;
+        }
+        let mut dst = vec![0xAA; 10 * dst_step];
+        assert!(decode_surface(
+            0x49, 5, 5, 2, &src, src_pitch, &mut dst, dst_pitch
+        ));
+        for (row, v) in dst
+            .chunks_exact(dst_step)
+            .zip([1, 1, 1, 1, 3, 5, 5, 5, 5, 7])
+        {
+            assert_eq!(&row[..5], &[v, v, v, v, v + 1]);
+            assert!(row[5..].iter().all(|&b| b == 0xAA));
+        }
+    }
+}
+
+#[test]
 fn checked_in_header_matches_cbindgen() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let repo_root = crate_dir
