@@ -532,6 +532,7 @@ CAP_VIEWPORT_MASK_NV, CAP_VIEWPORT_INDEX_LAYER = 5255, 5254
 
 def geometry_viewport_cap(m):
     """Add MultiViewport only when no existing capability covers the geometry output."""
+    if m.model != 'gs': return []
     if any(c in m.caps for c in (CAP_MULTI_VIEWPORT, CAP_SHADER_VIEWPORT_INDEX, CAP_VIEWPORT_INDEX_LAYER)): return []
     if m.builtin_var(SC_OUTPUT, BUILTIN_VIEWPORT_INDEX)[0] is None: return []
     at = max(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_CAPABILITY) + 1

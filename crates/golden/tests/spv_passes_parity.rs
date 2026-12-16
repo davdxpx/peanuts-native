@@ -485,6 +485,39 @@ fn fixture_cs_subgroup_txq_and_ds() -> (Vec<u8>, Vec<u8>) {
     (cs.build(), ds.build())
 }
 
+fn viewport_output(member: bool) -> Vec<u8> {
+    let mut b = SpvBuilder::new();
+    b.cap(2); // Geometry
+    b.memory_model();
+    let main = b.id();
+    let output = b.id();
+    b.entry_point(3, main, "main", &[output]);
+    b.exec_mode(main, 19, &[]); // InputPoints
+    b.exec_mode(main, 27, &[]); // OutputPoints
+    b.exec_mode(main, 26, &[1]);
+    let block = b.id();
+    if member {
+        b.decorate(block, 2, &[]);
+        b.member_decorate(block, 0, 11, &[10]); // BuiltIn ViewportIndex
+    } else {
+        b.decorate(output, 11, &[10]);
+    }
+    let int = b.ty_int(32, 1);
+    if member {
+        b.push(30, &[block, int]);
+    }
+    let ptr = b.ty_ptr(3, if member { block } else { int });
+    let void = b.ty_void();
+    let func = b.ty_fn(void, &[]);
+    b.push(59, &[ptr, output, 3]);
+    b.push(54, &[void, main, 0, func]);
+    let label = b.id();
+    b.push(248, &[label]);
+    b.push(253, &[]);
+    b.push(56, &[]);
+    b.build()
+}
+
 #[test]
 fn golden_parity_all_passes_vs_python() {
     let python = find_python();
@@ -597,6 +630,19 @@ fn golden_parity_all_passes_vs_python() {
         let m5_bytes = m5.to_bytes();
         lines.push(format!("ds.tms={tms};sha={}", sha256_hex(&m5_bytes)));
 
+        for member in [false, true] {
+            let input = viewport_output(member);
+            std::fs::write(work.join(format!("gs-{}.spv", u8::from(member))), &input).unwrap();
+            let mut gs = SpvModule::parse(&input).unwrap();
+            assert_eq!(gs.call_pass(40, &[]).unwrap(), 1);
+            assert_eq!(gs.res(), [57]);
+            let fixed = gs.to_bytes();
+            assert_eq!(gs.call_pass(40, &[]).unwrap(), 0);
+            assert!(gs.res().is_empty());
+            assert_eq!(gs.to_bytes(), fixed);
+            lines.push(format!("gs.sha={}", sha256_hex(&fixed)));
+        }
+
         // 5. malformed parity
         let bad_err = matches!(
             SpvModule::parse(&[0u8; 20]),
@@ -688,6 +734,11 @@ lines.append(f"cs.sg={sg};txq={txq};shuf={shuf_ok};sha={sha(m4.data())}")
 m5 = spv.Module((work / 'ds.spv').read_bytes())
 tms = tess_modes_set(m5, (24, 2, None))
 lines.append(f"ds.tms={tms};sha={sha(m5.data())}")
+
+for member in (0, 1):
+    gs = spv.Module((work / f'gs-{member}.spv').read_bytes())
+    assert spv.geometry_viewport_cap(gs) == ['MultiViewport']
+    lines.append(f"gs.sha={sha(gs.data())}")
 
 try:
     spv.Module(b'\x00' * 20)

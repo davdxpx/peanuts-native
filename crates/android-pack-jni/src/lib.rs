@@ -1907,7 +1907,7 @@ fn map_spv_err(err: SpvError) -> PnkError {
     }
 }
 
-/// Pure-Rust in-memory execution of `spv-passes` pass IDs (`1..=39`) on little-endian SPIR-V.
+/// Pure-Rust in-memory execution of `spv-passes` on little-endian SPIR-V.
 pub fn spv_passes_run_bytes(
     spv_bytes: &[u8],
     passes: &[(i32, Vec<i64>)],

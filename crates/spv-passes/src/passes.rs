@@ -5,8 +5,7 @@
 // Refactored SPIR-V pass pipeline from `packer/vk_android_spv.py` and
 // `packer/vk_android_spv_native/spvn.c` by davdxpx, igawa6.
 
-//! All 39 SPIR-V post-passes and reflection queries matching `spvn.c` and
-//! `vk_android_spv.py`.
+//! SPIR-V post-passes and reflection queries. IDs 1-39 match `spvn.c`.
 
 use crate::index::{FastMap, FastSet};
 
@@ -74,7 +73,9 @@ pub const P_TESS_MODES_SET: i32 = 36;
 pub const P_INS_WORDS: i32 = 37;
 pub const P_NINS: i32 = 38;
 pub const P_IO_LOCATIONS: i32 = 39;
+pub const P_GEOMETRY_VIEWPORT_CAP: i32 = 40;
 
+const CAP_MULTI_VIEWPORT: u32 = 57;
 const SUBGROUP_BUILTINS: [u32; 9] = [36, 37, 40, 41, 4416, 4417, 4418, 4419, 4420];
 const CAP_SUBGROUP: [u32; 10] = [61, 62, 63, 64, 65, 66, 67, 68, 4423, 4431];
 const CAP_INTERLOCK: [u32; 3] = [5363, 5372, 5378];
@@ -416,7 +417,7 @@ impl DomTree {
 }
 
 impl SpvModule {
-    /// Dispatches pass `pass_id` (`1..=39`) using `spvn_call` semantics and populates `self.res`.
+    /// Dispatches a pass using `spvn_call` semantics and populates `self.res`.
     pub fn call_pass(&mut self, pass: i32, args: &[i64]) -> Result<i64, SpvError> {
         let r = match pass {
             P_STRIP_UNUSED_CAPS => {
@@ -677,6 +678,13 @@ impl SpvModule {
                     self.res.push(i64::from(*el));
                 }
                 locs.len() as i64
+            }
+            P_GEOMETRY_VIEWPORT_CAP => {
+                self.res.clear();
+                if self.geometry_viewport_cap()? {
+                    self.res.push(i64::from(CAP_MULTI_VIEWPORT));
+                }
+                self.res.len() as i64
             }
             _ => return Err(SpvError::fallback("spvn_call", line!(), "unknown pass id")),
         };
@@ -2768,6 +2776,27 @@ impl SpvModule {
             }
         }
         Ok(out)
+    }
+
+    /// A geometry output may carry BuiltIn ViewportIndex directly or on a block member.
+    pub fn geometry_viewport_cap(&mut self) -> Result<bool, SpvError> {
+        const VIEWPORT_INDEX: u32 = 10;
+        // ShaderViewportIndex and ShaderViewportIndexLayerEXT also cover the built-in.
+        if !self.is_gs()?
+            || [CAP_MULTI_VIEWPORT, 70, 5254]
+                .iter()
+                .any(|&c| self.index.has_cap(c))
+            || self.builtin_var(SC_OUTPUT, VIEWPORT_INDEX)?.is_none()
+        {
+            return Ok(false);
+        }
+        let pos = self.last_op(OP_CAPABILITY)? + 1;
+        self.ins.insert(
+            pos,
+            vec![2 << 16 | u32::from(OP_CAPABILITY), CAP_MULTI_VIEWPORT],
+        );
+        self.reindex()?;
+        Ok(true)
     }
 
     // ---- Pass 28: private_viewport_mask

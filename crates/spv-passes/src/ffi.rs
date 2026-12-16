@@ -138,7 +138,7 @@ pub unsafe extern "C" fn spvn_copy(m: *const SpvHandle) -> *mut SpvHandle {
     .unwrap_or(ptr::null_mut())
 }
 
-/// Executes pass `pass` (`1..=39`) on `m` with `na` `i64` arguments.
+/// Executes pass `pass` on `m` with `na` `i64` arguments.
 ///
 /// # Safety
 /// `m` must be valid, and if `na > 0`, `a` must point to `na` readable `i64`s.
