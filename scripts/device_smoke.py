@@ -350,6 +350,30 @@ class Device:
     def game_alive(self):
         return bool(self.sh(f'pidof {self.pkg}:game'))
 
+    def game_gone(self, checks=3, gap=1.0):
+        """The game really ended: no process in `checks` looks `gap` s apart, and the app no longer says it runs. One empty pidof is not enough
+        (an adb hiccup returns nothing too; a run that kept going was once judged dead at frame 270 and the next start refused as game_running)"""
+        for i in range(checks):
+            if self.game_alive(): return False
+            if i + 1 < checks: time.sleep(gap)
+        st = self.status() or {}
+        try: fresh = abs(int(self.sh('date +%s')) * 1000 - int(st.get('written') or 0)) <= 10000   # the app's main process writes it; a dead one leaves running: true behind
+        except ValueError: fresh = False
+        return not (fresh and (st.get('game') or {}).get('running'))
+
+    def stop_game(self):
+        """No game of the app left running: Stop as the game's panel does, then force-stop the app if it is still there. True when none runs after"""
+        if not self.game_alive():
+            time.sleep(1)
+            if not self.game_alive(): return True   # two looks: one empty pidof can be adb's
+        try: self.ctl('game', wait=30, do='stop', confirm='true')
+        except Stop: pass
+        for _ in range(20):
+            if not self.game_alive(): return True
+            time.sleep(1)
+        self.sh(f'am force-stop {self.pkg}'); time.sleep(2)
+        return not self.game_alive()
+
     def battery_c(self):
         m = re.search(r'temperature: (\d+)', self.sh('dumpsys battery'))
         return int(m.group(1)) / 10 if m else None
@@ -612,7 +636,7 @@ def one_run(dev, gid, route, rd, keep_minutes):
                 dev.ctl('game', do='stop', confirm='true')
                 return dict(run, error='the app did not take the save copy from env-<id>.txt (a Play build?): stopped before the game started', exit='stopped')
             if any('DM_CTL: reading' in l for l in lines): t0, n0 = time.time(), len(lines); break
-        if log and not dev.game_alive(): return dict(run, error='the game ended before its host started', exit='died')
+        if log and dev.game_gone(): return dict(run, error='the game ended before its host started', exit='died')
         time.sleep(1)
     if t0 is None: return dict(run, error=f'no game start in {keep_minutes} min', exit='nostart')
     run['log'] = log.split('/')[-1]
@@ -624,7 +648,8 @@ def one_run(dev, gid, route, rd, keep_minutes):
     try:
         for t in sorted(x for x in at if x <= route['secs']):
             time.sleep(max(0.0, t0 + t - time.time()))
-            if not dev.game_alive(): run['exit'] = 'died'; run['died_at_s'] = round(time.time() - t0, 1); break
+            seen = round(time.time() - t0, 1)
+            if dev.game_gone(): run['exit'] = 'died'; run['died_at_s'] = seen; break
             if dev.gpuctr and route['window'] and t == route['window'][0]:   # the counters over the route's window, one line a second (one fewer: it starts late, and must end before Stop)
                 sampler_out = open(rd / 'gpuctr.txt', 'wb')   # a file, not a pipe: nobody reads it before the end, and a soak writes for 30 minutes
                 sampler = subprocess.Popen(['adb'] + (['-s', dev.serial] if dev.serial else []) + ['shell', f'{GPUCTR} 1000 {max(1, int(route["window"][1]) - 1)}'],
@@ -642,15 +667,7 @@ def one_run(dev, gid, route, rd, keep_minutes):
             run['ticks'].append(tick)
         else:
             time.sleep(max(0.0, t0 + route['secs'] - time.time()))
-            if dev.game_alive():
-                dev.ctl('game', do='stop', confirm='true')
-                for _ in range(20):
-                    if not dev.game_alive() and not ((dev.status() or {}).get('game') or {}).get('running'): break
-                    time.sleep(1)
-                if dev.game_alive():
-                    dev.sh(f'am force-stop {dev.pkg}')
-                    time.sleep(2)
-                run['exit'] = 'stopped'
+            if not dev.game_gone(): dev.stop_game(); run['exit'] = 'stopped'
             else: run['exit'], run['died_at_s'] = 'died', route['secs']
     finally:   # a Stop inside the route (adb) leaves no sampler running
         if sampler and sampler.poll() is None and run.get('exit') is None: sampler.kill(); sampler.wait(); sampler_out.close()
@@ -1135,6 +1152,13 @@ def write_report(rep, out):
 
 # ---------------------------------------------------------------- run
 
+def after_run(dev):
+    """The game stopped after a run; a failure here is printed, never raised over the run's own result or error"""
+    try: ok = dev.stop_game()
+    except Stop as e: ok = False; print(f'  warning: stopping the game failed: {e}', flush=True)
+    if not ok: print('  warning: the game would not stop', flush=True)
+
+
 def run_game(dev, kept, gid, route, a, apks, out, rep):
     g = rep['games'][gid] = {'name': gid, 'route': route, 'runs': [], 'status': 'ERROR'}
     dev.install(apks['baseline']['path'], apks['baseline']['sha256'])   # the library is scanned by a build under test, not the one found
@@ -1170,7 +1194,8 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
         if a.run_fan_mode is not None:
             dev.put_setting('fan_mode', a.run_fan_mode)
             time.sleep(2)
-        r = one_run(dev, gid, route, rd, a.start_minutes)
+        try: r = one_run(dev, gid, route, rd, a.start_minutes)
+        finally: after_run(dev)   # whatever the verdict, no game is left for the next run (or the next job) to be refused by
         if (r.get('error') or '').startswith('play refused') and 'repare' in r['error'] and prepared is None:   # Play asks for Prepare (the pack is another build's): once more after it
             try: prepared = prepare(dev, gid, a.prepare_minutes, a.min_free_gb, a.build_dir, fan_mode=a.prepare_fan_mode)
             finally:
@@ -1179,7 +1204,8 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
             if a.run_fan_mode is not None:
                 dev.put_setting('fan_mode', a.run_fan_mode)
                 time.sleep(2)
-            r = one_run(dev, gid, route, rd, a.start_minutes)
+            try: r = one_run(dev, gid, route, rd, a.start_minutes)
+            finally: after_run(dev)
         saved_list = dev.sh(f'cd {copy} && find . -type f 2>/dev/null') or dev.app(f'cd {copy} && find . -type f 2>/dev/null')
         for f in saved_list.splitlines():   # the save as the run left it, beside its log (a later route's save can start from it)
             b = dev.read_ext(f'{copy}/{f[2:]}')

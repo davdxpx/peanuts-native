@@ -362,6 +362,32 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(j['pass_ends_per_frame'], round(7230 / 900, 2))
         self.assertEqual(j['pass_end_causes']['targets'], round(4800 / 900, 3))
 
+    def test_game_death_needs_more_than_one_empty_pidof(self):   # an adb hiccup once judged a running game dead and left it running for the next start
+        class Fake(ds.Device):
+            def __init__(self, pids, running=False, age_s=1):
+                super().__init__('x', 'pkg'); self.pids, self.running, self.age, self.cmds = list(pids), running, age_s, []
+            def sh(self, cmd, timeout=180):
+                self.cmds.append(cmd)
+                if cmd.startswith('pidof'): return self.pids.pop(0) if self.pids else ''
+                if cmd.startswith('date'): return '1000000'
+                return ''
+            def status(self): return {'written': (1000000 - self.age) * 1000, 'game': {'running': self.running}}
+            def ctl(self, cmd, wait=90, **args): self.cmds.append(f'ctl {cmd} {args}'); return {'ok': True}
+        self.assertFalse(Fake(['', '123']).game_gone(gap=0))   # empty once, there again: alive
+        self.assertFalse(Fake(['', '', ''], running=True).game_gone(gap=0))   # no pid three times but the app says it runs
+        self.assertTrue(Fake(['', '', '']).game_gone(gap=0))
+        self.assertTrue(Fake(['', '', ''], running=True, age_s=60).game_gone(gap=0))   # the app's main process is dead too: its last word is stale
+        orig = ds.time.sleep; ds.time.sleep = lambda s: None
+        try:
+            f = Fake(['123', '123'] + [''] * 3)   # running, then gone after Stop
+            self.assertTrue(f.stop_game()); self.assertTrue(any(c.startswith('ctl game') for c in f.cmds)); self.assertFalse(any('force-stop' in c for c in f.cmds))
+            f = Fake(['123'] * 30)   # never leaves: force-stop, which the fake cannot do
+            self.assertFalse(f.stop_game()); self.assertTrue(any('force-stop' in c for c in f.cmds))
+            self.assertTrue(Fake(['', '']).stop_game())   # nothing ran (two looks): nothing sent
+            f = Fake(['', '123'] + [''] * 3)   # one empty answer, then the game: it is stopped
+            self.assertTrue(f.stop_game()); self.assertTrue(any(c.startswith('ctl game') for c in f.cmds))
+        finally: ds.time.sleep = orig
+
     def test_screenshots(self):   # PNG thumbnails with every filter type, and shots judged against the baseline's own spread as regress.py does
         import struct, zlib
 
