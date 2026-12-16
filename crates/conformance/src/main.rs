@@ -12,9 +12,9 @@ use conformance::value::quote_str;
 use conformance::{
     InputError, JudgeOptions, Report, WarningSink, baseline_spread_warnings, combine_reports,
     compare_device_states, exit_code, format_json, format_report_json, format_state_warn,
-    format_text, injected_tag, judge_repeated_reports, judge_report, load_known, load_scenarios,
-    load_state_sidecar, parse_known_file, report_injected, row_is_legacy, spread_lines_for,
-    state_thermal_throttled,
+    format_text, injected_tag, is_device_baseline_path, judge_repeated_reports, judge_report,
+    load_known, load_scenarios, load_state_sidecar, parse_known_file, report_injected,
+    row_is_legacy, spread_lines_for, state_thermal_throttled,
 };
 
 const USAGE: &str = "usage: conformance-judge <compare|rejudge|combine|judge-run|report-info|scenario-list|validate> ...\nSee crates/conformance/README.md for the commands, verdicts and exit codes.";
@@ -425,6 +425,61 @@ fn write_json_stdout(value: &Value) -> Result<(), InputError> {
     write_stdout(&format!("{}\n", text))
 }
 
+fn platform_kind(report: &Report) -> &'static str {
+    if report.is_desktop() {
+        "desktop/software"
+    } else {
+        "device"
+    }
+}
+
+fn ensure_baseline_compatible(
+    report: &Report,
+    report_path: &Path,
+    baseline: &Report,
+    baseline_path: &Path,
+) -> Result<(), InputError> {
+    if report.is_desktop() == baseline.is_desktop() {
+        return Ok(());
+    }
+    Err(InputError::new(format!(
+        "platform mismatch: report {} is {} (platform {}), baseline {} is {} (platform {}); desktop/software reports are correctness-only and never mix with device baselines",
+        conformance::error::display_path(report_path),
+        platform_kind(report),
+        quote_str(report.platform_label()),
+        conformance::error::display_path(baseline_path),
+        platform_kind(baseline),
+        quote_str(baseline.platform_label())
+    )))
+}
+
+fn ensure_same_platform<'a>(
+    reports: impl IntoIterator<Item = (&'a Report, &'a Path)>,
+    action: &str,
+) -> Result<(), InputError> {
+    let mut desktop: Option<(&Report, &Path)> = None;
+    let mut device: Option<(&Report, &Path)> = None;
+    for (report, path) in reports {
+        if report.is_desktop() {
+            desktop.get_or_insert((report, path));
+        } else {
+            device.get_or_insert((report, path));
+        }
+    }
+    let (Some((desktop_report, desktop_path)), Some((device_report, device_path))) =
+        (desktop, device)
+    else {
+        return Ok(());
+    };
+    Err(InputError::new(format!(
+        "cannot {action} desktop/software report {} (platform {}) together with device report {} (platform {}); desktop reports are correctness-only and never mix with device runs",
+        conformance::error::display_path(desktop_path),
+        quote_str(desktop_report.platform_label()),
+        conformance::error::display_path(device_path),
+        quote_str(device_report.platform_label())
+    )))
+}
+
 fn build_report_info(path: &Path) -> Result<Value, InputError> {
     let report = Report::load(path)?;
     let state = load_state_sidecar(path)?;
@@ -456,6 +511,8 @@ fn build_report_info(path: &Path) -> Result<Value, InputError> {
         .collect();
     Ok(json!({
         "device_key": key,
+        "platform": report.platform_label(),
+        "is_desktop": report.is_desktop(),
         "simulated": report.has_simulated(),
         "force_flags": report.has_force_flags(),
         "legacy": legacy,
@@ -569,9 +626,24 @@ fn run_judge_run(
     let key = combined_report.device_key()?;
     let known = load_known(known_dir, &key)?;
     let baseline_report = match baseline {
-        Some(path) => Some(Report::load(Path::new(path))?),
+        Some(path) => {
+            let baseline_path = Path::new(path);
+            let loaded = Report::load(baseline_path)?;
+            ensure_baseline_compatible(&combined_report, &combined_path, &loaded, baseline_path)?;
+            Some(loaded)
+        }
         None => None,
     };
+    let mut platform_reports: Vec<(&Report, &Path)> = raw_reports
+        .iter()
+        .zip(reports.iter())
+        .map(|(report, path)| (report, Path::new(path)))
+        .collect();
+    platform_reports.push((&combined_report, combined_path.as_path()));
+    if let (Some(loaded), Some(path)) = (baseline_report.as_ref(), baseline.map(Path::new)) {
+        platform_reports.push((loaded, path));
+    }
+    ensure_same_platform(platform_reports, "judge-run")?;
     let current_state = load_state_sidecar(&combined_path)?;
     let baseline_state = match baseline {
         Some(path) => load_state_sidecar(Path::new(path))?,
@@ -667,6 +739,12 @@ fn run_command(command: Command) -> Result<i32, InputError> {
             if let Some(baseline_path_text) = baseline {
                 let baseline_path = PathBuf::from(&baseline_path_text);
                 let baseline_loaded = Report::load(&baseline_path)?;
+                ensure_baseline_compatible(
+                    &report,
+                    &report_path,
+                    &baseline_loaded,
+                    &baseline_path,
+                )?;
                 let baseline_state = load_state_sidecar(&baseline_path)?;
                 let baseline_injected = report_injected(&baseline_loaded, baseline_state.as_ref());
                 if !baseline_injected.is_empty() {
@@ -750,6 +828,10 @@ fn run_command(command: Command) -> Result<i32, InputError> {
                 let report = Report::load(&report_path)?;
                 loaded.push((report_path, report));
             }
+            ensure_same_platform(
+                loaded.iter().map(|(path, report)| (report, path.as_path())),
+                "rejudge",
+            )?;
             let scenarios_path = scenarios
                 .map(PathBuf::from)
                 .unwrap_or_else(default_scenarios);
@@ -819,12 +901,27 @@ fn run_command(command: Command) -> Result<i32, InputError> {
             for path in &reports {
                 loaded.push(Report::load(Path::new(path))?);
             }
+            ensure_same_platform(
+                reports
+                    .iter()
+                    .zip(loaded.iter())
+                    .map(|(path, report)| (report, Path::new(path))),
+                "combine",
+            )?;
             let scenarios_path = scenarios
                 .map(PathBuf::from)
                 .unwrap_or_else(default_scenarios);
             let scenarios = load_scenarios(&scenarios_path)?;
             let combined = combine_reports(&loaded, &scenarios)?;
             let text = format_report_json(combined.value());
+            if let Some(output) = output.as_deref() {
+                if combined.is_desktop() && is_device_baseline_path(Path::new(output)) {
+                    return Err(InputError::new(format!(
+                        "refusing to write desktop/software report to device baseline path {}; desktop reports are correctness-only and never device baselines",
+                        conformance::error::display_path(Path::new(output))
+                    )));
+                }
+            }
             match output {
                 Some(output) => {
                     fs::write(&output, text).map_err(|err| {
@@ -907,4 +1004,53 @@ fn main() {
         }
     };
     process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn usage_commands() -> Vec<String> {
+        let start = USAGE.find('<').expect("usage opens <") + 1;
+        let end = USAGE[start..].find('>').expect("usage closes >") + start;
+        USAGE[start..end]
+            .split('|')
+            .map(|name| name.trim().to_string())
+            .collect()
+    }
+
+    // Every top-level `match subcommand.as_str()` arm in parse_args, including
+    // alternates such as `"combine" | "merge2"`, must appear in USAGE and the
+    // other way round.
+    fn parse_args_commands() -> Vec<String> {
+        let source = include_str!("main.rs");
+        let marker = "match subcommand.as_str() {";
+        let start = source.find(marker).expect("parse_args match") + marker.len();
+        let mut commands = Vec::new();
+        for line in source[start..].lines() {
+            if line == "    }" {
+                break;
+            }
+            let Some(rest) = line.strip_prefix("        ") else {
+                continue;
+            };
+            if !rest.starts_with('"') {
+                continue;
+            }
+            let Some((arms, _)) = rest.split_once("=>") else {
+                continue;
+            };
+            for part in arms.split('"').skip(1).step_by(2) {
+                commands.push(part.to_string());
+            }
+        }
+        commands
+    }
+
+    #[test]
+    fn usage_lists_exactly_the_parse_args_subcommands() {
+        let usage = usage_commands();
+        assert!(!usage.is_empty(), "no commands in USAGE");
+        assert_eq!(parse_args_commands(), usage);
+    }
 }

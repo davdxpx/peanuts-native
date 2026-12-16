@@ -21,6 +21,8 @@ fn report_info_metadata_and_injected() {
     assert_eq!(proc.code, 0, "{}", proc.stderr);
     let info: Value = serde_json::from_str(&proc.stdout).expect("json");
     assert_eq!(info["device_key"], "qualcommstock");
+    assert_eq!(info["platform"], "android");
+    assert_eq!(info["is_desktop"], false);
     assert_eq!(info["simulated"], false);
     assert_eq!(info["force_flags"], false);
     assert_eq!(info["legacy"], false);
@@ -48,6 +50,26 @@ fn report_info_metadata_and_injected() {
     assert_eq!(legacy_proc.code, 0, "{}", legacy_proc.stderr);
     let legacy_info: Value = serde_json::from_str(&legacy_proc.stdout).expect("json");
     assert_eq!(legacy_info["legacy"], true);
+}
+
+#[test]
+fn report_info_for_desktop_report_shows_platform_and_device_key() {
+    let repo = repo_root();
+    let temp = TempDir::new("report-info-desktop");
+    let mut value = base_report(&repo).value().clone();
+    value["platform"] = json!("desktop");
+    value["vulkan_impl"] = json!("software:llvmpipe");
+    value["device"]["gpu_renderer"] = json!("llvmpipe (LLVM 20.1.2, 256 bits)");
+    value["device"]["driver_name"] = json!("llvmpipe");
+    value["device"]["selected_backend"] = json!("GenericFallback");
+    let path = temp.path().join("desktop.json");
+    write_json(&path, &value);
+    let proc = run_cli(&["report-info".into(), path_string(&path)]);
+    assert_eq!(proc.code, 0, "{}", proc.stderr);
+    let info: Value = serde_json::from_str(&proc.stdout).expect("json");
+    assert_eq!(info["platform"], "desktop");
+    assert_eq!(info["is_desktop"], true);
+    assert_eq!(info["device_key"], "llvmpipe");
 }
 
 #[test]
