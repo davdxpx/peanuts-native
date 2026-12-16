@@ -457,8 +457,18 @@ static inline int vka_rs_rect(const vka_img *im, int32_t *x, int32_t *y, int32_t
 static inline int vka_img_lv(const vka_img *im, uint32_t *lv) { if (!vksoft_lv(im->base, im->levels - im->lvk, lv)) return 0; *lv += im->lvk; return 1; }   // (a level child's: + lvk)
 // The layers a render target view of level lv can name: a 3D texture's slices at that level (drawn into through 2D / 2D-array views, VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT), else the array layers
 static inline uint32_t vka_img_slices(const vka_img *im, uint32_t lv) { return im->d.target == NVN_TEXTURE_TARGET_3D ? (im->depth >> lv ? im->depth >> lv : 1) : im->layers; }
+// A render target view's level (the image's, lv = im->levels when the image leaves it out) and its layers [l0, l0 + nl) clipped to the level's (vka_draw.c rt_range)
+static inline void vka_img_rt_range(const vka_img *im, const view_t *v, int has_v, uint32_t *lv, uint32_t *l0, uint32_t *nl) {
+    *lv = has_v && v->set_levels ? v->base_level : 0;
+    *l0 = has_v && v->set_layers ? v->min_layer : 0;
+    if (!vka_img_lv(im, lv)) { *lv = im->levels; *nl = 0; return; }   // a level the image leaves out (a sparse texture's unmapped levels)
+    uint32_t all = vka_img_slices(im, *lv);
+    *nl = has_v && v->set_layers && v->nlayers ? v->nlayers : all - (*l0 < all ? *l0 : 0);
+    if (*l0 + *nl > all) *nl = *l0 < all ? all - *l0 : 0;
+}
 vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb);   // the texture's image, made (and filled from guest memory, or cleared) on first use in cb; NULL = no image
 vka_img *vka_tex_get_src(const tex_t *t, VkCommandBuffer cb);   // PEANUTS: as vka_tex_get for a copy source (copy_t2t / texture → buffer): tracks CPU writes on first use under tex_dirty_upload
+int vka_tex_rt_extent(const tex_t *t, const view_t *v, int has_v, uint32_t *w, uint32_t *h, uint32_t *nl);   // PEANUTS: a render target's level extent and layers from its image, made nothing (1; 0 no image yet; -1 none)
 int vka_tex_mirror_mip(const p_copy_t2t *c, vka_img *s, vka_img *d);   // PEANUTS(upstream-candidate): a whole mip copied into both the image and its CPU backing
 uint64_t vka_tex_mem(int *n, uint64_t *gpu_written);   // bytes of image memory now: n images, of which gpu_written bytes the GPU wrote (the rest copies pool storage)
 void vka_tex_alias_stats(char *b, size_t n);        // image bytes by content (cleared, filled once, tracked) and how many of them could live on their pool storage

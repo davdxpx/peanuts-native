@@ -915,14 +915,7 @@ static void bcrt_flush(void) {   // the shadows' blocks into their textures (aft
     R.nbc = 0;
     if (g_cb) vka_barrier(g_cb);
 }
-static void rt_range(const vka_img *im, const view_t *v, int has_v, uint32_t *lv, uint32_t *l0, uint32_t *nl) {
-    *lv = has_v && v->set_levels ? v->base_level : 0;
-    *l0 = has_v && v->set_layers ? v->min_layer : 0;
-    if (!vka_img_lv(im, lv)) { *lv = im->levels; *nl = 0; return; }   // a level the image leaves out (a sparse texture's unmapped levels)
-    uint32_t all = vka_img_slices(im, *lv);
-    *nl = has_v && v->set_layers && v->nlayers ? v->nlayers : all - (*l0 < all ? *l0 : 0);
-    if (*l0 + *nl > all) *nl = *l0 < all ? all - *l0 : 0;
-}
+static void rt_range(const vka_img *im, const view_t *v, int has_v, uint32_t *lv, uint32_t *l0, uint32_t *nl) { vka_img_rt_range(im, v, has_v, lv, l0, nl); }
 // Whether a draw's scissor fits inside a narrowed renderArea (R.area_cut): a draw outside it ends the pass so the next one opens over its own area
 static p_set_rt g_miss_rt; static int g_miss_n;   // draws that did not fit a narrowed area, over the same targets: from the 2nd, those targets keep the full area for the rest of the submission (each of the ink map's ~600 occlusion queries has its own scissor, so narrowing again would end the pass for every one); a miss on another 16M-pixel target replaces the record
 static void rp_miss_reset(void) { g_miss_n = 0; }   // a new submission starts the count again (a later pass on those targets may narrow once more)
