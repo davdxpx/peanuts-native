@@ -31,4 +31,5 @@ void vka_tf_prep(uint64_t key, uint32_t **w, size_t *nb);     // vka_shader.c pr
 int vka_tf_is_variant(const vka_shader *v);
 int vka_tf_layout_of(const vka_shader *v, vka_tf_layout *L);
 vka_shader *vka_tf_learned(vka_shader *s, const vka_tf_layout *L);
+int vka_tf_noted(const vka_shader *s);   // PEANUTS: whether library vertex shader s captures when feedback is on, made nothing (the render graph's comparison)
 #endif

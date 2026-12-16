@@ -47,6 +47,21 @@ void nvn_tf_ctl_note(const uint8_t key[8], const void *control) {   // hle_nvn.c
     }
     pthread_mutex_unlock(&g_mu);
 }
+// PEANUTS begin: whether library vertex shader s captures when feedback is on: the extension is on, a layout of a known form was noted for its key and its variant,
+// if made, was not refused (the render graph's comparison reads a submission's programs before the replay draws them; a variant not made yet counts as capturing;
+// what vka_tf_capture checks per draw, the draw's kind and the program's other stages, is not here). Takes this file's g_mu alone, holds it only for the scan and
+// calls nothing that locks or logs while holding it
+int vka_tf_noted(const vka_shader *s) {
+    if (!s || !V.xfb) return 0;
+    int st = 0;
+    pthread_mutex_lock(&g_mu);
+    for (int i = 0; i < g_nlay; i++) if (g_lay[i].key == s->key) { st = g_lay[i].st; break; }
+    int nv = atomic_load(&g_nvar);
+    for (int i = 0; i < nv && st > 0; i++) if (g_var[i].s == s && !g_var[i].dead && !g_var[i].v) st = 0;
+    pthread_mutex_unlock(&g_mu);
+    return st > 0;
+}
+// PEANUTS end
 static void caps_read(void) {
     VkPhysicalDeviceTransformFeedbackPropertiesEXT tp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_PROPERTIES_EXT};
     VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &tp};
