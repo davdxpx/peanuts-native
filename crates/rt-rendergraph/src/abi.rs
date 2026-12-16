@@ -14,7 +14,7 @@ use crate::graph::{HazardTracker, PnRgBarrier, PnRgImageUse, PnRgResKey, PnRgSta
 use crate::vk_bits::*;
 
 pub const PN_RG_ABI_MAJOR: u32 = 1;
-pub const PN_RG_ABI_MINOR: u32 = 0;
+pub const PN_RG_ABI_MINOR: u32 = 1;
 
 /// Rule bits for `PnRgConfig::rule_mask`. ABI 1.0 implements none of them yet:
 /// every load and store stays conservative until a rule lands.
@@ -269,9 +269,12 @@ pub struct PnRenderGraph {
     owner: ThreadId,
     foreign_calls: AtomicU64,
     inner: UnsafeCell<Inner>,
+    /// The shadow comparison's counters as of the last finished submission, readable from any
+    /// thread without touching the owner's state.
+    pub(crate) shadow_snapshot: std::sync::Mutex<crate::shadow::PnRgShadowStats>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     tracker: HazardTracker,
     #[expect(
         dead_code,
@@ -285,6 +288,7 @@ struct Inner {
     scratch: Vec<PnRgImageUse>,
     scratch_att: Vec<PnRgImageUse>,
     stats: PnRgStatsV1,
+    pub(crate) shadow: crate::shadow::ShadowState,
 }
 
 impl PnRenderGraph {
@@ -292,6 +296,7 @@ impl PnRenderGraph {
         Self {
             owner: std::thread::current().id(),
             foreign_calls: AtomicU64::new(0),
+            shadow_snapshot: std::sync::Mutex::new(crate::shadow::PnRgShadowStats::default()),
             inner: UnsafeCell::new(Inner {
                 tracker: HazardTracker::new(),
                 config,
@@ -301,6 +306,7 @@ impl PnRenderGraph {
                 watch: Vec::with_capacity(64),
                 scratch: Vec::with_capacity(64),
                 scratch_att: Vec::with_capacity(PN_RG_MAX_ATTACHMENTS),
+                shadow: crate::shadow::ShadowState::default(),
                 stats: PnRgStatsV1::default(),
             }),
         }
@@ -311,7 +317,7 @@ impl PnRenderGraph {
     /// # Safety
     /// The exported functions never nest, so the owner thread holds at most one borrow.
     #[allow(clippy::mut_from_ref)]
-    unsafe fn enter(&self) -> Option<&mut Inner> {
+    pub(crate) unsafe fn enter(&self) -> Option<&mut Inner> {
         if std::thread::current().id() != self.owner {
             self.foreign_calls.fetch_add(1, Ordering::Relaxed);
             return None;
@@ -330,7 +336,7 @@ impl PnRenderGraph {
 impl Inner {
     /// Runs `f` unless the instance is poisoned; a panic poisons it.
     /// `None` means: answer conservatively.
-    fn guarded<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+    pub(crate) fn guarded<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
         if self.poisoned {
             return None;
         }

@@ -8,6 +8,7 @@ pub mod abi;
 pub mod graph;
 pub mod lower;
 pub mod plan;
+pub mod shadow;
 pub mod vk_bits;
 
 pub use abi::*;

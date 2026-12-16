@@ -1,0 +1,1074 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+// Shadow comparison: the planner predicts each submission's pass ends from its records while the
+// replay keeps deciding them itself; the replay reports every pass end it takes (record index and
+// cause), and the two are compared per cause. Nothing here changes what the replay does.
+//
+// C ABI 1.1. The replay calls, on its replay thread, with a key per submission (its fence), because
+// a parked submission stays open while other queues' submissions run:
+//   pn_rg_shadow_submit  once at the start of a submission (lowers and plans it for its queue)
+//   pn_rg_shadow_end     from vka_rp_end when a pass really ends (record index, PN_RG_END_* cause);
+//                        the pass a park ends is reported as PN_RG_END_GATE
+//   pn_rg_shadow_done    when the submission is finally committed (compares, counts, publishes)
+// Any thread may read the published counters with pn_rg_shadow_stats.
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+
+use rt_ir::{PSetRt, Segments, SubmissionView};
+
+use crate::abi::{PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PnRenderGraph};
+use crate::lower::{Facts, ProgramFacts, QueueState, lower};
+use crate::plan::{AttId, RtSet, SkeletonConfig, SkeletonPlan};
+
+/// Cause codes are below this (`PN_RG_END_*`); larger ones count as `other`.
+pub const PN_RG_CAUSES: usize = 32;
+/// Causes at or above this are decided per draw at replay time; the planner does not predict them.
+pub const PN_RG_END_RUNTIME_FIRST: u32 = 16;
+/// Ends recorded per submission beyond this are dropped and make the submission uncertain.
+pub(crate) const MAX_OBSERVED: usize = 1 << 20;
+/// Queues tracked at once; a new queue beyond this starts over with no tracked queues.
+pub(crate) const MAX_QUEUES: usize = 256;
+/// Submissions open at once (parked ones wait for their resume). Beyond this all open ones are
+/// dropped (lossy: parked submissions among them are not compared) and counted as unpaired once.
+pub(crate) const MAX_OPEN: usize = 64;
+
+/// One attachment as the replay resolves it (`present` false: no attachment in this slot).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgAttachment {
+    pub serial: u64,
+    /// Hash of what the replay compares for a view (format, levels, layers, and which were set).
+    pub view: u64,
+    /// Extent at the view's level, layers of the view, colour format channels (bit 0 red .. 3 alpha).
+    pub width: u32,
+    pub height: u32,
+    pub layers: u32,
+    pub channels: u32,
+    pub present: bool,
+}
+
+/// A render-target record resolved by the replay.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgTargets {
+    pub colors: [PnRgAttachment; 8],
+    pub depth: PnRgAttachment,
+    /// The record's colour count.
+    pub n_colors: u8,
+    pub depth_aspect: bool,
+    pub stencil_aspect: bool,
+    /// The pass extent: the smallest attachment's (with no attachment, the viewport's).
+    pub width: u32,
+    pub height: u32,
+    pub layers: u32,
+}
+
+/// A program bound for draws, as the replay knows it.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgProgramFacts {
+    /// The replay's own copy of the program together with its serial.
+    pub key: u64,
+    /// NVN stage bits whose shader writes memory (the replay's `draw_writes`).
+    pub writing_stages: u32,
+    /// The vertex shader captures transform feedback.
+    pub tf_capture: bool,
+    /// false: the bind unbinds those stages.
+    pub bound: bool,
+    /// false: the replay cannot tell the facts yet without side effects (shaders not resolved).
+    pub known: bool,
+}
+
+/// Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
+/// A callback must not call any `pn_rg_*` function.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct PnRgShadowHooks {
+    pub ctx: *mut c_void,
+    /// The bytes from a command handle to the end of its segment, or null. They must stay valid
+    /// and unchanged during the call to `pn_rg_shadow_submit`.
+    pub segment: Option<unsafe extern "C" fn(*mut c_void, u64, *mut usize) -> *const u8>,
+    /// Resolves an `OP_SET_RT` payload (a `p_set_rt`).
+    pub targets: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut PnRgTargets)>,
+    /// A program bind for NVN `stages`: returns the stages it really binds and fills the facts.
+    pub bind: Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut PnRgProgramFacts) -> u32>,
+}
+
+/// The replay's switches for this submission, as it reads them (live values).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgShadowSwitches {
+    /// `DM_VK_CHUNK` (0: off).
+    pub chunk_draws: u32,
+    /// `DM_VK_CHUNK_PASS` as the replay resolved it (0: never inside a pass).
+    pub chunk_pass_draws: u32,
+    /// `NCHUNK`.
+    pub max_parts: u32,
+    pub pass_keep: bool,
+    pub bar_keep: bool,
+    pub pass_clears: bool,
+}
+
+/// Counters, per cause code (index = `PN_RG_END_*`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct PnRgShadowStats {
+    /// Submissions finished (`pn_rg_shadow_done` after a successful submit).
+    pub submissions: u64,
+    /// Submissions not compared: a render condition from memory decided part of them, the queue
+    /// was stale after a malformed walk or a queue reset, or ends were dropped.
+    pub uncertain: u64,
+    /// Submissions the planner could not lower (malformed or too long) or whose submit call was
+    /// refused (bad arguments).
+    pub failed: u64,
+    /// A submit while the previous submission was still open, or a done without a submit.
+    pub unpaired: u64,
+    /// Observed ends dropped beyond the per-submission limit.
+    pub dropped: u64,
+    /// Times the queue table was emptied because too many queues were tracked.
+    pub queue_resets: u64,
+    /// Observed causes outside the known codes.
+    pub other: u64,
+    /// The replay ended a pass where the plan did, for the same cause.
+    pub matched: [u64; PN_RG_CAUSES],
+    /// The replay ended a pass where the plan did, for another cause (indexed by the replay's).
+    pub wrong_cause: [u64; PN_RG_CAUSES],
+    /// The same cases, indexed by the plan's cause.
+    pub wrong_planned: [u64; PN_RG_CAUSES],
+    /// The replay ended a pass for a per-draw cause the plan does not predict.
+    pub runtime: [u64; PN_RG_CAUSES],
+    /// The replay ended a pass for a stream-visible cause the plan missed: a model error.
+    pub missed: [u64; PN_RG_CAUSES],
+    /// The plan ended a pass at a record where the replay ended none (indexed by the plan's cause).
+    pub extra: [u64; PN_RG_CAUSES],
+}
+
+impl Default for PnRgShadowStats {
+    fn default() -> Self {
+        Self {
+            submissions: 0,
+            uncertain: 0,
+            failed: 0,
+            unpaired: 0,
+            dropped: 0,
+            queue_resets: 0,
+            other: 0,
+            matched: [0; PN_RG_CAUSES],
+            wrong_cause: [0; PN_RG_CAUSES],
+            wrong_planned: [0; PN_RG_CAUSES],
+            runtime: [0; PN_RG_CAUSES],
+            missed: [0; PN_RG_CAUSES],
+            extra: [0; PN_RG_CAUSES],
+        }
+    }
+}
+
+struct Pending {
+    plan: SkeletonPlan,
+    ops: u32,
+    uncertain: bool,
+    observed: Vec<(u32, u32)>,
+}
+
+/// What the current submission is, between submit and done.
+#[derive(Default)]
+enum Current {
+    #[default]
+    None,
+    Planned(Pending),
+    /// Submit failed: its ends and done are absorbed without counting.
+    Failed,
+}
+
+/// Per instance: the queues' states and the submissions being compared, by submission key.
+#[derive(Default)]
+pub(crate) struct ShadowState {
+    queues: HashMap<u64, QueueState>,
+    open: HashMap<u64, Current>,
+    /// Keys dropped by an overflow: their later ends and done are absorbed, not counted again.
+    dropped_keys: std::collections::HashSet<u64>,
+    stats: PnRgShadowStats,
+}
+
+fn att(a: &PnRgAttachment) -> Option<AttId> {
+    a.present.then_some(AttId {
+        serial: a.serial,
+        view: a.view,
+        width: a.width,
+        height: a.height,
+        layers: a.layers,
+        channels: a.channels,
+    })
+}
+
+impl From<&PnRgTargets> for RtSet {
+    fn from(t: &PnRgTargets) -> Self {
+        let mut r = RtSet {
+            n_colors: t.n_colors.min(8),
+            depth: att(&t.depth),
+            depth_aspect: t.depth_aspect,
+            stencil_aspect: t.stencil_aspect,
+            width: t.width,
+            height: t.height,
+            layers: t.layers,
+            ..Default::default()
+        };
+        for (dst, src) in r.colors.iter_mut().zip(t.colors.iter()) {
+            *dst = att(src);
+        }
+        r
+    }
+}
+
+/// The three callbacks, checked present.
+struct Hooks {
+    ctx: *mut c_void,
+    segment: unsafe extern "C" fn(*mut c_void, u64, *mut usize) -> *const u8,
+    targets: unsafe extern "C" fn(*mut c_void, *const c_void, *mut PnRgTargets),
+    bind: unsafe extern "C" fn(*mut c_void, u64, u32, *mut PnRgProgramFacts) -> u32,
+}
+
+impl Hooks {
+    fn from_raw(h: &PnRgShadowHooks) -> Option<Self> {
+        Some(Self {
+            ctx: h.ctx,
+            segment: h.segment?,
+            targets: h.targets?,
+            bind: h.bind?,
+        })
+    }
+}
+
+struct HookFacts<'h>(&'h Hooks);
+
+impl Facts for HookFacts<'_> {
+    fn targets(&mut self, rt: &PSetRt) -> RtSet {
+        let mut out = PnRgTargets::default();
+        // SAFETY: the hook contract: `out` is a valid PnRgTargets, the payload a p_set_rt copy.
+        unsafe { (self.0.targets)(self.0.ctx, (rt as *const PSetRt).cast(), &mut out) };
+        RtSet::from(&out)
+    }
+
+    fn bind(&mut self, prog: u64, stages: u32) -> (u32, Option<ProgramFacts>) {
+        let mut out = PnRgProgramFacts::default();
+        // SAFETY: the hook contract: `out` is a valid PnRgProgramFacts.
+        let mask = unsafe { (self.0.bind)(self.0.ctx, prog, stages, &mut out) };
+        let facts = out.bound.then_some(ProgramFacts {
+            key: out.key,
+            writing_stages: out.writing_stages,
+            tf_capture: out.tf_capture,
+            known: out.known,
+        });
+        (mask, facts)
+    }
+}
+
+struct HookSegments<'h>(&'h Hooks);
+
+impl<'h> Segments<'h> for HookSegments<'h> {
+    fn segment(&self, handle: u64) -> Option<&'h [u8]> {
+        let mut len = 0usize;
+        // SAFETY: the hook contract: the bytes stay valid and unchanged during the submit call,
+        // which outlives every use of this slice (nothing keeps it after `lower` returns).
+        let p = unsafe { (self.0.segment)(self.0.ctx, handle, &mut len) };
+        (!p.is_null()).then(|| unsafe { std::slice::from_raw_parts(p, len) })
+    }
+}
+
+impl From<&PnRgShadowSwitches> for SkeletonConfig {
+    fn from(s: &PnRgShadowSwitches) -> Self {
+        Self {
+            chunk_draws: s.chunk_draws,
+            chunk_pass_draws: s.chunk_pass_draws,
+            pass_keep: s.pass_keep,
+            bar_keep: s.bar_keep,
+            pass_clears: s.pass_clears,
+            max_parts: s.max_parts,
+        }
+    }
+}
+
+/// Compares the plan's pass ends with the replay's and counts per cause. The plan's end of the
+/// submission is at the record count, as the replay reports it after the last record.
+pub(crate) fn compare(
+    plan: &SkeletonPlan,
+    ops: u32,
+    observed: &[(u32, u32)],
+    st: &mut PnRgShadowStats,
+) {
+    let mut planned: HashMap<u32, Vec<u32>> = HashMap::new();
+    for p in &plan.passes {
+        let code = p.end.code();
+        let at = if code == PN_RG_END_SUBMISSION {
+            ops
+        } else {
+            p.last_op
+        };
+        planned.entry(at).or_default().push(code);
+    }
+    for &(at, bits) in observed {
+        let cause = bits & PN_RG_END_CAUSE_MASK;
+        let Some(i) = usize::try_from(cause).ok().filter(|&i| i < PN_RG_CAUSES) else {
+            st.other += 1;
+            continue;
+        };
+        match planned.get_mut(&at).and_then(|v| v.pop()) {
+            Some(code) if code == cause => st.matched[i] += 1,
+            Some(code) => {
+                st.wrong_cause[i] += 1;
+                st.wrong_planned[(code as usize).min(PN_RG_CAUSES - 1)] += 1;
+            }
+            None if cause >= PN_RG_END_RUNTIME_FIRST => st.runtime[i] += 1,
+            None => st.missed[i] += 1,
+        }
+    }
+    for codes in planned.values() {
+        for &code in codes {
+            st.extra[(code as usize).min(PN_RG_CAUSES - 1)] += 1;
+        }
+    }
+}
+
+impl ShadowState {
+    /// Makes room for submission `sub`: one still open under the same key is unpaired; with too
+    /// many open, all are dropped.
+    fn start(&mut self, sub: u64) {
+        if let Some(Current::Planned(_)) = self.open.remove(&sub) {
+            self.stats.unpaired += 1;
+        }
+        self.dropped_keys.remove(&sub);
+        if self.open.len() >= MAX_OPEN {
+            if self.dropped_keys.len() > 4 * MAX_OPEN {
+                self.dropped_keys.clear();
+            }
+            for (key, c) in self.open.drain() {
+                if matches!(c, Current::Planned(_)) {
+                    self.stats.unpaired += 1;
+                }
+                self.dropped_keys.insert(key);
+            }
+        }
+    }
+
+    fn fail(&mut self, sub: u64) {
+        self.stats.failed += 1;
+        self.open.insert(sub, Current::Failed);
+    }
+
+    /// # Safety
+    /// The hooks and the memory they hand out must be valid for the duration of the call.
+    unsafe fn submit(
+        &mut self,
+        queue: u64,
+        sub: u64,
+        handles: &[u64],
+        hooks: &Hooks,
+        cfg: SkeletonConfig,
+    ) {
+        if !self.queues.contains_key(&queue) && self.queues.len() >= MAX_QUEUES {
+            self.queues.clear();
+            self.stats.queue_resets += 1;
+        }
+        let reset_before = self.stats.queue_resets > 0;
+        let q = self.queues.entry(queue).or_insert_with(|| QueueState {
+            // A queue first seen after a reset may have state the replay kept: uncertain until
+            // its next OP_SET_RT.
+            stale: reset_before,
+            ..QueueState::default()
+        });
+        let segs = HookSegments(hooks);
+        let view = SubmissionView::new(handles, &segs);
+        match lower(view.ops(), &mut HookFacts(hooks), q) {
+            Ok(lowered) => {
+                let planned = Current::Planned(Pending {
+                    plan: lowered.plan(cfg),
+                    ops: u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX),
+                    uncertain: lowered.uncertain > 0,
+                    observed: Vec::with_capacity(64),
+                });
+                self.open.insert(sub, planned);
+            }
+            Err(_) => self.fail(sub),
+        }
+    }
+
+    fn end(&mut self, sub: u64, op_seq: u32, bits: u32) {
+        if let Some(Current::Planned(p)) = self.open.get_mut(&sub) {
+            if p.observed.len() < MAX_OBSERVED {
+                p.observed.push((op_seq, bits));
+            } else {
+                p.uncertain = true;
+                self.stats.dropped += 1;
+            }
+        }
+    }
+
+    fn done(&mut self, sub: u64) {
+        match self.open.remove(&sub).unwrap_or_default() {
+            Current::None if self.dropped_keys.remove(&sub) => {}
+            Current::None => self.stats.unpaired += 1,
+            Current::Failed => {}
+            Current::Planned(p) => {
+                self.stats.submissions += 1;
+                if p.uncertain {
+                    self.stats.uncertain += 1;
+                } else {
+                    compare(&p.plan, p.ops, &p.observed, &mut self.stats);
+                }
+            }
+        }
+    }
+
+    fn forget_program(&mut self, key: u64) {
+        for q in self.queues.values_mut() {
+            q.forget_program(key);
+        }
+    }
+
+    fn forget_queue(&mut self, queue: u64) {
+        self.queues.remove(&queue);
+    }
+
+    pub(crate) fn stats(&self) -> PnRgShadowStats {
+        self.stats
+    }
+}
+
+fn publish(h: &PnRenderGraph, s: PnRgShadowStats) {
+    let mut g = h
+        .shadow_snapshot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *g = s;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Exported functions. Replay thread only (except `pn_rg_shadow_stats`); panics poison.
+// ---------------------------------------------------------------------------------------------
+
+/// Lowers and plans submission `sub` (a key unique while it is open, such as its fence) for `queue`
+/// (the replay's queue serial). Returns 0, -1 on bad arguments (null or misaligned pointers, a
+/// missing callback), a poisoned instance or a foreign thread, -2 when the records could not be
+/// lowered. A submission still open under the same key is closed first; after a failed submit its
+/// ends and done are absorbed.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null; `handles` valid for `n`; `hooks` and `switches` valid; the
+/// callbacks and the memory they hand out valid during this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_submit(
+    rg: *mut PnRenderGraph,
+    queue: u64,
+    sub: u64,
+    handles: *const u64,
+    n: u32,
+    hooks: *const PnRgShadowHooks,
+    switches: *const PnRgShadowSwitches,
+) -> i32 {
+    // SAFETY: the caller guarantees `rg` is live or null.
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return -1;
+    };
+    let ok_ptr = |p: *const u8, align: usize| !p.is_null() && (p as usize) % align == 0;
+    let args_ok = ok_ptr(hooks.cast(), align_of::<PnRgShadowHooks>())
+        && ok_ptr(switches.cast(), align_of::<PnRgShadowSwitches>())
+        && (n == 0 || ok_ptr(handles.cast(), align_of::<u64>()));
+    // SAFETY: when `args_ok`, the pointers are non-null and aligned; validity per the contract.
+    let parsed = args_ok.then(|| unsafe {
+        (
+            Hooks::from_raw(&*hooks),
+            SkeletonConfig::from(&*switches),
+            if n == 0 {
+                &[][..]
+            } else {
+                std::slice::from_raw_parts(handles, n as usize)
+            },
+        )
+    });
+    let r = inner.guarded(|g| {
+        g.shadow.start(sub);
+        match parsed {
+            Some((Some(hooks), cfg, handles)) => {
+                // SAFETY: the callbacks and their memory are valid during this call.
+                unsafe { g.shadow.submit(queue, sub, handles, &hooks, cfg) };
+                if matches!(g.shadow.open.get(&sub), Some(Current::Failed)) {
+                    -2
+                } else {
+                    0
+                }
+            }
+            _ => {
+                g.shadow.fail(sub);
+                -1
+            }
+        }
+    });
+    r.unwrap_or(-1)
+}
+
+/// A pass of submission `sub` ended in the replay: `op_seq` is the index of the record being
+/// replayed (records walked before it in this submission, JUMP / CALL / END not counted, kept
+/// across park and resume; `n` after the last record), and `fallback_bits` its `PN_RG_END_*` cause
+/// in the low byte. Call only when a pass was open.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_end(
+    rg: *mut PnRenderGraph,
+    sub: u64,
+    op_seq: u32,
+    fallback_bits: u32,
+) {
+    // SAFETY: the caller guarantees `rg` is live or null.
+    if let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) {
+        let _ = inner.guarded(|g| g.shadow.end(sub, op_seq, fallback_bits));
+    }
+}
+
+/// Submission `sub` is finally committed (not a partial commit at a park): compare, count and
+/// publish the counters.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_done(rg: *mut PnRenderGraph, sub: u64) {
+    // SAFETY: the caller guarantees `rg` is live or null.
+    let Some(h) = (unsafe { rg.as_ref() }) else {
+        return;
+    };
+    // SAFETY: calls do not nest.
+    if let Some(inner) = unsafe { h.enter() } {
+        if let Some(s) = inner.guarded(|g| {
+            g.shadow.done(sub);
+            g.shadow.stats()
+        }) {
+            publish(h, s);
+        }
+    }
+}
+
+/// The replay dropped a finalized program from every queue's bindings (`vka_rp_prog_forget`).
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_forget_program(rg: *mut PnRenderGraph, key: u64) {
+    // SAFETY: the caller guarantees `rg` is live or null.
+    if let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) {
+        let _ = inner.guarded(|g| g.shadow.forget_program(key));
+    }
+}
+
+/// The replay forgot a queue (`vka_rp_queue_forget`).
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_forget_queue(rg: *mut PnRenderGraph, queue: u64) {
+    // SAFETY: the caller guarantees `rg` is live or null.
+    if let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) {
+        let _ = inner.guarded(|g| g.shadow.forget_queue(queue));
+    }
+}
+
+/// The counters as of the last finished submission. Any thread may call this; it does not touch
+/// the replay thread's state (and does not count as a foreign call). Calling it while another
+/// thread destroys the instance is the caller's race. After the instance is poisoned the counters
+/// stop being published; `pn_rg_stats` reports the poisoning.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null; `out` null or writable and aligned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_stats(rg: *mut PnRenderGraph, out: *mut PnRgShadowStats) {
+    if out.is_null() || !out.is_aligned() {
+        return;
+    }
+    // SAFETY: the caller guarantees `rg` is live or null; only the mutex-guarded snapshot is read.
+    let s = match unsafe { rg.as_ref() } {
+        Some(h) => *h
+            .shadow_snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        None => PnRgShadowStats::default(),
+    };
+    // SAFETY: checked non-null and aligned.
+    unsafe { *out = s };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abi::{
+        PN_RG_END_DEPTH, PN_RG_END_TARGETS, PN_RG_END_WORK, PnRgConfig, PnRgStatsV1,
+        pn_rg_abi_version, pn_rg_create, pn_rg_destroy, pn_rg_stats,
+    };
+    use rt_ir::{OP_DISPATCH, OP_DRAW, OP_END, OP_SET_RT};
+
+    struct World {
+        segs: HashMap<u64, Vec<u8>>,
+    }
+
+    unsafe extern "C" fn seg_cb(ctx: *mut c_void, h: u64, len: *mut usize) -> *const u8 {
+        let w = unsafe { &*(ctx as *const World) };
+        match w.segs.get(&h) {
+            Some(v) => {
+                unsafe { *len = v.len() };
+                v.as_ptr()
+            }
+            None => std::ptr::null(),
+        }
+    }
+
+    unsafe extern "C" fn targets_cb(_ctx: *mut c_void, rt: *const c_void, out: *mut PnRgTargets) {
+        let rt = unsafe { &*(rt as *const PSetRt) };
+        let out = unsafe { &mut *out };
+        out.n_colors = rt.n.clamp(0, 8) as u8;
+        out.width = 1280;
+        out.height = 720;
+        out.layers = 1;
+        if rt.color[0] != 0 {
+            out.colors[0] = PnRgAttachment {
+                serial: rt.color[0],
+                view: 1,
+                width: 1280,
+                height: 720,
+                layers: 1,
+                channels: 0xf,
+                present: true,
+            };
+        }
+    }
+
+    unsafe extern "C" fn bind_cb(
+        _ctx: *mut c_void,
+        prog: u64,
+        stages: u32,
+        out: *mut PnRgProgramFacts,
+    ) -> u32 {
+        unsafe {
+            *out = PnRgProgramFacts {
+                key: prog,
+                writing_stages: 0,
+                tf_capture: false,
+                bound: prog != 0,
+                known: true,
+            }
+        };
+        stages
+    }
+
+    fn rec(op: u32, payload: &[u8]) -> Vec<u8> {
+        let size = (8 + payload.len()).div_ceil(8) * 8;
+        let mut v = Vec::with_capacity(size);
+        v.extend_from_slice(&op.to_le_bytes());
+        v.extend_from_slice(&(size as u32).to_le_bytes());
+        v.extend_from_slice(payload);
+        v.resize(size, 0);
+        v
+    }
+
+    fn set_rt(color: u64) -> Vec<u8> {
+        // SAFETY: all-zero is a valid payload.
+        let mut p: PSetRt = unsafe { std::mem::zeroed() };
+        p.n = 1;
+        p.color[0] = color;
+        // SAFETY: plain-data payload with zeroed padding.
+        let b = unsafe {
+            std::slice::from_raw_parts((&p as *const PSetRt).cast::<u8>(), size_of::<PSetRt>())
+        };
+        rec(OP_SET_RT, b)
+    }
+
+    fn draw() -> Vec<u8> {
+        rec(OP_DRAW, &[0u8; 64])
+    }
+
+    fn world(parts: &[Vec<u8>]) -> World {
+        let mut seg: Vec<u8> = parts.concat();
+        seg.extend(rec(OP_END, &[]));
+        World {
+            segs: HashMap::from([(0x1000u64, seg)]),
+        }
+    }
+
+    fn hooks(w: &World) -> PnRgShadowHooks {
+        PnRgShadowHooks {
+            ctx: (w as *const World).cast_mut().cast(),
+            segment: Some(seg_cb),
+            targets: Some(targets_cb),
+            bind: Some(bind_cb),
+        }
+    }
+
+    fn switches() -> PnRgShadowSwitches {
+        PnRgShadowSwitches {
+            chunk_draws: 150,
+            chunk_pass_draws: 150,
+            max_parts: 32,
+            pass_keep: true,
+            bar_keep: true,
+            pass_clears: true,
+        }
+    }
+
+    fn create() -> *mut PnRenderGraph {
+        let cfg = PnRgConfig {
+            abi_version: pn_rg_abi_version(),
+            ..Default::default()
+        };
+        let rg = unsafe { pn_rg_create(&cfg) };
+        assert!(!rg.is_null());
+        rg
+    }
+
+    /// The tests submit one submission at a time under key 1 unless they say otherwise.
+    const S1: u64 = 1;
+
+    fn submit_as(rg: *mut PnRenderGraph, queue: u64, sub: u64, w: &World) -> i32 {
+        let h = hooks(w);
+        let s = switches();
+        let handles = [0x1000u64];
+        unsafe { pn_rg_shadow_submit(rg, queue, sub, handles.as_ptr(), 1, &h, &s) }
+    }
+
+    fn submit(rg: *mut PnRenderGraph, queue: u64, w: &World) -> i32 {
+        submit_as(rg, queue, S1, w)
+    }
+
+    fn end_as(rg: *mut PnRenderGraph, sub: u64, at: u32, cause: u32) {
+        unsafe { pn_rg_shadow_end(rg, sub, at, cause) };
+    }
+
+    fn end(rg: *mut PnRenderGraph, at: u32, cause: u32) {
+        end_as(rg, S1, at, cause);
+    }
+
+    fn done_as(rg: *mut PnRenderGraph, sub: u64) {
+        unsafe { pn_rg_shadow_done(rg, sub) };
+    }
+
+    fn done(rg: *mut PnRenderGraph) {
+        done_as(rg, S1);
+    }
+
+    fn stats(rg: *mut PnRenderGraph) -> PnRgShadowStats {
+        let mut s = PnRgShadowStats::default();
+        unsafe { pn_rg_shadow_stats(rg, &mut s) };
+        s
+    }
+
+    const SUB: u32 = PN_RG_END_SUBMISSION;
+
+    #[test]
+    fn matching_ends_are_counted_per_cause() {
+        let rg = create();
+        // 0 set_rt(1), 1 draw, 2 set_rt(2), 3 draw, 4 records -> submission end at 4.
+        let w = world(&[set_rt(1), draw(), set_rt(2), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 3, PN_RG_END_TARGETS);
+        end(rg, 4, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.submissions, 1);
+        assert_eq!(s.matched[PN_RG_END_TARGETS as usize], 1);
+        assert_eq!(s.matched[SUB as usize], 1);
+        assert_eq!(
+            s.missed.iter().sum::<u64>() + s.extra.iter().sum::<u64>(),
+            0
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn runtime_ends_missed_ends_and_extra_ends_are_told_apart() {
+        let rg = create();
+        // 0 set_rt, 1 draw, 2 draw, 3 dispatch, 4 draw; 5 records.
+        let w = world(&[
+            set_rt(1),
+            draw(),
+            draw(),
+            rec(OP_DISPATCH, &[0u8; 64]),
+            draw(),
+        ]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        // A depth feedback split at record 2 (runtime), no end at the dispatch (plan: extra),
+        // an end at record 4 for "targets" (plan: missed), and the submission end.
+        end(rg, 2, PN_RG_END_DEPTH);
+        end(rg, 4, PN_RG_END_TARGETS);
+        end(rg, 5, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.runtime[PN_RG_END_DEPTH as usize], 1);
+        assert_eq!(s.extra[PN_RG_END_WORK as usize], 1);
+        assert_eq!(s.missed[PN_RG_END_TARGETS as usize], 1);
+        assert_eq!(s.matched[SUB as usize], 1);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_wrong_cause_counts_once_on_each_side_of_its_own_columns() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw(), rec(OP_DISPATCH, &[0u8; 64]), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 2, PN_RG_END_TARGETS);
+        end(rg, 4, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.wrong_cause[PN_RG_END_TARGETS as usize], 1);
+        assert_eq!(s.wrong_planned[PN_RG_END_WORK as usize], 1);
+        assert_eq!(
+            s.extra.iter().sum::<u64>(),
+            0,
+            "a wrong cause is not an extra end"
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn unknown_causes_count_as_other() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 2, 200);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.other, 1);
+        assert_eq!(s.matched[31] + s.runtime[31], 0);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn the_queue_keeps_its_targets_between_submissions() {
+        let rg = create();
+        let w1 = world(&[set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w1), 0);
+        end(rg, 2, SUB);
+        done(rg);
+        // Draw, set the same targets, draw: kept targets mean no end between the draws.
+        let w2 = world(&[draw(), set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w2), 0);
+        end(rg, 3, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.matched[SUB as usize], 2);
+        assert_eq!(
+            s.extra.iter().sum::<u64>(),
+            0,
+            "the plan saw the kept targets"
+        );
+        // Another queue starts without targets: its draw, then rt(1), ends a pass.
+        let w3 = world(&[draw(), set_rt(1), draw()]);
+        assert_eq!(submit(rg, 8, &w3), 0);
+        end(rg, 3, SUB);
+        done(rg);
+        assert_eq!(stats(rg).extra[PN_RG_END_TARGETS as usize], 1);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn errors_and_unpaired_calls_are_counted_once() {
+        let rg = create();
+        let empty = World {
+            segs: HashMap::new(),
+        };
+        // The handle names no segment: the walk fails; its end and done are absorbed.
+        assert_eq!(submit(rg, 7, &empty), -2);
+        end(rg, 0, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!((s.failed, s.unpaired, s.submissions), (1, 0, 0));
+        // A done with no submit at all is unpaired.
+        done(rg);
+        assert_eq!(stats(rg).unpaired, 1);
+        // A submit while one is open: the open one is unpaired.
+        let w = world(&[set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 2, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(
+            (s.unpaired, s.submissions, s.matched[SUB as usize]),
+            (2, 1, 1)
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_refused_submit_closes_the_open_one_and_absorbs_its_ends() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        let mut h = hooks(&w);
+        h.bind = None;
+        let sw = switches();
+        let handles = [0x1000u64];
+        assert_eq!(
+            unsafe { pn_rg_shadow_submit(rg, 7, S1, handles.as_ptr(), 1, &h, &sw) },
+            -1
+        );
+        assert_eq!(
+            unsafe { pn_rg_shadow_submit(rg, 7, S1, std::ptr::null(), 1, &hooks(&w), &sw) },
+            -1
+        );
+        end(rg, 2, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!((s.unpaired, s.failed, s.submissions), (1, 2, 0));
+        assert_eq!(
+            s.matched.iter().sum::<u64>(),
+            0,
+            "no end landed in the old plan"
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn too_many_ends_make_the_submission_uncertain() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        for _ in 0..=MAX_OBSERVED {
+            end(rg, 1, PN_RG_END_DEPTH);
+        }
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(
+            (s.dropped, s.uncertain, s.runtime[PN_RG_END_DEPTH as usize]),
+            (1, 1, 0)
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_queue_seen_after_a_reset_is_uncertain_until_its_targets_are_set() {
+        let rg = create();
+        let w = world(&[draw()]);
+        for q in 0..MAX_QUEUES as u64 {
+            assert_eq!(submit(rg, q, &w), 0);
+            end(rg, 1, SUB);
+            done(rg);
+        }
+        assert_eq!(submit(rg, 9999, &w), 0);
+        end(rg, 1, SUB);
+        done(rg);
+        // A queue first seen after the reset (here queue 3, known before it) starts stale: its first
+        // draw comes before its targets are set.
+        let w2 = world(&[draw(), set_rt(1), draw()]);
+        assert_eq!(submit(rg, 3, &w2), 0);
+        end(rg, 3, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.queue_resets, 1);
+        assert_eq!(
+            s.uncertain, 2,
+            "the first submission after the reset, and queue 3's"
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn reading_the_counters_from_another_thread_does_not_poison() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 2, SUB);
+        done(rg);
+        let addr = rg as usize;
+        let seen = std::thread::spawn(move || {
+            let mut s = PnRgShadowStats::default();
+            unsafe { pn_rg_shadow_stats(addr as *mut PnRenderGraph, &mut s) };
+            s.matched[SUB as usize]
+        })
+        .join()
+        .unwrap();
+        assert_eq!(seen, 1);
+        let mut st = PnRgStatsV1::default();
+        unsafe { pn_rg_stats(rg, &mut st) };
+        assert!(!st.poisoned);
+        assert_eq!(st.wrong_thread, 0);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn interleaved_submissions_are_compared_separately() {
+        let rg = create();
+        // A parks (its pass ends at the park as GATE) while B of another queue runs and commits.
+        let wa = world(&[set_rt(1), draw(), draw()]);
+        let wb = world(&[set_rt(2), draw()]);
+        assert_eq!(submit_as(rg, 7, 100, &wa), 0);
+        end_as(rg, 100, 2, crate::abi::PN_RG_END_GATE);
+        assert_eq!(submit_as(rg, 8, 200, &wb), 0);
+        end_as(rg, 200, 2, SUB);
+        done_as(rg, 200);
+        end_as(rg, 100, 3, SUB);
+        done_as(rg, 100);
+        let s = stats(rg);
+        assert_eq!(s.submissions, 2);
+        assert_eq!(s.matched[SUB as usize], 2);
+        assert_eq!(s.runtime[crate::abi::PN_RG_END_GATE as usize], 1);
+        assert_eq!(s.unpaired, 0);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn too_many_open_submissions_are_dropped_as_unpaired() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw()]);
+        for sub in 0..=MAX_OPEN as u64 {
+            assert_eq!(submit_as(rg, 7, sub, &w), 0);
+        }
+        done_as(rg, MAX_OPEN as u64);
+        // Publishing happens at done: MAX_OPEN dropped, the last one finished.
+        let s = stats(rg);
+        assert_eq!((s.unpaired, s.submissions), (MAX_OPEN as u64, 1));
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn an_unknown_cause_does_not_swallow_the_planned_end_at_that_record() {
+        let rg = create();
+        // 0 set_rt, 1 draw, 2 dispatch (planned end, cause work), 3 draw.
+        let w = world(&[set_rt(1), draw(), rec(OP_DISPATCH, &[0u8; 64]), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 2, 200);
+        end(rg, 4, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.other, 1);
+        assert_eq!(
+            s.extra[PN_RG_END_WORK as usize], 1,
+            "the planned end is still unmatched"
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_submission_dropped_by_overflow_is_counted_once() {
+        let rg = create();
+        let w = world(&[set_rt(1), draw()]);
+        for sub in 0..=MAX_OPEN as u64 {
+            assert_eq!(submit_as(rg, 7, sub, &w), 0);
+        }
+        // The dropped ones finish later: absorbed, not unpaired a second time.
+        for sub in 0..MAX_OPEN as u64 {
+            end_as(rg, sub, 2, SUB);
+            done_as(rg, sub);
+        }
+        done_as(rg, MAX_OPEN as u64);
+        let s = stats(rg);
+        assert_eq!((s.unpaired, s.submissions), (MAX_OPEN as u64, 1));
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn layouts_are_stable() {
+        assert_eq!(size_of::<PnRgAttachment>(), 40);
+        assert_eq!(size_of::<PnRgTargets>(), 376);
+        assert_eq!(size_of::<PnRgProgramFacts>(), 16);
+        assert_eq!(size_of::<PnRgShadowSwitches>(), 16);
+        assert_eq!(size_of::<PnRgShadowStats>(), 7 * 8 + 6 * 32 * 8);
+    }
+}

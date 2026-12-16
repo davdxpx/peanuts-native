@@ -9,7 +9,7 @@
 
 #define PN_RG_ABI_MAJOR 1
 
-#define PN_RG_ABI_MINOR 0
+#define PN_RG_ABI_MINOR 1
 
 /**
  * Rule bits for `PnRgConfig::rule_mask`. ABI 1.0 implements none of them yet:
@@ -160,6 +160,16 @@
 #define PN_RG_LOAD_SLOTS 10
 
 #define PN_RG_NO_PLAN UINT32_MAX
+
+/**
+ * Cause codes are below this (`PN_RG_END_*`); larger ones count as `other`.
+ */
+#define PN_RG_CAUSES 32
+
+/**
+ * Causes at or above this are decided per draw at replay time; the planner does not predict them.
+ */
+#define PN_RG_END_RUNTIME_FIRST 16
 
 #define PN_RG_STAGE_DRAW_INDIRECT 2
 
@@ -454,6 +464,173 @@ typedef struct PnRgStatsV1 {
 } PnRgStatsV1;
 
 /**
+ * One attachment as the replay resolves it (`present` false: no attachment in this slot).
+ */
+typedef struct PnRgAttachment {
+    uint64_t serial;
+    /**
+     * Hash of what the replay compares for a view (format, levels, layers, and which were set).
+     */
+    uint64_t view;
+    /**
+     * Extent at the view's level, layers of the view, colour format channels (bit 0 red .. 3 alpha).
+     */
+    uint32_t width;
+    uint32_t height;
+    uint32_t layers;
+    uint32_t channels;
+    bool present;
+} PnRgAttachment;
+
+/**
+ * A render-target record resolved by the replay.
+ */
+typedef struct PnRgTargets {
+    struct PnRgAttachment colors[8];
+    struct PnRgAttachment depth;
+    /**
+     * The record's colour count.
+     */
+    uint8_t n_colors;
+    bool depth_aspect;
+    bool stencil_aspect;
+    /**
+     * The pass extent: the smallest attachment's (with no attachment, the viewport's).
+     */
+    uint32_t width;
+    uint32_t height;
+    uint32_t layers;
+} PnRgTargets;
+
+/**
+ * A program bound for draws, as the replay knows it.
+ */
+typedef struct PnRgProgramFacts {
+    /**
+     * The replay's own copy of the program together with its serial.
+     */
+    uint64_t key;
+    /**
+     * NVN stage bits whose shader writes memory (the replay's `draw_writes`).
+     */
+    uint32_t writing_stages;
+    /**
+     * The vertex shader captures transform feedback.
+     */
+    bool tf_capture;
+    /**
+     * false: the bind unbinds those stages.
+     */
+    bool bound;
+    /**
+     * false: the replay cannot tell the facts yet without side effects (shaders not resolved).
+     */
+    bool known;
+} PnRgProgramFacts;
+
+/**
+ * Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
+ * A callback must not call any `pn_rg_*` function.
+ */
+typedef struct PnRgShadowHooks {
+    void *ctx;
+    /**
+     * The bytes from a command handle to the end of its segment, or null. They must stay valid
+     * and unchanged during the call to `pn_rg_shadow_submit`.
+     */
+    const uint8_t *(*segment)(void*, uint64_t, size_t*);
+    /**
+     * Resolves an `OP_SET_RT` payload (a `p_set_rt`).
+     */
+    void (*targets)(void*, const void*, struct PnRgTargets*);
+    /**
+     * A program bind for NVN `stages`: returns the stages it really binds and fills the facts.
+     */
+    uint32_t (*bind)(void*, uint64_t, uint32_t, struct PnRgProgramFacts*);
+} PnRgShadowHooks;
+
+/**
+ * The replay's switches for this submission, as it reads them (live values).
+ */
+typedef struct PnRgShadowSwitches {
+    /**
+     * `DM_VK_CHUNK` (0: off).
+     */
+    uint32_t chunk_draws;
+    /**
+     * `DM_VK_CHUNK_PASS` as the replay resolved it (0: never inside a pass).
+     */
+    uint32_t chunk_pass_draws;
+    /**
+     * `NCHUNK`.
+     */
+    uint32_t max_parts;
+    bool pass_keep;
+    bool bar_keep;
+    bool pass_clears;
+} PnRgShadowSwitches;
+
+/**
+ * Counters, per cause code (index = `PN_RG_END_*`).
+ */
+typedef struct PnRgShadowStats {
+    /**
+     * Submissions finished (`pn_rg_shadow_done` after a successful submit).
+     */
+    uint64_t submissions;
+    /**
+     * Submissions not compared: a render condition from memory decided part of them, the queue
+     * was stale after a malformed walk or a queue reset, or ends were dropped.
+     */
+    uint64_t uncertain;
+    /**
+     * Submissions the planner could not lower (malformed or too long) or whose submit call was
+     * refused (bad arguments).
+     */
+    uint64_t failed;
+    /**
+     * A submit while the previous submission was still open, or a done without a submit.
+     */
+    uint64_t unpaired;
+    /**
+     * Observed ends dropped beyond the per-submission limit.
+     */
+    uint64_t dropped;
+    /**
+     * Times the queue table was emptied because too many queues were tracked.
+     */
+    uint64_t queue_resets;
+    /**
+     * Observed causes outside the known codes.
+     */
+    uint64_t other;
+    /**
+     * The replay ended a pass where the plan did, for the same cause.
+     */
+    uint64_t matched[PN_RG_CAUSES];
+    /**
+     * The replay ended a pass where the plan did, for another cause (indexed by the replay's).
+     */
+    uint64_t wrong_cause[PN_RG_CAUSES];
+    /**
+     * The same cases, indexed by the plan's cause.
+     */
+    uint64_t wrong_planned[PN_RG_CAUSES];
+    /**
+     * The replay ended a pass for a per-draw cause the plan does not predict.
+     */
+    uint64_t runtime[PN_RG_CAUSES];
+    /**
+     * The replay ended a pass for a stream-visible cause the plan missed: a model error.
+     */
+    uint64_t missed[PN_RG_CAUSES];
+    /**
+     * The plan ended a pass at a record where the replay ended none (indexed by the plan's cause).
+     */
+    uint64_t extra[PN_RG_CAUSES];
+} PnRgShadowStats;
+
+/**
  * A barrier that orders everything before it against everything after it.
  */
 #define PN_RG_FULL_BARRIER (PnRgBarrier){ .src_stage = PN_RG_STAGE_ALL_COMMANDS, .src_access = PN_RG_ACC_MEM_WRITE, .dst_stage = PN_RG_STAGE_ALL_COMMANDS, .dst_access = (PN_RG_ACC_MEM_READ | PN_RG_ACC_MEM_WRITE), .emit = true }
@@ -550,6 +727,75 @@ void pn_rg_full_barrier(struct PnRenderGraph *rg);
  * `rg` from `pn_rg_create` or null; `out` null or writable.
  */
 void pn_rg_stats(struct PnRenderGraph *rg, struct PnRgStatsV1 *out);
+
+/**
+ * Lowers and plans submission `sub` (a key unique while it is open, such as its fence) for `queue`
+ * (the replay's queue serial). Returns 0, -1 on bad arguments (null or misaligned pointers, a
+ * missing callback), a poisoned instance or a foreign thread, -2 when the records could not be
+ * lowered. A submission still open under the same key is closed first; after a failed submit its
+ * ends and done are absorbed.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null; `handles` valid for `n`; `hooks` and `switches` valid; the
+ * callbacks and the memory they hand out valid during this call.
+ */
+int32_t pn_rg_shadow_submit(struct PnRenderGraph *rg,
+                            uint64_t queue,
+                            uint64_t sub,
+                            const uint64_t *handles,
+                            uint32_t n,
+                            const struct PnRgShadowHooks *hooks,
+                            const struct PnRgShadowSwitches *switches);
+
+/**
+ * A pass of submission `sub` ended in the replay: `op_seq` is the index of the record being
+ * replayed (records walked before it in this submission, JUMP / CALL / END not counted, kept
+ * across park and resume; `n` after the last record), and `fallback_bits` its `PN_RG_END_*` cause
+ * in the low byte. Call only when a pass was open.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+void pn_rg_shadow_end(struct PnRenderGraph *rg,
+                      uint64_t sub,
+                      uint32_t op_seq,
+                      uint32_t fallback_bits);
+
+/**
+ * Submission `sub` is finally committed (not a partial commit at a park): compare, count and
+ * publish the counters.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+void pn_rg_shadow_done(struct PnRenderGraph *rg, uint64_t sub);
+
+/**
+ * The replay dropped a finalized program from every queue's bindings (`vka_rp_prog_forget`).
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+void pn_rg_shadow_forget_program(struct PnRenderGraph *rg, uint64_t key);
+
+/**
+ * The replay forgot a queue (`vka_rp_queue_forget`).
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+void pn_rg_shadow_forget_queue(struct PnRenderGraph *rg, uint64_t queue);
+
+/**
+ * The counters as of the last finished submission. Any thread may call this; it does not touch
+ * the replay thread's state (and does not count as a foreign call). Calling it while another
+ * thread destroys the instance is the caller's race. After the instance is poisoned the counters
+ * stop being published; `pn_rg_stats` reports the poisoning.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null; `out` null or writable and aligned.
+ */
+void pn_rg_shadow_stats(struct PnRenderGraph *rg, struct PnRgShadowStats *out);
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -47,6 +47,9 @@ pub struct ProgramFacts {
     /// bound with a size); refusals at draw time (full buffers, device limits, staging, mesh
     /// draws) stay runtime and show as mismatches.
     pub tf_capture: bool,
+    /// The replay could tell the facts without side effects (its shaders were resolved before);
+    /// a draw with an unknown program makes the comparison uncertain.
+    pub known: bool,
 }
 
 /// The facts only the replay can supply, asked once per record that carries an object reference
@@ -353,6 +356,9 @@ fn lower_one(
                     OP_CLEAR_COLOR => clear_color(q, &r.read::<PClearColor>()),
                     OP_CLEAR_DS => clear_ds(q, &r.read::<PClearDs>()),
                     _ => {
+                        if q.programs.iter().flatten().any(|p| !p.known) {
+                            out.uncertain += 1;
+                        }
                         let vertex = q.programs[0];
                         if q.tf_active && vertex.is_some_and(|p| p.tf_capture) {
                             q.tf_captured = true;
@@ -426,6 +432,7 @@ mod tests {
     const STORE_PROG: u64 = 0x5000;
     const FS_STORE_PROG: u64 = 0x6000;
     const TF_PROG: u64 = 0x7000;
+    const UNKNOWN_PROG: u64 = 0x8000;
 
     struct Mock;
 
@@ -475,6 +482,7 @@ mod tests {
                 key: prog,
                 writing_stages,
                 tf_capture: prog == TF_PROG,
+                known: prog != UNKNOWN_PROG,
             };
             (stages, (prog != 0).then_some(facts))
         }
@@ -735,6 +743,16 @@ mod tests {
         let l = lower_seg(&[draw(), set_rt(7, 0), draw()], &mut q).unwrap();
         assert_eq!(l.uncertain, 1, "uncertain until the next OP_SET_RT");
         assert!(!q.stale);
+    }
+
+    #[test]
+    fn a_draw_with_an_unknown_program_makes_the_submission_uncertain() {
+        let mut q = QueueState::default();
+        let l = lower_seg(&[set_rt(7, 0), bind(UNKNOWN_PROG, 0x1f), draw()], &mut q).unwrap();
+        assert_eq!(l.uncertain, 1);
+        let mut q = QueueState::default();
+        let l = lower_seg(&[set_rt(7, 0), bind(STORE_PROG, 0x1f), draw()], &mut q).unwrap();
+        assert_eq!(l.uncertain, 0);
     }
 
     fn tf(what: i32) -> Vec<u8> {
