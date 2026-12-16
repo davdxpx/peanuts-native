@@ -124,6 +124,7 @@ typedef struct {
     uint32_t max_push_constants_size;
     uint32_t subgroup_size;
     uint32_t ram_total_mb;
+    int has_occlusion_precise;   // occlusionQueryPrecise (PN_QUIRK_NO_OCCLUSION_PRECISE when 0)
 } vka_hal_caps_in_t;
 
 typedef struct {
@@ -197,6 +198,9 @@ const char *vka_hal_backend_name(void);
 // a switch that is set still wins at its call site. vka_hal_defaults_init: once, in device setup, when the driver's properties are known
 void vka_hal_defaults_init(int driver_id, uint32_t vendor_id, uint32_t driver_version, int adreno_740);
 const PnBackendDefaults *vka_hal_defaults(void);
+// The driver build by name (rt-gpu-hal PnDriverProfile; 0 none): from driverInfo, once in device setup (vka_dev.c)
+uint8_t vka_hal_driver_profile_init(int driver_id, const char *driver_info);
+uint8_t vka_hal_driver_profile(void);
 const char *vka_hal_mem_name(void);
 
 // BC1-BC7 software fallback (vka_bcn_fallback.c)

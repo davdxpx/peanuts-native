@@ -87,6 +87,7 @@ typedef struct PnHalProbeInput {
     uint32_t subgroup_size;
     uint32_t ram_total_mb;
     uint32_t ram_available_mb;
+    bool     has_occlusion_query_precise;
 } PnHalProbeInput;
 
 typedef struct PnHalProfile {
@@ -134,7 +135,11 @@ hal: backend=XclipseRadv memory=ShadowBufferPool bcn=partial (mask=0x7) tier=1 a
 | `PN_QUIRK_SMALL_PUSH_CONSTANTS` | `9` | `1 << 9` | `0 < max_push_constants_size < 256` | Signals constrained push-constant budget |
 | `PN_QUIRK_NO_SPARSE_BINDING` | `10` | `1 << 10` | `!has_sparse_binding` | Disables sparse residency expectations |
 
-A bit is set only where code outside the HAL acts on it (render-core plan, principle P4). Bits without a reader yet are in `PN_QUIRK_RESERVED_MASK` and `evaluate_hal` clears them; the bits that only report a probed capability (`NO_D24_S8`, `SMALL_PUSH_CONSTANTS`, `NO_SPARSE_BINDING`, `NO_SAMPLER_MINMAX`, `SCALED_VERTEX_CVT`) are in `PN_QUIRK_FACT_MASK`: they appear in the `hal:` log line and in conformance, and the code that depends on the capability reads its own probe. `scripts/check_driver_branches.py` fails when a set bit has no reader or a reserved bit gains one; the LSFG profile flags `use_dummy_descriptor`, `prefer_async_compute`, `prefer_slab_aliasing`, `prefer_afbc_readonly_layouts` and `recommended_mult` have no reader yet and are listed as reserved there.
+`PN_QUIRK_NO_OCCLUSION_PRECISE` (bit 14) reports a device without `occlusionQueryPrecise` (occlusion queries give zero or nonzero only); it is a fact bit (for a later pass planner that wants exact counts).
+
+**Driver profiles** (`PnDriverProfile`, `pn_hal_driver_profile`): `vka_dev.c` names a driver build the HAL knows from `driverInfo` in a red log line: `MaliSx2` (driver ID 9, `driverInfo` names `malisx2`: Arm's driver repackaged, loaded as a custom driver) and `PanVkMesa27Devel` (driver ID 20, `Mesa 27.0.0-devel`: one build, git-58f2c55, crashed in `libvulkan_panfrost.so` on the RG406V's Mali-G57 on a Super Mario Bros. Wonder route where Mesa 26.3 and the stock driver ran). No behaviour depends on a profile yet.
+
+A bit is set only where code outside the HAL acts on it (render-core plan, principle P4). Bits without a reader yet are in `PN_QUIRK_RESERVED_MASK` and `evaluate_hal` clears them; the bits that only report a probed capability (`NO_D24_S8`, `SMALL_PUSH_CONSTANTS`, `NO_SPARSE_BINDING`, `NO_SAMPLER_MINMAX`, `SCALED_VERTEX_CVT`, `NO_OCCLUSION_PRECISE`) are in `PN_QUIRK_FACT_MASK`: they appear in the `hal:` log line and in conformance, and the code that depends on the capability reads its own probe. `scripts/check_driver_branches.py` fails when a set bit has no reader or a reserved bit gains one; the LSFG profile flags `use_dummy_descriptor`, `prefer_async_compute`, `prefer_slab_aliasing`, `prefer_afbc_readonly_layouts` and `recommended_mult` have no reader yet and are listed as reserved there.
 
 ### Atomic snapshot and lock-free hot-path queries (`vka_hal.c`)
 
@@ -165,6 +170,8 @@ Switches whose unset value depends on the driver read a typed field of `PnBacken
 | `depth_only_blend`, `desc_lock`, `vin_dyn_off`, `push_desc_profile_off`, `vin_scaled_cvt` | `DM_VK_DEPTH_ONLY_BLEND`, `DM_VK_DESC_LOCK`, `DM_VK_VIN_DYN`, `DM_VK_PUSH_DESC`, `DM_VK_VIN_SCALED_CVT` | on Qualcomm's driver before 512.800 only |
 | `skip_timeline_probe` | `DM_VK_TL_HOST` probe | Mesa RADV driver ID |
 | `pso_miss_frame_budget_ms` | `DM_VK_PSO_MISS_BUDGET_MS` (live) | 0 on every backend: with `DM_VK_PSO_ASYNC` a miss's draws are skipped until a background thread made its pipeline; above 0, a frame takes such pipelines that are still queued back and makes them on the frame path until it spent that many ms (`vka_psosync.h` `vkps_budget_take`); a build a thread has started is not waited for |
+| `classic_rp` | `DM_VK_CLASSIC_RP` default (a game's `render_pass = classic_rp` policy turns it on; only the switch turns it off) | off on every backend until measured |
+| `robust_buffer_access` | `DM_VK_ROBUST_BUFFER` | off on every backend until measured |
 
 `present_gate_wait_ms`, `zshare_big_color` and `fsr3_wave` are defined for `vka_present.c`, `vka_tex.c` and `vka_fsr3.c`; those call sites still test the driver ID and move to the fields in their own change. `vka_auto.h` builds the `[auto]` log lines from the same fields.
 

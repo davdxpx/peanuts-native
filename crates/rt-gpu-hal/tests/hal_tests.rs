@@ -975,3 +975,16 @@ fn early_memory_switches_are_off_on_every_backend_by_default() {
         }
     }
 }
+
+#[test]
+fn occlusion_precise_is_a_reported_fact() {
+    use rt_gpu_hal::{PN_QUIRK_FACT_MASK, PN_QUIRK_NO_OCCLUSION_PRECISE};
+    assert_ne!(PN_QUIRK_FACT_MASK & PN_QUIRK_NO_OCCLUSION_PRECISE, 0);
+    let with = evaluate_hal(&PnHalProbeInput::default());
+    assert_eq!(with.quirks & PN_QUIRK_NO_OCCLUSION_PRECISE, 0);
+    let without = evaluate_hal(&PnHalProbeInput {
+        has_occlusion_query_precise: false,
+        ..Default::default()
+    });
+    assert_ne!(without.quirks & PN_QUIRK_NO_OCCLUSION_PRECISE, 0);
+}

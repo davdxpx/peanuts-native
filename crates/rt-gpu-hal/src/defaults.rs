@@ -8,7 +8,7 @@
 use crate::hal::{PnGpuBackend, VK_DRIVER_ID_MESA_RADV, VK_DRIVER_ID_QUALCOMM_PROPRIETARY};
 
 /// Layout version of `PnBackendDefaults`; bump on any field change.
-pub const PN_BACKEND_DEFAULTS_VERSION: u32 = 2;
+pub const PN_BACKEND_DEFAULTS_VERSION: u32 = 3;
 
 /// What the defaults depend on besides the backend.
 #[repr(C)]
@@ -102,6 +102,13 @@ pub struct PnBackendDefaults {
     /// background threads were to make (`DM_VK_PSO_ASYNC`) instead of skipping their draws.
     /// 0 on every backend until measured: their draws are skipped, as before.
     pub pso_miss_frame_budget_ms: u32,
+    // Render passes and device features (vka_draw.c, vka_dev.c)
+    /// `DM_VK_CLASSIC_RP`: the game's passes as `VkRenderPass` objects instead of dynamic
+    /// rendering. Off on every backend until measured (a game's `render_pass` policy still wins).
+    pub classic_rp: bool,
+    /// `DM_VK_ROBUST_BUFFER`: `robustBufferAccess` where the device has it (a shader read past a
+    /// buffer returns zero instead of faulting). Off on every backend until measured.
+    pub robust_buffer_access: bool,
 }
 
 /// Qualcomm's own driver before 512.800: driver ID 8 and version 512.x with x below 800
@@ -163,6 +170,8 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         zshare_big_color: turnip,
         fsr3_wave: turnip,
         pso_miss_frame_budget_ms: 0,
+        classic_rp: false,
+        robust_buffer_access: false,
     }
 }
 
@@ -188,4 +197,50 @@ pub unsafe extern "C" fn pn_hal_backend_defaults(
         }
         Err(_) => false,
     }
+}
+
+/// A driver build the HAL knows by name (reported in the log; no behaviour depends on it yet).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PnDriverProfile {
+    None = 0,
+    /// MaliSX2: Arm's proprietary Mali driver repackaged with patches (`driverInfo` names
+    /// `malisx2`), loaded as a custom driver by some users.
+    MaliSx2 = 1,
+    /// PanVK from a Mesa 27.0.0 development build: one build (git-58f2c55) crashed in
+    /// `libvulkan_panfrost.so` on a Mali-G57 route where Mesa 26.3 and the stock driver ran.
+    PanVkMesa27Devel = 2,
+}
+
+/// The driver profile from the driver ID and `VkPhysicalDeviceDriverProperties.driverInfo`.
+pub fn driver_profile(driver_id: i32, driver_info: &str) -> PnDriverProfile {
+    let info = driver_info.to_ascii_lowercase();
+    if driver_id == crate::hal::VK_DRIVER_ID_ARM_PROPRIETARY && info.contains("malisx2") {
+        PnDriverProfile::MaliSx2
+    } else if driver_id == crate::hal::VK_DRIVER_ID_MESA_PANVK && info.contains("mesa 27.0.0-devel")
+    {
+        PnDriverProfile::PanVkMesa27Devel
+    } else {
+        PnDriverProfile::None
+    }
+}
+
+/// C ABI of [`driver_profile`]; `driver_info` may be null. Returns the profile as its `u8` value.
+///
+/// # Safety
+/// `driver_info` must be null or a valid NUL-terminated string for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_hal_driver_profile(
+    driver_id: i32,
+    driver_info: *const core::ffi::c_char,
+) -> u8 {
+    let info = if driver_info.is_null() {
+        String::new()
+    } else {
+        // SAFETY: non-null and NUL-terminated per contract.
+        unsafe { core::ffi::CStr::from_ptr(driver_info) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    std::panic::catch_unwind(|| driver_profile(driver_id, &info) as u8).unwrap_or(0)
 }

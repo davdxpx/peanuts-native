@@ -4,9 +4,9 @@
 // (engine/gfx/vk_android before the move into the HAL), for every backend and Qualcomm driver age.
 
 use rt_gpu_hal::{
-    backend_defaults, backend_from_u8, classify_backend, pn_hal_backend_defaults,
-    qcom_driver_before_512_800, PnBackendDefaults, PnBackendDefaultsInput, PnGpuBackend,
-    PN_BACKEND_DEFAULTS_VERSION, VK_DRIVER_ID_ARM_PROPRIETARY,
+    backend_defaults, backend_from_u8, classify_backend, driver_profile, pn_hal_backend_defaults,
+    pn_hal_driver_profile, qcom_driver_before_512_800, PnBackendDefaults, PnBackendDefaultsInput,
+    PnDriverProfile, PnGpuBackend, PN_BACKEND_DEFAULTS_VERSION, VK_DRIVER_ID_ARM_PROPRIETARY,
     VK_DRIVER_ID_IMAGINATION_PROPRIETARY, VK_DRIVER_ID_MESA_PANVK, VK_DRIVER_ID_MESA_RADV,
     VK_DRIVER_ID_MESA_TURNIP, VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_SAMSUNG_PROPRIETARY,
     VK_VENDOR_AMD, VK_VENDOR_ARM, VK_VENDOR_IMG, VK_VENDOR_QUALCOMM, VK_VENDOR_SAMSUNG,
@@ -56,6 +56,8 @@ fn today(driver_id: i32, driver_version: u32, adreno_740: bool) -> PnBackendDefa
         zshare_big_color: t,                      // vka_tex.c vkz_max
         fsr3_wave: t,                             // vka_fsr3.c
         pso_miss_frame_budget_ms: 0, // vka_draw.c: skipped while made in the background
+        classic_rp: false,           // vka_draw.c vka_classic_rp: dynamic rendering unless set
+        robust_buffer_access: false, // vka_dev.c: robustBufferAccess off
     }
 }
 
@@ -214,7 +216,7 @@ fn ffi_fills_and_rejects_null() {
 #[test]
 fn layout_is_stable() {
     assert_eq!(core::mem::size_of::<PnBackendDefaultsInput>(), 16);
-    assert_eq!(core::mem::size_of::<PnBackendDefaults>(), 48);
+    assert_eq!(core::mem::size_of::<PnBackendDefaults>(), 52);
     assert_eq!(
         core::mem::offset_of!(PnBackendDefaults, prewarm_threads),
         12
@@ -240,4 +242,43 @@ fn layout_is_stable() {
         core::mem::offset_of!(PnBackendDefaultsInput, adreno_740),
         12
     );
+}
+
+#[test]
+fn driver_profiles_by_driver_info() {
+    let arm = VK_DRIVER_ID_ARM_PROPRIETARY;
+    let panvk = VK_DRIVER_ID_MESA_PANVK;
+    // MaliSX2 as Valhall Native's logs show it, and the stock driver
+    assert_eq!(
+        driver_profile(arm, "v1.r44p1-malisx2.0.7.0.s1ec12dc9ad61"),
+        PnDriverProfile::MaliSx2
+    );
+    assert_eq!(
+        driver_profile(arm, "v1.r49p1-03bet0.c0f33d10a97ee2595d667d16b43838fa"),
+        PnDriverProfile::None
+    );
+    // PanVK builds: the Mesa 27.0.0 development build, Mesa 26.3, and the name on another driver
+    assert_eq!(
+        driver_profile(panvk, "Mesa 27.0.0-devel (git-58f2c55854)"),
+        PnDriverProfile::PanVkMesa27Devel
+    );
+    assert_eq!(
+        driver_profile(panvk, "Mesa 26.3.0-devel (git-30dedff8e1)"),
+        PnDriverProfile::None
+    );
+    assert_eq!(
+        driver_profile(
+            VK_DRIVER_ID_MESA_TURNIP,
+            "Mesa 27.0.0-devel (git-2648b2059f)"
+        ),
+        PnDriverProfile::None
+    );
+    assert_eq!(driver_profile(arm, ""), PnDriverProfile::None);
+    let s = std::ffi::CString::new("v1.r44p1-MaliSX2.0.7.0").unwrap();
+    // SAFETY: a valid NUL-terminated string, and null.
+    assert_eq!(
+        unsafe { pn_hal_driver_profile(arm, s.as_ptr()) },
+        PnDriverProfile::MaliSx2 as u8
+    );
+    assert_eq!(unsafe { pn_hal_driver_profile(arm, core::ptr::null()) }, 0);
 }

@@ -520,7 +520,7 @@ int vka_classic_rp(void) {   // decided once, after the device is made (V.imagel
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
         if (cfg) {
             if (cfg->draw.classic_rp >= 0) want = cfg->draw.classic_rp != 0;
-            else want = (cfg->gpu.render_pass == PnRenderPassPolicy_ClassicRp) ? 1 : 0;
+            else want = (cfg->gpu.render_pass == PnRenderPassPolicy_ClassicRp) ? 1 : vka_hal_defaults()->classic_rp;   // the game's policy, else the backend's default
         }
 #else
         (void)cfg;

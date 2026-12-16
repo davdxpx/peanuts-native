@@ -570,6 +570,10 @@ thermal_cap_30fps = true
         cfg.apply_env_with(|k| env.get(k).map(|v| (*v).to_owned()));
         assert!(cfg.dev.ir3_nopreamble);
         assert!(!cfg.shader.gmem_bypass);
+        assert_eq!(cfg.dev.robust_buffer, -1);
+        env.insert("DM_VK_ROBUST_BUFFER", "1");
+        cfg.apply_env_with(|k| env.get(k).map(|v| (*v).to_owned()));
+        assert_eq!(cfg.dev.robust_buffer, 1);
         assert_eq!(PnConfigStrId::Ir3ShaderDebug.env_key(), "IR3_SHADER_DEBUG");
     }
 }

@@ -285,6 +285,7 @@ int main(void) {
 
     /* 1b. Per-format BCn mask, capability quirks, and device tiers */
     vka_hal_caps_in_t caps = {
+        .has_occlusion_precise = 1,
         .driver_id = 21,
         .vendor_id = 0x144du,
         .api_version = (1u << 22) | (3u << 12),

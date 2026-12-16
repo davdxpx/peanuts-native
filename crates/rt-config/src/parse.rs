@@ -482,6 +482,11 @@ impl PnEngineConfig {
             self.dev.tu_flushall = parse_c_bool(&v).unwrap_or(true);
         }
         self.dev.ir3_nopreamble = get("DM_VK_IR3_NOPREAMBLE").is_some();
+        if let Some(v) = get_nonempty("DM_VK_ROBUST_BUFFER")
+            && let Some(i) = parse_c_i32(&v)
+        {
+            self.dev.robust_buffer = if i < 0 { -1 } else { i32::from(i != 0) };
+        }
         if let Some(v) = get_nonempty("DM_VK_GPL") {
             self.dev.gpl = parse_c_bool(&v).unwrap_or(true);
         }

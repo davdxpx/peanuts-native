@@ -437,7 +437,16 @@ static int init_once(void) {
     VkPhysicalDeviceVulkan11Features f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &f12};
     VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11};
     vk.vkGetPhysicalDeviceFeatures2(V.pd, &f2);
-    f2.features.robustBufferAccess = VK_FALSE;
+    {   // robustBufferAccess (a read past a buffer returns zero): DM_VK_ROBUST_BUFFER, unset the HAL's per-backend default (off everywhere until measured)
+#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+        int rb = cfg ? cfg->dev.robust_buffer : -1;
+#else
+        int rb = -1;
+#endif
+        int want = rb >= 0 ? rb != 0 : vka_hal_defaults()->robust_buffer_access, has = f2.features.robustBufferAccess != 0;
+        f2.features.robustBufferAccess = want && has ? VK_TRUE : VK_FALSE;
+        if (want) VLOG("robustBufferAccess: %s (%s)", want && has ? "on" : "off: the device lacks it", rb >= 0 ? "DM_VK_ROBUST_BUFFER=1" : "the backend's default");
+    }
     if (dev_v13) f13.robustImageAccess = VK_FALSE;
     f12.bufferDeviceAddressCaptureReplay = VK_FALSE; f12.bufferDeviceAddressMultiDevice = VK_FALSE;
     frob.robustBufferAccess2 = VK_FALSE; frob.robustImageAccess2 = VK_FALSE;   // only nullDescriptor: unbound slots read a null descriptor
@@ -558,6 +567,11 @@ static int init_once(void) {
     vk.vkGetPhysicalDeviceProperties2(V.pd, &p2);
     VLOG("driver: %s (%s), driver ID %d, conformance %u.%u.%u.%u, driver version %#x; %s", pdr.driverName, pdr.driverInfo, pdr.driverID, pdr.conformanceVersion.major,
          pdr.conformanceVersion.minor, pdr.conformanceVersion.subminor, pdr.conformanceVersion.patch, V.props.driverVersion, vka_driver_tag() ? "custom (DM_VK_DRIVER)" : "the system's");
+    switch (vka_hal_driver_profile_init((int)pdr.driverID, pdr.driverInfo)) {   // a driver build the HAL knows by name (rt-gpu-hal PnDriverProfile)
+    case 1: VRED("driver profile MaliSX2 (a repackaged Arm driver, custom): reports of games on it say little about the stock driver"); break;
+    case 2: VRED("driver profile PanVK Mesa 27.0.0-devel: one build of it crashed in libvulkan_panfrost.so on a Mali-G57 where Mesa 26.3 and the stock driver ran"); break;
+    default: break;
+    }
     V.driver_id = (int)pdr.driverID;
     // PEANUTS: DM_VK_TU_FLUSHALL=1 (a game option) has the launcher put TU_DEBUG=flushall in the environment (GameActivity.settingsEnv): say what Turnip got
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
@@ -727,6 +741,7 @@ static int init_once(void) {
         .max_push_constants_size = V.props.limits.maxPushConstantsSize,
         .subgroup_size = V.subgroup_size,
         .ram_total_mb = read_ram_total_mb(),
+        .has_occlusion_precise = (int)f2.features.occlusionQueryPrecise,
     };
     vka_hal_init_caps(&hal_caps);
     vka_shadow_init();

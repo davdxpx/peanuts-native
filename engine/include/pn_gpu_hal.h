@@ -10,7 +10,7 @@
 /**
  * Layout version of `PnBackendDefaults`; bump on any field change.
  */
-#define PN_BACKEND_DEFAULTS_VERSION 2
+#define PN_BACKEND_DEFAULTS_VERSION 3
 
 #define VK_DRIVER_ID_IMAGINATION_PROPRIETARY 7
 
@@ -105,6 +105,11 @@
 #define PN_QUIRK_NO_MIDPASS_SPLIT (1 << 13)
 
 /**
+ * Driver lacks `occlusionQueryPrecise`: occlusion queries give only zero / nonzero.
+ */
+#define PN_QUIRK_NO_OCCLUSION_PRECISE (1 << 14)
+
+/**
  * Quirk bits with no reader yet, so `evaluate_hal` never sets them (a bit is set only where
  * code acts on it). Each gets its reader with its phase: `SLOW_DYNAMIC_PIPELINE` with the
  * pipeline strategy (`rt-pso`; intended for Qualcomm and Mali stock, PowerVR, generic),
@@ -118,7 +123,7 @@
  * Quirk bits that report a probed capability (the `hal:` log line, conformance). Code that
  * depends on the capability reads its own probe; these bits are facts, not switches.
  */
-#define PN_QUIRK_FACT_MASK ((((PN_QUIRK_NO_D24_S8 | PN_QUIRK_SMALL_PUSH_CONSTANTS) | PN_QUIRK_NO_SPARSE_BINDING) | PN_QUIRK_NO_SAMPLER_MINMAX) | PN_QUIRK_SCALED_VERTEX_CVT)
+#define PN_QUIRK_FACT_MASK (((((PN_QUIRK_NO_D24_S8 | PN_QUIRK_SMALL_PUSH_CONSTANTS) | PN_QUIRK_NO_SPARSE_BINDING) | PN_QUIRK_NO_SAMPLER_MINMAX) | PN_QUIRK_SCALED_VERTEX_CVT) | PN_QUIRK_NO_OCCLUSION_PRECISE)
 
 /**
  * Bitmask covering all 7 BCn format families (bits 0..6 = BC1..BC7).
@@ -238,6 +243,34 @@ enum PnDeviceTier
 typedef enum PnDeviceTier PnDeviceTier;
 #else
 typedef uint8_t PnDeviceTier;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * A driver build the HAL knows by name (reported in the log; no behaviour depends on it yet).
+ */
+enum PnDriverProfile
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint8_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    PnDriverProfile_None = 0,
+    /**
+     * MaliSX2: Arm's proprietary Mali driver repackaged with patches (`driverInfo` names
+     * `malisx2`), loaded as a custom driver by some users.
+     */
+    PnDriverProfile_MaliSx2 = 1,
+    /**
+     * PanVK from a Mesa 27.0.0 development build: one build (git-58f2c55) crashed in
+     * `libvulkan_panfrost.so` on a Mali-G57 route where Mesa 26.3 and the stock driver ran.
+     */
+    PnDriverProfile_PanVkMesa27Devel = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum PnDriverProfile PnDriverProfile;
+#else
+typedef uint8_t PnDriverProfile;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
@@ -449,6 +482,16 @@ typedef struct PnBackendDefaults {
      * 0 on every backend until measured: their draws are skipped, as before.
      */
     uint32_t pso_miss_frame_budget_ms;
+    /**
+     * `DM_VK_CLASSIC_RP`: the game's passes as `VkRenderPass` objects instead of dynamic
+     * rendering. Off on every backend until measured (a game's `render_pass` policy still wins).
+     */
+    bool classic_rp;
+    /**
+     * `DM_VK_ROBUST_BUFFER`: `robustBufferAccess` where the device has it (a shader read past a
+     * buffer returns zero instead of faulting). Off on every backend until measured.
+     */
+    bool robust_buffer_access;
 } PnBackendDefaults;
 
 typedef struct PnLsfgDefaults {
@@ -483,6 +526,7 @@ typedef struct PnHalProbeInput {
     uint32_t subgroup_size;
     uint32_t ram_total_mb;
     uint32_t ram_available_mb;
+    bool has_occlusion_query_precise;
 } PnHalProbeInput;
 
 typedef struct PnHalProfile {
@@ -601,6 +645,14 @@ bool pn_gfx_clear_readback_check(uint32_t observed_full,
  */
 bool pn_hal_backend_defaults(const struct PnBackendDefaultsInput *input,
                              struct PnBackendDefaults *out);
+
+/**
+ * C ABI of [`driver_profile`]; `driver_info` may be null. Returns the profile as its `u8` value.
+ *
+ * # Safety
+ * `driver_info` must be null or a valid NUL-terminated string for the duration of the call.
+ */
+uint8_t pn_hal_driver_profile(int32_t driver_id, const char *driver_info);
 
 PnGpuBackend pn_hal_classify_backend(int32_t driver_id, uint32_t vendor_id, uint32_t api_version);
 

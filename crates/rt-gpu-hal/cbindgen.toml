@@ -24,6 +24,7 @@ include = [
     "PN_QUIRK_NO_D24_S8",
     "PN_QUIRK_SMALL_PUSH_CONSTANTS",
     "PN_QUIRK_NO_SPARSE_BINDING",
+    "PN_QUIRK_NO_OCCLUSION_PRECISE",
     "PN_QUIRK_RESERVED_MASK",
     "PN_QUIRK_FACT_MASK",
     "PnGpuBackend",
@@ -42,6 +43,7 @@ include = [
     "PN_BACKEND_DEFAULTS_VERSION",
     "PnBackendDefaultsInput",
     "PnBackendDefaults",
+    "PnDriverProfile",
 ]
 exclude = [
     "VK_DRIVER_ID_MESA_RADV",

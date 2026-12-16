@@ -20,8 +20,10 @@ pub use bcn::{
 };
 pub use clear_readback::{check_clear_readback, pn_gfx_clear_readback_check, rgba8_max_diff};
 pub use defaults::{
-    backend_defaults, backend_from_u8, pn_hal_backend_defaults, qcom_driver_before_512_800,
-    PnBackendDefaults, PnBackendDefaultsInput, PN_BACKEND_DEFAULTS_VERSION,
+    backend_defaults, backend_from_u8, driver_profile, pn_hal_backend_defaults,
+    pn_hal_driver_profile,
+    qcom_driver_before_512_800, PnBackendDefaults, PnBackendDefaultsInput, PnDriverProfile,
+    PN_BACKEND_DEFAULTS_VERSION,
 };
 pub use hal::{
     backend_name_str, bcn_needs_fallback, bcn_nvn_bit, classify_backend, evaluate_hal,
@@ -31,6 +33,7 @@ pub use hal::{
     PnDeviceTier, PnGpuBackend, PnHalProbeInput, PnHalProfile, PnLsfgDefaults, PnMemStrategy,
     PN_BCN_MASK_ALL, PN_BCN_MASK_NONE, PN_QUIRK_HOST_SIGNALED_TIMELINE, PN_QUIRK_NONE,
     PN_QUIRK_NO_D24_S8, PN_QUIRK_NO_IMAGE_ALIASING, PN_QUIRK_NO_MIDPASS_SPLIT,
+    PN_QUIRK_NO_OCCLUSION_PRECISE,
     PN_QUIRK_NO_NATIVE_BCN, PN_QUIRK_NO_NULL_DESCRIPTOR, PN_QUIRK_NO_PLACED_MEMORY,
     PN_QUIRK_NO_SAMPLER_MINMAX,
     PN_QUIRK_NO_SPARSE_BINDING, PN_QUIRK_PANEL_REFRESH_CAP,

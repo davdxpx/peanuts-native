@@ -251,6 +251,9 @@ pub struct PnVulkanDevConfig {
     pub adpf_pipeline: bool,
     /// `DM_VK_WORKER`: enable async command replay worker thread (default `true`).
     pub worker_enabled: bool,
+    /// `DM_VK_ROBUST_BUFFER`: `-1` = the HAL's per-backend default (`robust_buffer_access`), `0` = off,
+    /// `1` = `robustBufferAccess` on where the device has it (a read past a buffer returns zero).
+    pub robust_buffer: i32,
 }
 
 impl Default for PnVulkanDevConfig {
@@ -290,6 +293,7 @@ impl Default for PnVulkanDevConfig {
             adpf_enabled: true,
             adpf_pipeline: true,
             worker_enabled: true,
+            robust_buffer: -1,
         }
     }
 }

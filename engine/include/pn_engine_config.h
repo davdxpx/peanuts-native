@@ -2115,6 +2115,11 @@ typedef struct PnVulkanDevConfig {
      * `DM_VK_WORKER`: enable async command replay worker thread (default `true`).
      */
     bool worker_enabled;
+    /**
+     * `DM_VK_ROBUST_BUFFER`: `-1` = the HAL's per-backend default (`robust_buffer_access`), `0` = off,
+     * `1` = `robustBufferAccess` on where the device has it (a read past a buffer returns zero).
+     */
+    int32_t robust_buffer;
 } PnVulkanDevConfig;
 
 /**
