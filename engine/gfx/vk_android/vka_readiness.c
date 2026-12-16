@@ -241,7 +241,7 @@ static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, V
         FD_LOAD(vkCreateBuffer) FD_LOAD(vkDestroyBuffer) FD_LOAD(vkGetBufferMemoryRequirements) FD_LOAD(vkBindBufferMemory)
         FD_LOAD(vkAllocateMemory) FD_LOAD(vkFreeMemory) FD_LOAD(vkMapMemory) FD_LOAD(vkUnmapMemory) FD_LOAD(vkGetMemoryFdKHR)
 #undef FD_LOAD
-        res->fd_alias = vka_fd_probe(&f, pd, dev, &mp, bda.bufferDeviceAddress, res->why_fd, sizeof res->why_fd);
+        res->fd_alias = vka_fd_probe(&f, pd, dev, &mp, bda.bufferDeviceAddress, 0, res->why_fd, sizeof res->why_fd);
     }
     if (!res->placed_ok && !res->fd_alias) {
         res->shadow_pool = peanuts_shadow_probe(&probe, dev, &mp, type, bda.bufferDeviceAddress, res->why_shadow, sizeof res->why_shadow);

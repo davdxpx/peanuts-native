@@ -88,7 +88,7 @@ static inline const char *mem_tmpdir_str(void) { return NULL; }
 static void fb_placed(uintptr_t lo, uintptr_t hi);           // File-backed pools (below): a placement took [lo, hi) from the file
 static void fb_gone(uintptr_t lo, uintptr_t hi, int back);   // a pool's range finalized (back 1: its pieces go back to anonymous memory) or released (0: dropped)
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs, fd_alias;
-                 VkDeviceSize boff; uint8_t *shadow; } seg_t;   // PEANUTS: boff, the offset of lo in buf: 0 in the table; a lookup's answer for a segment with holes is the part between two holes (lookup)
+                 VkDeviceSize boff; uint8_t *shadow; } seg_t;   // fd_alias: 1 the exported alias, 2 the same over an AHardwareBuffer (no driver map to unmap); PEANUTS: boff, the offset of lo in buf: 0 in the table; a lookup's answer for a segment with holes is the part between two holes (lookup)
 static seg_t *g_sg; static int g_nsg, g_sgcap;   // sorted by lo, disjoint
 // Bumped (under g_rw for writing) whenever a segment comes or goes: the replay's per-thread lookup cache (vka_addr, vka_addr_run) holds while it stands
 static _Atomic uint64_t g_sg_gen = 1;
@@ -491,14 +491,16 @@ static void prefault(uintptr_t lo, uintptr_t hi) {
 // it into a host-visible buffer of the guest kind. A count under 16384 on either side means the alias does not see the GPU's writes (or the GPU the CPU's) without more:
 // Kirby and the Forgotten Land on the Adreno 740's system driver never builds its title background (954 pipelines and 11 compute on Turnip at the title, 140 and 0
 // there), as if a value the GPU writes and the game polls for never arrives (2026-11-13; open)
-static void fd_alias_gpu_probe(void) {
-    static int done; if (done) return; done = 1;
-    const size_t n = 65536, nw = n / 4; vka_fd_memory ex; VkResult r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, &ex);
-    if (r) { VLOG("exported alias GPU probe: no allocation (%d)", r); return; }
+// 1 = coherent both ways, 0 = not, -1 = could not run; run once (the first answer is kept). vka_fd_alias_gpu_ok: the device asks it before the HAL is set up
+// for the AHardwareBuffer alias (DM_VK_AHB_ALIAS), whose memory type is not marked coherent: a NOT answer turns that alias off
+static int fd_alias_gpu_probe(void) {
+    static int done, res = -1; if (done) return res; done = 1;
+    const size_t n = 65536, nw = n / 4; vka_fd_memory ex; VkResult r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, V.fd_ahb, &ex);
+    if (r) { VLOG("exported alias GPU probe: no allocation (%d)", r); return res; }
     volatile uint32_t *al = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, ex.fd, 0);
     VkBuffer sb = VK_NULL_HANDLE; VkDeviceMemory sm = VK_NULL_HANDLE; volatile uint32_t *sp = NULL; VkCommandPool cp = VK_NULL_HANDLE; VkCommandBuffer cb = VK_NULL_HANDLE; VkFence fe = VK_NULL_HANDLE;
     int gpu_seen = -1, drv_seen = -1, cpu_seen = -1;
-    if (al == MAP_FAILED) { VLOG("exported alias GPU probe: alias mmap failed (errno %d)", errno); vka_fd_destroy(&vk, V.dev, &ex); return; }
+    if (al == MAP_FAILED) { VLOG("exported alias GPU probe: alias mmap failed (errno %d)", errno); vka_fd_destroy(&vk, V.dev, &ex); return res; }
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     r = vk.vkCreateBuffer(V.dev, &bi, NULL, &sb);
     VkMemoryRequirements mr = {0}; if (!r) vk.vkGetBufferMemoryRequirements(V.dev, sb, &mr);
@@ -533,14 +535,16 @@ static void fd_alias_gpu_probe(void) {
         else { cpu_seen = 0; for (size_t i = 0; i < nw; i++) cpu_seen += sp[i] == ((uint32_t)i ^ 0x3c3c5a5au); }
     }
     if (r) VLOG("exported alias GPU probe: failed (%d)", r);
-    else if (gpu_seen == (int)nw && cpu_seen == (int)nw) VLOG("exported alias GPU probe: coherent both ways (the GPU's writes seen through the alias, the CPU's through the alias seen by the GPU; %zu words)", nw);
+    else if ((res = gpu_seen == (int)nw && cpu_seen == (int)nw)) VLOG("exported alias GPU probe: coherent both ways (the GPU's writes seen through the alias, the CPU's through the alias seen by the GPU; %zu words)", nw);
     else VRED("exported alias GPU probe: NOT coherent: the GPU's writes seen through the alias in %d of %zu words (through the driver's own map %d), the CPU's writes through the alias seen by the GPU in %d",
               gpu_seen, nw, drv_seen, cpu_seen);
     if (fe) vk.vkDestroyFence(V.dev, fe, NULL);
     if (sb) vk.vkDestroyBuffer(V.dev, sb, NULL);
     if (sm) vk.vkFreeMemory(V.dev, sm, NULL);
     munmap((void *)al, n); vka_fd_destroy(&vk, V.dev, &ex);   // (the pool and its command buffer stay: one of each for the run)
+    return res;
 }
+int vka_fd_alias_gpu_ok(void) { return fd_alias_gpu_probe(); }
 // Place [lo, hi) (no segment overlaps it; caller holds g_pl). 1 = placed, 0 = failed with the range as it was; *grow = the size the driver wants when it is larger than the range
 // Where a placement's time goes (logged every 256 placements): buffer and allocation, the protections read, the copy, the maps, the prefault, the protections put back
 static uint64_t g_ph[6], g_ph_n;
@@ -559,9 +563,9 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
     vka_fd_memory exported = {.fd = -1};
     if (V.fd_alias) {
         fd_alias_gpu_probe();
-        r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, &exported);
+        r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, V.fd_ahb, &exported);
         if (r) { VRED("pool memory %#lx+%#llx: exported allocation %d", (unsigned long)lo, (unsigned long long)n, r); return 0; }
-        s.buf = exported.buf; s.mem = exported.mem; s.fd_alias = 1;
+        s.buf = exported.buf; s.mem = exported.mem; s.fd_alias = V.fd_ahb ? 2 : 1;
     } else {
         if (!(s.buf = seg_buffer(n))) { VRED("pool memory %#lx+%#llx: vkCreateBuffer failed", (unsigned long)lo, (unsigned long long)n); return 0; }
         VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, s.buf, &mr);
@@ -608,6 +612,7 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
         }
     }
     if (exported.fd >= 0) close(exported.fd);
+    if (exported.own_n) munmap(exported.mapped, exported.own_n);   // (an AHardwareBuffer's: the host's own map, needed only for the copy above)
     static int pf = -1; if (pf < 0) { pf = MEM_CFG_BOOL(mem.prefault, 1); if (!pf) VLOG("DM_VK_PREFAULT=0: placed maps are not faulted in (a diagnostic: DM_VK_NANSCAN's placed memory test shows whether the driver needs it)"); }
     p3 = mono_ns();
     if (ok && pf) prefault(lo, hi);   // before any mprotect splits the mapping (see prefault)
@@ -623,7 +628,7 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
     g_ph[3] += p3 - p2; g_ph[4] += p4 - p3; g_ph[5] += p5 - p4;
     if (!(++g_ph_n & 255)) VLOG("placed memory: %llu placements: allocation %.0f ms, protections read %.0f ms (%.0f lines of /proc/self/maps a read), copy %.0f ms, maps %.0f ms, prefault %.0f ms, protections back %.0f ms; %d memory maps of %d at the last count",
                                (unsigned long long)g_ph_n, g_ph[0] / 1e6, g_ph[1] / 1e6, (double)g_maps_lines / g_ph_n, g_ph[2] / 1e6, g_ph[3] / 1e6, g_ph[4] / 1e6, g_ph[5] / 1e6, atomic_load(&g_maps_n), atomic_load(&g_maps_max));
-    if (!ok) { VRED("pool memory %#lx+%#llx: placed map %d at %p", (unsigned long)lo, (unsigned long long)n, r, p); if (s.fd_alias) vk.vkUnmapMemory(V.dev, s.mem); vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0; }
+    if (!ok) { VRED("pool memory %#lx+%#llx: placed map %d at %p", (unsigned long)lo, (unsigned long long)n, r, p); if (s.fd_alias == 1) vk.vkUnmapMemory(V.dev, s.mem); vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0; }
     if (V.bda) { VkBufferDeviceAddressInfo bai = {VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = s.buf}; s.bda = vk.vkGetBufferDeviceAddress(V.dev, &bai); }
     pthread_rwlock_wrlock(&g_rw);
     sg_insert(&s);
@@ -672,7 +677,7 @@ _Atomic uint32_t vka_seg_gen;   // bumped whenever a segment's buffer is destroy
 static void seg_free(const seg_t *s, int waited, uint64_t fence) {
     atomic_fetch_add(&vka_seg_gen, 1);
     if (s->shadow) { vka_shadow_free_seg(s->lo, s->hi, s->buf, s->mem, s->shadow, waited); if (waited) return; }
-    else if (waited) { if (s->fd_alias) vk.vkUnmapMemory(V.dev, s->mem); vk.vkDestroyBuffer(V.dev, s->buf, NULL); vk.vkFreeMemory(V.dev, s->mem, NULL); return; }
+    else if (waited) { if (s->fd_alias == 1) vk.vkUnmapMemory(V.dev, s->mem); vk.vkDestroyBuffer(V.dev, s->buf, NULL); vk.vkFreeMemory(V.dev, s->mem, NULL); return; }
     static _Atomic int nk; if (atomic_fetch_add(&nk, 1) < 8) VRED("giving back pool memory %#lx+%#zx: the GPU is not known to be done with it (fence %llu%s): its Vulkan memory is kept, not freed",
                                                                (unsigned long)s->lo, (size_t)(s->hi - s->lo), (unsigned long long)fence, vka_hung() ? ", GPU hang" : " not reached in the hang time");
 }
@@ -1835,9 +1840,9 @@ static void join_finish(seg_t *sp, seg_t *old, int cnt, seglist *l) {
 // that lie across a 16 MiB part's end (missing background textures; `which are not joined (a part is an exported alias)`, 2026-11-13)
 static int join_alias(int k0, int k1, seglist *l) {
     uintptr_t lo = g_sg[k0].lo, hi = g_sg[k1].hi; size_t n = hi - lo; int cnt = k1 - k0 + 1;
-    vka_fd_memory ex; VkResult r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, &ex);
+    vka_fd_memory ex; VkResult r = vka_fd_create(&vk, V.pd, V.dev, &V.memp, n, V.bda, V.fd_ahb, &ex);
     if (r) { VRED("joining pool memory %#lx+%#zx (exported alias): no allocation for it (%d; %.2f GiB placed): its %d parts stay apart", (unsigned long)lo, n, r, g_placed_bytes / 1073741824.0, cnt); return 0; }
-    seg_t s = {lo, hi, .mem = ex.mem, .buf = ex.buf, .refs = 1, .fd_alias = 1};
+    seg_t s = {lo, hi, .mem = ex.mem, .buf = ex.buf, .refs = 1, .fd_alias = V.fd_ahb ? 2 : 1};
     seg_t *old = malloc((size_t)cnt * sizeof *old); if (!old) { vka_fd_destroy(&vk, V.dev, &ex); return 0; }
     memcpy(old, &g_sg[k0], (size_t)cnt * sizeof *old);
     nvn_dirty_hold((const void *)lo, n);
@@ -1858,6 +1863,7 @@ static int join_alias(int k0, int k1, seglist *l) {
     // A failed MAP_FIXED may have taken the parts' maps down already, and the bytes are in the new memory only: as join, the host stops rather than lose them
     if (q != (void *)lo) die("joining pool memory %#lx+%#zx (exported alias): the map of the new memory over the range failed (errno %d)", (unsigned long)lo, n, errno);
     close(ex.fd);
+    if (ex.own_n) munmap(ex.mapped, ex.own_n);   // (an AHardwareBuffer's own map: the copy is done)
     for (int i = 0; i < cnt; i++) seg_free(&old[i], 1, 0);   // (the queue is idle: vka_mem_join_due)
     prefault(lo, hi);
     prot_apply(pr, npr);
@@ -1953,7 +1959,7 @@ void vka_mem_join_due(void) {
         c = vkp_join(g_sg, sizeof *g_sg, g_nsg, q.a, q.e, &k0, &k1);
         if (c > 1) {
             jlo = g_sg[k0].lo; jhi = g_sg[k1].hi;
-            int nalias = 0, nshadow = 0; for (int k = k0; k <= k1; k++) { nalias += g_sg[k].fd_alias; nshadow += (g_sg[k].shadow != NULL); if (g_sg[k].refs != 1 || !sl_has(&l, g_sg[k].lo)) shared = 1; }
+            int nalias = 0, nshadow = 0; for (int k = k0; k <= k1; k++) { nalias += g_sg[k].fd_alias != 0; nshadow += (g_sg[k].shadow != NULL); if (g_sg[k].refs != 1 || !sl_has(&l, g_sg[k].lo)) shared = 1; }
             alias = (nalias && nalias != c) || (nshadow && nshadow != c) || (nalias && nshadow);
             int fits = jhi - jlo <= cap && (!V.max_alloc || jhi - jlo <= V.max_alloc);
             if (fits && join_measured() && jhi - jlo > ((uint64_t)VKP_JOIN_MIN_MB << 20)) {   // a join the old fixed 256 MiB refused ([RED] … which are not joined)

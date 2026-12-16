@@ -291,7 +291,20 @@ static int init_once(void) {
     if (V.display_timing) dext[ndext++] = VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME;
     // PEANUTS: a game that imports EGL may share GL textures with NVN (hle_nvn.c GL interop, vka_gl.c): their AHardwareBuffers are imported as images. Other games leave it off
     V.gl_ahb = dm_game_imports("eglGetDisplay") && has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
-    if (V.gl_ahb) { dext[ndext++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; dext[ndext++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }
+    // DM_VK_AHB_ALIAS (vka_fd_alias.h vka_ahb_create): guest memory pools over AHardwareBuffers on a driver without placed maps or an exportable fd; the same two
+    // extensions, then a probe once the device is made (below). -1: the HAL's default for this driver
+    int want_ahb = 0;
+    {   VkPhysicalDeviceDriverProperties dp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+        VkPhysicalDeviceProperties2 dp2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &dp};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &dp2);
+        int sw = -1;
+#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+        dev_rt_cfg_ensure(); struct PnLiveControls *l = vka_rt_live(); if (l) sw = (int)atomic_load_explicit(&l->ahb_alias, memory_order_relaxed);
+#endif
+        want_ahb = (sw >= 0 ? sw != 0 : vka_hal_default_ahb_alias((int)dp.driverID, V.props.vendorID)) &&
+                   has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+    }
+    if (V.gl_ahb || want_ahb) { dext[ndext++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; dext[ndext++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }
     if (dm_game_imports("eglGetDisplay")) VLOG("the game imports EGL: GL textures shared with NVN through AHardwareBuffers %s", V.gl_ahb ? "on" : "off (the driver lacks VK_ANDROID_external_memory_android_hardware_buffer or VK_EXT_queue_family_foreign)");
     // The draw path (vka_draw.c): each one optional, with a fallback when absent
     int x_push = has_ext(de, nde, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME), x_vin = has_ext(de, nde, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
@@ -512,10 +525,18 @@ static int init_once(void) {
     // extension (whole allocations only, no unmap-reserve).
     if (!V.placed && vk.vkMapMemory2KHR && vk.vkUnmapMemory2KHR) V.placed = vka_placed_probe();
     if (!V.placed && x_fd && vka_fd_enabled()) {
-        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
+        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 0, why, sizeof why);
         VLOG("exported guest memory alias: %s (%s; DM_VK_FD_ALIAS=0: off)", V.fd_alias ? "on" : "unavailable", why);
     }
+    if (!V.placed && !V.fd_alias && want_ahb) {   // the exported alias over AHardwareBuffers: the same fixed map, mprotect and both ways' bytes, through the buffer's dmabuf
+        char why[160]; V.fd_alias = V.fd_ahb = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 1, why, sizeof why);
+        VLOG("AHardwareBuffer guest memory alias: %s (%s; DM_VK_AHB_ALIAS=0: off)", V.fd_ahb ? "on" : "unavailable", why);
+    }
     vk.vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
+    if (V.fd_ahb) {   // its memory type is not marked coherent: the GPU must see the CPU's bytes through the alias and the CPU the GPU's, else the shadow buffers stay
+        int vka_fd_alias_gpu_ok(void); int g = vka_fd_alias_gpu_ok();
+        if (g != 1) { V.fd_alias = V.fd_ahb = 0; VLOG("AHardwareBuffer guest memory alias: off again (the GPU probe %s)", g ? "could not run" : "found it not coherent"); }
+    }
     if (x_ph && fph.queuePerfHint) V.perf_hint = (void *)vk.vkGetDeviceProcAddr(V.dev, "vkQueueSetPerfHintQCOM");
     VLOG("GPU clock floor (VK_QCOM_queue_perf_hint): %s", V.perf_hint ? "available (DM_VK_GPU_FLOOR)" : x_ph ? "extension without the feature" : "not on this device");
     vka_kgsl_after(V.perf_hint != NULL);
@@ -652,7 +673,7 @@ static int init_once(void) {
         x_fd && vka_fd_enabled()) {
         if (!V.fd_alias) {
             char why[160];
-            V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
+            V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 0, why, sizeof why);
             VLOG("exported guest memory alias: %s (%s; DM_VK_FD_ALIAS=0: off)", V.fd_alias ? "on" : "unavailable", why);
         }
         if (V.fd_alias && V.placed) {
@@ -666,7 +687,7 @@ static int init_once(void) {
         VLOG("guest placed memory: %s", why);
         if (!V.placed) {
             V.placed_range = V.unmap_reserve = 0;
-            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
+            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 0, why, sizeof why); V.fd_ahb = 0; VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
         }
     }
     // PEANUTS end

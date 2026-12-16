@@ -222,6 +222,7 @@ fn hal_evaluate_quirks_and_lsfg_defaults_per_backend() {
         shadow_cached: true,
         dirty_chunk: true,
         gw_rows: true,
+        ahb_alias: true,
     };
     assert!(unsafe { pn_hal_evaluate(&forced_in, &mut ffi_out) });
     assert!(!unsafe { pn_hal_evaluate(core::ptr::null(), &mut ffi_out) });
@@ -933,6 +934,7 @@ fn early_memory_switches_are_off_on_every_backend_by_default() {
             assert!(!p.shadow_cached, "{:?} force_shadow={force_shadow}", p.backend);
             assert!(!p.dirty_chunk, "{:?} force_shadow={force_shadow}", p.backend);
             assert!(!p.gw_rows, "{:?} force_shadow={force_shadow}", p.backend);
+            assert!(!p.ahb_alias, "{:?} force_shadow={force_shadow}", p.backend);
         }
     }
 }

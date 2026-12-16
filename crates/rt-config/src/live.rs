@@ -300,6 +300,10 @@ pub struct PnLiveControls {
     /// `DM_VK_GW_ROWS`: a done GPU write into a buffer texture's storage re-uploads only the
     /// rows it and the pending writes cover: `-1` = HAL default, `0` = whole texture, `1` = rows.
     pub gw_rows: AtomicI32,
+    /// `DM_VK_AHB_ALIAS`: on a driver without placed maps or an exportable fd, guest memory pools are
+    /// AHardwareBuffers imported as buffer memory and mapped over the guest range, when the startup probe
+    /// passes (restart): `-1` = HAL default, `0` = off, `1` = on.
+    pub ahb_alias: AtomicI32,
     /// `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
     pub gsr2_ovr_vrej_bits: AtomicU32,
     /// `DM_VK_GSR2_OVR` `vlo=` IEEE-754 f32 bits (`NaN` = unchanged).
@@ -705,6 +709,7 @@ impl PnLiveControls {
             shadow_cached: AtomicI32::new(-1),
             dirty_chunk: AtomicI32::new(-1),
             gw_rows: AtomicI32::new(-1),
+            ahb_alias: AtomicI32::new(-1),
             gsr2_ovr_vrej_bits: AtomicU32::new(f32::NAN.to_bits()),
             gsr2_ovr_vlo_bits: AtomicU32::new(f32::NAN.to_bits()),
             gsr2_ovr_vk_bits: AtomicU32::new(f32::NAN.to_bits()),
@@ -1747,6 +1752,9 @@ impl PnLiveControls {
             "DM_VK_GW_ROWS" => {
                 self.gw_rows.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
             }
+            "DM_VK_AHB_ALIAS" => {
+                self.ahb_alias.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
+            }
             "DM_VK_GSR2_OVR" => {
                 let opt_bits = |opt, def: f32| {
                     v.and_then(|s| parse_opt_f32(s, opt)).unwrap_or(def).to_bits()
@@ -2010,6 +2018,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_SHADOW_CACHED",
     "DM_DIRTY_CHUNK",
     "DM_VK_GW_ROWS",
+    "DM_VK_AHB_ALIAS",
     "DM_VK_GSR2_OVR",
     "DM_VK_UB_STATS",
     "DM_VK_UBM_HASH",

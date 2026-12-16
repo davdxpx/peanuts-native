@@ -510,6 +510,12 @@ typedef struct PnHalProfile {
      * `DM_VK_GW_ROWS` overrides it at run time.
      */
     bool gw_rows;
+    /**
+     * Guest memory pools as AHardwareBuffers imported as buffer memory and mapped over the guest
+     * range, on a driver without placed maps or an exportable fd, when the startup probe passes. Off
+     * on every backend until a device A/B turns it on; `DM_VK_AHB_ALIAS` overrides it.
+     */
+    bool ahb_alias;
 } PnHalProfile;
 
 #ifdef __cplusplus

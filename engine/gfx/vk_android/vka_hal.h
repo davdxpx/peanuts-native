@@ -103,6 +103,7 @@ typedef struct {
     int shadow_cached;
     int dirty_chunk;
     int gw_rows;
+    int ahb_alias;
 } vka_hal_info_t;
 
 typedef struct {
@@ -182,6 +183,8 @@ int vka_hal_shadow_cached(void);
 int vka_hal_dirty_chunk(void);
 // The HAL's default for DM_VK_GW_ROWS: a done GPU write re-uploads only a buffer texture's rows it covers.
 int vka_hal_gw_rows(void);
+// The HAL's default for DM_VK_AHB_ALIAS on this driver, before the HAL is set up (device creation decides it, then probes)
+int vka_hal_default_ahb_alias(int driver_id, uint32_t vendor_id);
 void vka_hal_adapt_init(vka_adapt_state_t *state, uint32_t base_flow_pct);
 int vka_hal_adapt_step(vka_adapt_state_t *state, const vka_adapt_sample_t *sample, vka_adapt_advice_t *out);
 void vka_hal_live_adapt_tick(int android_thermal_status, uint32_t frame_ms_tenths, uint32_t target_frame_ms_tenths);

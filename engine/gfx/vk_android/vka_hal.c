@@ -324,6 +324,7 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .shadow_cached = prof.shadow_cached ? 1 : 0,
         .dirty_chunk = prof.dirty_chunk ? 1 : 0,
         .gw_rows = prof.gw_rows ? 1 : 0,
+        .ahb_alias = prof.ahb_alias ? 1 : 0,
     };
 #else
     vka_backend_class_t backend = classify_backend(caps->driver_id, caps->vendor_id, caps->api_version);
@@ -383,6 +384,7 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .shadow_cached = 0,
         .dirty_chunk = 0,
         .gw_rows = 0,
+        .ahb_alias = 0,
     };
 #endif
 
@@ -565,6 +567,17 @@ int vka_hal_dirty_chunk(void) {
 int vka_hal_gw_rows(void) {
     if (!atomic_load_explicit(&g_hal_inited, memory_order_acquire)) return 0;
     return g_hal_info.gw_rows;
+}
+
+int vka_hal_default_ahb_alias(int driver_id, uint32_t vendor_id) {
+#if defined(PN_HAS_RT_GPU_HAL) && PN_HAS_RT_GPU_HAL
+    struct PnHalProbeInput in = {.driver_id = (int32_t)driver_id, .vendor_id = vendor_id};
+    struct PnHalProfile prof = {0};
+    return pn_hal_evaluate(&in, &prof) && prof.ahb_alias;
+#else
+    (void)driver_id; (void)vendor_id;
+    return 0;
+#endif
 }
 
 void vka_hal_adapt_init(vka_adapt_state_t *state, uint32_t base_flow_pct) {

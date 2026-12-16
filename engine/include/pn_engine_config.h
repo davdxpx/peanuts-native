@@ -1340,6 +1340,12 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(int32_t) gw_rows;
     /**
+     * `DM_VK_AHB_ALIAS`: on a driver without placed maps or an exportable fd, guest memory pools are
+     * AHardwareBuffers imported as buffer memory and mapped over the guest range, when the startup probe
+     * passes (restart): `-1` = HAL default, `0` = off, `1` = on.
+     */
+    PN_ATOMIC(int32_t) ahb_alias;
+    /**
      * `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
      */
     PN_ATOMIC(uint32_t) gsr2_ovr_vrej_bits;
