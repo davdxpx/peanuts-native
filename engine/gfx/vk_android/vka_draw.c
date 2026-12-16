@@ -668,7 +668,7 @@ void vka_rp_end_why(uint32_t why) {
         if (fb & PN_RG_FB_CLASSIC_MISS) __atomic_fetch_add(&g_end_fb[0], 1, __ATOMIC_RELAXED);
         if (fb & PN_RG_FB_AREA_CROP) __atomic_fetch_add(&g_end_fb[1], 1, __ATOMIC_RELAXED);
         uint32_t bits = c | fb;   // what the pass planner's comparison receives (PnRgPassEnd.fallback_bits)
-        (void)bits;
+        if (vka_rg_n) vka_rg_end(bits);   // PEANUTS: DM_VK_RG_SHADOW: this submission is compared (vka_rg_facts.c)
     }
     rp_end();
 }
