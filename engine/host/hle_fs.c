@@ -347,6 +347,12 @@ static int img_path_ex(const char *p, int *mi, int64_t *k, int hold_ref, int *si
 static int img_path(const char *p, int *mi, int64_t *k) { return img_path_ex(p, mi, k, 0, NULL, NULL); }
 static int img_path_ref(const char *p, int *mi, int64_t *k, int *si, uint16_t *gen) { return img_path_ex(p, mi, k, 1, si, gen); }
 
+// the commit folder is mid-update while a failed commit's journal (.pend1 / .pend2) is pending: recover it, then say whether a marker remains (a clone of it would be a mix)
+static int save_journal_pending(const char *dir) {
+    plat_swap_recover(dir);
+    char pm[1200]; snprintf(pm, sizeof pm, "%s.pend1", dir); if (!access(pm, F_OK) || (errno != ENOENT && errno != ENOTDIR)) return 1;
+    snprintf(pm, sizeof pm, "%s.pend2", dir); return !access(pm, F_OK) || (errno != ENOENT && errno != ENOTDIR);
+}
 // soft: game files that cannot be opened answer "target not found" with a [RED] line instead of stopping the host (add-on content: the game runs without that DLC)
 // the RomFS overlay is attached inside the RomFS mount
 // rom: the game's own RomFS (nn::fs::MountRom, under whatever name the game gives it: "rom", Trinity's "data", ...): the mods' folders (DM_ROMFS_OVERLAY) attach to it
@@ -407,13 +413,13 @@ static Result mount_rom_ex(const char *name, const char *dir, int ro, int txn, i
         g_mnt[s].txn_root = g_mnt[k].txn_root;
     } else if (txn) {
         char work[1100], neu[1100]; snprintf(work, sizeof work, "%s.work", dir); snprintf(neu, sizeof neu, "%s.new", dir);
-        plat_swap_recover(dir);   // a commit killed inside the file-level swap (plat_rename_swap on Android: the save folder is updated in place) is finished
+        // a commit killed inside the file-level swap (plat_rename_swap on Android: the save folder is updated in place) is finished. A journal that recovery could not finish
+        // (a full disk, an I/O error) still needs its .new: keep it, and the save, for the next mount
+        int pend = save_journal_pending(dir);
         {   // a stopped reclone's journal on the work directory goes with it: the work directory is made again below
             char wj[1200]; snprintf(wj, sizeof wj, "%s.pend1", work); unlink(wj); snprintf(wj, sizeof wj, "%s.pend2", work); unlink(wj);
             snprintf(wj, sizeof wj, "%s.re", work); if (!access(wj, F_OK)) rm_tree(wj);
         }
-        // a journal the recovery above could not finish (a full disk, an I/O error) still needs its .new: keep it, and the save, for the next mount
-        int pend = 0; { char pj[1200]; snprintf(pj, sizeof pj, "%s.pend1", dir); pend = !access(pj, F_OK); snprintf(pj, sizeof pj, "%s.pend2", dir); pend |= !access(pj, F_OK); }
         mkdir(dir, 0755);
         const char *why = NULL;
         int fresh = !pend && !access(work, F_OK) && !plat_update_tree(dir, work);   // !pend
@@ -1132,12 +1138,6 @@ static void *save_watch_main(void *arg) {
 static pthread_once_t g_save_watch_once = PTHREAD_ONCE_INIT;
 static void save_watch_start(void) { pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED); pthread_create(&t, &at, save_watch_main, NULL); pthread_attr_destroy(&at); }
 uint64_t dm_fs_commit_count(void) { return atomic_load(&g_save_commits); }
-// the commit folder is mid-update while a failed commit's journal (.pend1 / .pend2) is pending: recover it, then say whether a marker remains (a clone of it would be a mix)
-static int save_journal_pending(const char *dir) {
-    plat_swap_recover(dir);
-    char pm[1200]; snprintf(pm, sizeof pm, "%s.pend1", dir); if (!access(pm, F_OK)) return 1;
-    snprintf(pm, sizeof pm, "%s.pend2", dir); return !access(pm, F_OK);
-}
 // The cloud sender's copy of a committed save (save_sync.c): a Commit holds both locks for its clone and swap, so the clone taken under them is one whole committed version
 int dm_fs_clone_committed(const char *dir, const char *to) {
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
