@@ -539,7 +539,9 @@ pub fn judge_report(
     if baseline.is_some() {
         let unbaselined: Vec<&str> = scenarios
             .iter()
-            .filter(|(sid, scenario)| scenario.new && present.contains(*sid) && !baseline_rows.contains_key(*sid))
+            .filter(|(sid, scenario)| {
+                scenario.new && present.contains(*sid) && !baseline_rows.contains_key(*sid)
+            })
             .map(|(sid, _)| sid)
             .collect();
         if !unbaselined.is_empty() {
