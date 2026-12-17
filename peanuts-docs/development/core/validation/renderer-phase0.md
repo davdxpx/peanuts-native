@@ -53,12 +53,25 @@ Three causes, each fixed:
 
 The *Mario vs. Donkey Kong* captures at 46 and 58 s were meant as level frames; the route never got past the intro and the title there (its presses came too early), so they show the intro or the title. Pixel parity, the first half of the 0.T1 exit check, holds on all of them. The second half, a GPU spread of at most 3 %, does not (see Open).
 
+### 2026-12-17 Verification (AYN Odin 3, Adreno 830, Turnip Gen8 V39-patched)
+
+Checked on 2026-12-17 on the AYN Odin 3 (`Adreno 830`, `Turnip Gen8 V39-patched`, `DM_VK_GPU_FLOOR=100`, `dev.peanuts.android.test`) in both standard (`PlacedMap`) and simulated Mali (`DM_VK_FORCE_SHADOW=1`, `DM_VK_FORCE_BCN_FALLBACK=1`, `ShadowBufferPool` + `bcn=software-forced`) modes, using `nxreplay --warm 5 --repeat 3 --no-png` with `<capture_dir>/<title>.profile.bin` auto-discovery:
+
+| Capture | Memory / BCn | Frame | `nxreplay` Exit & Match | Pixels differing | GPU ms, median of 4 warm per process | Spread |
+|---|---|---|---|---|---|---|
+| *Super Mario Odyssey* (`smo_std`) | `PlacedMap` / `native` | 1576 | Exit 0 (`3/3 MATCH`) | `0` | 0.27 / 0.27 / 0.27 | 0.0 % |
+| *Super Mario Odyssey* (`smo_mali`) | `ShadowBufferPool` / `software-forced` | 2273 | Exit 0 (`3/3 MATCH`) | `0` | 5.11 / 5.01 / 5.20 | 3.7 % |
+| *The Legend of Zelda: Breath of the Wild* (`botw_std`) | `PlacedMap` / `native` | 1742 | Exit 0 (`3/3 MATCH`) | `0` | 0.66 / 0.66 / 0.66 | 0.0 % |
+| *The Legend of Zelda: Breath of the Wild* (`botw_mali`) | `ShadowBufferPool` / `software-forced` | 916 | Exit 0 (`3/3 MATCH`) | `0` | 0.25 / 0.25 / 0.25 | 0.0 % |
+| *Mario Kart 8 Deluxe* (`mk8d_std`, cold cache) | `PlacedMap` / `native` | 1567 | Exit 0 (`3/3 MATCH`) | `0` | 2.47 / 2.46 / 2.47 | 0.4 % |
+| *Mario Kart 8 Deluxe* (`mk8d_mali`, cold cache) | `ShadowBufferPool` / `software-forced` | 1228 | Exit 0 (`3/3 MATCH`) | `0` | 3.53 / 3.05 / 3.65 | 17.0 % |
+
 ### Open
 
-1. Fixed: see "Every replay equals the live frame". A tracked texture is read back once per capture, so a CPU rewrite between two submits of the captured frame is not seen (every capture so far has one submit).
-2. **GPU time is not stable on this device.** The Mali clock follows load (no `VK_QCOM_queue_perf_hint`), and single warm replays range from 20 to 43 ms for the same frame. A 3 % gate needs a longer warm-up and the median instead of the best value, or a clock the replay can hold.
+1. Fixed: see "Every replay equals the live frame". Follow-up additions pause other guest threads (`dm_guest_stop_all`) across the capture + live submit window (`nvn_cap_submit_end`), flush `vka_tex_prepare()` and freeze `is_video` re-uploads, track `ShadowBufferPool` writes in `ub_flush()` (`vka_draw.c`) and `vka_tf.c`, read authoritative `s->shadow` pages via `vka_shadow_cap_prepare()` / `vka_shadow_cap_page()`, and reset shadow state between warm replays via `vka_shadow_replay_reset()`.
+2. **GPU time is not stable on Mali.** `vka_replay.c` now reports `median of the warm replays:` alongside `best of the warm replays:`, and `scripts/testlab/corpus.py` prefers `median`. On Mali without `VK_QCOM_queue_perf_hint`, clock scaling still causes spread; longer warm-up or clock control remains open on real Mali hardware.
 3. `submits CPU` reads 0.00-0.01 ms because recording runs on the worker thread; `DM_VK_WORKER=0` gives the recording time.
-4. The generic host's `nxreplay` needs `DM_PROFILE_PATH`. The profile lives in the app's private folder, so a replay job copies it with `run-as` first.
+4. **Generic-host profile resolution (fixed):** `vka_replay.c` adds `--profile <path>` (forwarded across `--repeat` children) and auto-discovers `<capture_dir>/<title>.profile.bin`, `<exe_dir>/<title>.profile.bin`, or `CAP_HEAD` `DM_PROFILE_PATH` when `DM_PROFILE_PATH` is unset.
 
 ## Discard and tiled cache census (task 0.M2)
 
@@ -71,6 +84,14 @@ The *Mario vs. Donkey Kong* captures at 46 and 58 s were meant as level frames; 
 | *Mario vs. Donkey Kong* | intro, title | 6,000 | 0 | 0 |
 | *Super Mario Bros. Wonder* | title | 4,800 | 0 | 0 |
 | *Super Mario Odyssey* | intro, title | 11,400 | 0 | 0 |
+
+### On the AYN Odin 3 (2026-12-17, `dev.peanuts.android.test`)
+
+| Title | Scene | Discards per frame (colour / depth-stencil) | Tiled cache actions per frame |
+|---|---|---|---|
+| *Super Mario Odyssey* | intro, gameplay | `0.00` | `26.00` (`enable 13.00`, `disable 13.00`) |
+| *The Legend of Zelda: Breath of the Wild* | intro | `0.00` | `0.00` |
+| *Mario Kart 8 Deluxe* | intro, title | `0.00` | `0.00` |
 
 ### From the repository's call counts (`games/*/usage.tsv`, whole route, counted when recorded)
 

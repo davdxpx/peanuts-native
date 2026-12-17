@@ -14,25 +14,12 @@ uint64_t now_ns(void);
 #include "vka_hal.h"
 #include "../nvn/nvn_dirty.h"
 typedef struct {
-    PFN_vkCreateBuffer vkCreateBuffer;
-    PFN_vkDestroyBuffer vkDestroyBuffer;
-    PFN_vkGetBufferMemoryRequirements vkGetBufferMemoryRequirements;
-    PFN_vkAllocateMemory vkAllocateMemory;
-    PFN_vkFreeMemory vkFreeMemory;
-    PFN_vkBindBufferMemory vkBindBufferMemory;
-    PFN_vkMapMemory vkMapMemory;
-    PFN_vkUnmapMemory vkUnmapMemory;
-    PFN_vkGetBufferDeviceAddress vkGetBufferDeviceAddress;
-    PFN_vkFlushMappedMemoryRanges vkFlushMappedMemoryRanges;
-    PFN_vkInvalidateMappedMemoryRanges vkInvalidateMappedMemoryRanges;
+    PFN_vkCreateBuffer vkCreateBuffer; PFN_vkDestroyBuffer vkDestroyBuffer; PFN_vkGetBufferMemoryRequirements vkGetBufferMemoryRequirements;
+    PFN_vkAllocateMemory vkAllocateMemory; PFN_vkFreeMemory vkFreeMemory; PFN_vkBindBufferMemory vkBindBufferMemory;
+    PFN_vkMapMemory vkMapMemory; PFN_vkUnmapMemory vkUnmapMemory; PFN_vkGetBufferDeviceAddress vkGetBufferDeviceAddress;
+    PFN_vkFlushMappedMemoryRanges vkFlushMappedMemoryRanges; PFN_vkInvalidateMappedMemoryRanges vkInvalidateMappedMemoryRanges;
 } vka_shadow_test_vk_t;
-typedef struct {
-    VkDevice dev;
-    uint32_t guest_type;
-    int bda;
-    VkPhysicalDeviceProperties props;
-    VkPhysicalDeviceMemoryProperties memp;
-} vka_shadow_test_V_t;
+typedef struct { VkDevice dev; uint32_t guest_type; int bda; VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties memp; } vka_shadow_test_V_t;
 extern vka_shadow_test_vk_t vk;
 extern vka_shadow_test_V_t V;
 uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags req, VkMemoryPropertyFlags pref);
@@ -52,13 +39,7 @@ uint64_t dm_guest_unmapped(uintptr_t addr, uint64_t len);
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n);
 void dm_guest_write_prepare(void *addr, size_t len);
 
-enum {
-    SH_CHUNK_PAGES = 64u,
-    SH_CHUNK_SHIFT = 6u,
-    SH_CHUNK_BYTES = 64u << 12,
-    SH_HOT_THRESH = 4u,
-    SH_COOL_THRESH = 60u,
-};
+enum { SH_CHUNK_PAGES = 64u, SH_CHUNK_SHIFT = 6u, SH_CHUNK_BYTES = 64u << 12, SH_HOT_THRESH = 4u, SH_COOL_THRESH = 60u };
 
 typedef struct {
     uint64_t stamp;
@@ -94,16 +75,8 @@ typedef struct {
     uint8_t has_new_active;
 } sh_slab_t;
 
-typedef struct {
-    uint64_t addr;
-    uint64_t len;
-} sh_write_t;
-
-typedef struct {
-    uint64_t fence;
-    uint64_t addr;
-    uint64_t len;
-} sh_inflight_t;
+typedef struct { uint64_t addr, len; } sh_write_t;
+typedef struct { uint64_t fence, addr, len; } sh_inflight_t;
 
 static atomic_int g_shadow_active;
 static pthread_mutex_t g_shmu = PTHREAD_MUTEX_INITIALIZER;
@@ -379,24 +352,8 @@ int vka_shadow_alloc(uintptr_t lo, uintptr_t hi, VkBuffer *buf, VkDeviceMemory *
         memmove(&g_slabs[ins + 1], &g_slabs[ins], (size_t)(g_nslabs - ins) * sizeof *g_slabs);
     }
     g_slabs[ins] = (sh_slab_t){
-        .lo = lo,
-        .hi = hi,
-        .shadow = (uint8_t *)mapped,
-        .mem = m,
-        .alloc_size = mr.size,
-        .noncoh = noncoh,
-        .npages = npages,
-        .nchunks = nchunks,
-        .chunks = chunks,
-        .gpu_fence = gpu_fence,
-        .dirty_span = dirty_span,
-        .last_clean_clock = 0,
-        .span_check_epoch = 0,
-        .n_hot = 0,
-        .has_active = 0,
-        .sync_all = 0,
-        .all_prot = 0,
-        .has_new_active = 0,
+        .lo = lo, .hi = hi, .shadow = (uint8_t *)mapped, .mem = m, .alloc_size = mr.size, .noncoh = noncoh,
+        .npages = npages, .nchunks = nchunks, .chunks = chunks, .gpu_fence = gpu_fence, .dirty_span = dirty_span,
     };
     g_nslabs++;
     pthread_mutex_unlock(&g_shmu);
@@ -915,9 +872,48 @@ void vka_shadow_stats(uint64_t *slabs, uint64_t *sync_calls, uint64_t *fast_skip
 
 /* What the shadow copies cost so far: bytes copied into the shadow slabs (whole 4 KiB pages) and the time spent in vka_shadow_sync_pre. */
 void vka_shadow_cost(uint64_t *bytes, uint64_t *ns) {
+    pthread_mutex_lock(&g_shmu); *bytes = g_stat_pages_copied << 12; *ns = g_stat_sync_ns; pthread_mutex_unlock(&g_shmu);
+}
+void vka_shadow_cap_prepare(void) {
+    if (!vka_shadow_on()) return;
+    vka_shadow_sync_pre();
     pthread_mutex_lock(&g_shmu);
-    *bytes = g_stat_pages_copied << 12;
-    *ns = g_stat_sync_ns;
+    for (int i = 0; i < g_nslabs; i++) if (g_slabs[i].noncoh) {
+        VkMappedMemoryRange r = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, .memory = g_slabs[i].mem, .offset = 0, .size = VK_WHOLE_SIZE};
+        vk.vkInvalidateMappedMemoryRanges(V.dev, 1, &r);
+    }
+    pthread_mutex_unlock(&g_shmu);
+}
+const uint8_t *vka_shadow_cap_page(uintptr_t addr, size_t len) {
+    if (!vka_shadow_on() || !len) return NULL;
+    pthread_mutex_lock(&g_shmu);
+    int lo = 0, hi = g_nslabs - 1; const uint8_t *ret = NULL;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2; sh_slab_t *s = &g_slabs[m];
+        if (addr < s->lo) hi = m - 1;
+        else if (addr >= s->hi) lo = m + 1;
+        else {
+            if (addr + len <= s->hi) {
+                uint32_t p0 = (uint32_t)((addr - s->lo) >> 12), p1 = (uint32_t)((addr + len - 1 - s->lo) >> 12), ci = p0 >> SH_CHUNK_SHIFT;
+                if (p0 == p1 && ci < s->nchunks && ((s->chunks[ci].synced_mask >> (p0 & 63u)) & 1ull)) ret = s->shadow + (addr - s->lo);
+            }
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_shmu);
+    return ret;
+}
+void vka_shadow_replay_reset(void) {
+    if (!vka_shadow_on()) return;
+    pthread_mutex_lock(&g_shmu);
+    for (int i = 0; i < g_nslabs; i++) {
+        sh_slab_t *s = &g_slabs[i]; s->all_prot = 0; s->last_clean_clock = 0; s->has_new_active = 1;
+        memset(s->gpu_fence, 0, (size_t)(s->npages ? s->npages : 1u) * sizeof(uint64_t));
+        for (uint32_t ci = 0; ci < s->nchunks; ci++) {
+            sh_chunk_t *c = &s->chunks[ci]; c->synced_mask = 0; c->synced_all = 0; c->prot_ok = 0;
+            c->has_new_active = (c->active_mask != 0); c->max_gpu_fence = 0;
+        }
+    }
     pthread_mutex_unlock(&g_shmu);
 }
 #endif

@@ -120,6 +120,7 @@ def parse_variant(spec: str) -> Variant:
 
 
 _BEST = re.compile(r"best of the warm replays: submits CPU ([\d.]+) ms, GPU (-?[\d.]+) ms")
+_MEDIAN = re.compile(r"median of the warm replays: submits CPU ([\d.]+) ms, GPU (-?[\d.]+) ms")
 _PIX = re.compile(r"replay \d+: (\d+) pixels differ")
 _EXIT = re.compile(r"^exit=(\d+)\s*$", re.M)
 _MATCH = re.compile(r"(\d+) of (\d+) fresh replays match the live frame")
@@ -139,7 +140,7 @@ def parse_replay(text: str, frame: str, variant: str) -> Result:
     """nxreplay's output for one frame (--repeat n --warm m, then `echo exit=$?`)"""
     m = _EXIT.search(text)
     res = Result(frame, variant, int(m.group(1)) if m else 2)
-    best = _BEST.findall(text) or _ONE.findall(text)   # --warm 1 prints no "best of" line: each process's one replay is its value
+    best = _MEDIAN.findall(text) or _BEST.findall(text) or _ONE.findall(text)   # --warm 1 prints no "best of" line: each process's one replay is its value
     gpu = [float(g) for _, g in best if float(g) > 0]
     cpu = [float(c) for c, _ in best]
     if gpu:

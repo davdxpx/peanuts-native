@@ -5550,6 +5550,7 @@ static void reup_print(void) {
     }
     for (int i = 0; i < g_nlive; i++) { g_live[i]->dg_n = g_live[i]->dg_same = 0; g_live[i]->dg_bytes = 0; }
 }
+static _Atomic int g_cap_freeze_tex;
 void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image retirement covers the recording submission
     bindless_init();
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
@@ -5573,7 +5574,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
         if (im->vtrack) { sparse_refresh(im, cb); g_reup++; n_up++; continue; }
         if (!im->wt && !im->track && (im->span = nvn_dirty_span(t.mem, t.L.size))) im->track = 1;
         if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb);
-        g_reup++; n_up++;
+        im->cap_gen++; g_reup++; n_up++;
     }
     g_nredo = 0;
     int any_rw = 0;
@@ -5603,7 +5604,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
                     .imageExtent = {w->w, w->h, 1},
                 };
                 vk.vkCmdCopyBufferToImage(cb, s.buf, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
-                w->copied = 1;
+                w->copied = 1; im->cap_gen++;
                 rw_note(i);   // PEANUTS: (rw_overlaps)
                 any_rw = 1;
                 atomic_fetch_add_explicit(&g_up_bytes, w->size, memory_order_relaxed);
@@ -5658,7 +5659,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
                 if (keep && !GW_TAKES(im)) continue;
                 tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
                 if (!upload_gw_rows(im, &t, cb, w, done)) { if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb); }
-                g_gw_late++; if (g_gw_late <= 8 || !(g_gw_late & (g_gw_late - 1))) VLOG("textures re-uploaded after a GPU write into their storage: %llu (uploads that applied pending GPU writes: %llu; pages raw global memory stores wrote: %llu)", (unsigned long long)g_gw_late, (unsigned long long)g_gw_over, (unsigned long long)g_gml_pages);
+                im->cap_gen++; g_gw_late++; if (g_gw_late <= 8 || !(g_gw_late & (g_gw_late - 1))) VLOG("textures re-uploaded after a GPU write into their storage: %llu (uploads that applied pending GPU writes: %llu; pages raw global memory stores wrote: %llu)", (unsigned long long)g_gw_late, (unsigned long long)g_gw_over, (unsigned long long)g_gml_pages);
                 if (g_gw_late <= 8) VLOG("texture serial %llu %ux%u format %#x: a GPU write into its storage (%s %#llx+%#llx) is done, re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format,
                                           w->kind == GW_COPY ? "copy" : w->kind == GW_FILL ? "fill" : w->kind == GW_UPDATE ? "inline update" : "store", (unsigned long long)w->lo, (unsigned long long)(w->hi - w->lo));
             }
@@ -5709,20 +5710,17 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
                     VLOG("texture serial %llu: late video pool detection in prepare, marked linear (stride %u)", (unsigned long long)im->serial, vs);
                 }
             }
-            if (im->is_video && im->mem) {
+            if (im->is_video && im->mem && !atomic_load_explicit(&g_cap_freeze_tex, memory_order_acquire)) {
                 uint64_t vg = dm_codec_video_gen(im->mem);
                 if (vg != im->vgen) {
-                    im->vgen = vg;
-                    tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
-                    upload(im, &t, cb);
-                    g_reup++;
-                    continue;
+                    im->vgen = vg; tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
+                    upload(im, &t, cb); im->cap_gen++; g_reup++; continue;
                 }
             }
             if (im->vbind && im->mem) { if (nvn_sparse_since(im->vpool, (uint64_t)(uintptr_t)im->mem, im->L.size, im->vgen, im->stamp)) sparse_bind(im, cb, 0); continue; }   // (GPU-written: binds only)
             if (im->vtrack && !im->gpu_owned && im->mem) {
                 if (!nvn_sparse_since(im->vpool, (uint64_t)(uintptr_t)im->mem, im->L.size, im->vgen, im->stamp)) continue;
-                sparse_refresh(im, cb);
+                sparse_refresh(im, cb); im->cap_gen++;
                 if (g_reup++ < 8) VLOG("sparse texture serial %llu %ux%u format %#x: its mappings or pages changed, re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format);
                 continue;
             }
@@ -5745,7 +5743,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
             reup_note(im, lo, hi);   // PEANUTS: DM_VK_REUP_LOG
             uint64_t sst; if (same_skip(im, &lo, &hi, &sst)) continue;   // PEANUTS: DM_VK_REUP_SAME (may narrow [lo, hi) to the changed pages)
             tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
-            if (wbf) { uint64_t k = ++g_wbf_up; if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu %ux%u format %#x: the CPU wrote it after its copy-back, its written part uploaded (%llu so far; %llu scans waited for a copy-back)",
+            if (wbf) { im->cap_gen++; uint64_t k = ++g_wbf_up; if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu %ux%u format %#x: the CPU wrote it after its copy-back, its written part uploaded (%llu so far; %llu scans waited for a copy-back)",
                                                                          (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)k, (unsigned long long)g_wbf_waits); }
             int rows = TEX_LIVE_BOOL(rows, 1);
             if (rows && upload_rows_tracked(im, &t, cb, lo, hi)) { same_note(im, lo, hi, sst); continue; }   // PEANUTS: same_note (DM_VK_REUP_SAME)
@@ -5808,6 +5806,7 @@ int vka_cap_cpuw(uint64_t serial) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
+void vka_cap_freeze_tex(int on) { atomic_store_explicit(&g_cap_freeze_tex, on != 0, memory_order_release); }
 vka_img *vka_cap_shared(const tex_t *t) {
     vka_fmt f; vka_img *im = NULL;
     if (!t || !t->mem || !vka_fmt_of(t->d.format, &f)) return NULL;

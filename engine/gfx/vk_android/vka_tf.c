@@ -16,12 +16,12 @@
 // as before this file: skipped under rasterizer discard, else drawn without capture
 #if defined(__ANDROID__)
 #include "vka_tf.h"
+#include "vka_hal.h"
 #include "../../include/pn_rendergraph.h"   // PN_RG_END_*: the cause each pass end names (vka_rp_end_why)
 #include "../../peanuts/peanuts_swtf.h"   // Smoother next start: pn_swtf_holds, a variant made ahead checked at its first use (learned_holds)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #define VKA_TF_KEY_XOR 0x5846425f43415054ull   // a capture variant's key: its base shader's key XOR this
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 // Capture layouts by library key, noted at nvnProgramSetShaders (the game's threads); st: 1 read, -1 a form not known
@@ -277,7 +277,7 @@ void vka_tf_flush(VkCommandBuffer cb) {
             if (!k) { VRED_ONCE("transform feedback: buffer at %#llx is not in placed guest RAM: its capture is dropped", (unsigned long long)(g_pend[i].dst + done)); break; }
             VkBufferCopy c = {g_pend[i].off + done, o, k}; vk.vkCmdCopyBuffer(cb, g_ch[g_pend[i].ch].buf, b, 1, &c); done += k;
         }
-        g_ncopied++;
+        g_ncopied++; vka_shadow_note_write(g_pend[i].dst, g_pend[i].len);
     }
     if (g_tf_defer_bar) g_tf_bar_owed = 1;
     else tf_copy_barrier(cb);   // PEANUTS: scoped transfer->vertex/indirect barrier instead of full ALL_COMMANDS flush
@@ -306,7 +306,7 @@ void vka_tf_state(const p_tf_state *s, VkCommandBuffer cb) {
         uint32_t st[8] = {(uint32_t)g_off[0], (uint32_t)g_off[1], (uint32_t)g_off[2], (uint32_t)g_off[3], g_verts, 1, 0, 0};
         memcpy(sp.ptr, st, 32);
         VkBufferCopy c = {sp.off, o, 32}; vk.vkCmdCopyBuffer(cb, sp.buf, b, 1, &c);
-        g_tf_bar_owed = 1;   // PEANUTS(upstream-candidate)
+        g_tf_bar_owed = 1; vka_shadow_note_write(s->ctl, 32);   // PEANUTS(upstream-candidate)
     }
     if (g_tf_bar_owed) { g_tf_bar_owed = 0; tf_copy_barrier(cb); }   // PEANUTS(upstream-candidate)
 }

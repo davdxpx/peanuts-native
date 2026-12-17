@@ -105,5 +105,5 @@ void cap_buf_put(cap_buf *b, const void *data, size_t n);
 static inline void cap_buf_free(cap_buf *b) { free(b->p); b->p = NULL; b->n = b->cap = 0; }
 
 // Host hooks (nvn_capture.inc, in nvn_mtl.m): hle_nvn.c calls them at each submit (under the submit lock, before the replay) and each present (before it is queued)
-void nvn_cap_submit(int n, const uint64_t *handles);
+void nvn_cap_submit(int n, const uint64_t *handles); void nvn_cap_submit_end(void);
 void nvn_cap_present(const tex_t *t, const int crop[4]);

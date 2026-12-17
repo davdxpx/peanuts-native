@@ -219,7 +219,9 @@ void vcap_shlib_path(char *out, size_t n) {
 }
 
 // ---------- The capture ----------
-static int g_cap_frame = -1;            // -1: not parsed yet, 0: off (or not chosen yet with @seconds)
+extern int dm_guest_stop_all(uint64_t timeout_ns) __attribute__((weak));
+extern void dm_guest_resume_all(void) __attribute__((weak));
+static int g_cap_frame = -1, g_cap_stopped;            // -1: not parsed yet, 0: off (or not chosen yet with @seconds)
 static double g_cap_at_s;               // @seconds: the frame is chosen at the first present after that time
 static char g_cap_path[1024];
 static int g_cap_active, g_cap_done, g_cap_failed;
@@ -272,16 +274,15 @@ static int cap_reg_find(uint64_t a) {
     while (lo <= hi) { int m = (lo + hi) / 2; if (a < g_cap_reg[m].lo) hi = m - 1; else if (a >= g_cap_reg[m].lo + g_cap_reg[m].size) lo = m + 1; else return m; }
     return -1;
 }
-static void cap_reg_hash(cap_region *r, const uint8_t *p) {
-    size_t nb = (size_t)((r->size + 4095) / 4096); r->hash = realloc(r->hash, nb * 8);
-    for (size_t b = 0; b < nb; b++) { uint64_t o = (uint64_t)b * 4096; r->hash[b] = cap_hash_block(p + o, (size_t)MIN(4096, r->size - o)); }
-}
+static const uint8_t *cap_block_ptr(uintptr_t addr, size_t len) { const uint8_t *s = vka_shadow_cap_page(addr, len); return s ? s : (const uint8_t *)addr; }
+static void cap_reg_hash(cap_region *r, uintptr_t base) { size_t nb = (size_t)((r->size + 4095) / 4096); r->hash = realloc(r->hash, nb * 8);
+    for (size_t b = 0; b < nb; b++) { uint64_t o = (uint64_t)b * 4096; size_t l = (size_t)MIN(4096, r->size - o); r->hash[b] = cap_hash_block(cap_block_ptr(base + o, l), l); } }
 static int cap_reg_add(uint64_t lo, uint64_t size, uint32_t kind) {
     int pos = 0; while (pos < (int)g_cap_nreg && g_cap_reg[pos].lo < lo) pos++;
     g_cap_reg = realloc(g_cap_reg, (g_cap_nreg + 1) * sizeof *g_cap_reg); g_cap_rid = realloc(g_cap_rid, (g_cap_nreg + 1) * sizeof *g_cap_rid);
     memmove(g_cap_reg + pos + 1, g_cap_reg + pos, (g_cap_nreg - pos) * sizeof *g_cap_reg); memmove(g_cap_rid + pos + 1, g_cap_rid + pos, (g_cap_nreg - pos) * sizeof *g_cap_rid);
     g_cap_reg[pos] = (cap_region){lo, size, kind, 1, NULL}; g_cap_rid[pos] = g_cap_nrid++; g_cap_nreg++;
-    cap_reg_hash(&g_cap_reg[pos], (const uint8_t *)(uintptr_t)lo);
+    cap_reg_hash(&g_cap_reg[pos], (uintptr_t)lo);
     return pos;
 }
 static const char *cap_where(const uint64_t *field) {
@@ -410,40 +411,36 @@ static void cap_seg_write(uint32_t idx) {
 // (CAP_TPIX, pixfmt a VkFormat, pad bit 0 = the GPU wrote it), also one that follows its storage: the pool bytes at capture time are not what the GPU sampled, so a video frame
 // written in flight replayed differently. Read once per capture: a CPU rewrite between the frame's submits is not seen. A texture without an image that would share a live
 // one's (same storage and shape, vka_tex_get) takes that image's content
-static void cap_tex_read(const tex_t *t, int rec) {
-    if (g_cap_no_read || !t || !t->serial || t->magic != MAGIC('T', 'E', 'X', 0)) return;
-    uintptr_t seen = (uintptr_t)nvn_hm_get(&g_cap_read, &t->serial);
-    if (seen == 1 || (seen == 2 && !rec)) return;
-    vka_img *im = vka_tex_acquire(t->serial); int shared = 0;
-    if (!im && rec) { im = vka_cap_shared(t); shared = im != NULL; }
-    nvn_hm_put(&g_cap_read, &t->serial, (void *)(uintptr_t)(!im && !rec ? 2 : 1));
-    if (!seen) {
-        int cpu = vka_cap_cpuw(t->serial) || (im && !shared && im->track && !im->gpu_owned);
-        cap_tknd k = {*t, cpu ? CAP_TK_CPU : 0, 0};
-        if (k.kind) { cap_tex_enc(&k.t, "texture kind"); cap_buf_put(&g_cap_kind, &k, sizeof k); }
-    }
-    if (!im) return;
-    if (!im->inited) { vka_tex_drop(im); return; }
-    uint64_t key = (uint64_t)(uintptr_t)im;
-    if (nvn_hm_get(&g_cap_img, &key)) { vka_tex_drop(im); return; }
-    nvn_hm_put(&g_cap_img, &key, (void *)1);
-    cap_tsub *subs; uint64_t total; uint32_t nsub = vcap_subs(im, &subs, &total);
-    if (!nsub) {
-        if (g_cap_tex_skip++ < 8) CRED("texture ser=%llu %ux%u VkFormat %d samples %u: content not captured (%s)", (unsigned long long)t->serial, im->w, im->h, im->f.vk, im->samples, im->samples > 1 ? "multisampled" : "a format the capture cannot read back");
-        vka_tex_drop(im); return;
-    }
+static void cap_img_read(const tex_t *t, vka_img *im) {
+    void *gen = (void *)(uintptr_t)((uintptr_t)im->cap_gen + 1u); if (nvn_hm_get(&g_cap_img, &(uint64_t){(uint64_t)(uintptr_t)im}) == gen) { vka_tex_drop(im); return; }
+    nvn_hm_put(&g_cap_img, &(uint64_t){(uint64_t)(uintptr_t)im}, gen); cap_tsub *subs; uint64_t total; uint32_t nsub = vcap_subs(im, &subs, &total);
+    if (!nsub) { if (g_cap_tex_skip++ < 8) CRED("texture ser=%llu %ux%u VkFormat %d samples %u: content not captured (%s)", (unsigned long long)t->serial, im->w, im->h, im->f.vk, im->samples, im->samples > 1 ? "multisampled" : "a format the capture cannot read back"); vka_tex_drop(im); return; }
     vcap_hbuf hb; VkCommandBuffer cb;
     if (!vcap_hbuf_make(&hb, vcap_sub_off(subs, nsub) + 16)) { cap_fail("no readback buffer for a texture"); free(subs); vka_tex_drop(im); return; }
     if (!(cb = vcap_cb_begin())) { cap_fail("no command buffer for a texture readback"); vcap_hbuf_free(&hb); free(subs); vka_tex_drop(im); return; }
-    vcap_img_copy(cb, im, subs, nsub, hb.b, 0);
-    if (!vcap_cb_run(cb)) { cap_fail("a texture readback did not finish"); vcap_hbuf_free(&hb); free(subs); vka_tex_drop(im); return; }
+    vcap_img_copy(cb, im, subs, nsub, hb.b, 0); if (!vcap_cb_run(cb)) { cap_fail("a texture readback did not finish"); vcap_hbuf_free(&hb); free(subs); vka_tex_drop(im); return; }
     cap_tpix h = {*t, (uint32_t)im->f.vk, im->d.target, im->w, im->h, im->depth, im->levels, im->layers, im->samples, nsub, im->gpu_owned ? 1u : 0u};
-    cap_tex_enc(&h.t, "texture contents");
-    cap_buf c = {0}; cap_buf_put(&c, &h, sizeof h); cap_buf_put(&c, subs, nsub * sizeof *subs);
+    cap_tex_enc(&h.t, "texture contents"); cap_buf c = {0}; cap_buf_put(&c, &h, sizeof h); cap_buf_put(&c, subs, nsub * sizeof *subs);
     VkDeviceSize off = 0; for (uint32_t i = 0; i < nsub; i++) { cap_buf_put(&c, hb.p + off, (size_t)subs[i].bytes); off += (subs[i].bytes + 15) & ~15ull; }
-    cap_put(&g_cap_w, CAP_TPIX, g_cap_cur_submit, c.p, c.n, 0);
-    g_cap_tex_bytes += total; g_cap_tex_n++;
-    cap_buf_free(&c); free(subs); vcap_hbuf_free(&hb); vka_tex_drop(im);
+    cap_put(&g_cap_w, CAP_TPIX, g_cap_cur_submit, c.p, c.n, 0); g_cap_tex_bytes += total; g_cap_tex_n++; cap_buf_free(&c); free(subs); vcap_hbuf_free(&hb); vka_tex_drop(im);
+}
+static void cap_tex_read(const tex_t *t, int rec) {
+    if (g_cap_no_read || !t || !t->serial || t->magic != MAGIC('T', 'E', 'X', 0)) return;
+    uintptr_t seen = (uintptr_t)nvn_hm_get(&g_cap_read, &t->serial); if (seen == 1 || (seen == 2 && !rec)) return;
+    vka_img *im = vka_tex_acquire(t->serial); int shared = 0; if (!im && rec) { im = vka_cap_shared(t); shared = im != NULL; }
+    nvn_hm_put(&g_cap_read, &t->serial, (void *)(uintptr_t)(!im && !rec ? 2 : 1));
+    int pooled = im && im->track && !im->gpu_owned && !im->is_video;
+    if (!seen) { int cpu = vka_cap_cpuw(t->serial) || (pooled && !shared); cap_tknd k = {*t, cpu ? CAP_TK_CPU : 0, 0}; if (k.kind) { cap_tex_enc(&k.t, "texture kind"); cap_buf_put(&g_cap_kind, &k, sizeof k); } }
+    if (!im) return; if (!im->inited || pooled) { vka_tex_drop(im); return; }
+    cap_img_read(t, im);
+}
+static void cap_tex_refresh(void) {
+    enum { MAXI = 16384 }; vka_img **ims = malloc(MAXI * sizeof *ims); int n = ims ? vka_tex_live_refs(ims, MAXI) : 0;
+    for (int i = 0; i < n; i++) { vka_img *im = ims[i]; void *prev = nvn_hm_get(&g_cap_img, &(uint64_t){(uint64_t)(uintptr_t)im});
+        if (prev && prev != (void *)(uintptr_t)((uintptr_t)im->cap_gen + 1u) && im->inited && (!im->track || im->gpu_owned || im->is_video)) {
+            tex_t tt = {.magic = MAGIC('T', 'E', 'X', 0), .mem = (uint8_t *)im->mem, .pool = (void *)im->pool, .d = im->d, .L = im->L, .serial = im->serial}; cap_img_read(&tt, im); continue; }
+        vka_tex_drop(im); }
+    free(ims);
 }
 
 // ---------- Registries ----------
@@ -527,19 +524,16 @@ static void cap_pools(uint32_t submit) {
 }
 // A region's bytes go straight from guest memory to the file, after their hashes are taken: a write after the hash shows as a change at the next submit (no copy of up to
 // a whole pool in memory, which a phone running the game cannot spare)
-static void cap_put_region(uint32_t submit, const cap_regn *hh, const void *bytes) {
+static void cap_put_region(uint32_t submit, const cap_regn *hh) {
     cap_chunk c = {CAP_REGN, CAP_RAW, sizeof *hh + hh->size, sizeof *hh + hh->size, submit, 0};
-    if (fwrite(&c, sizeof c, 1, g_cap_w.f) != 1 || fwrite(hh, sizeof *hh, 1, g_cap_w.f) != 1 || fwrite(bytes, 1, (size_t)hh->size, g_cap_w.f) != hh->size) g_cap_w.err = 1;
+    if (fwrite(&c, sizeof c, 1, g_cap_w.f) != 1 || fwrite(hh, sizeof *hh, 1, g_cap_w.f) != 1) g_cap_w.err = 1;
+    else if (!vka_shadow_on()) { if (fwrite((const void *)(uintptr_t)hh->old_lo, 1, (size_t)hh->size, g_cap_w.f) != hh->size) g_cap_w.err = 1; }
+    else for (uint64_t o = 0; o < hh->size; o += 4096) { size_t l = (size_t)MIN(4096, hh->size - o); if (fwrite(cap_block_ptr((uintptr_t)hh->old_lo + o, l), 1, l, g_cap_w.f) != l) { g_cap_w.err = 1; break; } }
     g_cap_w.raw += c.raw; g_cap_w.stored += c.stored + sizeof c;
 }
 static void cap_reg_write(uint32_t submit) {
-    for (uint32_t i = 0; i < g_cap_nreg; i++) {
-        cap_region *r = &g_cap_reg[i]; if (!r->pending) continue;
-        r->pending = 0;
-        cap_reg_hash(r, (const uint8_t *)(uintptr_t)r->lo);
-        cap_regn hh = {g_cap_rid[i], r->kind, r->lo, r->size};
-        cap_put_region(submit, &hh, (const void *)(uintptr_t)r->lo);
-    }
+    for (uint32_t i = 0; i < g_cap_nreg; i++) { cap_region *r = &g_cap_reg[i]; if (!r->pending) continue;
+        r->pending = 0; cap_reg_hash(r, (uintptr_t)r->lo); cap_regn hh = {g_cap_rid[i], r->kind, r->lo, r->size}; cap_put_region(submit, &hh); }
 }
 static void cap_mem(uint32_t submit) {
     cap_reg_write(submit);
@@ -548,13 +542,15 @@ static void cap_mem(uint32_t submit) {
         cap_region *r = &g_cap_reg[i]; size_t nb = (size_t)((r->size + 4095) / 4096);
         for (size_t k = 0; k < nb;) {
             uint64_t o = (uint64_t)k * 4096; size_t len = (size_t)MIN(4096, r->size - o);
-            uint64_t h = cap_hash_block((const uint8_t *)(uintptr_t)r->lo + o, len);
+            uint64_t h = cap_hash_block(cap_block_ptr((uintptr_t)r->lo + o, len), len);
             if (h == r->hash[k]) { k++; continue; }
             size_t k1 = k; uint64_t end = o;
-            while (k1 < nb) { uint64_t o1 = (uint64_t)k1 * 4096; size_t l1 = (size_t)MIN(4096, r->size - o1); uint64_t h1 = cap_hash_block((const uint8_t *)(uintptr_t)r->lo + o1, l1);
+            while (k1 < nb) { uint64_t o1 = (uint64_t)k1 * 4096; size_t l1 = (size_t)MIN(4096, r->size - o1); uint64_t h1 = cap_hash_block(cap_block_ptr((uintptr_t)r->lo + o1, l1), l1);
                 if (h1 == r->hash[k1]) break; r->hash[k1] = h1; end = o1 + l1; k1++; }
             struct { uint32_t region, pad; uint64_t off, len; } d = {g_cap_rid[i], 0, o, end - o};
-            cap_buf_put(&b, &d, sizeof d); cap_buf_put(&b, (const uint8_t *)(uintptr_t)r->lo + o, (size_t)(end - o));
+            cap_buf_put(&b, &d, sizeof d);
+            if (!vka_shadow_on()) cap_buf_put(&b, (const uint8_t *)(uintptr_t)r->lo + o, (size_t)(end - o));
+            else for (uint64_t q = o; q < end; q += 4096) { size_t lq = (size_t)MIN(4096, end - q); cap_buf_put(&b, cap_block_ptr((uintptr_t)r->lo + q, lq), lq); }
             k = k1;
         }
     }
@@ -581,16 +577,14 @@ void nvn_cap_submit(int n, const uint64_t *h) {
     uint64_t t0 = now_ns();
     mtl_finish();
     g_cap_cur_submit = ++g_cap_submit;
-    if (!g_cap_active) {
-        mkdir_p(g_cap_path);
+    if (!g_cap_active) { mkdir_p(g_cap_path);
         if (!cap_open(&g_cap_w, g_cap_path)) { CRED("cannot write %s (errno %d): capture off", g_cap_path, errno); g_cap_done = 1; return; }
-        setvbuf(g_cap_w.f, NULL, _IOFBF, 8u << 20);
-        g_cap_active = 1;
-        CLOG("frame %d: capture starts (%.1f s into the run)", g_cap_frame, (t0 - g_t0_ns) / 1e9);
-        cap_head();
-    }
-    cap_pools(g_cap_cur_submit);
-    uint64_t t1 = now_ns(); cap_registries(g_cap_cur_submit);
+        setvbuf(g_cap_w.f, NULL, _IOFBF, 8u << 20); g_cap_active = 1;
+        CLOG("frame %d: capture starts (%.1f s into the run)", g_cap_frame, (t0 - g_t0_ns) / 1e9); cap_head(); }
+    g_cap_stopped = (dm_guest_stop_all && dm_guest_stop_all(200000000ull) == 0);
+    if (!g_cap_stopped && dm_guest_stop_all) { static int once; if (!once++) CRED("guest threads did not stop in 200 ms: continuing"); }
+    mtl_sub_begin(); mtl_sub_commit(); mtl_finish(); vka_cap_freeze_tex(1); vka_shadow_cap_prepare();
+    cap_pools(g_cap_cur_submit); uint64_t t1 = now_ns(); cap_registries(g_cap_cur_submit); if (g_cap_cur_submit > 1) cap_tex_refresh();
     uint64_t t2 = now_ns(); nvn_hm_clear(&g_cap_seg, NULL); g_cap_nseg = 0;
     uint32_t *top = malloc((size_t)MAX(n, 1) * 4);
     for (int i = 0; i < n; i++) top[i] = (uint32_t)cap_seg_get(h[i]);
@@ -601,8 +595,9 @@ void nvn_cap_submit(int n, const uint64_t *h) {
     if (g_cap_nsync) { uint32_t ns = g_cap_nsync; cap_put(&g_cap_w, CAP_SYNC, g_cap_cur_submit, &ns, 4, 0); }
     cap_buf s = {0}; uint32_t nn = (uint32_t)n; cap_buf_put(&s, &nn, 4); cap_buf_put(&s, top, (size_t)n * 4);
     cap_put(&g_cap_w, CAP_SUBM, g_cap_cur_submit, s.p, s.n, 0); cap_buf_free(&s); free(top);
-    g_cap_ns += now_ns() - t0;
-}
+    g_cap_ns += now_ns() - t0; }
+void nvn_cap_submit_end(void) { if (!g_cap_active) return; mtl_finish(); vka_cap_freeze_tex(0);
+    if (g_cap_stopped) { g_cap_stopped = 0; if (dm_guest_resume_all) dm_guest_resume_all(); } }
 
 // Hook: nvnQueuePresentTexture, before the present is queued
 void nvn_cap_present(const tex_t *t, const int crop[4]) {
@@ -627,11 +622,12 @@ void nvn_cap_present(const tex_t *t, const int crop[4]) {
     cap_put(&g_cap_w, CAP_PRES, g_cap_cur_submit, &p, sizeof p, 0);
     if (px.n) cap_put(&g_cap_w, CAP_LPIX, g_cap_cur_submit, px.p, px.n, 0);
     cap_buf_free(&px);
+    vka_shadow_cap_prepare();
     {
         cap_buf hb = {0};
         for (uint32_t i = 0; i < g_cap_nreg; i++) {
             cap_region *r = &g_cap_reg[i]; uint32_t nb = (uint32_t)((r->size + 4095) / 4096), hd[2] = {g_cap_rid[i], nb}; cap_buf_put(&hb, hd, 8);
-            for (uint32_t k = 0; k < nb; k++) { uint64_t o = (uint64_t)k * 4096, hv = cap_hash_block((const uint8_t *)(uintptr_t)r->lo + o, (size_t)MIN(4096, r->size - o)); cap_buf_put(&hb, &hv, 8); }
+            for (uint32_t k = 0; k < nb; k++) { uint64_t o = (uint64_t)k * 4096; size_t l = (size_t)MIN(4096, r->size - o); uint64_t hv = cap_hash_block(cap_block_ptr((uintptr_t)r->lo + o, l), l); cap_buf_put(&hb, &hv, 8); }
         }
         cap_put(&g_cap_w, CAP_PHSH, g_cap_cur_submit, hb.p, hb.n, 0); cap_buf_free(&hb);
     }

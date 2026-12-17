@@ -3,11 +3,11 @@
 // its library entries' binding records, and the header says "backend vulkan" (a Mac capture does not replay here, nor this one on the Mac)
 #pragma once
 #include "vka.h"
+#include "vka_hal.h"
 #include "../nvn/nvn_capture.h"
 #include "../nvn/nvn_mtl.h"
 #include "../nvn/dmsh_chain.h"
 #include "../nvn/dmsh_chain_vk.h"
-
 #define VCAP_IFACE 101   // header key iface: what vcap_iface hashes (the Mac's cap_iface is 2)
 
 // One-off GPU work outside the submissions (texture contents in and out): a command buffer of its own, submitted on the queue and waited for
@@ -38,7 +38,7 @@ void vcap_shlib_path(char *out, size_t n);
 int vka_cap_treg(int index, tex_t *t, view_t *v, uint8_t *has_v, uint8_t *img, int *n, int *host_id);   // PEANUTS(upstream-candidate)
 int vka_cap_sreg(int id, samp_par *p, int *n);
 int vka_cap_cpuw(uint64_t serial);
-vka_img *vka_cap_shared(const tex_t *t);
+vka_img *vka_cap_shared(const tex_t *t); void vka_cap_freeze_tex(int on);
 int vka_pools(uint64_t *lo, uint64_t *size, int max);
 uint64_t vka_frame(void);
 void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok);

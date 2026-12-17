@@ -173,9 +173,14 @@ class TestMaliHalShadow(unittest.TestCase):
         hal_h = (VKA_DIR / "vka_hal.h").read_text(encoding="utf-8")
         for sym in (
             "vka_shadow_begin_sub(void);",
+            "vka_shadow_cap_prepare(void);",
+            "vka_shadow_cap_page(",
+            "vka_shadow_replay_reset(void);",
             "vka_shadow_stats(",
         ):
             self.assertIn(sym, hal_h)
+        draw_src = (VKA_DIR / "vka_draw.c").read_text(encoding="utf-8")
+        self.assertIn("vka_shadow_note_write(dst, sz);", draw_src)
 
         shadow_src = (VKA_DIR / "vka_shadow.c").read_text(encoding="utf-8")
         for sym in (
@@ -774,6 +779,27 @@ int main(void) {
     assert(g_mock_inval_calls == 1 && g_mock_ninvalidated == 1);
     assert(g_mock_invalidated[0].memory == mem && g_mock_invalidated[0].offset == 64 && g_mock_invalidated[0].size == 64);
     assert(g_guest[100] == 0x77 && g_guest[109] == 0x77 && g_guest[110] == 0x55);
+
+    vka_shadow_free_seg((uintptr_t)g_guest, (uintptr_t)g_guest + sizeof g_guest, buf, mem, mapped, 1);
+
+    /* 7. Capture prepare/page read & replay reset */
+    g_mock_cached = 1;
+    g_mock_tracked = 0;
+    memset(g_guest, 0x12, sizeof g_guest);
+    assert(vka_shadow_alloc((uintptr_t)g_guest, (uintptr_t)g_guest + sizeof g_guest, &buf, &mem, &bda, &mapped) == 1);
+    vka_shadow_begin_sub();
+    vka_shadow_note_read((uint64_t)(uintptr_t)g_guest, 4096);
+    g_mock_inval_calls = 0;
+    vka_shadow_cap_prepare();
+    assert(g_mock_inval_calls == 1);
+    mapped[128] = 0x9e;
+    const uint8_t *cp = vka_shadow_cap_page((uintptr_t)g_guest, 4096);
+    assert(cp == mapped && cp[128] == 0x9e);
+    assert(vka_shadow_cap_page((uintptr_t)(g_guest + 4096), 4096) == NULL);
+    vka_shadow_replay_reset();
+    vka_shadow_begin_sub();
+    vka_shadow_sync_pre();
+    assert(mapped[128] == 0x12);
 
     vka_shadow_free_seg((uintptr_t)g_guest, (uintptr_t)g_guest + sizeof g_guest, buf, mem, mapped, 1);
     return 0;

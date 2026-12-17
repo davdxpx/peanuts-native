@@ -198,34 +198,24 @@ static int copy_file(const char *from, const char *to) {
 static uint64_t mono(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 extern uint64_t vka_n_rp;
 
+static int dbl_cmp(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
+static double dbl_med(double *a, int n) { qsort(a, (size_t)n, sizeof *a, dbl_cmp); return (n & 1) ? a[n / 2] : 0.5 * (a[n / 2 - 1] + a[n / 2]); }
 __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) {
-    const char *path = NULL, *png = NULL, *maxpx_arg = "0", *dump = NULL, *outdir = NULL; int repeat = 1, warm = 1, index = 1, nopng = 0, list = 0, dump_rt = 0, dump_gpu = 0, flip = -1, sync = 0;
+    const char *path = NULL, *png = NULL, *maxpx_arg = "0", *dump = NULL, *outdir = NULL, *prof_arg = NULL; int repeat = 1, warm = 1, index = 1, nopng = 0, list = 0, dump_rt = 0, dump_gpu = 0, flip = -1, sync = 0;
     setvbuf(stdout, NULL, _IOLBF, 0); crash_install();
-#ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host's nxreplay needs a profile too - the DM_GAME_ID check below reads it
-    { const char *pp = getenv("DM_PROFILE_PATH");
-      if (!pp || !*pp) { fprintf(stderr, "DM_RUNTIME_PROFILE build with no DM_PROFILE_PATH: nxreplay has no game profile to load\n"); return 2; }
-      const char *err = profile_rt_load(pp);
-      if (err) { fprintf(stderr, "profile: %s (%s)\n", err, pp); return 2; }
-      { char ov[256]; profile_rt_env_overrides(ov, sizeof ov); if (*ov) fprintf(stderr, "profile: environment overrides %s\n", ov); }
-      const char *sw = profile_rt_load_seed(getenv("DM_PROFILE_SEED"));
-      if (sw) fprintf(stderr, "[RED] %s\n", sw);
-    }
-#endif
-#define USAGE "usage: %s <capture> [--warm n] [--repeat n] [--max-pixels n] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]\n"
+#define USAGE "usage: %s <capture> [--warm n] [--repeat n] [--max-pixels n] [--png path | --no-png] [--profile path] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]\n"
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--repeat") && i + 1 < argc) { repeat = atoi(argv[++i]); if (repeat < 1) repeat = 1; }
         else if (!strcmp(argv[i], "--warm") && i + 1 < argc) { warm = atoi(argv[++i]); if (warm < 1) warm = 1; }
         else if (!strcmp(argv[i], "--png") && i + 1 < argc) png = argv[++i];
         else if (!strcmp(argv[i], "--no-png")) nopng = 1;
+        else if (!strcmp(argv[i], "--profile") && i + 1 < argc) prof_arg = argv[++i];
         else if (!strcmp(argv[i], "--max-pixels") && i + 1 < argc) maxpx_arg = argv[++i];
         else if (!strcmp(argv[i], "--index") && i + 1 < argc) { index = atoi(argv[++i]); if (index < 1) index = 1; }
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
-        else if (!strcmp(argv[i], "--dump-rt")) dump_rt = 1;
-        else if (!strcmp(argv[i], "--dump-gpu")) dump_gpu = 1;
-        else if (!strcmp(argv[i], "--list")) list = 1;
-        else if (!strcmp(argv[i], "--out") && i + 1 < argc) outdir = argv[++i];
-        else if (!strcmp(argv[i], "--no-flip")) flip = 0;
-        else if (!strcmp(argv[i], "--sync")) sync = 1;   // wait for the GPU after every submission (as the capture did), not only before captured changes
+        else if (!strcmp(argv[i], "--dump-rt")) dump_rt = 1; else if (!strcmp(argv[i], "--dump-gpu")) dump_gpu = 1;
+        else if (!strcmp(argv[i], "--list")) list = 1; else if (!strcmp(argv[i], "--out") && i + 1 < argc) outdir = argv[++i];
+        else if (!strcmp(argv[i], "--no-flip")) flip = 0; else if (!strcmp(argv[i], "--sync")) sync = 1;
         else if (argv[i][0] != '-' && !path) path = argv[i];
         else { fprintf(stderr, USAGE, argv[0]); return 2; }
     }
@@ -237,9 +227,9 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         int ok = 0, worst = 0; char self[1024]; ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1); if (sl <= 0) RFAIL("no /proc/self/exe"); self[sl] = 0;
         for (int k = 1; k <= repeat; k++) {
             char idx[16], wn[16]; snprintf(idx, sizeof idx, "%d", k); snprintf(wn, sizeof wn, "%d", warm);
-            const char *a[32]; int na = 0;
+            const char *a[36]; int na = 0;
             a[na++] = self; a[na++] = path; a[na++] = "--index"; a[na++] = idx; a[na++] = "--max-pixels"; a[na++] = maxpx_arg; a[na++] = "--warm"; a[na++] = wn; a[na++] = "--out"; a[na++] = outdir;
-            if (png) { a[na++] = "--png"; a[na++] = png; } if (nopng) a[na++] = "--no-png"; if (flip == 0) a[na++] = "--no-flip"; if (sync) a[na++] = "--sync";
+            if (png) { a[na++] = "--png"; a[na++] = png; } if (nopng) a[na++] = "--no-png"; if (prof_arg) { a[na++] = "--profile"; a[na++] = prof_arg; } if (flip == 0) a[na++] = "--no-flip"; if (sync) a[na++] = "--sync";
             a[na] = NULL;
             extern char **environ; pid_t pid; int st = 0;
             if (posix_spawn(&pid, self, NULL, NULL, (char *const *)a, environ) || waitpid(pid, &st, 0) < 0) RFAIL("cannot run %s", self);
@@ -276,6 +266,18 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     char title[64] = "", chain[64] = "?", commit[128] = "?", frame[32] = "?", build[64] = "?", backend[32] = "metal", v[1024];
     head_get(head, hn, "title", title, sizeof title); head_get(head, hn, "chain", chain, sizeof chain); head_get(head, hn, "commit", commit, sizeof commit);
     head_get(head, hn, "frame", frame, sizeof frame); head_get(head, hn, "build", build, sizeof build); head_get(head, hn, "backend", backend, sizeof backend);
+#ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host's nxreplay needs a profile too - the DM_GAME_ID check below reads it
+    {   char pp_buf[1200] = ""; const char *pp = prof_arg && *prof_arg ? prof_arg : getenv("DM_PROFILE_PATH");
+        if ((!pp || !*pp) && *title) { char cdir[1024]; snprintf(cdir, sizeof cdir, "%s", path); char *cs = strrchr(cdir, '/'); if (cs) *cs = 0; else strcpy(cdir, ".");
+            snprintf(pp_buf, sizeof pp_buf, "%s/%s.profile.bin", cdir, title);
+            if (!access(pp_buf, R_OK)) pp = pp_buf;
+            else { char ed[1024]; ssize_t el = readlink("/proc/self/exe", ed, sizeof ed - 1); if (el > 0) { ed[el] = 0; char *es = strrchr(ed, '/'); if (es) *es = 0; snprintf(pp_buf, sizeof pp_buf, "%s/%s.profile.bin", ed, title); if (!access(pp_buf, R_OK)) pp = pp_buf; } }
+            if (!pp || !*pp) for (size_t hi = 0; hi < hn;) { const char *e = memchr(head + hi, '\n', hn - hi); size_t ln = e ? (size_t)(e - head - hi) : hn - hi; if (ln > 20 && !memcmp(head + hi, "env\tDM_PROFILE_PATH=", 20)) { size_t vl = MIN(ln - 20, sizeof pp_buf - 1); memcpy(pp_buf, head + hi + 20, vl); pp_buf[vl] = 0; if (!access(pp_buf, R_OK)) pp = pp_buf; break; } hi += ln + 1; } }
+        if (!pp || !*pp) { fprintf(stderr, "DM_RUNTIME_PROFILE build with no DM_PROFILE_PATH: nxreplay has no game profile to load\n"); return 2; }
+        const char *err = profile_rt_load(pp); if (err) { fprintf(stderr, "profile: %s (%s)\n", err, pp); return 2; }
+        { char ov[256]; profile_rt_env_overrides(ov, sizeof ov); if (*ov) fprintf(stderr, "profile: environment overrides %s\n", ov); }
+        const char *sw = profile_rt_load_seed(getenv("DM_PROFILE_SEED")); if (sw) fprintf(stderr, "[RED] %s\n", sw); }
+#endif
     if (strcmp(backend, "vulkan")) RFAIL("the capture is of the %s replay: this replayer replays Android captures (DM_NVN_CAPTURE on the phone)", backend);
     if (strcmp(title, DM_GAME_ID)) RFAIL("the capture is of %s, this replayer is built for %s", title, DM_GAME_ID);
     if (ln != strlen(cap_layout()) || memcmp(lay, cap_layout(), ln)) RFAIL("the capture's record layout differs from this build's (nvn_obj.h or ir/ops.toml changed since the capture): capture again");
@@ -367,7 +369,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     const uint8_t *lpix = NULL; uint64_t lpixn = 0;
     for (size_t i = 0; i < rp_nch; i++) if (rp_ch[i].c.tag == CAP_LPIX) { lpix = rp_ch[i].d; lpixn = rp_ch[i].c.raw; }
     char live[65]; for (int i = 0; i < 32; i++) snprintf(live + 2 * i, 3, "%02x", pres->sha256[i]);
-    int same_all = 1, ok_all = 1; uint64_t worst_px = 0; double best_cpu = 1e30, best_gpu = 1e30, best_wall = 1e30;
+    int same_all = 1, ok_all = 1; uint64_t worst_px = 0; double best_cpu = 1e30, best_gpu = 1e30, best_wall = 1e30, *w_cpu = calloc((size_t)warm, sizeof *w_cpu), *w_gpu = calloc((size_t)warm, sizeof *w_gpu), *w_wall = calloc((size_t)warm, sizeof *w_wall); int n_wcpu = 0, n_wgpu = 0, n_wwall = 0;
     for (int rep = 0; rep < warm; rep++) {
         uint64_t fno = 1000000 + 4 * (uint64_t)(index * 1000 + rep), exec_ns = 0, setup_ns = 0, d0, s0, p0, n0, rp0 = vka_n_rp, dd, ds;
         uint64_t restored = 0, tr0 = mono();
@@ -375,9 +377,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
             for (uint64_t o = 0; o < rp_rg[r].size;) {
                 uint64_t e = o; while (e < rp_rg[r].size) { size_t l = (size_t)MIN(4096, rp_rg[r].size - e); if (!memcmp(rp_rg[r].mem + e, rp_rg[r].orig + e, l)) break; e += l; }
                 if (e > o) { dm_guest_write_prepare(rp_rg[r].mem + o, (size_t)(e - o)); memcpy(rp_rg[r].mem + o, rp_rg[r].orig + o, (size_t)(e - o)); restored += e - o; o = e; } else o += 4096; }
-        { int vka_shadow_on(void); void vka_shadow_sync_pre(void); if (rep && vka_shadow_on()) {   // shader stores stay in the shadow pool's copy, unseen above: the pages it holds from guest RAM again, before the timing
-            for (uint32_t r = 0; r < rp_nrg; r++) if (rp_rg[r].mem) dm_guest_write_prepare(rp_rg[r].mem, (size_t)rp_rg[r].size); vka_shadow_sync_pre(); } }
-        if (rep) printf("replay %d: %.1f MB of pool memory restored to the capture's in %.0f ms\n", index + rep, restored / 1048576.0, (mono() - tr0) / 1e6);
+        if (rep) { vka_shadow_replay_reset(); printf("replay %d: %.1f MB of pool memory restored to the capture's in %.0f ms\n", index + rep, restored / 1048576.0, (mono() - tr0) / 1e6); }
         uint64_t fill0 = g_fill_n, prep_ns = 0, tw0 = 0;
         for (uint32_t s = 1; s <= nsub; s++) {
             uint64_t t0 = mono();
@@ -442,7 +442,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         printf("replay %d: submits CPU %.2f ms (recording, %u submits), GPU %.2f ms, wall %.2f ms to the last fence; %llu draws (%llu skipped), %llu dispatches, %llu render passes, %llu pipelines made; "
                "before the frame: %.1f ms applying the captured state (%llu images filled), %.1f ms preparing\n", index + rep, cpu, nsub, gpu, wall, (unsigned long long)dd, (unsigned long long)ds,
                (unsigned long long)(p1 - p0), (unsigned long long)(vka_n_rp - rp0), (unsigned long long)(n1 - n0), setup_ns / 1e6, (unsigned long long)(g_fill_n - fill0), prep_ns / 1e6);
-        if (rep || warm == 1) { best_cpu = MIN(best_cpu, cpu); if (gpu >= 0) best_gpu = MIN(best_gpu, gpu); best_wall = MIN(best_wall, wall); }
+        if (rep || warm == 1) { best_cpu = MIN(best_cpu, cpu); if (gpu >= 0) best_gpu = MIN(best_gpu, gpu); best_wall = MIN(best_wall, wall); w_cpu[n_wcpu++] = cpu; if (gpu >= 0) w_gpu[n_wgpu++] = gpu; w_wall[n_wwall++] = wall; }
         if (rep == 0) {   // pool blocks after the frame against the live run's
             uint64_t live_only = 0, rep_only = 0, both = 0, blocks = 0;
             for (size_t i = 0; i < rp_nch; i++) { if (rp_ch[i].c.tag != CAP_PHSH) continue; const uint8_t *d = rp_ch[i].d;
@@ -498,7 +498,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         }
     }
     vka_pso_save(1);
-    if (warm > 1) printf("best of the warm replays: submits CPU %.2f ms, GPU %.2f ms, wall %.2f ms\n", best_cpu, best_gpu < 1e29 ? best_gpu : -1.0, best_wall);
+    if (warm > 1) { printf("best of the warm replays: submits CPU %.2f ms, GPU %.2f ms, wall %.2f ms\n", best_cpu, best_gpu < 1e29 ? best_gpu : -1.0, best_wall); printf("median of the warm replays: submits CPU %.2f ms, GPU %.2f ms, wall %.2f ms\n", n_wcpu ? dbl_med(w_cpu, n_wcpu) : -1.0, n_wgpu ? dbl_med(w_gpu, n_wgpu) : -1.0, n_wwall ? dbl_med(w_wall, n_wwall) : -1.0); }
     if (same_all) printf("MATCH: the replayed frame equals the live frame\n");
     else if (ok_all) printf("MATCH within --max-pixels %llu: at most %llu pixels differ\n", (unsigned long long)maxpx, (unsigned long long)worst_px);
     else printf("[RED] MISMATCH: the replayed frame differs from the live frame%s\n", lpix ? "" : " (compared by digest only)");
