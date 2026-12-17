@@ -782,7 +782,7 @@ int vka_rp_flush_wait(void) {
     if (!g_cb || vka_hung()) return 0;
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     vk.vkCmdPipelineBarrier(g_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    vka_gbar_settle(g_cb);
+    vka_rg_flush_wait(g_cb); vka_gbar_settle(g_cb);
     vka_enc_stop();
     vka_up_flush();
     vka_up_throttle();

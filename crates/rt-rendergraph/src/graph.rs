@@ -33,6 +33,31 @@ pub struct PnRgImageUse {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub struct PnRgRangeUse {
+    pub key: PnRgResKey,
+    pub stage: u32,
+    pub access: u32,
+    pub is_write: bool,
+    pub addr: u64,
+    pub len: u64,
+}
+
+impl From<&PnRgImageUse> for PnRgRangeUse {
+    #[inline]
+    fn from(u: &PnRgImageUse) -> Self {
+        Self {
+            key: u.key,
+            stage: u.stage,
+            access: u.access,
+            is_write: u.is_write,
+            addr: 0,
+            len: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub struct PnRgBarrier {
     pub src_stage: u32,
     pub src_access: u32,
@@ -100,11 +125,41 @@ pub struct PnRgStats {
 #[derive(Copy, Clone, Debug, Default)]
 struct ResEntry {
     key: PnRgResKey,
+    addr: u64,
+    len: u64,
     write_stage: u32,
     write_access: u32,
     synced_dst_stage: u32,
     synced_dst_access: u32,
     read_stage: u32,
+}
+
+#[inline]
+fn is_valid_key_range(key: PnRgResKey, len: u64) -> bool {
+    key.handle != 0 || (key.kind == PnRgResKind::FamMem as u8 && len != 0)
+}
+
+#[inline]
+fn ranges_overlap(a_addr: u64, a_len: u64, b_addr: u64, b_len: u64) -> bool {
+    if a_len == 0 || b_len == 0 {
+        return true;
+    }
+    let a_end = a_addr.saturating_add(a_len);
+    let b_end = b_addr.saturating_add(b_len);
+    a_addr < b_end && b_addr < a_end
+}
+
+#[inline]
+fn range_covers(outer_addr: u64, outer_len: u64, inner_addr: u64, inner_len: u64) -> bool {
+    if outer_len == 0 {
+        return true;
+    }
+    if inner_len == 0 {
+        return false;
+    }
+    let outer_end = outer_addr.saturating_add(outer_len);
+    let inner_end = inner_addr.saturating_add(inner_len);
+    outer_addr <= inner_addr && outer_end >= inner_end
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -144,6 +199,8 @@ impl HazardTracker {
     pub const fn new() -> Self {
         const EMPTY_ENTRY: ResEntry = ResEntry {
             key: PnRgResKey { handle: 0, kind: 0 },
+            addr: 0,
+            len: 0,
             write_stage: 0,
             write_access: 0,
             synced_dst_stage: 0,
@@ -211,29 +268,39 @@ impl HazardTracker {
     /// accesses its pending write is already visible to. Sorted by (kind, handle).
     pub fn watch_entries(&self, out: &mut Vec<PnRgWatch>) {
         out.clear();
-        out.extend(
-            self.entries[..self.len]
-                .iter()
-                .filter(|e| e.write_stage != 0 || e.read_stage != 0)
-                .map(|e| {
-                    let pending_write = e.write_stage != 0;
-                    PnRgWatch {
-                        key: e.key,
-                        synced_stages: if pending_write {
-                            e.synced_dst_stage
-                        } else {
-                            u32::MAX
-                        },
-                        synced_access: if pending_write {
-                            e.synced_dst_access
-                        } else {
-                            u32::MAX
-                        },
-                        pending_write,
-                        pending_read: e.read_stage != 0,
-                    }
-                }),
-        );
+        for e in self.entries[..self.len]
+            .iter()
+            .filter(|e| e.write_stage != 0 || e.read_stage != 0)
+        {
+            let pending_write = e.write_stage != 0;
+            let pending_read = e.read_stage != 0;
+            let synced_stages = if pending_write {
+                e.synced_dst_stage
+            } else {
+                u32::MAX
+            };
+            let synced_access = if pending_write {
+                e.synced_dst_access
+            } else {
+                u32::MAX
+            };
+            if let Some(w) = out.iter_mut().find(|w| w.key == e.key) {
+                w.pending_write |= pending_write;
+                w.pending_read |= pending_read;
+                if pending_write {
+                    w.synced_stages &= synced_stages;
+                    w.synced_access &= synced_access;
+                }
+            } else {
+                out.push(PnRgWatch {
+                    key: e.key,
+                    synced_stages,
+                    synced_access,
+                    pending_write,
+                    pending_read,
+                });
+            }
+        }
         out.sort_unstable_by_key(|w| (w.key.kind, w.key.handle));
     }
 
@@ -272,18 +339,31 @@ impl HazardTracker {
         self.pending_buf_read_stage != 0
     }
 
-    fn find_idx(&self, key: PnRgResKey) -> Option<usize> {
-        if key.handle == 0 {
+    fn find_exact_idx(&self, key: PnRgResKey, addr: u64, len: u64) -> Option<usize> {
+        if !is_valid_key_range(key, len) {
             return None;
         }
-        (0..self.len).find(|&i| self.entries[i].key == key)
+        (0..self.len).find(|&i| {
+            self.entries[i].key == key && self.entries[i].addr == addr && self.entries[i].len == len
+        })
     }
 
     fn upsert_write(&mut self, key: PnRgResKey, stage: u32, access: u32) {
-        if key.handle == 0 || stage == 0 {
+        self.upsert_write_range(key, 0, 0, stage, access);
+    }
+
+    fn upsert_write_range(
+        &mut self,
+        key: PnRgResKey,
+        addr: u64,
+        len: u64,
+        stage: u32,
+        access: u32,
+    ) {
+        if !is_valid_key_range(key, len) || stage == 0 {
             return;
         }
-        if let Some(i) = self.find_idx(key) {
+        if let Some(i) = self.find_exact_idx(key, addr, len) {
             self.entries[i].write_stage = stage;
             self.entries[i].write_access = access;
             self.entries[i].synced_dst_stage = 0;
@@ -292,6 +372,8 @@ impl HazardTracker {
         } else if self.len < MAX_TRACKED {
             self.entries[self.len] = ResEntry {
                 key,
+                addr,
+                len,
                 write_stage: stage,
                 write_access: access,
                 synced_dst_stage: 0,
@@ -308,14 +390,20 @@ impl HazardTracker {
     }
 
     fn add_read(&mut self, key: PnRgResKey, stage: u32) {
-        if key.handle == 0 || stage == 0 {
+        self.add_read_range(key, 0, 0, stage);
+    }
+
+    fn add_read_range(&mut self, key: PnRgResKey, addr: u64, len: u64, stage: u32) {
+        if !is_valid_key_range(key, len) || stage == 0 {
             return;
         }
-        if let Some(i) = self.find_idx(key) {
+        if let Some(i) = self.find_exact_idx(key, addr, len) {
             self.entries[i].read_stage |= stage;
         } else if self.len < MAX_TRACKED {
             self.entries[self.len] = ResEntry {
                 key,
+                addr,
+                len,
                 write_stage: 0,
                 write_access: 0,
                 synced_dst_stage: 0,
@@ -394,6 +482,7 @@ impl HazardTracker {
         stage: u32,
         access: u32,
         is_write: bool,
+        clear_covered: bool,
         src_stage: &mut u32,
         src_access: &mut u32,
         dst_stage: &mut u32,
@@ -408,12 +497,12 @@ impl HazardTracker {
                 *src_access |= entry.write_access;
                 *dst_stage |= stage;
                 *dst_access |= access;
-                if is_write {
+                if is_write && clear_covered {
                     entry.write_stage = 0;
                     entry.write_access = 0;
                     entry.synced_dst_stage = 0;
                     entry.synced_dst_access = 0;
-                } else {
+                } else if !is_write {
                     entry.synced_dst_stage |= stage;
                     entry.synced_dst_access |= access;
                 }
@@ -422,7 +511,9 @@ impl HazardTracker {
         if is_write && entry.read_stage != 0 {
             *src_stage |= entry.read_stage;
             *dst_stage |= stage;
-            entry.read_stage = 0;
+            if clear_covered {
+                entry.read_stage = 0;
+            }
         }
     }
 
@@ -473,6 +564,31 @@ impl HazardTracker {
         pass_reads: &[PnRgImageUse],
         pass_pool_read_stages: u32,
         has_shader_writes: bool,
+        has_kept_barrier: bool,
+        need_transfer_after: bool,
+    ) -> PnRgBarrier {
+        let reads: Vec<PnRgRangeUse> = pass_reads.iter().map(PnRgRangeUse::from).collect();
+        self.on_pass_end_ranges(
+            color_writes,
+            depth_key,
+            depth_wrote,
+            &reads,
+            pass_pool_read_stages,
+            has_shader_writes,
+            has_kept_barrier,
+            need_transfer_after,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_pass_end_ranges(
+        &mut self,
+        color_writes: &[PnRgResKey],
+        depth_key: Option<PnRgResKey>,
+        depth_wrote: bool,
+        pass_reads: &[PnRgRangeUse],
+        pass_pool_read_stages: u32,
+        has_shader_writes: bool,
         _has_kept_barrier: bool,
         need_transfer_after: bool,
     ) -> PnRgBarrier {
@@ -519,7 +635,7 @@ impl HazardTracker {
             let is_written_att =
                 color_writes.contains(&r.key) || (depth_wrote && depth_key == Some(r.key));
             if !is_written_att {
-                self.add_read(r.key, r.stage);
+                self.add_read_range(r.key, r.addr, r.len, r.stage);
             }
         }
         if pass_pool_read_stages != 0 {
@@ -545,28 +661,55 @@ impl HazardTracker {
         first_draw_pool_stages: u32,
         first_draw_writes: bool,
     ) -> PnRgBarrier {
+        let atts: Vec<PnRgRangeUse> = attachments.iter().map(PnRgRangeUse::from).collect();
+        let first: Vec<PnRgRangeUse> = first_draw_uses.iter().map(PnRgRangeUse::from).collect();
+        self.prepare_pass_begin_ranges(
+            target_hash,
+            &atts,
+            &first,
+            first_draw_pool_stages,
+            first_draw_writes,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_pass_begin_ranges(
+        &mut self,
+        target_hash: u64,
+        attachments: &[PnRgRangeUse],
+        first_draw_uses: &[PnRgRangeUse],
+        first_draw_pool_stages: u32,
+        first_draw_writes: bool,
+    ) -> PnRgBarrier {
         let mut src_stage = 0u32;
         let mut src_access = 0u32;
         let mut dst_stage = 0u32;
         let mut dst_access = 0u32;
 
-        // 1. First draw's sampled/storage image uses (BEFORE attachments clear write_stage,
+        // 1. First draw's sampled/storage/texel-buffer uses (BEFORE attachments clear write_stage,
         //    so feedback-loop sampling of a previously written attachment gets SHADER_READ).
         for u in first_draw_uses {
-            if u.key.handle == 0 {
+            if !is_valid_key_range(u.key, u.len) {
                 continue;
             }
-            if let Some(i) = self.find_idx(u.key) {
-                Self::consume_entry(
-                    &mut self.entries[i],
-                    u.stage,
-                    u.access,
-                    u.is_write,
-                    &mut src_stage,
-                    &mut src_access,
-                    &mut dst_stage,
-                    &mut dst_access,
-                );
+            for i in 0..self.len {
+                if self.entries[i].key == u.key
+                    && ranges_overlap(self.entries[i].addr, self.entries[i].len, u.addr, u.len)
+                {
+                    let covered =
+                        range_covers(u.addr, u.len, self.entries[i].addr, self.entries[i].len);
+                    Self::consume_entry(
+                        &mut self.entries[i],
+                        u.stage,
+                        u.access,
+                        u.is_write,
+                        covered,
+                        &mut src_stage,
+                        &mut src_access,
+                        &mut dst_stage,
+                        &mut dst_access,
+                    );
+                }
             }
             Self::consume_wildcard(
                 &mut self.wildcard,
@@ -583,27 +726,34 @@ impl HazardTracker {
         // 2. Attachments (RAW / WAW / WAR).
         let mut att_write_stages = 0u32;
         for att in attachments {
-            if att.key.handle == 0 {
+            if !is_valid_key_range(att.key, att.len) {
                 continue;
             }
             if att.is_write {
                 att_write_stages |= att.stage;
             }
-            if let Some(i) = self.find_idx(att.key) {
-                let had_write = self.entries[i].write_stage != 0;
-                Self::consume_entry(
-                    &mut self.entries[i],
-                    att.stage,
-                    att.access,
-                    att.is_write,
-                    &mut src_stage,
-                    &mut src_access,
-                    &mut dst_stage,
-                    &mut dst_access,
-                );
-                if had_write {
-                    dst_stage |= PN_RG_STAGE_FRAGMENT_SHADER;
-                    dst_access |= PN_RG_ACC_SHADER_READ;
+            for i in 0..self.len {
+                if self.entries[i].key == att.key
+                    && ranges_overlap(self.entries[i].addr, self.entries[i].len, att.addr, att.len)
+                {
+                    let had_write = self.entries[i].write_stage != 0;
+                    let covered =
+                        range_covers(att.addr, att.len, self.entries[i].addr, self.entries[i].len);
+                    Self::consume_entry(
+                        &mut self.entries[i],
+                        att.stage,
+                        att.access,
+                        att.is_write,
+                        covered,
+                        &mut src_stage,
+                        &mut src_access,
+                        &mut dst_stage,
+                        &mut dst_access,
+                    );
+                    if had_write {
+                        dst_stage |= PN_RG_STAGE_FRAGMENT_SHADER;
+                        dst_access |= PN_RG_ACC_SHADER_READ;
+                    }
                 }
             }
             let wc_had_write = self.wildcard.write_stage != 0;
@@ -636,6 +786,7 @@ impl HazardTracker {
                     first_draw_pool_stages,
                     PN_RG_ACC_SHADER_READ,
                     false,
+                    true,
                     &mut src_stage,
                     &mut src_access,
                     &mut dst_stage,
@@ -664,6 +815,7 @@ impl HazardTracker {
                         lt.read_stages,
                         PN_RG_ACC_SHADER_READ,
                         false,
+                        true,
                         &mut src_stage,
                         &mut src_access,
                         &mut dst_stage,
@@ -717,6 +869,25 @@ impl HazardTracker {
         pass_attachments: &[PnRgResKey],
         draw_writes: bool,
     ) -> bool {
+        let range_uses: Vec<PnRgRangeUse> = uses.iter().map(PnRgRangeUse::from).collect();
+        self.check_mid_pass_draw_ranges(
+            pass_target_hash,
+            &range_uses,
+            pool_stages,
+            pass_attachments,
+            draw_writes,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn check_mid_pass_draw_ranges(
+        &mut self,
+        pass_target_hash: u64,
+        uses: &[PnRgRangeUse],
+        pool_stages: u32,
+        pass_attachments: &[PnRgResKey],
+        draw_writes: bool,
+    ) -> bool {
         if !self.has_pending() {
             return false;
         }
@@ -729,20 +900,21 @@ impl HazardTracker {
         let mut hazard_read_stages = 0u32;
 
         for u in uses {
-            if u.key.handle == 0 || pass_attachments.contains(&u.key) {
+            if !is_valid_key_range(u.key, u.len) || pass_attachments.contains(&u.key) {
                 continue;
             }
-            if let Some(i) = self.find_idx(u.key) {
-                let e = &self.entries[i];
-                let raw_waw = e.write_stage != 0
-                    && (u.is_write
-                        || (u.stage & !e.synced_dst_stage) != 0
-                        || (u.access & !e.synced_dst_access) != 0);
-                let war = u.is_write && e.read_stage != 0;
-                if raw_waw || war {
-                    hazard = true;
-                    if !u.is_write {
-                        hazard_read_stages |= u.stage;
+            for e in &self.entries[..self.len] {
+                if e.key == u.key && ranges_overlap(e.addr, e.len, u.addr, u.len) {
+                    let raw_waw = e.write_stage != 0
+                        && (u.is_write
+                            || (u.stage & !e.synced_dst_stage) != 0
+                            || (u.access & !e.synced_dst_access) != 0);
+                    let war = u.is_write && e.read_stage != 0;
+                    if raw_waw || war {
+                        hazard = true;
+                        if !u.is_write {
+                            hazard_read_stages |= u.stage;
+                        }
                     }
                 }
             }
@@ -793,6 +965,11 @@ impl HazardTracker {
     }
 
     pub fn prepare_image_ops(&mut self, ops: &[PnRgImageUse]) -> PnRgBarrier {
+        let range_ops: Vec<PnRgRangeUse> = ops.iter().map(PnRgRangeUse::from).collect();
+        self.prepare_image_ops_ranges(&range_ops)
+    }
+
+    pub fn prepare_image_ops_ranges(&mut self, ops: &[PnRgRangeUse]) -> PnRgBarrier {
         if !self.has_pending() {
             return PnRgBarrier::none();
         }
@@ -802,20 +979,27 @@ impl HazardTracker {
         let mut dst_access = 0u32;
 
         for op in ops {
-            if op.key.handle == 0 {
+            if !is_valid_key_range(op.key, op.len) {
                 continue;
             }
-            if let Some(i) = self.find_idx(op.key) {
-                Self::consume_entry(
-                    &mut self.entries[i],
-                    op.stage,
-                    op.access,
-                    op.is_write,
-                    &mut src_stage,
-                    &mut src_access,
-                    &mut dst_stage,
-                    &mut dst_access,
-                );
+            for i in 0..self.len {
+                if self.entries[i].key == op.key
+                    && ranges_overlap(self.entries[i].addr, self.entries[i].len, op.addr, op.len)
+                {
+                    let covered =
+                        range_covers(op.addr, op.len, self.entries[i].addr, self.entries[i].len);
+                    Self::consume_entry(
+                        &mut self.entries[i],
+                        op.stage,
+                        op.access,
+                        op.is_write,
+                        covered,
+                        &mut src_stage,
+                        &mut src_access,
+                        &mut dst_stage,
+                        &mut dst_access,
+                    );
+                }
             }
             Self::consume_wildcard(
                 &mut self.wildcard,
@@ -847,6 +1031,18 @@ impl HazardTracker {
         self.upsert_write(key, stage, access);
     }
 
+    /// A ranged write by an operation outside a pass (e.g., `COPY_T2B` / `COPY_B2B` / `CLEAR_BUF`).
+    pub fn record_write_range(
+        &mut self,
+        key: PnRgResKey,
+        addr: u64,
+        len: u64,
+        stage: u32,
+        access: u32,
+    ) {
+        self.upsert_write_range(key, addr, len, stage, access);
+    }
+
     pub fn record_image_write(&mut self, key: PnRgResKey, stage: u32, access: u32) {
         self.upsert_write(key, stage, access);
         self.stats.clears_deferred += 1;
@@ -868,6 +1064,7 @@ impl HazardTracker {
                 dst_stage,
                 dst_access,
                 false,
+                true,
                 &mut src_stage,
                 &mut src_access,
                 &mut out_dst_stage,
@@ -954,6 +1151,19 @@ impl HazardTracker {
             },
             emit: true,
         }
+    }
+
+    /// Flush all pending writes and reads before `vka_rp_flush_wait` submits the command buffer
+    /// and waits on a host fence, ensuring both GPU and host readbacks see prior writes.
+    pub fn flush_for_host_wait(&mut self) -> PnRgBarrier {
+        let mut bar = self.flush_all();
+        if bar.emit {
+            bar.dst_stage |= PN_RG_STAGE_HOST;
+            if bar.dst_access != 0 {
+                bar.dst_access |= PN_RG_ACC_HOST_READ;
+            }
+        }
+        bar
     }
 }
 
@@ -1423,5 +1633,127 @@ mod tests {
         assert_eq!(b_war.src_stage, PN_RG_STAGE_ALL_GRAPHICS);
         assert_eq!(b_war.dst_stage, PN_RG_STAGE_ALL_GRAPHICS);
         assert!(!rg.check_mid_pass_draw(war_hash, &[], 0, &[img(2)], true));
+    }
+
+    #[test]
+    fn flush_for_host_wait_flushes_writes_to_host_and_clears_pending() {
+        let mut rg = HazardTracker::new();
+        rg.on_pass_end(&[img(1)], None, false, &[], 0, false, false, false);
+        let b = rg.flush_for_host_wait();
+        assert!(b.emit);
+        assert_vuid(&b);
+        assert_ne!(b.src_stage & PN_RG_STAGE_COLOR_ATT_OUTPUT, 0);
+        assert_ne!(b.dst_stage & PN_RG_STAGE_ALL_COMMANDS, 0);
+        assert_ne!(b.dst_stage & PN_RG_STAGE_HOST, 0);
+        assert_ne!(b.dst_access & PN_RG_ACC_HOST_READ, 0);
+        assert!(!rg.has_pending());
+        assert!(!rg.flush_for_host_wait().emit);
+
+        // Read-only pending entries emit execution-only barrier (dst_access == 0) to ALL_COMMANDS | HOST.
+        rg.on_pass_end(
+            &[],
+            None,
+            false,
+            &[frag_sample(img(2))],
+            0,
+            false,
+            false,
+            false,
+        );
+        let b_ro = rg.flush_for_host_wait();
+        assert!(b_ro.emit);
+        assert_vuid(&b_ro);
+        assert_eq!(b_ro.dst_stage, PN_RG_STAGE_ALL_COMMANDS | PN_RG_STAGE_HOST);
+        assert_eq!(b_ro.dst_access, 0);
+    }
+
+    #[test]
+    fn ranged_fam_mem_texel_buffer_reads_track_overlap_and_elide_disjoint() {
+        let mut rg = HazardTracker::new();
+        let fam_key = fam(0xF000);
+        // Transfer write to [0x1000, 0x1400) in fam_key.
+        rg.record_write_range(
+            fam_key,
+            0x1000,
+            0x400,
+            PN_RG_STAGE_TRANSFER,
+            PN_RG_ACC_TRANSFER_WRITE,
+        );
+        // Disjoint texel buffer read [0x2000, 0x2400) -> elided!
+        let b_disjoint = rg.prepare_pass_begin_ranges(
+            0x1111,
+            &[],
+            &[PnRgRangeUse {
+                key: fam_key,
+                stage: PN_RG_STAGE_VERTEX_SHADER,
+                access: PN_RG_ACC_SHADER_READ,
+                is_write: false,
+                addr: 0x2000,
+                len: 0x400,
+            }],
+            0,
+            false,
+        );
+        assert!(!b_disjoint.emit);
+
+        // Overlapping texel buffer read [0x1200, 0x1600) -> emits TRANSFER -> VERTEX_SHADER!
+        let b_overlap = rg.prepare_pass_begin_ranges(
+            0x1112,
+            &[],
+            &[PnRgRangeUse {
+                key: fam_key,
+                stage: PN_RG_STAGE_VERTEX_SHADER,
+                access: PN_RG_ACC_SHADER_READ,
+                is_write: false,
+                addr: 0x1200,
+                len: 0x400,
+            }],
+            0,
+            false,
+        );
+        assert!(b_overlap.emit);
+        assert_vuid(&b_overlap);
+        assert_eq!(b_overlap.src_stage, PN_RG_STAGE_TRANSFER);
+        assert_eq!(b_overlap.dst_stage, PN_RG_STAGE_VERTEX_SHADER);
+    }
+
+    #[test]
+    fn partial_range_overwrite_keeps_wider_pending_write_and_war_tracks_ranges() {
+        let mut rg = HazardTracker::new();
+        let anon_fam = fam(0); // anonymous guest memory range (handle == 0, len > 0)
+        rg.record_write_range(
+            anon_fam,
+            0x4000,
+            0x1000,
+            PN_RG_STAGE_TRANSFER,
+            PN_RG_ACC_TRANSFER_WRITE,
+        );
+        // Partial overwrite [0x4000, 0x4100) emits WAW but does NOT clear [0x4000, 0x5000).
+        let b_waw = rg.prepare_image_ops_ranges(&[PnRgRangeUse {
+            key: anon_fam,
+            stage: PN_RG_STAGE_TRANSFER,
+            access: PN_RG_ACC_TRANSFER_WRITE,
+            is_write: true,
+            addr: 0x4000,
+            len: 0x100,
+        }]);
+        assert!(b_waw.emit);
+        // Reading [0x4800, 0x4900) still sees the wider pending write.
+        let b_raw = rg.prepare_pass_begin_ranges(
+            0x2222,
+            &[],
+            &[PnRgRangeUse {
+                key: anon_fam,
+                stage: PN_RG_STAGE_FRAGMENT_SHADER,
+                access: PN_RG_ACC_SHADER_READ,
+                is_write: false,
+                addr: 0x4800,
+                len: 0x100,
+            }],
+            0,
+            false,
+        );
+        assert!(b_raw.emit);
+        assert_eq!(b_raw.dst_stage, PN_RG_STAGE_FRAGMENT_SHADER);
     }
 }

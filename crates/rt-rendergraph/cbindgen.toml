@@ -97,6 +97,7 @@ include = [
     "PN_RG_FB_AREA_CROP",
     "PN_RG_CB_KEEP",
     "PN_RG_CB_FLUSH",
+    "PN_RG_CB_FLUSH_WAIT",
     "PN_RG_MAX_ATTACHMENTS",
     "PN_RG_LOAD_SLOTS",
     "PN_RG_NO_PLAN",
@@ -111,6 +112,7 @@ include = [
     "PnRgPassDesc",
     "PnRgBegin",
     "PnRgPassEnd",
+    "PnRgPlanPass",
     "PnRgStatsV1",
     "PnRenderGraph",
 ]

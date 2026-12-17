@@ -8,20 +8,21 @@
 // submission's walk (JUMP, CALL and END are not records of the walk).
 
 use rt_ir::{
-    IrError, OP_ALPHA_REF, OP_BARRIER, OP_BEGIN, OP_BIND_IMG, OP_BIND_PROGRAM, OP_BIND_SAMP,
-    OP_BIND_SSBO, OP_BIND_STATE, OP_BIND_TEX, OP_BIND_TEX1, OP_BIND_UBO, OP_BIND_UBO_SMALL,
-    OP_BIND_VATTR, OP_BIND_VBUF, OP_BIND_VBUF1, OP_BIND_VSTREAM, OP_BLEND_COLOR, OP_CLEAR_COLOR,
-    OP_CLEAR_DS, OP_COPY_STRIDE, OP_DEPTH_CLAMP, OP_DEPTH_RANGE, OP_DISCARD, OP_DRAW, OP_DRAW_IDX,
-    OP_FENCE_SYNC, OP_PATCH_SIZE, OP_POLY_OFFSET, OP_PRIM_RESTART, OP_PUSH_CONST, OP_RAST_DISCARD,
-    OP_RENDER_COND, OP_REPORT_COUNTER, OP_RESET_COUNTER, OP_SCISSOR, OP_SET_RT, OP_SET_SAMP_POOL,
-    OP_SET_TEX_POOL, OP_SIGNAL_EVENT, OP_STENCIL, OP_TF_BIND, OP_TF_STATE, OP_TILED_CACHE,
-    OP_UPDATE_UB, OP_VIEWPORTS, OP_VP_SWIZZLE, OP_WAIT_EVENT, OP_WAIT_SYNC, PBindProgram,
-    PClearColor, PClearDs, PRastDiscard, PRenderCond, PScissor, PSetRt, PTfState, PUpdateUb,
-    Record,
+    DISCARD_DS, IrError, OP_ALPHA_REF, OP_BARRIER, OP_BEGIN, OP_BIND_IMG, OP_BIND_PROGRAM,
+    OP_BIND_SAMP, OP_BIND_SSBO, OP_BIND_STATE, OP_BIND_TEX, OP_BIND_TEX1, OP_BIND_UBO,
+    OP_BIND_UBO_SMALL, OP_BIND_VATTR, OP_BIND_VBUF, OP_BIND_VBUF1, OP_BIND_VSTREAM, OP_BLEND_COLOR,
+    OP_CLEAR_COLOR, OP_CLEAR_DS, OP_COPY_STRIDE, OP_DEPTH_CLAMP, OP_DEPTH_RANGE, OP_DISCARD,
+    OP_DRAW, OP_DRAW_IDX, OP_FENCE_SYNC, OP_PATCH_SIZE, OP_POLY_OFFSET, OP_PRIM_RESTART,
+    OP_PUSH_CONST, OP_RAST_DISCARD, OP_RENDER_COND, OP_REPORT_COUNTER, OP_RESET_COUNTER,
+    OP_SCISSOR, OP_SET_RT, OP_SET_SAMP_POOL, OP_SET_TEX_POOL, OP_SIGNAL_EVENT, OP_STENCIL,
+    OP_TF_BIND, OP_TF_STATE, OP_TILED_CACHE, OP_UPDATE_UB, OP_VIEWPORTS, OP_VP_SWIZZLE,
+    OP_WAIT_EVENT, OP_WAIT_SYNC, PBindProgram, PClearColor, PClearDs, PDiscard, PRastDiscard,
+    PRenderCond, PScissor, PSetRt, PTfState, PUpdateUb, Record,
 };
 
 use crate::plan::{
-    AttId, ClearTarget, PlanOp, Rect, RtSet, SkeletonConfig, SkeletonPlan, plan_skeleton,
+    AttId, ClearTarget, DiscardTarget, PlanOp, Rect, RtSet, SkeletonConfig, SkeletonPlan,
+    plan_skeleton,
 };
 
 /// Stages a program has, by NVN stage bit (vertex 0, fragment 1, geometry 2, tess control 3,
@@ -374,7 +375,17 @@ fn lower_one(
         OP_UPDATE_UB => PlanOp::UpdateUb {
             len: u32::try_from(r.read::<PUpdateUb>().size).unwrap_or(u32::MAX),
         },
-        OP_DISCARD => PlanOp::Discard,
+        OP_DISCARD => {
+            let d = r.read::<PDiscard>();
+            let target = if d.kind == DISCARD_DS {
+                DiscardTarget::DepthStencil
+            } else if (0..8).contains(&d.index) {
+                DiscardTarget::Color(d.index as u8)
+            } else {
+                DiscardTarget::None
+            };
+            PlanOp::Discard(target)
+        }
         OP_TILED_CACHE => PlanOp::TiledCache,
         op if is_state(op) => PlanOp::State,
         // What `vka_state_op` refuses ends the pass: dispatch, DLSS, clear_tex, clear_buf, the

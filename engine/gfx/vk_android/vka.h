@@ -752,7 +752,7 @@ int vka_rg_begin(uint64_t queue, uint64_t sub, const uint64_t *h, uint32_t n);  
 void vka_rg_enter(uint64_t sub, uint32_t *count);   // each run of a compared submission (the first and each resume): its record count
 void vka_rg_commit(int parked);                    // before its commit
 void vka_rg_leave(int parked);                     // after its commit: the final one compares
-void vka_rg_end(uint32_t bits);                    // a pass ended (vka_draw.c): its PN_RG_END_* cause and flags
+void vka_rg_end(uint32_t bits); void vka_rg_flush_wait(VkCommandBuffer cb);   // a pass ended (vka_draw.c): its PN_RG_END_* cause and flags; flush-wait barrier
 struct PnRgShadowSwitches; int vka_rg_switches(struct PnRgShadowSwitches *s);   // vka_exec.c: the part and pass switches this submission is replayed with; 0 = no command buffer
 uint32_t vka_fmt_chan_mask(VkFormat v);           // vka_exec.c: the channels a colour format has (bit 0 red .. 3 alpha)
 // PEANUTS end

@@ -152,6 +152,13 @@
  */
 #define PN_RG_CB_FLUSH 1
 
+/**
+ * Mid-submission submit + host fence wait + CB reset (`vka_rp_flush_wait`): flush all pending
+ * writes to both `ALL_COMMANDS` and `HOST` before `vkEndCommandBuffer` so host readbacks and
+ * subsequent command buffers see prior GPU writes.
+ */
+#define PN_RG_CB_FLUSH_WAIT 2
+
 #define PN_RG_MAX_ATTACHMENTS 9
 
 /**
@@ -464,6 +471,19 @@ typedef struct PnRgStatsV1 {
 } PnRgStatsV1;
 
 /**
+ * Summary of one planned pass from `SkeletonPlan`, with rule-gated load/store ops.
+ */
+typedef struct PnRgPlanPass {
+    uint32_t first_op;
+    uint32_t last_op;
+    uint32_t draws;
+    uint32_t late_clears;
+    uint32_t end_cause;
+    uint8_t load[PN_RG_LOAD_SLOTS];
+    uint8_t store[PN_RG_LOAD_SLOTS];
+} PnRgPlanPass;
+
+/**
  * One attachment as the replay resolves it (`present` false: no attachment in this slot).
  */
 typedef struct PnRgAttachment {
@@ -729,6 +749,51 @@ void pn_rg_full_barrier(struct PnRenderGraph *rg);
 void pn_rg_stats(struct PnRenderGraph *rg, struct PnRgStatsV1 *out);
 
 /**
+ * Selects `sub` as the active submission for `pn_rg_pass_begin` (`plan_pass` lookup).
+ * Returns 0 if a certain plan exists for `sub`, or -1 otherwise.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+int32_t pn_rg_plan_enter(struct PnRenderGraph *rg, uint64_t sub);
+
+/**
+ * Clears the active submission for `pn_rg_pass_begin`.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+void pn_rg_plan_leave(struct PnRenderGraph *rg);
+
+/**
+ * Returns the number of planned passes for `sub`, or 0 if `sub` has no certain plan.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+uint32_t pn_rg_plan_pass_count(struct PnRenderGraph *rg, uint64_t sub);
+
+/**
+ * Writes rule-gated info for planned pass `pass_idx` of `sub` into `out`.
+ * Returns 0 on success, or -1 on bad arguments or missing plan/pass.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null; `out` null or writable.
+ */
+int32_t pn_rg_plan_pass_info(struct PnRenderGraph *rg,
+                             uint64_t sub,
+                             uint32_t pass_idx,
+                             struct PnRgPlanPass *out);
+
+/**
+ * Returns `true` if the plan for `sub` schedules a command buffer part split before `op_seq`.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+bool pn_rg_plan_is_split(struct PnRenderGraph *rg, uint64_t sub, uint32_t op_seq);
+
+/**
  * Lowers and plans submission `sub` (a key unique while it is open, such as its fence) for `queue`
  * (the replay's queue serial). Returns 0, -1 on bad arguments (null or misaligned pointers, a
  * missing callback), a poisoned instance or a foreign thread, -2 when the records could not be
@@ -796,6 +861,17 @@ void pn_rg_shadow_forget_queue(struct PnRenderGraph *rg, uint64_t queue);
  * `rg` from `pn_rg_create` or null; `out` null or writable and aligned.
  */
 void pn_rg_shadow_stats(struct PnRenderGraph *rg, struct PnRgShadowStats *out);
+
+/**
+ * Formats `pn_rg_shadow_stats` (totals + non-zero per-cause breakdowns) into `buf` as a
+ * NUL-terminated C string. Returns the byte length written (excluding NUL), or 0 on null/`len == 0`.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null; `buf` valid for `len` bytes when `len > 0`.
+ */
+size_t pn_rg_shadow_summary(struct PnRenderGraph *rg,
+                            char *buf,
+                            size_t len);
 
 #ifdef __cplusplus
 }  // extern "C"

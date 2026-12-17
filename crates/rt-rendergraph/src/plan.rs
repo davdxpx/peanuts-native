@@ -102,6 +102,14 @@ pub enum ClearTarget {
     DepthStencil { depth: bool, stencil: bool },
 }
 
+/// What a discard targets.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DiscardTarget {
+    Color(u8),
+    DepthStencil,
+    None,
+}
+
 /// One op, resolved for the planner.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum PlanOp {
@@ -136,7 +144,7 @@ pub enum PlanOp {
     /// `OP_DISCARD` (rule L1, not applied in shadow mode). Recorded since 0.M2, which must keep
     /// the replay's output unchanged; the replay's `vka_state_op` has to take it as a state op
     /// (an op it does not know would end the pass). The planner assumes that.
-    Discard,
+    Discard(DiscardTarget),
     /// `OP_TILED_CACHE` (merge hint, not applied in shadow mode); same assumption as `Discard`.
     TiledCache,
 }
@@ -147,6 +155,14 @@ pub enum Load {
     Load,
     /// A queued whole-attachment clear folded into the begin.
     Clear,
+}
+
+/// How a planned pass stores an attachment aspect.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Store {
+    Store,
+    /// A discard (`OP_DISCARD`) proved the attachment contents are dead after this pass (rule L1).
+    DontCare,
 }
 
 /// Why a planned pass ends; `code()` gives the `PN_RG_END_*` value the replay reports.
@@ -194,6 +210,7 @@ pub struct PlannedPass {
     pub last_op: u32,
     pub targets: RtSet,
     pub load: [Load; LOAD_SLOTS],
+    pub store: [Store; LOAD_SLOTS],
     /// Clears inside the pass (`vkCmdClearAttachments`), queued or in-pass.
     pub late_clears: u32,
     pub draws: u32,
@@ -273,6 +290,7 @@ struct Open {
     first_op: u32,
     targets: RtSet,
     load: [Load; LOAD_SLOTS],
+    discarded: [bool; LOAD_SLOTS],
     late_clears: u32,
     draws: u32,
     storage_writes: bool,
@@ -288,6 +306,7 @@ struct Planner<'t> {
     queued_for: Option<RtSet>,
     draws_in_part: u32,
     last_op: u32,
+    last_pass_discardable: bool,
 }
 
 /// The clear's own attachment, or `None` when the targets do not have it.
@@ -316,15 +335,23 @@ fn effective(rt: &RtSet, t: ClearTarget) -> Option<ClearTarget> {
 impl Planner<'_> {
     fn end(&mut self, cause: EndCause) {
         if let Some(o) = self.open.take() {
+            let mut store = [Store::Store; LOAD_SLOTS];
+            for (dst, &disc) in store.iter_mut().zip(o.discarded.iter()) {
+                if disc {
+                    *dst = Store::DontCare;
+                }
+            }
             self.plan.passes.push(PlannedPass {
                 first_op: o.first_op,
                 last_op: self.last_op,
                 targets: o.targets,
                 load: o.load,
+                store,
                 late_clears: o.late_clears,
                 draws: o.draws,
                 end: cause,
             });
+            self.last_pass_discardable = true;
         }
     }
 
@@ -380,10 +407,12 @@ impl Planner<'_> {
             first_op: op,
             targets,
             load,
+            discarded: [false; LOAD_SLOTS],
             late_clears: late,
             draws: 0,
             storage_writes: false,
         });
+        self.last_pass_discardable = false;
     }
 
     fn split(&mut self, op: u32) {
@@ -426,7 +455,9 @@ impl Planner<'_> {
         if let Some(o) = self.open.as_mut() {
             o.draws += 1;
             o.storage_writes |= storage_writes;
+            o.discarded = [false; LOAD_SLOTS];
         }
+        self.last_pass_discardable = false;
         self.draws_in_part = self.draws_in_part.saturating_add(1);
     }
 
@@ -493,7 +524,11 @@ impl Planner<'_> {
         self.last_op = i;
         match *op {
             PlanOp::SetRt(t) => {
-                self.current = self.targets.get(t as usize).copied().unwrap_or_default();
+                let next = self.targets.get(t as usize).copied().unwrap_or_default();
+                if next != self.current {
+                    self.last_pass_discardable = false;
+                }
+                self.current = next;
                 if !self.cfg.pass_keep {
                     self.end_and_flush(EndCause::Targets);
                 }
@@ -503,17 +538,58 @@ impl Planner<'_> {
                 rect,
                 layers,
                 masked,
-            } => self.clear(target, rect, layers, masked),
+            } => {
+                self.clear(target, rect, layers, masked);
+                self.last_pass_discardable = false;
+            }
             PlanOp::Draw { storage_writes } => self.draw(i, storage_writes),
-            PlanOp::Barrier => self.barrier(),
+            PlanOp::Barrier => {
+                self.barrier();
+                self.last_pass_discardable = false;
+            }
             PlanOp::UpdateUb { len } => {
                 if len > UB_DEFER_MAX {
                     self.end_and_flush(EndCause::Ub);
+                    self.last_pass_discardable = false;
                 }
             }
-            PlanOp::Work => self.end_and_flush(EndCause::Work),
-            PlanOp::TfEnd => self.end_and_flush(EndCause::Tf),
-            PlanOp::State | PlanOp::Discard | PlanOp::TiledCache => {}
+            PlanOp::Work => {
+                self.end_and_flush(EndCause::Work);
+                self.last_pass_discardable = false;
+            }
+            PlanOp::TfEnd => {
+                self.end_and_flush(EndCause::Tf);
+                self.last_pass_discardable = false;
+            }
+            PlanOp::Discard(target) => {
+                if let Some(o) = self.open.as_mut() {
+                    match target {
+                        DiscardTarget::Color(slot) if usize::from(slot) < 8 => {
+                            o.discarded[usize::from(slot)] = true;
+                        }
+                        DiscardTarget::DepthStencil => {
+                            o.discarded[SLOT_DEPTH] = true;
+                            o.discarded[SLOT_STENCIL] = true;
+                        }
+                        _ => {}
+                    }
+                } else if self.last_pass_discardable
+                    && let Some(last) = self.plan.passes.last_mut()
+                    && last.targets == self.current
+                {
+                    match target {
+                        DiscardTarget::Color(slot) if usize::from(slot) < 8 => {
+                            last.store[usize::from(slot)] = Store::DontCare;
+                        }
+                        DiscardTarget::DepthStencil => {
+                            last.store[SLOT_DEPTH] = Store::DontCare;
+                            last.store[SLOT_STENCIL] = Store::DontCare;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            PlanOp::State | PlanOp::TiledCache => {}
         }
     }
 }
@@ -538,6 +614,7 @@ pub fn plan_skeleton(
         queued_for: None,
         draws_in_part: 0,
         last_op: 0,
+        last_pass_discardable: false,
     };
     for (i, op) in ops.iter().enumerate() {
         p.op(u32::try_from(i).unwrap_or(u32::MAX), op);
@@ -791,7 +868,7 @@ mod tests {
             PlanOp::UpdateUb { len: 256 },
             PlanOp::UpdateUb { len: 0 },
             PlanOp::TiledCache,
-            PlanOp::Discard,
+            PlanOp::Discard(DiscardTarget::None),
             DRAW,
             PlanOp::Work,
             DRAW,
@@ -961,5 +1038,56 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(SkeletonConfig::for_policy(&turnip_policy), turnip());
+    }
+
+    #[test]
+    fn l1_discard_sets_store_dont_care_unless_drawn_after() {
+        // In-pass discard before pass end -> Store::DontCare.
+        let p = plan(
+            &[
+                set(1),
+                DRAW,
+                PlanOp::Discard(DiscardTarget::Color(0)),
+                PlanOp::Discard(DiscardTarget::DepthStencil),
+            ],
+            turnip(),
+        );
+        assert_eq!(p.passes[0].store[0], Store::DontCare);
+        assert_eq!(p.passes[0].store[SLOT_DEPTH], Store::DontCare);
+        assert_eq!(p.passes[0].store[SLOT_STENCIL], Store::DontCare);
+
+        // Draw after discard clears the discard flag.
+        let p2 = plan(
+            &[set(1), DRAW, PlanOp::Discard(DiscardTarget::Color(0)), DRAW],
+            turnip(),
+        );
+        assert_eq!(p2.passes[0].store[0], Store::Store);
+
+        // Post-pass discard on same targets marks previous pass DontCare, unless Work intervenes.
+        let no_keep = SkeletonConfig {
+            pass_keep: false,
+            ..turnip()
+        };
+        let p3 = plan(
+            &[
+                set(1),
+                DRAW,
+                PlanOp::SetRt(1),
+                PlanOp::Discard(DiscardTarget::Color(0)),
+            ],
+            no_keep,
+        );
+        assert_eq!(p3.passes[0].store[0], Store::DontCare);
+
+        let p4 = plan(
+            &[
+                set(1),
+                DRAW,
+                PlanOp::Work,
+                PlanOp::Discard(DiscardTarget::Color(0)),
+            ],
+            turnip(),
+        );
+        assert_eq!(p4.passes[0].store[0], Store::Store);
     }
 }

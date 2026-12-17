@@ -433,6 +433,13 @@ impl ShadowState {
     pub(crate) fn stats(&self) -> PnRgShadowStats {
         self.stats
     }
+
+    pub(crate) fn plan_of(&self, sub: u64) -> Option<&SkeletonPlan> {
+        match self.open.get(&sub) {
+            Some(Current::Planned(p)) if !p.uncertain => Some(&p.plan),
+            _ => None,
+        }
+    }
 }
 
 fn publish(h: &PnRenderGraph, s: PnRgShadowStats) {
@@ -595,6 +602,110 @@ pub unsafe extern "C" fn pn_rg_shadow_stats(rg: *mut PnRenderGraph, out: *mut Pn
     };
     // SAFETY: checked non-null and aligned.
     unsafe { *out = s };
+}
+
+fn cause_name(i: usize) -> &'static str {
+    match i {
+        0 => "unknown",
+        1 => "targets",
+        2 => "barrier",
+        3 => "work",
+        4 => "clear",
+        5 => "ub",
+        6 => "split_between",
+        7 => "split_in_pass",
+        8 => "submission",
+        16 => "bar_hazard",
+        17 => "ub_hazard",
+        18 => "depth",
+        19 => "image_prep",
+        20 => "color_store",
+        21 => "area",
+        22 => "res_scale",
+        23 => "bc_alias",
+        24 => "mesh",
+        25 => "tf",
+        26 => "query",
+        27 => "gpu_profile",
+        28 => "debug",
+        29 => "dispatch",
+        30 => "title_quirk",
+        31 => "gate",
+        _ => "?",
+    }
+}
+
+fn append_cause_list(out: &mut String, label: &str, counts: &[u64; PN_RG_CAUSES]) {
+    let mut first = true;
+    for (i, &c) in counts.iter().enumerate() {
+        if c == 0 {
+            continue;
+        }
+        if first {
+            out.push_str("; ");
+            out.push_str(label);
+            out.push(' ');
+            first = false;
+        } else {
+            out.push_str(", ");
+        }
+        use std::fmt::Write;
+        let _ = write!(out, "{}={}", cause_name(i), c);
+    }
+}
+
+/// Formats `pn_rg_shadow_stats` (totals + non-zero per-cause breakdowns) into `buf` as a
+/// NUL-terminated C string. Returns the byte length written (excluding NUL), or 0 on null/`len == 0`.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null; `buf` valid for `len` bytes when `len > 0`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_summary(
+    rg: *mut PnRenderGraph,
+    buf: *mut std::ffi::c_char,
+    len: usize,
+) -> usize {
+    if buf.is_null() || len == 0 {
+        return 0;
+    }
+    let mut s = PnRgShadowStats::default();
+    // SAFETY: `s` is valid and aligned.
+    unsafe { pn_rg_shadow_stats(rg, &mut s) };
+    let m: u64 = s.matched.iter().sum();
+    let w: u64 = s.wrong_cause.iter().sum();
+    let r: u64 = s.runtime.iter().sum();
+    let x: u64 = s.missed.iter().sum();
+    let e: u64 = s.extra.iter().sum();
+    let mut text = format!(
+        "{} submissions ({} uncertain, {} failed, {} unpaired, {} dropped, {} queue_resets, {} other), \
+         pass ends matched {}, wrong_cause {}, runtime {}, missed {}, extra {}",
+        s.submissions,
+        s.uncertain,
+        s.failed,
+        s.unpaired,
+        s.dropped,
+        s.queue_resets,
+        s.other,
+        m,
+        w,
+        r,
+        x,
+        e
+    );
+    append_cause_list(&mut text, "matched", &s.matched);
+    append_cause_list(&mut text, "wrong", &s.wrong_cause);
+    append_cause_list(&mut text, "wrong_plan", &s.wrong_planned);
+    append_cause_list(&mut text, "runtime", &s.runtime);
+    append_cause_list(&mut text, "missed", &s.missed);
+    append_cause_list(&mut text, "extra", &s.extra);
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(len - 1);
+    // SAFETY: `buf` is valid for `len` bytes (`n < len`).
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), n);
+        *buf.add(n) = 0;
+    }
+    n
 }
 
 #[cfg(test)]
@@ -778,6 +889,21 @@ mod tests {
             s.missed.iter().sum::<u64>() + s.extra.iter().sum::<u64>(),
             0
         );
+
+        let mut buf = [0i8; 256];
+        let n = unsafe { pn_rg_shadow_summary(rg, buf.as_mut_ptr(), buf.len()) };
+        assert!(n > 0 && n < buf.len());
+        let text = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(text.contains("1 submissions"));
+        assert!(text.contains("matched targets=1, submission=1"));
+        assert_eq!(
+            unsafe { pn_rg_shadow_summary(rg, std::ptr::null_mut(), 16) },
+            0
+        );
+        assert_eq!(unsafe { pn_rg_shadow_summary(rg, buf.as_mut_ptr(), 0) }, 0);
+
         unsafe { pn_rg_destroy(rg) };
     }
 

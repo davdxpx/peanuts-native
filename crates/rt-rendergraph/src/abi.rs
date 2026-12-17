@@ -10,7 +10,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::ThreadId;
 
-use crate::graph::{HazardTracker, PnRgBarrier, PnRgImageUse, PnRgResKey, PnRgStats, PnRgWatch};
+use crate::graph::{HazardTracker, PnRgBarrier, PnRgRangeUse, PnRgResKey, PnRgStats, PnRgWatch};
+use crate::plan::{Load, Store};
 use crate::vk_bits::*;
 
 pub const PN_RG_ABI_MAJOR: u32 = 1;
@@ -89,6 +90,10 @@ pub const PN_RG_FB_AREA_CROP: u32 = 1 << 9;
 pub const PN_RG_CB_KEEP: u32 = 0;
 /// Make every pending write visible before the old command buffer ends (any other switch).
 pub const PN_RG_CB_FLUSH: u32 = 1;
+/// Mid-submission submit + host fence wait + CB reset (`vka_rp_flush_wait`): flush all pending
+/// writes to both `ALL_COMMANDS` and `HOST` before `vkEndCommandBuffer` so host readbacks and
+/// subsequent command buffers see prior GPU writes.
+pub const PN_RG_CB_FLUSH_WAIT: u32 = 2;
 
 pub const PN_RG_MAX_ATTACHMENTS: usize = 9;
 /// Load and store ops per pass: colour 0..8, depth 8, stencil 9 (Vulkan sets them separately).
@@ -136,12 +141,14 @@ pub struct PnRgUse {
 
 impl PnRgUse {
     #[inline]
-    fn image_use(&self) -> PnRgImageUse {
-        PnRgImageUse {
+    fn range_use(&self) -> PnRgRangeUse {
+        PnRgRangeUse {
             key: self.key,
             stage: self.stage,
             access: self.access,
             is_write: self.is_write,
+            addr: self.addr,
+            len: self.len,
         }
     }
 }
@@ -164,6 +171,19 @@ pub struct PnRgPassDesc {
 }
 
 pub const PN_RG_NO_PLAN: u32 = u32::MAX;
+
+/// Summary of one planned pass from `SkeletonPlan`, with rule-gated load/store ops.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgPlanPass {
+    pub first_op: u32,
+    pub last_op: u32,
+    pub draws: u32,
+    pub late_clears: u32,
+    pub end_cause: u32,
+    pub load: [u8; PN_RG_LOAD_SLOTS],
+    pub store: [u8; PN_RG_LOAD_SLOTS],
+}
 
 /// The answer for a pass begin.
 #[repr(C)]
@@ -276,17 +296,14 @@ pub struct PnRenderGraph {
 
 pub(crate) struct Inner {
     tracker: HazardTracker,
-    #[expect(
-        dead_code,
-        reason = "read by the submission plan and the rules (task 1.2)"
-    )]
     config: PnRgConfig,
     poisoned: bool,
     signature: u64,
+    active_sub: Option<u64>,
     pass_attachments: Vec<PnRgResKey>,
     watch: Vec<PnRgWatch>,
-    scratch: Vec<PnRgImageUse>,
-    scratch_att: Vec<PnRgImageUse>,
+    scratch: Vec<PnRgRangeUse>,
+    scratch_att: Vec<PnRgRangeUse>,
     stats: PnRgStatsV1,
     pub(crate) shadow: crate::shadow::ShadowState,
 }
@@ -302,6 +319,7 @@ impl PnRenderGraph {
                 config,
                 poisoned: false,
                 signature: 0,
+                active_sub: None,
                 pass_attachments: Vec::with_capacity(PN_RG_MAX_ATTACHMENTS),
                 watch: Vec::with_capacity(64),
                 scratch: Vec::with_capacity(64),
@@ -373,10 +391,10 @@ impl Inner {
         self.pass_attachments.extend(atts.iter().map(|u| u.key));
 
         self.scratch_att.clear();
-        self.scratch_att.extend(atts.iter().map(PnRgUse::image_use));
+        self.scratch_att.extend(atts.iter().map(PnRgUse::range_use));
         self.scratch.clear();
-        self.scratch.extend(first.iter().map(PnRgUse::image_use));
-        let before_begin = self.tracker.prepare_pass_begin(
+        self.scratch.extend(first.iter().map(PnRgUse::range_use));
+        let before_begin = self.tracker.prepare_pass_begin_ranges(
             desc.signature,
             &self.scratch_att,
             &self.scratch,
@@ -387,10 +405,11 @@ impl Inner {
         self.tracker.watch_entries(&mut self.watch);
         let pass_atts = &self.pass_attachments;
         self.watch.retain(|w| !pass_atts.contains(&w.key));
+        let (load, store) = self.planned_load_store(desc.plan_pass);
         Ok(PnRgBegin {
             before_begin,
-            load: [PN_RG_LOAD_LOAD; PN_RG_LOAD_SLOTS],
-            store: [PN_RG_STORE_STORE; PN_RG_LOAD_SLOTS],
+            load,
+            store,
             watch_all: self.tracker.wildcard_pending(),
             writes_hit: self.tracker.buffer_war_pending(),
             pool_synced_stages: self.tracker.pool_synced_stages(),
@@ -416,8 +435,8 @@ impl Inner {
         let uses = unsafe { slice(uses, n) }.ok_or(())?;
         self.stats.watch_hits += 1;
         self.scratch.clear();
-        self.scratch.extend(uses.iter().map(PnRgUse::image_use));
-        let split = self.tracker.check_mid_pass_draw(
+        self.scratch.extend(uses.iter().map(PnRgUse::range_use));
+        let split = self.tracker.check_mid_pass_draw_ranges(
             self.signature,
             &self.scratch,
             pool_stages,
@@ -440,9 +459,9 @@ impl Inner {
         // SAFETY: forwarded from the caller.
         let reads = unsafe { slice(end.reads, end.n_reads) }.ok_or(())?;
         self.scratch.clear();
-        self.scratch.extend(reads.iter().map(PnRgUse::image_use));
+        self.scratch.extend(reads.iter().map(PnRgUse::range_use));
         let depth = (end.depth.handle != 0).then_some(end.depth);
-        let bar = self.tracker.on_pass_end(
+        let bar = self.tracker.on_pass_end_ranges(
             colors,
             depth,
             end.depth_wrote,
@@ -464,10 +483,11 @@ impl Inner {
         let uses = unsafe { slice(uses, n) }.ok_or(())?;
         self.stats.ops += 1;
         self.scratch.clear();
-        self.scratch.extend(uses.iter().map(PnRgUse::image_use));
-        let bar = self.tracker.prepare_image_ops(&self.scratch);
+        self.scratch.extend(uses.iter().map(PnRgUse::range_use));
+        let bar = self.tracker.prepare_image_ops_ranges(&self.scratch);
         for u in uses.iter().filter(|u| u.is_write) {
-            self.tracker.record_write(u.key, u.stage, u.access);
+            self.tracker
+                .record_write_range(u.key, u.addr, u.len, u.stage, u.access);
         }
         Ok(bar)
     }
@@ -477,8 +497,42 @@ impl Inner {
         match mode {
             PN_RG_CB_KEEP => Ok(PnRgBarrier::none()),
             PN_RG_CB_FLUSH => Ok(self.tracker.flush_all()),
+            PN_RG_CB_FLUSH_WAIT => Ok(self.tracker.flush_for_host_wait()),
             _ => Err(()),
         }
+    }
+
+    fn planned_load_store(
+        &self,
+        plan_pass: u32,
+    ) -> ([u8; PN_RG_LOAD_SLOTS], [u8; PN_RG_LOAD_SLOTS]) {
+        let mut load = [PN_RG_LOAD_LOAD; PN_RG_LOAD_SLOTS];
+        let mut store = [PN_RG_STORE_STORE; PN_RG_LOAD_SLOTS];
+        if plan_pass == PN_RG_NO_PLAN {
+            return (load, store);
+        }
+        let Some(pass) = self
+            .active_sub
+            .and_then(|s| self.shadow.plan_of(s))
+            .and_then(|p| p.passes.get(plan_pass as usize))
+        else {
+            return (load, store);
+        };
+        if (self.config.rule_mask & PN_RG_RULE_L2_CLEAR) != 0 {
+            for (dst, &src) in load.iter_mut().zip(pass.load.iter()) {
+                if src == Load::Clear {
+                    *dst = PN_RG_LOAD_CLEAR;
+                }
+            }
+        }
+        if (self.config.rule_mask & PN_RG_RULE_L1_DISCARD) != 0 {
+            for (dst, &src) in store.iter_mut().zip(pass.store.iter()) {
+                if src == Store::DontCare {
+                    *dst = PN_RG_STORE_DONT_CARE;
+                }
+            }
+        }
+        (load, store)
     }
 
     fn stats(&self) -> PnRgStatsV1 {
@@ -738,6 +792,139 @@ pub unsafe extern "C" fn pn_rg_stats(rg: *mut PnRenderGraph, out: *mut PnRgStats
     }
     // SAFETY: checked non-null.
     unsafe { *out = s };
+}
+
+/// Selects `sub` as the active submission for `pn_rg_pass_begin` (`plan_pass` lookup).
+/// Returns 0 if a certain plan exists for `sub`, or -1 otherwise.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_enter(rg: *mut PnRenderGraph, sub: u64) -> i32 {
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return -1;
+    };
+    inner
+        .guarded(|g| {
+            if g.shadow.plan_of(sub).is_some() {
+                g.active_sub = Some(sub);
+                0
+            } else {
+                g.active_sub = None;
+                -1
+            }
+        })
+        .unwrap_or(-1)
+}
+
+/// Clears the active submission for `pn_rg_pass_begin`.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_leave(rg: *mut PnRenderGraph) {
+    if let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) {
+        let _ = inner.guarded(|g| g.active_sub = None);
+    }
+}
+
+/// Returns the number of planned passes for `sub`, or 0 if `sub` has no certain plan.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_pass_count(rg: *mut PnRenderGraph, sub: u64) -> u32 {
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return 0;
+    };
+    inner
+        .guarded(|g| {
+            g.shadow
+                .plan_of(sub)
+                .map_or(0, |p| u32::try_from(p.passes.len()).unwrap_or(u32::MAX))
+        })
+        .unwrap_or(0)
+}
+
+/// Writes rule-gated info for planned pass `pass_idx` of `sub` into `out`.
+/// Returns 0 on success, or -1 on bad arguments or missing plan/pass.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null; `out` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_pass_info(
+    rg: *mut PnRenderGraph,
+    sub: u64,
+    pass_idx: u32,
+    out: *mut PnRgPlanPass,
+) -> i32 {
+    if out.is_null() || !out.is_aligned() {
+        return -1;
+    }
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return -1;
+    };
+    inner
+        .guarded(|g| {
+            let Some(pass) = g
+                .shadow
+                .plan_of(sub)
+                .and_then(|p| p.passes.get(pass_idx as usize))
+            else {
+                return -1;
+            };
+            let mut load = [PN_RG_LOAD_LOAD; PN_RG_LOAD_SLOTS];
+            let mut store = [PN_RG_STORE_STORE; PN_RG_LOAD_SLOTS];
+            if (g.config.rule_mask & PN_RG_RULE_L2_CLEAR) != 0 {
+                for (dst, &src) in load.iter_mut().zip(pass.load.iter()) {
+                    if src == Load::Clear {
+                        *dst = PN_RG_LOAD_CLEAR;
+                    }
+                }
+            }
+            if (g.config.rule_mask & PN_RG_RULE_L1_DISCARD) != 0 {
+                for (dst, &src) in store.iter_mut().zip(pass.store.iter()) {
+                    if src == Store::DontCare {
+                        *dst = PN_RG_STORE_DONT_CARE;
+                    }
+                }
+            }
+            let info = PnRgPlanPass {
+                first_op: pass.first_op,
+                last_op: pass.last_op,
+                draws: pass.draws,
+                late_clears: pass.late_clears,
+                end_cause: pass.end.code(),
+                load,
+                store,
+            };
+            // SAFETY: `out` checked non-null and aligned.
+            unsafe { *out = info };
+            0
+        })
+        .unwrap_or(-1)
+}
+
+/// Returns `true` if the plan for `sub` schedules a command buffer part split before `op_seq`.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_is_split(
+    rg: *mut PnRenderGraph,
+    sub: u64,
+    op_seq: u32,
+) -> bool {
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return false;
+    };
+    inner
+        .guarded(|g| {
+            g.shadow
+                .plan_of(sub)
+                .is_some_and(|p| p.splits.binary_search(&op_seq).is_ok())
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -1189,5 +1376,278 @@ mod tests {
         assert_eq!(size_of::<PnRgBarrier>(), 20);
         assert_eq!(size_of::<PnRgPassDesc>(), 48);
         assert_eq!(size_of::<PnRgPassEnd>(), 72);
+    }
+
+    #[test]
+    fn cb_switch_flush_wait_flushes_to_host_and_clears_watch() {
+        let rg = create();
+        begin(rg, 1, &[color_att(10)], &[]);
+        end(rg, &[img(10)]);
+        let mut bar = PnRgBarrier::none();
+        assert_eq!(
+            unsafe { pn_rg_cb_switch(rg, PN_RG_CB_FLUSH_WAIT, &mut bar) },
+            0
+        );
+        assert!(bar.emit);
+        assert_ne!(bar.dst_stage & PN_RG_STAGE_HOST, 0);
+        assert_ne!(bar.dst_access & PN_RG_ACC_HOST_READ, 0);
+        let b = begin(rg, 2, &[color_att(20)], &[]);
+        assert!(watch_of(&b).is_empty());
+        assert_eq!(
+            unsafe { pn_rg_cb_switch(rg, PN_RG_CB_FLUSH_WAIT, &mut bar) },
+            0
+        );
+        assert!(!bar.emit);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn texel_buffer_reads_through_fam_mem_trigger_watch_and_split_when_overlapping() {
+        let rg = create();
+        let fam_key = PnRgResKey {
+            handle: 0xBEEF,
+            kind: PnRgResKind::FamMem as u8,
+        };
+        let write_op = PnRgUse {
+            key: fam_key,
+            stage: PN_RG_STAGE_TRANSFER,
+            access: PN_RG_ACC_TRANSFER_WRITE,
+            is_write: true,
+            addr: 0x1000,
+            len: 0x200,
+        };
+        let mut bar = PnRgBarrier::none();
+        assert_eq!(unsafe { pn_rg_op(rg, &write_op, 1, &mut bar) }, 0);
+
+        let b = begin(rg, 10, &[color_att(1)], &[]);
+        let disjoint = PnRgUse {
+            key: fam_key,
+            stage: PN_RG_STAGE_FRAGMENT_SHADER,
+            access: PN_RG_ACC_SHADER_READ,
+            is_write: false,
+            addr: 0x2000,
+            len: 0x200,
+        };
+        assert!(c_side_hits(&b, &disjoint));
+        assert_eq!(
+            unsafe { pn_rg_watch_hit(rg, &disjoint, 1, 0, false) },
+            PN_RG_HAZARD_NONE
+        );
+
+        let overlap = PnRgUse {
+            addr: 0x1100,
+            ..disjoint
+        };
+        assert!(c_side_hits(&b, &overlap));
+        assert_eq!(
+            unsafe { pn_rg_watch_hit(rg, &overlap, 1, 0, false) },
+            PN_RG_HAZARD_SPLIT
+        );
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn texel_buffer_war_via_pass_end_reads_tracks_ranges() {
+        let rg = create();
+        let fam_key = PnRgResKey {
+            handle: 0xCAFE,
+            kind: PnRgResKind::FamMem as u8,
+        };
+        let tbuf_read = PnRgUse {
+            key: fam_key,
+            stage: PN_RG_STAGE_FRAGMENT_SHADER,
+            access: PN_RG_ACC_SHADER_READ,
+            is_write: false,
+            addr: 0x1000,
+            len: 0x200,
+        };
+        begin(rg, 1, &[color_att(10)], &[]);
+        let e = PnRgPassEnd {
+            color_writes: std::ptr::null(),
+            n_color_writes: 0,
+            depth: PnRgResKey::default(),
+            depth_wrote: false,
+            has_shader_writes: false,
+            need_transfer_after: false,
+            reads: &tbuf_read,
+            n_reads: 1,
+            pool_read_stages: 0,
+            fallback_bits: 0,
+            occlusion_samples: u64::MAX,
+        };
+        let mut bar = PnRgBarrier::none();
+        assert_eq!(unsafe { pn_rg_pass_end(rg, &e, &mut bar) }, 0);
+
+        let disjoint_write = PnRgUse {
+            key: fam_key,
+            stage: PN_RG_STAGE_TRANSFER,
+            access: PN_RG_ACC_TRANSFER_WRITE,
+            is_write: true,
+            addr: 0x2000,
+            len: 0x200,
+        };
+        assert_eq!(unsafe { pn_rg_op(rg, &disjoint_write, 1, &mut bar) }, 0);
+        assert!(!bar.emit);
+
+        let overlap_write = PnRgUse {
+            addr: 0x1100,
+            ..disjoint_write
+        };
+        assert_eq!(unsafe { pn_rg_op(rg, &overlap_write, 1, &mut bar) }, 0);
+        assert!(bar.emit);
+        assert_eq!(bar.src_stage, PN_RG_STAGE_FRAGMENT_SHADER);
+        assert_eq!(bar.dst_stage, PN_RG_STAGE_TRANSFER);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn plan_query_abi_and_rule_gated_pass_begin_work() {
+        use crate::shadow::{
+            PnRgAttachment, PnRgProgramFacts, PnRgShadowHooks, PnRgShadowSwitches, PnRgTargets,
+            pn_rg_shadow_done, pn_rg_shadow_submit,
+        };
+        use rt_ir::{
+            OP_CLEAR_COLOR, OP_DISCARD, OP_DRAW, OP_END, OP_SET_RT, PClearColor, PDiscard, PSetRt,
+        };
+        use std::collections::HashMap;
+        use std::ffi::c_void;
+
+        struct W(HashMap<u64, Vec<u8>>);
+        unsafe extern "C" fn seg(ctx: *mut c_void, h: u64, len: *mut usize) -> *const u8 {
+            let w = unsafe { &*(ctx as *const W) };
+            match w.0.get(&h) {
+                Some(v) => {
+                    unsafe { *len = v.len() };
+                    v.as_ptr()
+                }
+                None => std::ptr::null(),
+            }
+        }
+        unsafe extern "C" fn tgts(_: *mut c_void, rt: *const c_void, out: *mut PnRgTargets) {
+            let rt = unsafe { &*(rt as *const PSetRt) };
+            let out = unsafe { &mut *out };
+            out.n_colors = 1;
+            out.width = 1280;
+            out.height = 720;
+            out.layers = 1;
+            out.colors[0] = PnRgAttachment {
+                serial: rt.color[0],
+                view: 1,
+                width: 1280,
+                height: 720,
+                layers: 1,
+                channels: 0xf,
+                present: true,
+            };
+        }
+        unsafe extern "C" fn bnd(
+            _: *mut c_void,
+            p: u64,
+            s: u32,
+            out: *mut PnRgProgramFacts,
+        ) -> u32 {
+            unsafe {
+                *out = PnRgProgramFacts {
+                    key: p,
+                    writing_stages: 0,
+                    tf_capture: false,
+                    bound: p != 0,
+                    known: true,
+                }
+            };
+            s
+        }
+        fn mk(op: u32, pay: &[u8]) -> Vec<u8> {
+            let sz = (8 + pay.len()).div_ceil(8) * 8;
+            let mut v = Vec::with_capacity(sz);
+            v.extend_from_slice(&op.to_le_bytes());
+            v.extend_from_slice(&(sz as u32).to_le_bytes());
+            v.extend_from_slice(pay);
+            v.resize(sz, 0);
+            v
+        }
+        let mut rt: PSetRt = unsafe { std::mem::zeroed() };
+        rt.n = 1;
+        rt.color[0] = 7;
+        let mut cc: PClearColor = unsafe { std::mem::zeroed() };
+        cc.mask = 0xf;
+        let dc = PDiscard { index: 0, kind: 0 };
+        let mut seg_bytes = [
+            mk(OP_SET_RT, unsafe {
+                std::slice::from_raw_parts((&rt as *const PSetRt).cast(), size_of::<PSetRt>())
+            }),
+            mk(OP_CLEAR_COLOR, unsafe {
+                std::slice::from_raw_parts(
+                    (&cc as *const PClearColor).cast(),
+                    size_of::<PClearColor>(),
+                )
+            }),
+            mk(OP_DRAW, &[0u8; 64]),
+            mk(OP_DISCARD, unsafe {
+                std::slice::from_raw_parts((&dc as *const PDiscard).cast(), size_of::<PDiscard>())
+            }),
+            mk(OP_END, &[]),
+        ]
+        .concat();
+        let w = W(HashMap::from([(0x1000u64, std::mem::take(&mut seg_bytes))]));
+        let h = PnRgShadowHooks {
+            ctx: (&w as *const W).cast_mut().cast(),
+            segment: Some(seg),
+            targets: Some(tgts),
+            bind: Some(bnd),
+        };
+        let sw = PnRgShadowSwitches {
+            chunk_draws: 150,
+            chunk_pass_draws: 150,
+            max_parts: 32,
+            pass_keep: true,
+            bar_keep: true,
+            pass_clears: true,
+        };
+        let handles = [0x1000u64];
+
+        // 1. Default rule_mask == 0 stays conservative (LOAD/STORE).
+        let rg0 = create();
+        assert_eq!(
+            unsafe { pn_rg_shadow_submit(rg0, 1, 42, handles.as_ptr(), 1, &h, &sw) },
+            0
+        );
+        assert_eq!(unsafe { pn_rg_plan_enter(rg0, 42) }, 0);
+        assert_eq!(unsafe { pn_rg_plan_pass_count(rg0, 42) }, 1);
+        let mut d0 = desc(1, &[color_att(7)], &[]);
+        d0.plan_pass = 0;
+        let mut b0 = CONSERVATIVE_BEGIN;
+        assert_eq!(unsafe { pn_rg_pass_begin(rg0, &d0, &mut b0) }, 0);
+        assert_eq!(b0.load[0], PN_RG_LOAD_LOAD);
+        assert_eq!(b0.store[0], PN_RG_STORE_STORE);
+        unsafe { pn_rg_plan_leave(rg0) };
+        unsafe { pn_rg_shadow_done(rg0, 42) };
+        unsafe { pn_rg_destroy(rg0) };
+
+        // 2. With L1 + L2 enabled, pass_begin and pass_info return CLEAR + DONT_CARE.
+        let c12 = PnRgConfig {
+            rule_mask: PN_RG_RULE_L1_DISCARD | PN_RG_RULE_L2_CLEAR,
+            ..cfg()
+        };
+        let rg1 = unsafe { pn_rg_create(&c12) };
+        assert_eq!(
+            unsafe { pn_rg_shadow_submit(rg1, 1, 42, handles.as_ptr(), 1, &h, &sw) },
+            0
+        );
+        assert_eq!(unsafe { pn_rg_plan_enter(rg1, 42) }, 0);
+        let mut b1 = CONSERVATIVE_BEGIN;
+        assert_eq!(unsafe { pn_rg_pass_begin(rg1, &d0, &mut b1) }, 0);
+        assert_eq!(b1.load[0], PN_RG_LOAD_CLEAR);
+        assert_eq!(b1.store[0], PN_RG_STORE_DONT_CARE);
+        let mut info = PnRgPlanPass::default();
+        assert_eq!(unsafe { pn_rg_plan_pass_info(rg1, 42, 0, &mut info) }, 0);
+        assert_eq!(info.draws, 1);
+        assert_eq!(info.load[0], PN_RG_LOAD_CLEAR);
+        assert_eq!(info.store[0], PN_RG_STORE_DONT_CARE);
+        assert!(!unsafe { pn_rg_plan_is_split(rg1, 42, 0) });
+        assert_eq!(size_of::<PnRgPlanPass>(), 40);
+        unsafe { pn_rg_plan_leave(rg1) };
+        unsafe { pn_rg_shadow_done(rg1, 42) };
+        unsafe { pn_rg_destroy(rg1) };
     }
 }

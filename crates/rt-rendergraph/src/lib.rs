@@ -13,6 +13,7 @@ pub mod vk_bits;
 
 pub use abi::*;
 pub use graph::{
-    HazardTracker, PnRgBarrier, PnRgImageUse, PnRgResKey, PnRgResKind, PnRgStats, PnRgWatch,
+    HazardTracker, PnRgBarrier, PnRgImageUse, PnRgRangeUse, PnRgResKey, PnRgResKind, PnRgStats,
+    PnRgWatch,
 };
 pub use vk_bits::*;

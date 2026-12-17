@@ -69,6 +69,7 @@ set(PN_RT_CONFIG_LIB "" CACHE FILEPATH "Static Rust librt_config.a for arm64-v8a
 set(PN_RT_GPU_HAL_LIB "" CACHE FILEPATH "Static Rust librt_gpu_hal.a for arm64-v8a (required)")
 set(PN_RT_FRAMEGEN_LIB "" CACHE FILEPATH "Static Rust librt_framegen.a for arm64-v8a (required)")
 set(PN_RT_COMPANION_LIB "" CACHE FILEPATH "Static Rust librt_companion.a for arm64-v8a (required)")
+set(PN_RT_RENDERGRAPH_LIB "" CACHE FILEPATH "Static Rust librt_rendergraph.a for arm64-v8a")
 foreach(rt CONFIG GPU_HAL FRAMEGEN COMPANION)
   if(NOT PN_RT_${rt}_LIB OR NOT EXISTS "${PN_RT_${rt}_LIB}")
     string(TOLOWER ${rt} rt_name)
@@ -83,6 +84,10 @@ function(pn_rt_link tgt)
     target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_${rt}=1)
     target_link_libraries(${tgt} PRIVATE "${PN_RT_${rt}_LIB}")
   endforeach()
+  if(PN_RT_RENDERGRAPH_LIB AND EXISTS "${PN_RT_RENDERGRAPH_LIB}")
+    target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_RENDERGRAPH=1)
+    target_link_libraries(${tgt} PRIVATE "${PN_RT_RENDERGRAPH_LIB}")
+  endif()
 endfunction()
 if(NOT EXISTS "${NX_COOP_VENDOR_DIR}/coop.h" AND EXISTS "${ROOT}/engine/peanuts/coop/coop.h")   # PEANUTS: a build tree configured with an earlier default
   set(NX_COOP_VENDOR_DIR "${ROOT}/engine/peanuts/coop" CACHE PATH "The portable co-op module's sources (coop.h and its .c files)" FORCE)   # PEANUTS
