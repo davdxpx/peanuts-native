@@ -409,24 +409,18 @@ static void ub_flush(void) {
     int elide_on = g_ub_prebar_elide > 0 && vka_bar_scoped();
     int need_pre = 1;
     if (elide_on) {
-        if (g_ub_prebar_elide == 1 && g_ub_trk.backoff > 0u) {
-            g_ub_trk.backoff--;
-            need_pre = 1;
-        } else {
+        if (g_ub_prebar_elide == 1 && g_ub_trk.backoff > 0u) { g_ub_trk.backoff--; need_pre = 1; }
+        else {
             need_pre = ub_trk_overlaps_q(&UB.q);
             if (g_ub_prebar_elide == 1) {
                 g_ub_trk.win_flushes++;
                 if (!need_pre) g_ub_trk.win_elided++;
                 if (g_ub_trk.win_flushes >= 256u) {
                     if (g_ub_trk.win_elided * 10u < g_ub_trk.win_flushes) {
-                        g_ub_trk.backoff = 4096u;
-                        g_ub_trk.overflow = 1;
-                        static _Atomic int nbo;
-                        if (!atomic_exchange(&nbo, 1))
-                            VLOG("ub_flush: auto-backoff enabled (%u/%u elided in probe window; re-probing every 4096 flushes)", g_ub_trk.win_elided, g_ub_trk.win_flushes);
+                        g_ub_trk.backoff = 4096u; g_ub_trk.overflow = 1; static _Atomic int nbo;
+                        if (!atomic_exchange(&nbo, 1)) VLOG("ub_flush: auto-backoff enabled (%u/%u elided in probe window; re-probing every 4096 flushes)", g_ub_trk.win_elided, g_ub_trk.win_flushes);
                     }
-                    g_ub_trk.win_flushes = 0;
-                    g_ub_trk.win_elided = 0;
+                    g_ub_trk.win_flushes = 0; g_ub_trk.win_elided = 0;
                 }
             }
         }
@@ -470,6 +464,7 @@ static void ub_flush(void) {
     if (last_n) vka_rw_point(g_cb, 'u', 0, last_n, last_d);
 }
 void vka_ub_flush(void) { if (!R.on && UB.q.n) { vka_disp_settle(g_cb); ub_flush(); } }   // PEANUTS: flush outside-pass deferred UBs
+int vka_ub_cross_pass(void) { return DRAW_LIVE_BOOL(ub_defer, 1) && DRAW_LIVE_BOOL(ub_defer_outside, 1) && DRAW_LIVE_BOOL(ub_defer_cross_pass, 0); }
 static void inst_close(void);
 int vka_rp_ub_defer(uint64_t dst, uint64_t n, const void *data) {
     if (!g_cb || !n || n > 65536 || !DRAW_LIVE_BOOL(ub_defer, 1)) return 0;   // PEANUTS: also allow outside a pass
@@ -719,11 +714,11 @@ static void rp_end(void) {
         else if (R.bc_x1 > R.bc_x0 && R.bc_y1 > R.bc_y0) vka_tex_bc_sync_queue_rect(R.cim[i], R.clv[i], R.cl0[i], R.cnl_ci[i], R.bc_x0, R.bc_y0, R.bc_x1 - R.bc_x0, R.bc_y1 - R.bc_y0);
     }
     // PEANUTS end
+    R.on = 0; R.dloop = 0; vka_tex_feedback(NULL, NULL, 0);   // PEANUTS: R.dloop
     if (g_cb) {
-        ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
+        if (!vka_ub_cross_pass()) ub_flush();   // inline uniform updates deferred during the pass: copied into placed guest RAM
         vka_tf_flush(g_cb);  // PEANUTS: what the pass's draws captured by transform feedback: copied into the game's buffers (vka_tf.c)
     }
-    R.on = 0; R.dloop = 0; vka_tex_feedback(NULL, NULL, 0);   // PEANUTS: R.dloop
     if (g_cb && vka_nan_on()) vka_nan_pass(g_cb, R.cim, R.clv, R.cl0, R.nci);
 }
 static void rt_peek(const char *what, int i, const tex_t *t, const vka_img *im, uint32_t lv, uint32_t l0, uint32_t nl);   // DM_VK_TEX_PEEK
@@ -985,7 +980,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
             if (rp_keeps_color_store(rmask, rw_img ? draw_img_alias_colors(sh, d, R.catt, (int)R.ncolor) : 0)) return 1;
         }
         vka_rp_end_why(!same_targets ? PN_RG_END_TARGETS : !fits ? PN_RG_END_AREA : PN_RG_END_COLOR_STORE);
-        if (!g_cb) return 0;
+        if (!g_cb) return 0; vka_ub_flush();
     }   // PEANUTS(upstream-candidate): different targets or image-only store-op boundary ends the pass at its draw
     if (PC.n && !rt_same(rt, has_rt, &PC.rt, 1)) pc_flush();                             // clears of other targets: done before
     // PEANUTS begin: the targets at one scale before the pass is laid out over them (DM_RES_SCALE)
@@ -2886,6 +2881,11 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
             return 1;
         }
         for (int i = 0; i < g_wk.n[st]; i++) {
+            if (r[i].what == VKA_R_TBUF || (r[i].what == VKA_R_IMG && (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER || r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER))) {
+                uint64_t ta; uint32_t elems; int fmt; vka_fmt f;
+                if (r[i].tid && vka_tex_id_buffer(r[i].tid, &ta, &elems, &fmt) && vka_fmt_of(fmt, &f) && elems && f.bpb && ub_overlaps(ta, (uint64_t)elems * f.bpb)) return 1;
+                continue;
+            }
             if (r[i].what != VKA_R_BUF) continue;
             if (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                 if (ub_overlaps(r[i].addr, r[i].size ? r[i].size : V.sb_range)) return 1;
@@ -3749,20 +3749,20 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (images_pending || vka_tex_bc_sync_any_pending()) {
         if (images_pending && make_sampled_images(sh, 1)) {   // (none without images_pending: make_images' test covers these bindings)
             if (R.on) vka_rp_end_why(PN_RG_END_IMAGE_PREP);   // sampled images that need first-use work are prepared outside the pass
-            if (!g_cb) { g_skipped++; return; }
+            if (!g_cb) { g_skipped++; return; } vka_ub_flush();
             make_sampled_images(sh, 0);
         }
         bc_sync_reads(sh, !images_pending && rp_keeps(rt, has_rt, sc, has_sc, d), "draw sampled texture");   // (images_pending: the pass ends below anyway, so its targets are copied too)
         if (!g_cb) { g_skipped++; return; }
     }
-    if (images_pending) { vka_rp_end_why(PN_RG_END_IMAGE_PREP); if (!g_cb) { g_skipped++; return; } make_images(d, sh, 0); }
+    if (images_pending) { vka_rp_end_why(PN_RG_END_IMAGE_PREP); if (!g_cb) { g_skipped++; return; } vka_ub_flush(); make_images(d, sh, 0); }
     // PEANUTS end
     if (vka_rs_on()) { rs_fetch_fix(sh, d); if (!g_cb) { g_skipped++; return; } }   // PEANUTS: DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
     // PEANUTS(upstream-candidate) begin: reuse the attachment comparison and depth scan if the pass stays open
     int same_targets = R.on && rt_same(rt, has_rt, &R.rt, R.has_rt);
     if (same_targets && R.bar_pending && bar_hazard(sh, d)) { g_bar_late++; vka_rp_end_why(PN_RG_END_BAR_HAZARD); same_targets = 0; if (!g_cb) { g_skipped++; return; } }   // the game barrier taken inside the pass is needed here: the pass ends (its full barrier) first
     ubs_tick();   // PEANUTS: DM_VK_UB_STATS
-    if (same_targets && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) { vka_rp_end_why(PN_RG_END_UB_HAZARD); same_targets = 0; if (!g_cb) { g_skipped++; return; } }   // PEANUTS: bounded draw ranges
+    if (UB.q.n && (same_targets || !R.on || vka_ub_cross_pass()) && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) { if (R.on) { vka_rp_end_why(same_targets ? PN_RG_END_UB_HAZARD : PN_RG_END_TARGETS); same_targets = 0; if (!g_cb) { g_skipped++; return; } } vka_ub_flush(); }   // PEANUTS: bounded draw ranges
     uint64_t depth_checked_pass = UINT64_MAX;
     if (same_targets && (R.df || R.sf)) {
         int ds = 0;
@@ -3796,7 +3796,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
                 VLOG("%s: fragment %016llx input binding %u dim %#x texture ID %d sampler %d: %s; image inited %d gpu_owned %d track %d", tstats ? "tex stats" : "NaN scan", (unsigned long long)sh[1]->key, g_res[i].binding, g_res[i].dim, g_res[i].tid, g_res[i].sid, why, im ? im->inited : -1, im ? im->gpu_owned : -1, im ? im->track : -1); } }
         if (tstats) m = texstats_table(&d->b, sh[1]->key, g_res, n, ims, bs, ts, m, 64);   // DM_VK_TEX_STATS_TABLE: the record table's bindless textures too
         int on = R.on; vka_rp_end_why(PN_RG_END_DEBUG); (void)on;
-        if (!g_cb) { g_skipped++; return; }
+        if (!g_cb) { g_skipped++; return; } vka_ub_flush();
         vka_nan_inputs(g_cb, ims, bs, ts, m, tstats);
     }
     if (!rp_begin(rt, has_rt, sc, has_sc, d, sh, same_targets)) { g_skipped++; return; }   // PEANUTS(upstream-candidate): reuse the target comparison & colour store-op check
@@ -4667,7 +4667,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (!g_cb || !draws_on() || !statics()) { g_skipped++; return; }
     if (!d->inited) vka_dstate_reset(d);
     vka_rp_end_why(PN_RG_END_DISPATCH);
-    if (!g_cb) { g_skipped++; return; }
+    if (!g_cb) { g_skipped++; return; } vka_ub_flush();
     vka_shader *sh[VKA_NSTAGE] = {0}; unsigned bad = 0;
     if (!resolve(d->cprog, 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
     if (bad) { g_skipped++; g_skip_dev[VKS_SHADER]++; return; }

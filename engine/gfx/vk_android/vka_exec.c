@@ -2339,17 +2339,11 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         // OP_SIGNAL_EVENT / OP_FENCE_SYNC publish only on GPU completion (after sub_commit / submission end flush,
         // and any waiter goes through OP_WAIT_EVENT / OP_WAIT_SYNC); OP_REPORT_COUNTER only writes queries or posts
         // completion records; OP_RENDER_COND evaluates rc_known() on the CPU from completed report records.
-        if (h.op != OP_UPDATE_UB) {
-            switch (h.op) {
+        if (h.op != OP_UPDATE_UB) { if (!vka_ub_cross_pass()) switch (h.op) {
             case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_CLEAR_COLOR: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_CLEAR_BUF:
             case OP_COPY_B2B: case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: case OP_DISPATCH: case OP_DLSS: case OP_BARRIER:
-            case OP_WAIT_EVENT: case OP_WAIT_SYNC: case OP_TF_STATE:
-                if (!vka_rp_is_open()) vka_ub_flush();
-                break;
-            default: break;
-            }
-        }
-        // PEANUTS end
+            case OP_WAIT_EVENT: case OP_WAIT_SYNC: case OP_TF_STATE: if (!vka_rp_is_open()) vka_ub_flush(); break; default: break;
+        } else if ((h.op == OP_WAIT_EVENT || h.op == OP_WAIT_SYNC) && !vka_rp_is_open()) { vka_ub_flush(); } }
         if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) chunk_check();   // before a draw that opens a new pass
         switch (h.op) {   // a render pass a draw opened stays open across draws and state; anything else closes it first
         case OP_END: case OP_BEGIN: case OP_JUMP: case OP_CALL: case OP_SIGNAL_EVENT: case OP_REPORT_COUNTER: case OP_FENCE_SYNC: case OP_RENDER_COND: case OP_RESET_COUNTER: case OP_WAIT_EVENT: case OP_WAIT_SYNC:
@@ -2361,6 +2355,11 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_CLEAR_COLOR: case OP_CLEAR_DS: break;   // the pass is ended by the next draw over other targets, or the clear (vka_rp_clear)
         case OP_DISCARD: case OP_TILED_CACHE: hint_count(h.op, a); break;   // counted only: the pass and the targets' contents stay as they are
         default: if (g_cb && !vka_state_op(&S.d, h.op, a)) vka_rp_end_why(PN_RG_END_WORK); else if (!g_cb) vka_state_op(&S.d, h.op, a); break;
+        }
+        if (vka_ub_cross_pass()) switch (h.op) {
+            case OP_DRAW_TEX: case OP_CLEAR_TEX: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T:
+            case OP_DISPATCH: case OP_DLSS: case OP_TF_STATE: vka_ub_flush(); break;
+            default: break;
         }
         switch (h.op) {
         case OP_END: return 0;

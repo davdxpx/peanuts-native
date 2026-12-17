@@ -267,7 +267,7 @@ static void tf_copy_barrier(VkCommandBuffer cb) {   // PEANUTS: every later read
 }
 // PEANUTS end
 void vka_tf_flush(VkCommandBuffer cb) {
-    if (!g_npend) return;
+    if (!g_npend) return; vka_ub_flush();
     // PEANUTS: order transform feedback writes before transfer reads (pass-end barrier no longer drains ALL_COMMANDS)
     vka_barrier_stages(cb, VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT, VK_ACCESS_TRANSFORM_FEEDBACK_WRITE_BIT_EXT,
                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);

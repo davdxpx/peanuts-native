@@ -1077,7 +1077,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.debug_flags.load(Ordering::Acquire), 0);
     assert!(live.overlay_visible.load(Ordering::Acquire));
 
-    let overrides: [(&str, &str); 227] = [
+    let overrides: [(&str, &str); 228] = [
         ("DM_FPS_LIMIT", "45"),
         ("DM_FPS_TARGET", "60"),
         ("DM_FPS_HOLD", "0"),
@@ -1305,6 +1305,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_MEM_LIFETIME", "1"),
         ("DM_VK_READBACK_LOG", "1"),
         ("DM_VK_DEPTH_OFF_OP", "0"),
+        ("DM_VK_UB_DEFER_CROSS_PASS", "1"),
     ];
 
     assert_eq!(overrides.len(), ALL_LIVE_KEYS.len());
@@ -1448,6 +1449,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), 1);
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), 0);
+    assert!(live.ub_defer_cross_pass.load(Ordering::Acquire));
     assert_eq!(live.readback_log.load(Ordering::Acquire), 1);
 
     // Unknown keys return false
@@ -1486,6 +1488,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), -1);
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), -1);
+    assert!(!live.ub_defer_cross_pass.load(Ordering::Acquire));
     assert_eq!(live.readback_log.load(Ordering::Acquire), 0);
 
     // Verify FFI live control helpers and generation increments
