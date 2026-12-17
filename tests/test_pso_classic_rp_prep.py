@@ -11,6 +11,7 @@ HARNESS = r'''
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -21,6 +22,8 @@ HARNESS = r'''
 
 #define VKA_NSTAGE 8
 #define PP_MAXT 8
+#define PSO_CFG_GET(field, def) (def)
+#define PSO_LIVE_GET(field, def) (def)
 
 typedef struct { uint64_t key; } vka_shader;
 typedef struct {
@@ -42,6 +45,8 @@ static int gpl_on(void) { return g_gpl; }
 static int vka_init(void) { return g_vka_init_ok; }
 static int vka_env_val = 1;
 static int VKA_ENV(const char *name, int def) { (void)name; (void)def; return vka_env_val; }
+static const char *pn_env_get(const char *name) { (void)name; return NULL; }
+static uint32_t vka_hal_mem_avail_mb(void) { return 0; }
 static void pc_open(void) { g_pc_open_calls++; }
 static void pg_open(void) { g_pg_open_calls++; }
 static void VLOG(const char *fmt, ...) {
