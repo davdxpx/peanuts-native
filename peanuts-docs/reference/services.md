@@ -190,6 +190,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Animal Crossing: New Horizons](../../games/01006F8002326000/README.md) (PR #25).
 - **Note:** SDK 11's `fs::CommitSaveData(mount)` is the older name of `fs::Commit` ([Older SDK names for the same calls](#older-sdk-names-for-the-same-calls)); `fs::Commit` with a `CommitOption` is under [Device save data on the account save's directory](#device-save-data-on-the-account-saves-directory).
 
+### Save entries missing after a storage read error
+
+- **Symptom:** a commit can remove an unchanged slot or leave an old version in place after reporting success.
+- **Cause:** the Android host accepted a partial directory listing as complete. Stage 1 removed names missing from the keep list. Stage 2 could clear the journal with files still in the staging folder. A failed case lookup could also hide a case-only rename, and recovery treated a failed marker read as an empty marker.
+- **Fix:** check directory and name lookups before accepting a copy. Check exact names when the case probe fails. Keep an unfinished journal and its staged files until recovery can read them and finish the swap.
+- **Found on:** code review of the Android save path. [HostDelta](../../packer/tests/test_android_saves.py) injects read errors during commit and recovery.
+
 ### Save-write failures stay with their backing transaction
 
 - **Symptom:** a failed write in one independent save can make another save's next `Commit` fail and discard its successful changes; the damaged save may then commit its truncated working file.
