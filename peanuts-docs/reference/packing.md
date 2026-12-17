@@ -128,6 +128,13 @@
 - **Fix:** `Pack.aocLinks` links a `.nup` only when it has an addon package of that index with a RomFS (`hasAddon`), else no link and a `[RED] [nxlaunch] DLC: add-on <index> … the game runs without it` line; a folder game's missing DLC folder gets the same line. In the host, `aoc_load` reports an index as owned only when `dm_aoc_usable` opens it (a folder, a complete RomFS image, or a `.nup` with that add-on); one that does not is a `[RED] aoc: add-on content <index> … the game runs without it` line, and the game sees it as not owned, as on hardware without the DLC. `h_fs_MountAoc` mounts softly: files that no longer open answer "target not found" (fs 2-1002) with a `[RED]` line, never a FATAL. Applies to folder dumps and `.nup` alike. Tests: `t_fs` (a `.nup` without the add-on, a link to nothing, a cut-off image), `t_pctl` (the owned list leaves out what does not open), `NupJvmTest` (`test_nup.py`).
 - **Found on:** [Donkey Kong Bananza](../../games/040074A01BF12000/README.md#found-on-this-game): a player's `.nup` on v0.2.3 (Forgejo #30, Poco F5 Pro). Applies to every game with an `aoc` row.
 
+### An update that uses the whole base RomFS fails to import
+
+- **Symptom:** Import stops with `BKTR tables out of bounds` on a code-only update.
+- **Cause:** The relocation table maps every read to the base. There are no patch bytes and the subsection table has zero entries and zero size. The importer required a subsection header even in this case.
+- **Fix:** `nx_nca_set_base` accepts the empty subsection table only when the relocation table starts at zero and all relocations refer to the base. Reads still go through the base section and its hash checks.
+- **Found on:** New Super Mario Bros. U Deluxe 1.0.2 (v131072), during import on Linux.
+
 ### A file whose meta NCA does not read as an NCA stops the import with Tap Retry (Android)
 
 - **Symptom:** Build stops at once at "Reading the game files", every time: the build log has `import: the importer returned -1: <id>.cnmt.nca: not an NCA (wrong header key?)` and the card says only `The import stopped. Tap Retry. …`. The base file's `base:` line has no `holds …` (the library's probe failed the same way, logcat `probe <file>: <id>.cnmt.nca: not an NCA (wrong header key?)`), while the update file's `update:` line has `holds update <id> v<n>`: the probe read the update's meta NCA with the same keys. New keys change nothing.

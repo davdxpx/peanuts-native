@@ -405,6 +405,26 @@ static void test_stub_base(const FxKeys *k, const FxGame *plain, const char *dir
             "an update that maps ranges of the base, over a base with no RomFS: refused, not as a damaged file, \"%s\"", nximport_last_error()); }
 }
 
+static void test_base_only(const FxKeys *k, const FxGame *plain, const char *dir) {
+    FxGame g = *plain; FxNca n = {0}; FxSec *rom = &n.sec[1]; Sect s; uint8_t build[32], buf[128];
+    FxSeg all = {0, FX_HASH + g.bimg.n, 0}; FxBuf image = {.n = all.len};
+    fx_exefs(&n.sec[0], build);
+    rom->present = 1; rom->fs_type = NX_FS_ROMFS; rom->crypt = 4; rom->data_off = FX_HASH;
+    fx_patch(&image, &all, 1, rom);
+    rom->body.n = rom->soff; rom->ssize = 0; rom->nsub = 0;
+    snprintf(g.upd, sizeof g.upd, "%s/code-only.nsp", dir);
+    fx_title(k, g.upd, TID + 0x800, TID, 1, 0x20000, &n, 0, 0, 0);
+    CHECK(!sect_open(&s, &g, 0) && !nx_sec_read_raw(&s.upd, s.sec, FX_HASH, buf, sizeof buf) && !memcmp(buf, g.bimg.p, sizeof buf),
+          "an update with no subsections reads its RomFS from the base");
+    sect_close(&s);
+    fx_w32(rom->body.p + 0x4000 + 0x10 + 16, 1);   // the sole relocation now claims patch data
+    fx_title(k, g.upd, TID + 0x800, TID, 1, 0x20000, &n, 0, 0, 0);
+    CHECK(sect_open(&s, &g, 0) && strstr(nximport_last_error(), "patch data without a subsection table"),
+          "a relocation into the patch still needs a subsection table");
+    sect_close(&s);
+    free(n.sec[0].body.p); free(rom->body.p);
+}
+
 int main(void) {
     const char *td = getenv("TMPDIR"); char dir[500], keys[600], wrong[600], spec[1300], nup[700]; FxKeys k, kw; FxGame plain, comp, card;
     snprintf(dir, sizeof dir, "%s/nsp_test-XXXXXX", td && *td ? td : "/tmp");
@@ -437,6 +457,7 @@ int main(void) {
     test_refused(&k, &plain, dir, keys, wrong);
     test_provider(&comp);
     test_stub_base(&k, &plain, dir);
+    test_base_only(&k, &plain, dir);
 
     nftw(dir, rm_cb, 16, FTW_DEPTH | FTW_PHYS);
     for (int i = 0; i < g_nmnt; i++) if (g_mnt[i].img) { romfs_image_close(g_mnt[i].img); g_mnt[i].img = NULL; }   // on a network folder a file still open stays as a hidden name
