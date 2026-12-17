@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
-"""Enforce Core v2 rule: no new standalone C/C++ subsystems under engine/ or app/host/,
+"""Enforce the rule: no new standalone C/C++ subsystems under engine/ or app/host/,
 and no existing one may grow (per-file line ceilings).
 
 scripts/c_subsystem_baseline.json maps every existing C/C++ file (sources, headers and
@@ -203,7 +203,7 @@ def main() -> int:
     unexpected, total = check_repo(args.root, args.baseline)
     if unexpected:
         print(
-            "check_no_new_c_subsystems: FAILED - new C/C++ files (sources, headers, .inc) are forbidden in Core v2.\n"
+            "check_no_new_c_subsystems: FAILED - new C/C++ files (sources, headers, .inc) are forbidden.\n"
             "Implement new runtime/packer subsystems in Rust under crates/ and expose a thin "
             "cbindgen header under engine/include/pn_*.h instead (a maintainer may add a needed\n"
             "file to scripts/c_subsystem_baseline.json, ideally with an exception reason).\n"

@@ -1,4 +1,4 @@
-# Peanuts Native Core v2 — Rust core libraries are mandatory
+# Peanuts Native — Rust core libraries are mandatory
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Pins that every host build needs the four Rust core libraries: app/host/CMakeLists.txt stops at configure

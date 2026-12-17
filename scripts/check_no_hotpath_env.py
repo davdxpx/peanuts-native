@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lint enforcing the Core v2 single-config-boundary rule.
+"""Lint enforcing the single-config-boundary rule.
 
 Runtime Rust crates (``crates/rt-*`` except ``crates/rt-config``), every C/C++ file under
 ``DENY_ROOTS`` (deny-by-default) and the files listed in ``MIGRATED_C_FILES`` must read
