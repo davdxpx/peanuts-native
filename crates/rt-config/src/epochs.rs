@@ -1,6 +1,6 @@
 //! Universal Epoch Gate registry and baseline window resolution across Vulkan, NVN, Host, and Packer.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Floor epoch `F`: newest retired epoch whose legacy code path has been removed.
 /// Currently `0` (no gates retired yet in `peanuts-docs/reference/env_gates_retired.tsv`).
@@ -215,15 +215,204 @@ pub const EPOCH_GATES: &[PnEpochGateInfo] = &[
     },
 ];
 
+/// Rust-side metadata for an Epoch Gate (canonical `kit.toml` name, legacy env switch, `retire_by`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EpochGateMeta {
+    pub id: PnEpochGateId,
+    pub canonical_name: &'static str,
+    pub env_switch: Option<&'static str>,
+    pub retire_by: Option<&'static str>,
+}
+
+/// Canonical `kit.toml` names, legacy env switches, and `retire_by` dates for all 15 Epoch Gates.
+pub const EPOCH_GATE_META: &[EpochGateMeta] = &[
+    EpochGateMeta {
+        id: PnEpochGateId::VkImgDeclRemake,
+        canonical_name: "gpu.img_decl_remake_v1",
+        env_switch: Some("DM_VK_IMG_DECL_REMAKE"),
+        retire_by: Some("2027-01-09"),
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkImgDead,
+        canonical_name: "gpu.tex_dead_sweep_v2",
+        env_switch: Some("DM_VK_IMG_DEAD"),
+        retire_by: Some("2027-01-11"),
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkTexLingerFresh,
+        canonical_name: "gpu.tex_linger_fresh_v2",
+        env_switch: Some("DM_VK_TEX_LINGER_FRESH"),
+        retire_by: Some("2027-01-11"),
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkImgGpuOnce,
+        canonical_name: "gpu.img_gpu_once_v3",
+        env_switch: Some("DM_VK_IMG_GPU_ONCE"),
+        retire_by: Some("2027-01-10"),
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkChunkBaseline600,
+        canonical_name: "gpu.chunk_baseline_600_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkUbwcEnabled,
+        canonical_name: "gpu.ubwc_enabled_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::NvnDropPoolFtOnFinalize,
+        canonical_name: "nvn.drop_pool_ft_on_finalize_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::NvnAsyncCmdWorker,
+        canonical_name: "nvn.async_cmd_worker_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::HostPowerAwareSpinFutex,
+        canonical_name: "host.power_aware_spin_futex_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::HostCoopZeroIdle,
+        canonical_name: "host.coop_zero_idle_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::HostAudioOwnClock,
+        canonical_name: "host.audio_own_clock_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::PackerTargetedShaderSplit,
+        canonical_name: "packer.targeted_shader_split_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::PackerRewriterSpinWait,
+        canonical_name: "packer.rewriter_spin_wait_v4",
+        env_switch: None,
+        retire_by: None,
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkReupSame,
+        canonical_name: "gpu.reup_same_v3",
+        env_switch: Some("DM_VK_REUP_SAME"),
+        retire_by: Some("2027-01-09"),
+    },
+    EpochGateMeta {
+        id: PnEpochGateId::VkUbInc,
+        canonical_name: "gpu.ub_inc_v3",
+        env_switch: Some("DM_VK_UB_INC"),
+        retire_by: Some("2027-01-09"),
+    },
+];
+
+impl PnEpochGateId {
+    /// Returns the Rust-side metadata entry for this gate.
+    #[inline]
+    pub fn meta(self) -> &'static EpochGateMeta {
+        EPOCH_GATE_META
+            .iter()
+            .find(|m| m.id == self)
+            .expect("EPOCH_GATE_META covers every PnEpochGateId")
+    }
+
+    /// Returns the canonical `kit.toml` `engine_holds` gate name.
+    #[inline]
+    pub fn canonical_name(self) -> &'static str {
+        self.meta().canonical_name
+    }
+
+    /// Resolves a gate from its canonical `kit.toml` name, legacy `DM_VK_*` switch, or variant name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if let Some(meta) = EPOCH_GATE_META
+            .iter()
+            .find(|m| m.canonical_name == trimmed || m.env_switch == Some(trimmed))
+        {
+            return Some(meta.id);
+        }
+        match trimmed {
+            "VkImgDeclRemake" => Some(Self::VkImgDeclRemake),
+            "VkImgDead" => Some(Self::VkImgDead),
+            "VkTexLingerFresh" => Some(Self::VkTexLingerFresh),
+            "VkImgGpuOnce" => Some(Self::VkImgGpuOnce),
+            "VkChunkBaseline600" => Some(Self::VkChunkBaseline600),
+            "VkUbwcEnabled" => Some(Self::VkUbwcEnabled),
+            "NvnDropPoolFtOnFinalize" => Some(Self::NvnDropPoolFtOnFinalize),
+            "NvnAsyncCmdWorker" => Some(Self::NvnAsyncCmdWorker),
+            "HostPowerAwareSpinFutex" => Some(Self::HostPowerAwareSpinFutex),
+            "HostCoopZeroIdle" => Some(Self::HostCoopZeroIdle),
+            "HostAudioOwnClock" => Some(Self::HostAudioOwnClock),
+            "PackerTargetedShaderSplit" => Some(Self::PackerTargetedShaderSplit),
+            "PackerRewriterSpinWait" => Some(Self::PackerRewriterSpinWait),
+            "VkReupSame" => Some(Self::VkReupSame),
+            "VkUbInc" => Some(Self::VkUbInc),
+            _ => None,
+        }
+    }
+}
+
+/// Resolves an iterator of `kit.toml` `engine_holds` gate names into a `u64` holds bitmask.
+pub fn holds_mask_from_names<I, S>(names: I) -> Result<u64, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut mask = 0u64;
+    for raw in names {
+        let trimmed = raw.as_ref().trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let gate = PnEpochGateId::from_name(trimmed)
+            .ok_or_else(|| format!("unknown epoch gate `{trimmed}`"))?;
+        mask |= gate_hold_bit(gate);
+    }
+    Ok(mask)
+}
+
+/// Returns all non-retired gates whose `retire_by` date (`YYYY-MM-DD`) is strictly before `today_ymd`.
+#[allow(clippy::absurd_extreme_comparisons)]
+pub fn overdue_gates(today_ymd: &str) -> Vec<&'static EpochGateMeta> {
+    let b = today_ymd.as_bytes();
+    let valid_ymd = b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, &c)| i == 4 || i == 7 || c.is_ascii_digit());
+    if !valid_ymd {
+        return Vec::new();
+    }
+    EPOCH_GATE_META
+        .iter()
+        .filter(|m| {
+            let retired = find_gate(m.id).is_some_and(|g| g.retired || g.epoch <= PN_EPOCH_FLOOR);
+            !retired && m.retire_by.is_some_and(|d| d < today_ymd)
+        })
+        .collect()
+}
+
 /// Returns the bitmask bit corresponding to `gate_id`.
 #[inline]
 pub const fn gate_hold_bit(gate_id: PnEpochGateId) -> u64 {
     let shift = gate_id as u32;
-    if shift >= 64 {
-        0
-    } else {
-        1u64 << shift
-    }
+    if shift >= 64 { 0 } else { 1u64 << shift }
 }
 
 /// Resolves whether a gate is active given a `baseline`, `holds` bitmask, and explicit `floor`.

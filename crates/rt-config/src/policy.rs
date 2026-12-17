@@ -1,8 +1,8 @@
 //! Typed Core Policy enums, subsystem configs, and immutable `PnEngineConfig` snapshot.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::epochs::{epoch_active, PnEpochGateId, PN_EPOCH_CURRENT};
+use crate::epochs::{PN_EPOCH_CURRENT, PnEpochGateId, epoch_active};
 use crate::vulkan::{
     PnDrawConfig, PnExecConfig, PnMemConfig, PnPresentConfig, PnPsoConfig, PnShaderConfig,
     PnTexConfig, PnVulkanDevConfig,
@@ -26,6 +26,71 @@ pub enum PnEngineFamily {
     DotnetMonogame = 11,
     GuestVkSpirv = 12,
     Falcom = 13,
+}
+
+/// Declarative engine-family preset (`[engine].preset` in `profile/runtime.toml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnginePreset {
+    CustomV1,
+    NintendoSeadV1,
+    UnityModernV1,
+    Unity2018V1,
+    Ue3V1,
+    Ue4V1,
+    Ue5V1,
+    GameFreakV1,
+    MonolithV1,
+    PlatinumV1,
+    KtglV1,
+    DotnetMonogameV1,
+    GuestVkSpirvV1,
+    FalcomV1,
+    ReEngineV1,
+}
+
+impl EnginePreset {
+    /// Returns the default lean preset for `family`.
+    pub const fn default_for_family(family: PnEngineFamily) -> Self {
+        match family {
+            PnEngineFamily::Custom => Self::CustomV1,
+            PnEngineFamily::NintendoSead => Self::NintendoSeadV1,
+            PnEngineFamily::UnityModern => Self::UnityModernV1,
+            PnEngineFamily::Unity2018 => Self::Unity2018V1,
+            PnEngineFamily::Ue3 => Self::Ue3V1,
+            PnEngineFamily::Ue4 => Self::Ue4V1,
+            PnEngineFamily::Ue5 => Self::Ue5V1,
+            PnEngineFamily::GameFreak => Self::GameFreakV1,
+            PnEngineFamily::Monolith => Self::MonolithV1,
+            PnEngineFamily::Platinum => Self::PlatinumV1,
+            PnEngineFamily::Ktgl => Self::KtglV1,
+            PnEngineFamily::DotnetMonogame => Self::DotnetMonogameV1,
+            PnEngineFamily::GuestVkSpirv => Self::GuestVkSpirvV1,
+            PnEngineFamily::Falcom => Self::FalcomV1,
+        }
+    }
+
+    /// Parses `[engine].preset` (falling back to `default_for_family(family)` when empty).
+    pub fn parse(preset: &str, family: PnEngineFamily) -> Option<Self> {
+        match preset.trim() {
+            "" => Some(Self::default_for_family(family)),
+            "custom_v1" => Some(Self::CustomV1),
+            "nintendo_sead_v1" | "sead_v1" | "sead_lean_v1" => Some(Self::NintendoSeadV1),
+            "unity_modern_v1" | "unity_2020_v1" => Some(Self::UnityModernV1),
+            "unity_2018_v1" => Some(Self::Unity2018V1),
+            "ue3_v1" => Some(Self::Ue3V1),
+            "ue4_v1" => Some(Self::Ue4V1),
+            "ue5_v1" => Some(Self::Ue5V1),
+            "game_freak_v1" => Some(Self::GameFreakV1),
+            "monolith_v1" => Some(Self::MonolithV1),
+            "platinum_v1" => Some(Self::PlatinumV1),
+            "ktgl_v1" => Some(Self::KtglV1),
+            "dotnet_monogame_v1" => Some(Self::DotnetMonogameV1),
+            "guest_vk_spirv_v1" => Some(Self::GuestVkSpirvV1),
+            "falcom_v1" => Some(Self::FalcomV1),
+            "re_engine_v1" => Some(Self::ReEngineV1),
+            _ => None,
+        }
+    }
 }
 
 /// Presentation interval policy (`[pacing].present_interval`).
@@ -503,6 +568,28 @@ impl PnEngineConfig {
         cfg
     }
 
+    /// Applies a lean declarative `EnginePreset` (keeping cool zero-idle-cost defaults).
+    pub fn apply_engine_preset(&mut self, preset: EnginePreset) {
+        if let Some(family) = match preset {
+            EnginePreset::CustomV1 | EnginePreset::ReEngineV1 => None,
+            EnginePreset::NintendoSeadV1 => Some(PnEngineFamily::NintendoSead),
+            EnginePreset::UnityModernV1 => Some(PnEngineFamily::UnityModern),
+            EnginePreset::Unity2018V1 => Some(PnEngineFamily::Unity2018),
+            EnginePreset::Ue3V1 => Some(PnEngineFamily::Ue3),
+            EnginePreset::Ue4V1 => Some(PnEngineFamily::Ue4),
+            EnginePreset::Ue5V1 => Some(PnEngineFamily::Ue5),
+            EnginePreset::GameFreakV1 => Some(PnEngineFamily::GameFreak),
+            EnginePreset::MonolithV1 => Some(PnEngineFamily::Monolith),
+            EnginePreset::PlatinumV1 => Some(PnEngineFamily::Platinum),
+            EnginePreset::KtglV1 => Some(PnEngineFamily::Ktgl),
+            EnginePreset::DotnetMonogameV1 => Some(PnEngineFamily::DotnetMonogame),
+            EnginePreset::GuestVkSpirvV1 => Some(PnEngineFamily::GuestVkSpirv),
+            EnginePreset::FalcomV1 => Some(PnEngineFamily::Falcom),
+        } {
+            self.identity.engine_family = family;
+        }
+    }
+
     /// Synchronizes policy defaults with the Universal Epoch Gates for `(baseline_epoch, epoch_holds_mask)`.
     pub fn apply_epoch_gates(&mut self) {
         let b = self.baseline_epoch;
@@ -534,8 +621,7 @@ impl PnEngineConfig {
             PnNvnReplayThreadingPolicy::Inline
         };
 
-        self.host.thread_pacing = if epoch_active(b, PnEpochGateId::HostPowerAwareSpinFutex, h)
-        {
+        self.host.thread_pacing = if epoch_active(b, PnEpochGateId::HostPowerAwareSpinFutex, h) {
             PnThreadPacingPolicy::PowerSave
         } else {
             PnThreadPacingPolicy::Balanced

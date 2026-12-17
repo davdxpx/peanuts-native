@@ -6,11 +6,11 @@
 use std::fmt;
 use std::panic::catch_unwind;
 
-use pnk_profile::{parse_runtime_toml, RuntimeProfile};
+use pnk_profile::{RuntimeProfile, parse_runtime_toml};
 
 use crate::policy::{
-    PnAdpfPolicy, PnAudioClockPolicy, PnBarrierModePolicy, PnCorePreemptPolicy, PnEngineConfig,
-    PnEngineFamily, PnGpuFloorPolicy, PnNvnReplayThreadingPolicy, PnOpModePolicy,
+    EnginePreset, PnAdpfPolicy, PnAudioClockPolicy, PnBarrierModePolicy, PnCorePreemptPolicy,
+    PnEngineConfig, PnEngineFamily, PnGpuFloorPolicy, PnNvnReplayThreadingPolicy, PnOpModePolicy,
     PnPresentIntervalPolicy, PnPsoAsyncPolicy, PnPsoPrepPolicy, PnRenderPassPolicy,
     PnSparseTexturePolicy, PnTexLingerPolicy, PnTexResidencyPolicy, PnTexSoftMipsPolicy,
     PnTexUploadTrackPolicy, PnThreadPacingPolicy,
@@ -18,18 +18,17 @@ use crate::policy::{
 use crate::strings::refresh_strings_from_env;
 use crate::vulkan::{
     AUTO_ENV_KEYS, PN_DBG_BIND_LOG, PN_DBG_BISECT, PN_DBG_BOOT_PROF, PN_DBG_COMPILE_TRACE,
-    PN_DBG_DISPATCH_LOG, PN_DBG_DISPATCH_SKIP, PN_DBG_DISPATCH_SKIP_KEY, PN_DBG_DISP_OBJ,
+    PN_DBG_DISP_OBJ, PN_DBG_DISPATCH_LOG, PN_DBG_DISPATCH_SKIP, PN_DBG_DISPATCH_SKIP_KEY,
     PN_DBG_DONE_LAST, PN_DBG_DRAW_SKIP_KEY, PN_DBG_EAGER_TEX, PN_DBG_EVENT_LOG, PN_DBG_FS_LOG,
-    PN_DBG_GMEM_REACH, PN_DBG_GPL_PROBE, PN_DBG_GPUPROF, PN_DBG_GPUPROF_LIST,
-    PN_DBG_GPU_FLOOR_LOG, PN_DBG_GUEST_DBG, PN_DBG_GUEST_FPCR, PN_DBG_LSFG_DUMP,
-    PN_DBG_MEMLOG_IMG, PN_DBG_MESH_LOG, PN_DBG_NANSCAN, PN_DBG_NANSCAN_DUMP,
-    PN_DBG_NVN_CAPTURE, PN_DBG_NVN_SHDUMP, PN_DBG_PARTLOG, PN_DBG_PEEK_DUMP,
-    PN_DBG_POOL_SLOT_BIND, PN_DBG_PRESENT_TRACE, PN_DBG_PROF, PN_DBG_RANGE_WATCH, PN_DBG_RC_LOG,
-    PN_DBG_RT_LOG, PN_DBG_SAMP_LOG, PN_DBG_SB_PEEK, PN_DBG_SB_WATCH, PN_DBG_SHADER_STATS,
-    PN_DBG_SHARE_MISS, PN_DBG_SHLIB_CHECK, PN_DBG_SKIP_FS, PN_DBG_STATS_OVERLAY, PN_DBG_SYNCLOG,
-    PN_DBG_TBUF_LOG, PN_DBG_TEST_HANG, PN_DBG_TEX_PEEK, PN_DBG_TEX_STATS,
-    PN_DBG_TEX_STATS_TABLE, PN_DBG_TL_POLL, PN_DBG_TS_LOG, PN_DBG_UB_PEEK, PN_DBG_VK_VALIDATE,
-    PN_DBG_XP_TS, PN_DBG_ZEROLOG, PN_DBG_ZLOG, auto_env_key_bit,
+    PN_DBG_GMEM_REACH, PN_DBG_GPL_PROBE, PN_DBG_GPU_FLOOR_LOG, PN_DBG_GPUPROF, PN_DBG_GPUPROF_LIST,
+    PN_DBG_GUEST_DBG, PN_DBG_GUEST_FPCR, PN_DBG_LSFG_DUMP, PN_DBG_MEMLOG_IMG, PN_DBG_MESH_LOG,
+    PN_DBG_NANSCAN, PN_DBG_NANSCAN_DUMP, PN_DBG_NVN_CAPTURE, PN_DBG_NVN_SHDUMP, PN_DBG_PARTLOG,
+    PN_DBG_PEEK_DUMP, PN_DBG_POOL_SLOT_BIND, PN_DBG_PRESENT_TRACE, PN_DBG_PROF, PN_DBG_RANGE_WATCH,
+    PN_DBG_RC_LOG, PN_DBG_RT_LOG, PN_DBG_SAMP_LOG, PN_DBG_SB_PEEK, PN_DBG_SB_WATCH,
+    PN_DBG_SHADER_STATS, PN_DBG_SHARE_MISS, PN_DBG_SHLIB_CHECK, PN_DBG_SKIP_FS,
+    PN_DBG_STATS_OVERLAY, PN_DBG_SYNCLOG, PN_DBG_TBUF_LOG, PN_DBG_TEST_HANG, PN_DBG_TEX_PEEK,
+    PN_DBG_TEX_STATS, PN_DBG_TEX_STATS_TABLE, PN_DBG_TL_POLL, PN_DBG_TS_LOG, PN_DBG_UB_PEEK,
+    PN_DBG_VK_VALIDATE, PN_DBG_XP_TS, PN_DBG_ZEROLOG, PN_DBG_ZLOG, auto_env_key_bit,
 };
 
 /// Error returned when parsing or validating a `profile/runtime.toml` payload fails.
@@ -138,7 +137,10 @@ fn parse_nanscan_draws(s: &str) -> (u32, u32) {
     };
     let rest = &s[digits_len..];
     let to = if let Some(after_dash) = rest.strip_prefix('-') {
-        let to_len = after_dash.bytes().take_while(|b| b.is_ascii_digit()).count();
+        let to_len = after_dash
+            .bytes()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
         if to_len > 0 {
             after_dash[..to_len].parse::<u32>().unwrap_or(u32::MAX)
         } else {
@@ -171,7 +173,10 @@ fn parse_one_lane(v: &str, keys: &mut [u64; 16]) -> (i32, u32) {
             break;
         }
         let tok = part.trim();
-        let hex = tok.strip_prefix("0x").or_else(|| tok.strip_prefix("0X")).unwrap_or(tok);
+        let hex = tok
+            .strip_prefix("0x")
+            .or_else(|| tok.strip_prefix("0X"))
+            .unwrap_or(tok);
         let Ok(k) = u64::from_str_radix(hex, 16) else {
             break;
         };
@@ -195,19 +200,30 @@ pub(crate) fn parse_c_u32(s: &str) -> Option<u32> {
         return Some(u.min(u64::from(u32::MAX)) as u32);
     }
     if let Ok(i) = tok.parse::<i64>() {
-        return Some(if i <= 0 { 0 } else { (i as u64).min(u64::from(u32::MAX)) as u32 });
+        return Some(if i <= 0 {
+            0
+        } else {
+            (i as u64).min(u64::from(u32::MAX)) as u32
+        });
     }
-    tok.parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .map(|v| if v <= 0.0 { 0 } else { v.min(f64::from(u32::MAX)) as u32 })
+    tok.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| {
+        if v <= 0.0 {
+            0
+        } else {
+            v.min(f64::from(u32::MAX)) as u32
+        }
+    })
 }
 
 /// Parses a leading decimal integer from `s` (e.g. after `'x'` in `0x81x1024`), clamping `< 0` to `0`.
 pub(crate) fn parse_u32_clamped_zero(s: &str) -> Option<u32> {
     let tok = first_token(s)?;
     let val = tok.parse::<i64>().ok()?;
-    Some(if val <= 0 { 0 } else { (val as u64).min(u64::from(u32::MAX)) as u32 })
+    Some(if val <= 0 {
+        0
+    } else {
+        (val as u64).min(u64::from(u32::MAX)) as u32
+    })
 }
 
 /// Parses a `VKA_ENVF`-compatible `f32` from `first_token`.
@@ -236,7 +252,10 @@ pub(crate) fn find_opt<'a>(s: &'a str, opt: &str) -> Option<&'a str> {
 }
 
 pub(crate) fn parse_opt_f32(s: &str, opt: &str) -> Option<f32> {
-    find_opt(s, opt)?.parse::<f32>().ok().filter(|v| v.is_finite())
+    find_opt(s, opt)?
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
 }
 
 pub(crate) fn parse_opt_i32(s: &str, opt: &str) -> Option<i32> {
@@ -253,12 +272,19 @@ pub(crate) fn parse_opt_i32(s: &str, opt: &str) -> Option<i32> {
 pub(crate) fn parse_opt_u32(s: &str, opt: &str) -> Option<u32> {
     let val = find_opt(s, opt)?;
     if let Ok(i) = val.parse::<i64>() {
-        return Some(if i <= 0 { 0 } else { (i as u64).min(u64::from(u32::MAX)) as u32 });
+        return Some(if i <= 0 {
+            0
+        } else {
+            (i as u64).min(u64::from(u32::MAX)) as u32
+        });
     }
-    val.parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .map(|v| if v <= 0.0 { 0 } else { v.min(f64::from(u32::MAX)) as u32 })
+    val.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| {
+        if v <= 0.0 {
+            0
+        } else {
+            v.min(f64::from(u32::MAX)) as u32
+        }
+    })
 }
 
 /// Parses comma-separated hex keys into `out`, stopping at the first non-hex token (matching `strtoull` loop in C).
@@ -269,7 +295,10 @@ pub(crate) fn parse_hex_list(s: &str, out: &mut [u64]) -> usize {
             break;
         }
         let tok = part.trim();
-        let hex = tok.strip_prefix("0x").or_else(|| tok.strip_prefix("0X")).unwrap_or(tok);
+        let hex = tok
+            .strip_prefix("0x")
+            .or_else(|| tok.strip_prefix("0X"))
+            .unwrap_or(tok);
         if hex.is_empty() {
             break;
         }
@@ -346,7 +375,11 @@ fn parse_peek_words(s: &str, out: &mut [i32; 8]) -> u32 {
         let Ok(v) = tok.trim().parse::<i64>() else {
             break;
         };
-        out[n] = if v < 0 { 0 } else { v.min(i64::from(i32::MAX)) as i32 };
+        out[n] = if v < 0 {
+            0
+        } else {
+            v.min(i64::from(i32::MAX)) as i32
+        };
         n += 1;
     }
     if n == 0 { 1 } else { n as u32 }
@@ -367,7 +400,11 @@ impl PnEngineConfig {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let get_nonempty = |k: &str| get(k).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        let get_nonempty = |k: &str| {
+            get(k)
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        };
 
         // Record `vka_auto.h` env presence mask (all 22 keys).
         let mut auto_mask = 0u32;
@@ -864,7 +901,10 @@ impl PnEngineConfig {
             self.exec.nanscan_serial = serial;
         }
         if let Some(v) = get_nonempty("DM_VK_NANSCAN_FS") {
-            let hex = v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")).unwrap_or(&v);
+            let hex = v
+                .strip_prefix("0x")
+                .or_else(|| v.strip_prefix("0X"))
+                .unwrap_or(&v);
             if let Ok(key) = u64::from_str_radix(hex, 16) {
                 self.exec.nanscan_fs = key;
             }
@@ -1068,7 +1108,10 @@ impl PnEngineConfig {
         if get_nonempty("DM_VK_DISPATCH_LOG").and_then(|v| parse_c_bool(&v)) == Some(true) {
             flags |= PN_DBG_DISPATCH_LOG;
         }
-        if get_nonempty("DM_VK_DISPATCH_SKIP").and_then(|v| parse_dispatch_skip(&v)).is_some() {
+        if get_nonempty("DM_VK_DISPATCH_SKIP")
+            .and_then(|v| parse_dispatch_skip(&v))
+            .is_some()
+        {
             flags |= PN_DBG_DISPATCH_SKIP;
         }
         if get_nonempty("DM_VK_DISPATCH_SKIP_KEY").is_some() {
@@ -1086,7 +1129,10 @@ impl PnEngineConfig {
         if get_nonempty("DM_VK_SHADER_STATS").and_then(|v| parse_c_bool(&v)) == Some(true) {
             flags |= PN_DBG_SHADER_STATS;
         }
-        if get_nonempty("DM_VK_TBUF_LOG").and_then(|v| parse_c_i32(&v)).is_some_and(|n| n > 0) {
+        if get_nonempty("DM_VK_TBUF_LOG")
+            .and_then(|v| parse_c_i32(&v))
+            .is_some_and(|n| n > 0)
+        {
             flags |= PN_DBG_TBUF_LOG;
         }
         if get_nonempty("DM_VK_SB_WATCH").and_then(|v| parse_c_bool(&v)) == Some(true) {
@@ -1113,7 +1159,10 @@ impl PnEngineConfig {
         if self.present.test_hang_mode != 0 {
             flags |= PN_DBG_TEST_HANG;
         }
-        if get_nonempty("DM_VK_XP_TS").and_then(|v| parse_c_u32(&v)).is_some_and(|m| m != 0) {
+        if get_nonempty("DM_VK_XP_TS")
+            .and_then(|v| parse_c_u32(&v))
+            .is_some_and(|m| m != 0)
+        {
             flags |= PN_DBG_XP_TS;
         }
         if get_nonempty("DM_VK_TL_POLL").and_then(|v| parse_c_bool(&v)) == Some(true) {
@@ -1122,7 +1171,10 @@ impl PnEngineConfig {
         if get_nonempty("DM_VK_DONE_LAST").and_then(|v| parse_c_bool(&v)) == Some(true) {
             flags |= PN_DBG_DONE_LAST;
         }
-        if get_nonempty("DM_VK_GPU_FLOOR_LOG").and_then(|v| parse_c_u32(&v)).is_some_and(|lv| lv > 0) {
+        if get_nonempty("DM_VK_GPU_FLOOR_LOG")
+            .and_then(|v| parse_c_u32(&v))
+            .is_some_and(|lv| lv > 0)
+        {
             flags |= PN_DBG_GPU_FLOOR_LOG;
         }
         if get_nonempty("DM_VK_GPL_PROBE").and_then(|v| parse_c_bool(&v)) == Some(true) {
@@ -1137,13 +1189,19 @@ impl PnEngineConfig {
         if get_nonempty("DM_VK_TEX_STATS_TABLE").is_some() {
             flags |= PN_DBG_TEX_STATS_TABLE;
         }
-        if get_nonempty("DM_VK_MEMLOG").and_then(|v| parse_opt_f32(&v, "img")).is_some_and(|s| s > 0.0) {
+        if get_nonempty("DM_VK_MEMLOG")
+            .and_then(|v| parse_opt_f32(&v, "img"))
+            .is_some_and(|s| s > 0.0)
+        {
             flags |= PN_DBG_MEMLOG_IMG;
         }
         if get_nonempty("DM_VK_PARTLOG").and_then(|v| parse_c_bool(&v)) == Some(true) {
             flags |= PN_DBG_PARTLOG;
         }
-        if get_nonempty("DM_VK_SYNCLOG").and_then(|v| parse_c_i32(&v)).is_some_and(|n| n > 0) {
+        if get_nonempty("DM_VK_SYNCLOG")
+            .and_then(|v| parse_c_i32(&v))
+            .is_some_and(|n| n > 0)
+        {
             flags |= PN_DBG_SYNCLOG;
         }
         if self.exec.rc_log_lines > 0 {
@@ -1155,13 +1213,19 @@ impl PnEngineConfig {
         if self.dev.event_log > 0 {
             flags |= PN_DBG_EVENT_LOG;
         }
-        if get_nonempty("DM_VK_GPUPROF").and_then(|v| parse_c_i32(&v)).is_some_and(|n| n > 0) {
+        if get_nonempty("DM_VK_GPUPROF")
+            .and_then(|v| parse_c_i32(&v))
+            .is_some_and(|n| n > 0)
+        {
             flags |= PN_DBG_GPUPROF;
         }
         if get_nonempty("DM_VK_GPUPROF_LIST").and_then(|v| parse_c_bool(&v)) == Some(true) {
             flags |= PN_DBG_GPUPROF_LIST;
         }
-        if get_nonempty("DM_LSFG_DUMP").and_then(|v| parse_c_i32(&v)).is_some_and(|n| n > 0) {
+        if get_nonempty("DM_LSFG_DUMP")
+            .and_then(|v| parse_c_i32(&v))
+            .is_some_and(|n| n > 0)
+        {
             flags |= PN_DBG_LSFG_DUMP;
         }
         if get_nonempty("DM_VK_TEX_STATS").is_some_and(|v| {
@@ -1186,8 +1250,16 @@ impl PnEngineConfig {
 
     /// Constructs a `PnEngineConfig` starting from `Self::cool_baseline()` and applying `profile`.
     pub fn from_runtime_profile(profile: &RuntimeProfile) -> Result<Self, PnConfigParseError> {
+        Self::from_runtime_profile_with_holds(profile, 0)
+    }
+
+    /// Constructs a `PnEngineConfig` from `profile` and an explicit `kit.toml` `holds_mask`.
+    pub fn from_runtime_profile_with_holds(
+        profile: &RuntimeProfile,
+        holds_mask: u64,
+    ) -> Result<Self, PnConfigParseError> {
         let mut cfg = Self::cool_baseline();
-        cfg.apply_runtime_profile(profile)?;
+        cfg.apply_runtime_profile_with_holds(profile, holds_mask)?;
         Ok(cfg)
     }
 
@@ -1210,7 +1282,19 @@ impl PnEngineConfig {
     }
 
     /// Applies a validated `pnk_profile::RuntimeProfile` into `self`.
-    pub fn apply_runtime_profile(&mut self, profile: &RuntimeProfile) -> Result<(), PnConfigParseError> {
+    pub fn apply_runtime_profile(
+        &mut self,
+        profile: &RuntimeProfile,
+    ) -> Result<(), PnConfigParseError> {
+        self.apply_runtime_profile_with_holds(profile, self.epoch_holds_mask)
+    }
+
+    /// Applies a validated `pnk_profile::RuntimeProfile` and `holds_mask` into `self`.
+    pub fn apply_runtime_profile_with_holds(
+        &mut self,
+        profile: &RuntimeProfile,
+        holds_mask: u64,
+    ) -> Result<(), PnConfigParseError> {
         if !profile.metadata.title_id.is_empty() {
             let tid = profile.metadata.title_id.trim();
             self.identity.title_id = u64::from_str_radix(tid, 16)
@@ -1218,8 +1302,8 @@ impl PnEngineConfig {
         }
 
         self.identity.engine_family = match profile.engine.family.as_str() {
-            "nintendo_sead" => PnEngineFamily::NintendoSead,
-            "unity_modern" => PnEngineFamily::UnityModern,
+            "nintendo_sead" | "sead" => PnEngineFamily::NintendoSead,
+            "unity_modern" | "unity_2020" => PnEngineFamily::UnityModern,
             "unity_2018" => PnEngineFamily::Unity2018,
             "ue3" => PnEngineFamily::Ue3,
             "ue4" => PnEngineFamily::Ue4,
@@ -1231,9 +1315,23 @@ impl PnEngineConfig {
             "dotnet_monogame" => PnEngineFamily::DotnetMonogame,
             "guest_vk_spirv" => PnEngineFamily::GuestVkSpirv,
             "falcom" => PnEngineFamily::Falcom,
-            "custom" => PnEngineFamily::Custom,
+            "re_engine" | "custom" => PnEngineFamily::Custom,
             other => return Err(parse_err("engine.family", other, "unknown engine family")),
         };
+
+        let preset = EnginePreset::parse(&profile.engine.preset, self.identity.engine_family)
+            .ok_or_else(|| {
+                parse_err(
+                    "engine.preset",
+                    &profile.engine.preset,
+                    "unknown engine preset",
+                )
+            })?;
+        self.apply_engine_preset(preset);
+
+        self.baseline_epoch = profile.metadata.baseline;
+        self.epoch_holds_mask = holds_mask;
+        self.apply_epoch_gates();
 
         self.memory.mem_reserve = profile.memory.mem_reserve;
         self.memory.mem_alias = profile.memory.mem_alias;
@@ -1254,7 +1352,13 @@ impl PnEngineConfig {
         self.pacing.present_interval = match profile.pacing.present_interval.as_str() {
             "display" => PnPresentIntervalPolicy::Display,
             "game" => PnPresentIntervalPolicy::Game,
-            other => return Err(parse_err("pacing.present_interval", other, "invalid present_interval")),
+            other => {
+                return Err(parse_err(
+                    "pacing.present_interval",
+                    other,
+                    "invalid present_interval",
+                ));
+            }
         };
         self.pacing.fps_limit_present = profile.pacing.fps_limit_present;
         self.pacing.fps_hold = profile.pacing.fps_hold;
@@ -1270,7 +1374,13 @@ impl PnEngineConfig {
             "auto" => PnOpModePolicy::Auto,
             "handheld" => PnOpModePolicy::Handheld,
             "docked" => PnOpModePolicy::Docked,
-            other => return Err(parse_err("display_defaults.op_mode", other, "invalid op_mode")),
+            other => {
+                return Err(parse_err(
+                    "display_defaults.op_mode",
+                    other,
+                    "invalid op_mode",
+                ));
+            }
         };
         self.display.needs_firmware_fonts = profile.display_defaults.needs_firmware_fonts;
         self.display.movie_nv12_colorspace = profile.display_defaults.movie_nv12_colorspace;
@@ -1281,53 +1391,107 @@ impl PnEngineConfig {
             "preserve_gpu_once" => PnTexResidencyPolicy::PreserveGpuOnce,
             "aggressive_evict" => PnTexResidencyPolicy::AggressiveEvict,
             "fixed_mb" => PnTexResidencyPolicy::FixedMb,
-            other => return Err(parse_err("policies.gpu.tex_residency", other, "invalid tex_residency")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.tex_residency",
+                    other,
+                    "invalid tex_residency",
+                ));
+            }
         };
         self.gpu.tex_upload_track = match gpu.tex_upload_track.as_str() {
             "follow" => PnTexUploadTrackPolicy::Follow,
             "flush" => PnTexUploadTrackPolicy::Flush,
             "flush_and_dirty" => PnTexUploadTrackPolicy::FlushAndDirty,
-            other => return Err(parse_err("policies.gpu.tex_upload_track", other, "invalid tex_upload_track")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.tex_upload_track",
+                    other,
+                    "invalid tex_upload_track",
+                ));
+            }
         };
         self.gpu.tex_linger = match gpu.tex_linger.as_str() {
             "off" => PnTexLingerPolicy::Off,
             "gpu_drawn" => PnTexLingerPolicy::GpuDrawn,
             "fresh_frame_rt" => PnTexLingerPolicy::FreshFrameRt,
-            other => return Err(parse_err("policies.gpu.tex_linger", other, "invalid tex_linger")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.tex_linger",
+                    other,
+                    "invalid tex_linger",
+                ));
+            }
         };
         self.gpu.tex_soft_mips = match gpu.tex_soft_mips {
             0 => PnTexSoftMipsPolicy::Off,
             1 => PnTexSoftMipsPolicy::Drop1,
             2 => PnTexSoftMipsPolicy::Drop2,
             3 => PnTexSoftMipsPolicy::Drop3,
-            n => return Err(parse_err("policies.gpu.tex_soft_mips", &n.to_string(), "expected 0..=3")),
+            n => {
+                return Err(parse_err(
+                    "policies.gpu.tex_soft_mips",
+                    &n.to_string(),
+                    "expected 0..=3",
+                ));
+            }
         };
         self.gpu.render_pass = match gpu.render_pass.as_str() {
             "dynamic" => PnRenderPassPolicy::Dynamic,
             "classic_rp" => PnRenderPassPolicy::ClassicRp,
-            other => return Err(parse_err("policies.gpu.render_pass", other, "invalid render_pass")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.render_pass",
+                    other,
+                    "invalid render_pass",
+                ));
+            }
         };
         self.gpu.barrier_mode = match gpu.barrier_mode.as_str() {
             "coalesced" => PnBarrierModePolicy::Coalesced,
             "strict_legacy" => PnBarrierModePolicy::StrictLegacy,
-            other => return Err(parse_err("policies.gpu.barrier_mode", other, "invalid barrier_mode")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.barrier_mode",
+                    other,
+                    "invalid barrier_mode",
+                ));
+            }
         };
         self.gpu.pso_prep = match gpu.pso_prep.as_str() {
             "disabled" => PnPsoPrepPolicy::Disabled,
             "seeded_and_learned" => PnPsoPrepPolicy::SeededAndLearned,
             "forced_ignore_ram" => PnPsoPrepPolicy::ForcedIgnoreRam,
-            other => return Err(parse_err("policies.gpu.pso_prep", other, "invalid pso_prep")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.pso_prep",
+                    other,
+                    "invalid pso_prep",
+                ));
+            }
         };
         self.gpu.pso_async = match gpu.pso_async.as_str() {
             "async_skip_warm" => PnPsoAsyncPolicy::AsyncSkipWarm,
             "sync_on_frame" => PnPsoAsyncPolicy::SyncOnFrame,
-            other => return Err(parse_err("policies.gpu.pso_async", other, "invalid pso_async")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.pso_async",
+                    other,
+                    "invalid pso_async",
+                ));
+            }
         };
         self.gpu.sparse_textures = match gpu.sparse_textures.as_str() {
             "auto" => PnSparseTexturePolicy::Auto,
             "force_emulated" => PnSparseTexturePolicy::ForceEmulated,
             "disabled" => PnSparseTexturePolicy::Disabled,
-            other => return Err(parse_err("policies.gpu.sparse_textures", other, "invalid sparse_textures")),
+            other => {
+                return Err(parse_err(
+                    "policies.gpu.sparse_textures",
+                    other,
+                    "invalid sparse_textures",
+                ));
+            }
         };
         if let Some(chunk) = gpu.chunk_draws {
             self.gpu.chunk_draws = chunk;
@@ -1341,7 +1505,13 @@ impl PnEngineConfig {
         self.nvn.replay_threading = match nvn.replay_threading.as_str() {
             "worker" => PnNvnReplayThreadingPolicy::Worker,
             "inline" => PnNvnReplayThreadingPolicy::Inline,
-            other => return Err(parse_err("policies.nvn.replay_threading", other, "invalid replay_threading")),
+            other => {
+                return Err(parse_err(
+                    "policies.nvn.replay_threading",
+                    other,
+                    "invalid replay_threading",
+                ));
+            }
         };
         self.nvn.dirty_block_kb = u32::from(nvn.dirty_block_kb);
 
@@ -1350,19 +1520,37 @@ impl PnEngineConfig {
             "power_save" => PnThreadPacingPolicy::PowerSave,
             "balanced" => PnThreadPacingPolicy::Balanced,
             "low_latency" => PnThreadPacingPolicy::LowLatency,
-            other => return Err(parse_err("policies.host.thread_pacing", other, "invalid thread_pacing")),
+            other => {
+                return Err(parse_err(
+                    "policies.host.thread_pacing",
+                    other,
+                    "invalid thread_pacing",
+                ));
+            }
         };
         self.host.spin_budget_us = u32::from(host.spin_budget_us);
         self.host.core_preempt = match host.core_preempt.as_str() {
             "off" => PnCorePreemptPolicy::Off,
             "yield_on_svc" => PnCorePreemptPolicy::YieldOnSvc,
             "timed_lock_20s" => PnCorePreemptPolicy::TimedLock20s,
-            other => return Err(parse_err("policies.host.core_preempt", other, "invalid core_preempt")),
+            other => {
+                return Err(parse_err(
+                    "policies.host.core_preempt",
+                    other,
+                    "invalid core_preempt",
+                ));
+            }
         };
         self.host.audio_clock = match host.audio_clock.as_str() {
             "own" => PnAudioClockPolicy::Own,
             "frames" => PnAudioClockPolicy::Frames,
-            other => return Err(parse_err("policies.host.audio_clock", other, "invalid audio_clock")),
+            other => {
+                return Err(parse_err(
+                    "policies.host.audio_clock",
+                    other,
+                    "invalid audio_clock",
+                ));
+            }
         };
         self.host.audio_feeder_ring = host.audio_feeder_ring;
 
@@ -1371,7 +1559,13 @@ impl PnEngineConfig {
             "off" => PnGpuFloorPolicy::Off,
             "auto_hysteresis" => PnGpuFloorPolicy::AutoHysteresis,
             "fixed_pct" => PnGpuFloorPolicy::FixedPct,
-            other => return Err(parse_err("policies.power.gpu_floor", other, "invalid gpu_floor")),
+            other => {
+                return Err(parse_err(
+                    "policies.power.gpu_floor",
+                    other,
+                    "invalid gpu_floor",
+                ));
+            }
         };
         if let Some(pct) = power.gpu_floor_pct {
             self.power.gpu_floor_pct = pct.min(100);
@@ -1454,10 +1648,18 @@ pub unsafe extern "C" fn pn_rt_config_lsfg_env(
     flow: *mut i32,
 ) {
     let _ = catch_unwind(|| {
-        let on = env_nonempty("DM_LSFG").and_then(|s| parse_c_bool(&s)).unwrap_or(false);
-        let m = env_nonempty("DM_LSFG_MULT").and_then(|s| parse_c_i32(&s)).unwrap_or(2);
-        let t = env_nonempty("DM_LSFG_TARGET").and_then(|s| parse_c_i32(&s)).unwrap_or(0);
-        let f = env_nonempty("DM_LSFG_FLOW").and_then(|s| parse_c_i32(&s)).unwrap_or(0);
+        let on = env_nonempty("DM_LSFG")
+            .and_then(|s| parse_c_bool(&s))
+            .unwrap_or(false);
+        let m = env_nonempty("DM_LSFG_MULT")
+            .and_then(|s| parse_c_i32(&s))
+            .unwrap_or(2);
+        let t = env_nonempty("DM_LSFG_TARGET")
+            .and_then(|s| parse_c_i32(&s))
+            .unwrap_or(0);
+        let f = env_nonempty("DM_LSFG_FLOW")
+            .and_then(|s| parse_c_i32(&s))
+            .unwrap_or(0);
         unsafe {
             if !enabled.is_null() {
                 *enabled = on;
