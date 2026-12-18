@@ -386,7 +386,7 @@ fn c_abi_two_calls_and_texts() {
         ),
         -3
     );
-    let text: Vec<u8> = short.iter().map(|&c| c as u8).collect();
+    let text: Vec<u8> = short.iter().map(|&c| c.to_ne_bytes()[0]).collect();
     assert_eq!(&text, b"not SPI\0");
     // SAFETY: a null `w` is refused before anything is read or written.
     let r = unsafe {

@@ -2,30 +2,61 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    if target_os == "linux" && target_arch == "x86_64" {
-        #[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+    if target_os == "linux" && (target_arch == "x86_64" || target_arch == "aarch64") {
+        #[cfg(all(
+            feature = "native-replay",
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
         native_build();
         #[cfg(all(
             feature = "native-replay",
-            not(all(target_os = "linux", target_arch = "x86_64"))
+            not(all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))
         ))]
-        panic!("desktop-host can only be built on an x86_64 Linux host");
+        panic!("desktop-host can only be built on an x86_64 or aarch64 Linux host");
     }
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::env;
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::fs;
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::path::{Path, PathBuf};
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::process::Command;
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 const PROFILE_DIR: &str = "engine/peanuts/profile";
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn write_if_changed(path: &Path, text: &str) {
     if let Ok(old) = fs::read_to_string(path) {
         if old == text {
@@ -38,7 +69,11 @@ fn write_if_changed(path: &Path, text: &str) {
     fs::write(path, text).expect("write generated file");
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn python() -> String {
     if let Some(p) = env::var_os("PYTHON") {
         let p = PathBuf::from(p);
@@ -49,7 +84,11 @@ fn python() -> String {
     "python3".to_string()
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn python_candidates() -> Vec<String> {
     let first = python();
     if first == "python3" {
@@ -59,7 +98,11 @@ fn python_candidates() -> Vec<String> {
     }
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn run_python(py: &str, args: &[&std::ffi::OsStr], root: &Path) -> Result<Vec<u8>, String> {
     let res = Command::new(py)
         .args(args)
@@ -78,7 +121,11 @@ fn run_python(py: &str, args: &[&std::ffi::OsStr], root: &Path) -> Result<Vec<u8
     }
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn copy_generic_profile(root: &Path, gen_dir: &Path) {
     let profile_dir = root.join(PROFILE_DIR);
     for (src, dst) in [
@@ -99,7 +146,11 @@ fn copy_generic_profile(root: &Path, gen_dir: &Path) {
 // profile.bin is loaded, and profile_rt.c provides g_profile and the loader. schema_stamp.h
 // comes from gen_runtime_profile.py; on Python older than 3.12 games/game.py cannot be imported,
 // so fall back to the script's schema hash with the layout size taken from dm_game_profile_t.
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn generate_schema_stamp(root: &Path, gen_dir: &Path) {
     let out = gen_dir.join("schema_stamp.h");
     let tmp = gen_dir.join("schema_stamp.h.tmp");
@@ -156,7 +207,11 @@ fn generate_schema_stamp(root: &Path, gen_dir: &Path) {
     );
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn generate_nvn_tables(root: &Path, out_dir: &Path) {
     let thunks = root.join("engine/gfx/nvn/nvn_thunks.S");
     let count_h = root.join("engine/gfx/nvn/nvn_count.h");
@@ -202,7 +257,11 @@ fn generate_nvn_tables(root: &Path, out_dir: &Path) {
     write_if_changed(&out_dir.join("nvn_tables.rs"), &text);
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn collect_c(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
@@ -216,7 +275,11 @@ fn collect_c(dir: &Path) -> Vec<PathBuf> {
 /// Every function the runtime crates export to C, from their cbindgen headers: engine/include/pn_*.h with the marker
 /// "Generated by cbindgen from crates/" in their first 10 lines, the rule of scripts/check_no_new_c_subsystems.py (ABI_HEADER_RE,
 /// GENERATED_MARKER); a hand-written pn_*.h is left out. src/lib.rs references each one, so the linker keeps it for the C replay.
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn generate_rt_keep(root: &Path, out_dir: &Path) {
     let mut names = Vec::new();
     let mut headers: Vec<PathBuf> = fs::read_dir(root.join("engine/include"))
@@ -276,7 +339,11 @@ fn generate_rt_keep(root: &Path, out_dir: &Path) {
     write_if_changed(&out_dir.join("rt_keep.rs"), &text);
 }
 
-#[cfg(all(feature = "native-replay", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "native-replay",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn native_build() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let root = manifest_dir
