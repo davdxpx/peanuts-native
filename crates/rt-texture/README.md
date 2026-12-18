@@ -17,6 +17,11 @@ cargo test --manifest-path crates/Cargo.toml -p rt-texture --locked
 python3 -m unittest tests/test_check_driver_branches.py
 ```
 
+The standalone C layout code uses a checked-in table from `nvn_block`.
+After changing a block size, regenerate it from the repository root with
+`UPDATE_NVN_BLOCKS=1 cargo test --manifest-path crates/Cargo.toml --locked -p rt-texture --test format_tests nvn_block_header`.
+The normal test run checks the table against Rust and the original format fixtures.
+
 Every crate also passes `python3 scripts/rust_core_gate.py` (fmt, clippy with `-D warnings`, the whole workspace's tests, the layer and header checks).
 
 ## Credits

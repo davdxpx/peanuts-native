@@ -240,9 +240,8 @@ pub fn nvn_block(f: i32) -> (u8, u8, u8) {
         let (w, h) = ASTC[((f - 0x79) % 14) as usize];
         return (16, w, h);
     }
-    if (0x41..=0x50).contains(&f) {
-        let b8 = matches!(f, 0x41 | 0x42 | 0x45 | 0x46 | 0x49 | 0x4A);
-        return (if b8 { 8 } else { 16 }, 4, 4);
+    if let Some(info) = rt_gpu_hal::bcn_format_info(f) {
+        return (info.block_bytes, 4, 4);
     }
     const RANGES: [(i32, i32, u8); 37] = [
         (0x01, 0x04, 1),
@@ -336,20 +335,25 @@ pub fn texel_bytes(v: i32) -> u8 {
     0
 }
 
-/// A BCn format decoded on the CPU: the image's format, the view's, sRGB, bytes per texel (the
-/// decoder's targets, rt-gpu-hal `bcn_format_info`; a test holds the two together).
+/// Translate the HAL decoder target to a Vulkan storage image and sampling view.
 pub fn bcn_decoded(f: i32) -> Option<(i32, i32, u8, u8)> {
+    use rt_gpu_hal::PnBcnTargetFormat as T;
     use vk::*;
-    Some(match f {
-        0x45..=0x48 | 0x4E => (R8G8B8A8_UNORM, R8G8B8A8_SRGB, 1, 4),
-        0x49 => (R8_UNORM, R8_UNORM, 0, 1),
-        0x4A => (R8_SNORM, R8_SNORM, 0, 1),
-        0x4B => (R8G8_UNORM, R8G8_UNORM, 0, 2),
-        0x4C => (R8G8_SNORM, R8G8_SNORM, 0, 2),
-        0x4F | 0x50 => (R16G16B16A16_SFLOAT, R16G16B16A16_SFLOAT, 0, 8),
-        0x41..=0x50 => (R8G8B8A8_UNORM, R8G8B8A8_UNORM, 0, 4),
-        _ => return None,
-    })
+    let info = rt_gpu_hal::bcn_format_info(f)?;
+    let image = match info.target_format {
+        T::Rgba8Unorm | T::Rgba8Srgb => R8G8B8A8_UNORM,
+        T::R8Unorm => R8_UNORM,
+        T::R8Snorm => R8_SNORM,
+        T::Rg8Unorm => R8G8_UNORM,
+        T::Rg8Snorm => R8G8_SNORM,
+        T::Rgba16Sfloat => R16G16B16A16_SFLOAT,
+    };
+    let view = if info.is_srgb {
+        srgb_twin(image)
+    } else {
+        image
+    };
+    Some((image, view, u8::from(info.is_srgb), info.bytes_per_pixel))
 }
 
 /// NVN format `f`'s plan on a device whose optimal-tiling features for a VkFormat are
