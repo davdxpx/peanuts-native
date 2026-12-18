@@ -97,6 +97,9 @@ the report and its state sidecar to `tests/conformance/baselines/<device_key>.js
 warns when a tracked metric's spread would derive a tolerance above `spread_cap_pct` so the baseline can be
 recaptured. Reports are written under `build/testlab/reports/` and logs under `build/testlab/logs/`.
 
+`--inject slow` sleeps for 16 ms per submission inside the recording timer. Check for a
+`perf.soak` regression in `cpu_frame_ms` against a clean baseline even when GPU time and FPS stay flat.
+
 The device runner compares a report with `tests/conformance/baselines/<device_key>.json` when that file exists. A
 run whose scenario or device matches a known failure in `tests/conformance/known/` is reported as `KNOWN`; charging
 differences only warn, while a `performance_mode` mismatch or thermal throttling turns a tracked regression into

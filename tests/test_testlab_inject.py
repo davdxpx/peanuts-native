@@ -442,6 +442,19 @@ class InjectionReportingTests(unittest.TestCase):
                 )
             self.assertIn("cannot be used as baselines", str(ctx.exception))
 
+    def test_slow_detected_with_unchanged_gpu_time_and_fps(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            report = json.loads((BASELINES / "malistock.json").read_text(encoding="utf-8"))
+            baseline = self._write(base / "baseline.json", report)
+            # Even if recording gets faster, the injected wait alone takes 16 ms.
+            row(report, "perf.soak")["metrics"]["cpu_frame_ms"] = 16.0
+            injected = self._write(base / "slow.json", report, {"injected": "slow"})
+            rc, out, err = self._run(["compare", str(injected), "--baseline", str(baseline)])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("REGRESSION  perf.soak", out)
+            self.assertIn("cpu_frame_ms", out)
+
     def test_slow_regression_while_charging_stays_regression_exit_1(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -518,7 +531,11 @@ class InjectionSourceTests(unittest.TestCase):
         exe = (REPO / "engine/gfx/vk_android/vka_exec.c").read_text(encoding="utf-8")
         bcn = (REPO / "engine/gfx/vk_android/vka_bcn_fallback.c").read_text(encoding="utf-8")
         self.assertIn("#ifdef TESTLAB_INJECT_LEAK", tex)
-        self.assertIn("#ifdef TESTLAB_INJECT_SLOW", exe)
+        slow = exe.index("#ifdef TESTLAB_INJECT_SLOW")
+        self.assertLess(exe.index("g_sub_t0 = now_ns()"), slow)
+        end = exe.index("#endif", slow)
+        self.assertIn("usleep(16000);", exe[slow:end])
+        self.assertLess(end, exe.index("g_rec_ns += now_ns() - g_sub_t0"))
         self.assertIn("#ifdef TESTLAB_INJECT_BCN", bcn)
         self.assertIn("#ifdef TESTLAB_INJECT_CLEAR", exe)
         for path in (
