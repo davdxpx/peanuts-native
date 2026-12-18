@@ -1137,6 +1137,7 @@ static int present_one(const pq_item *it) {
                         (unsigned long long)g_panel.period, (unsigned long long)period, (unsigned long long)(th1 - th0),
                         (unsigned long long)atomic_load_explicit(&g_presentation_deadline, memory_order_relaxed));
         pr = vk.vkQueuePresentKHR(V.q, &pi);
+        { extern _Atomic uint64_t dm_present_ns; atomic_store_explicit(&dm_present_ns, now_ns(), memory_order_relaxed); }   // DM_HITCH_DUMP's clock (hle_thread.c)
         if (trace) VLOG("present trace return id=%u at=%llu result=%d", pt.presentID, (unsigned long long)now_ns(), pr);
     }
     vka_qhold_add(0, th1 - th0); vka_qhold_add(1, now_ns() - th1);
