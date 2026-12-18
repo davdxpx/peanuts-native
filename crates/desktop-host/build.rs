@@ -400,6 +400,7 @@ fn native_build() {
     }
     for header in [
         "desktop_compat.h",
+        "desktop_compat_apple.h",
         "desktop_stub_note.h",
         "android/api-level.h",
         "android/hardware_buffer.h",
