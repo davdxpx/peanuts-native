@@ -1,4 +1,5 @@
-"""Testlab level 2: build and run the desktop-host conformance lane on lavapipe.
+"""Testlab level 2: build and run the desktop-host conformance lane on lavapipe
+(Linux) or MoltenVK (arm64 macOS).
 
 The desktop lane is correctness-only. Its report is tagged desktop/software by
 desktop-host and can never be used as device evidence or saved as a device
@@ -8,6 +9,7 @@ baseline.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -22,6 +24,41 @@ from .paths import LOG_DIR, REPORT_DIR, REPO
 from .util import _display_path, _find_executable, _run_capture, _run_logged, _write_log
 
 DEFAULT_ICD = "/usr/share/vulkan/icd.d/lvp_icd.json"
+# macOS: Homebrew's molten-vk (Apple silicon prefix, then Intel's)
+DEFAULT_ICD_MACOS = (
+    "/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json",
+    "/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json",
+)
+# os_sync_wait_on_address (the replay's futex on macOS) needs 14.4; the C objects target the SDK's own version
+MACOS_DEPLOYMENT_TARGET = "15.0"
+
+
+def default_icd(platform: str = sys.platform) -> str:
+    if platform == "darwin":
+        for candidate in DEFAULT_ICD_MACOS:
+            if Path(candidate).is_file():
+                return candidate
+        return DEFAULT_ICD_MACOS[0]
+    return DEFAULT_ICD
+
+
+def non_portability_manifest(icd_path: Path, out_dir: Path) -> Path:
+    """A copy of a portability driver's manifest (MoltenVK's) that the loader lists without
+    VK_KHR_portability_enumeration, which the replay's instance does not enable: the same
+    library by its absolute path, with is_portability_driver false. Other manifests pass through."""
+    data = json.loads(Path(icd_path).read_text(encoding="utf-8"))
+    icd = data.get("ICD") if isinstance(data, dict) else None
+    if not isinstance(icd, dict) or not icd.get("is_portability_driver"):
+        return Path(icd_path)
+    lib = Path(str(icd.get("library_path", "")))
+    if not lib.is_absolute():
+        lib = (Path(icd_path).resolve().parent / lib).resolve()
+    icd["library_path"] = str(lib)
+    icd["is_portability_driver"] = False
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / Path(icd_path).name
+    out.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
+    return out
 
 
 def desktop_report_name(shortsha: str, timestamp: str) -> str:
@@ -29,7 +66,7 @@ def desktop_report_name(shortsha: str, timestamp: str) -> str:
 
 
 def resolve_icd_path(args: argparse.Namespace, env: dict[str, str]) -> Path:
-    raw = getattr(args, "icd", None) or env.get("TESTLAB_ICD") or DEFAULT_ICD
+    raw = getattr(args, "icd", None) or env.get("TESTLAB_ICD") or default_icd()
     return Path(raw).expanduser().resolve()
 
 
@@ -43,9 +80,14 @@ def preflight_desktop(
     icd_path = Path(icd) if icd is not None else resolve_icd_path(args, env)
     if not icd_path.is_file():
         raise EnvironmentProblem(
-            f"lavapipe ICD not found: {icd_path}; install mesa-vulkan-drivers "
-            "(it provides /usr/share/vulkan/icd.d/lvp_icd.json) or pass --icd PATH "
-            "or set TESTLAB_ICD"
+            (
+                f"MoltenVK ICD not found: {icd_path}; brew install molten-vk vulkan-loader "
+                "or pass --icd PATH or set TESTLAB_ICD"
+                if sys.platform == "darwin"
+                else f"lavapipe ICD not found: {icd_path}; install mesa-vulkan-drivers "
+                "(it provides /usr/share/vulkan/icd.d/lvp_icd.json) or pass --icd PATH "
+                "or set TESTLAB_ICD"
+            )
         )
     cargo = _find_executable("cargo", env)
     if not cargo:
@@ -86,6 +128,9 @@ def cmd_run_desktop(args: argparse.Namespace) -> int:
     report_path = report_dir / desktop_report_name(shortsha, timestamp)
     report_path.unlink(missing_ok=True)
     run_env = dict(env)
+    if sys.platform == "darwin":
+        icd_path = non_portability_manifest(icd_path, log_dir.parent / "icd")
+        run_env.setdefault("MACOSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET)
     run_env["VK_ICD_FILENAMES"] = str(icd_path)
     _write_log(build_log, "# testlab level 2 desktop build\n", append=False)
     build_cmd = [

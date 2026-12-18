@@ -1,4 +1,4 @@
-"""Tests for testlab level 2: the desktop-host lavapipe correctness lane."""
+"""Tests for testlab level 2: the desktop-host correctness lane (lavapipe, MoltenVK)."""
 
 from __future__ import annotations
 
@@ -288,7 +288,7 @@ class DesktopLevelTests(unittest.TestCase):
             report_data=desktop_report(), icd_present=False
         )
         self.assertEqual(rc, 2)
-        self.assertIn("lavapipe ICD not found", err)
+        self.assertRegex(err, r"(lavapipe|MoltenVK) ICD not found")
         self.assertIn("--icd", err)
         self.assertEqual(recorded["build_cmds"], [])
         self.assertEqual(out, "")
@@ -366,6 +366,58 @@ class DesktopLevelTests(unittest.TestCase):
         self.assertNotIn("Traceback", err)
 
 
+class MoltenVKManifestTests(unittest.TestCase):
+    def test_portability_manifest_is_copied_without_the_flag(self):
+        from testlab import desktop
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            icd_dir = root / "etc" / "vulkan" / "icd.d"
+            icd_dir.mkdir(parents=True)
+            (root / "lib").mkdir()
+            (root / "lib" / "libMoltenVK.dylib").write_bytes(b"")
+            src = icd_dir / "MoltenVK_icd.json"
+            src.write_text(
+                json.dumps(
+                    {
+                        "file_format_version": "1.0.0",
+                        "ICD": {
+                            "library_path": "../../../lib/libMoltenVK.dylib",
+                            "api_version": "1.4.0",
+                            "is_portability_driver": True,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = desktop.non_portability_manifest(src, root / "out")
+            self.assertEqual(out, root / "out" / "MoltenVK_icd.json")
+            icd = json.loads(out.read_text(encoding="utf-8"))["ICD"]
+            self.assertIs(icd["is_portability_driver"], False)
+            self.assertEqual(
+                Path(icd["library_path"]), (root / "lib" / "libMoltenVK.dylib").resolve()
+            )
+            self.assertEqual(icd["api_version"], "1.4.0")
+
+    def test_other_manifests_pass_through(self):
+        from testlab import desktop
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "lvp_icd.json"
+            src.write_text(
+                json.dumps({"ICD": {"library_path": "/usr/lib/libvulkan_lvp.so"}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(desktop.non_portability_manifest(src, Path(tmp) / "out"), src)
+            self.assertFalse((Path(tmp) / "out").exists())
+
+    def test_default_icd_by_platform(self):
+        from testlab import desktop
+
+        self.assertEqual(desktop.default_icd("linux"), desktop.DEFAULT_ICD)
+        self.assertIn(desktop.default_icd("darwin"), desktop.DEFAULT_ICD_MACOS)
+
+
 class FormatHostRunTests(unittest.TestCase):
     def test_build_failure_survives_unavailable_judge(self):
         verdict = testlab.HostVerdict("NEW-FAIL", "desktop_build", "cargo build failed")
@@ -427,9 +479,12 @@ class MatrixDesktopSeparationTests(unittest.TestCase):
 
 
 @unittest.skipUnless(
-    sys.platform.startswith("linux")
-    and platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64"),
-    "requires x86_64 or aarch64 Linux for desktop-host",
+    (
+        sys.platform.startswith("linux")
+        and platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64")
+    )
+    or (sys.platform == "darwin" and platform.machine().lower() == "arm64"),
+    "requires x86_64 or aarch64 Linux or arm64 macOS for desktop-host",
 )
 class ReportEntryPointSeparationTests(unittest.TestCase):
     def test_every_report_entry_point_keeps_desktop_and_device_apart(self):

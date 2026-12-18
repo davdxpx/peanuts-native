@@ -2,60 +2,100 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    if target_os == "linux" && (target_arch == "x86_64" || target_arch == "aarch64") {
+    if (target_os == "linux" && (target_arch == "x86_64" || target_arch == "aarch64"))
+        || (target_os == "macos" && target_arch == "aarch64")
+    {
         #[cfg(all(
             feature = "native-replay",
-            target_os = "linux",
-            any(target_arch = "x86_64", target_arch = "aarch64")
+            any(
+                all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ),
+                all(target_os = "macos", target_arch = "aarch64")
+            )
         ))]
         native_build();
         #[cfg(all(
             feature = "native-replay",
-            not(all(
-                target_os = "linux",
-                any(target_arch = "x86_64", target_arch = "aarch64")
+            not(any(
+                all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ),
+                all(target_os = "macos", target_arch = "aarch64")
             ))
         ))]
-        panic!("desktop-host can only be built on an x86_64 or aarch64 Linux host");
+        panic!("desktop-host can only be built on an x86_64 or aarch64 Linux host or an arm64 Mac");
     }
 }
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 use std::env;
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 use std::fs;
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 use std::path::{Path, PathBuf};
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 use std::process::Command;
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 const PROFILE_DIR: &str = "engine/peanuts/profile";
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn write_if_changed(path: &Path, text: &str) {
     if let Ok(old) = fs::read_to_string(path) {
@@ -71,8 +111,13 @@ fn write_if_changed(path: &Path, text: &str) {
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn python() -> String {
     if let Some(p) = env::var_os("PYTHON") {
@@ -86,8 +131,13 @@ fn python() -> String {
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn python_candidates() -> Vec<String> {
     let first = python();
@@ -100,8 +150,13 @@ fn python_candidates() -> Vec<String> {
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn run_python(py: &str, args: &[&std::ffi::OsStr], root: &Path) -> Result<Vec<u8>, String> {
     let res = Command::new(py)
@@ -123,8 +178,13 @@ fn run_python(py: &str, args: &[&std::ffi::OsStr], root: &Path) -> Result<Vec<u8
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn copy_generic_profile(root: &Path, gen_dir: &Path) {
     let profile_dir = root.join(PROFILE_DIR);
@@ -148,8 +208,13 @@ fn copy_generic_profile(root: &Path, gen_dir: &Path) {
 // so fall back to the script's schema hash with the layout size taken from dm_game_profile_t.
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn generate_schema_stamp(root: &Path, gen_dir: &Path) {
     let out = gen_dir.join("schema_stamp.h");
@@ -209,8 +274,13 @@ fn generate_schema_stamp(root: &Path, gen_dir: &Path) {
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn generate_nvn_tables(root: &Path, out_dir: &Path) {
     let thunks = root.join("engine/gfx/nvn/nvn_thunks.S");
@@ -259,8 +329,13 @@ fn generate_nvn_tables(root: &Path, out_dir: &Path) {
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn collect_c(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir)
@@ -277,8 +352,13 @@ fn collect_c(dir: &Path) -> Vec<PathBuf> {
 /// GENERATED_MARKER); a hand-written pn_*.h is left out. src/lib.rs references each one, so the linker keeps it for the C replay.
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn generate_rt_keep(root: &Path, out_dir: &Path) {
     let mut names = Vec::new();
@@ -341,8 +421,13 @@ fn generate_rt_keep(root: &Path, out_dir: &Path) {
 
 #[cfg(all(
     feature = "native-replay",
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 fn native_build() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -462,11 +547,18 @@ fn native_build() {
         .flag("-Wno-unused-parameter")
         .flag("-Wno-unused-function")
         .flag("-Wno-type-limits")
-        .flag("-Wno-discarded-qualifiers")
         .flag("-Wno-sign-compare")
         .flag("-Wno-format")
         .opt_level(2)
         .pic(true);
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        // macOS (MoltenVK): linux/futex.h's stand-in, and clang's name for the discarded-qualifiers warning
+        build
+            .include(manifest_dir.join("include-macos"))
+            .flag("-Wno-incompatible-pointer-types-discards-qualifiers");
+    } else {
+        build.flag("-Wno-discarded-qualifiers");
+    }
     build.compile("desktop_host_c");
 
     let zstd = root.join("third_party/zstd/zstddeclib.c");
@@ -481,6 +573,25 @@ fn native_build() {
         .pic(true);
     zstd_build.compile("desktop_host_zstd");
 
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        // The replay's weak references to functions this build leaves out (the game host's
+        // frame pacing and overlay, the co-op module): an ELF link leaves them null; ld64
+        // must be told each one may stay undefined. A new one fails the link by name.
+        for sym in [
+            "dm_coop_node_made",
+            "dm_fps_cap_get",
+            "dm_fps_hold60",
+            "dm_thread_native_wait",
+            "nxhost_fps_limit_get",
+            "nxhost_peanuts_rt_state",
+            "peanuts_frame_polls",
+            "peanuts_gpu_floor_beat",
+            "peanuts_ovl_corner",
+            "peanuts_tick",
+        ] {
+            println!("cargo:rustc-link-arg=-Wl,-U,_{sym}");
+        }
+    }
     println!("cargo:rustc-link-lib=m");
     println!("cargo:rustc-link-lib=dl");
     println!("cargo:rustc-link-lib=pthread");

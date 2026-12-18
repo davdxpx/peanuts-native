@@ -1,8 +1,11 @@
 #![allow(clippy::missing_safety_doc)]
 
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
 ))]
 mod platform {
     use core::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
@@ -12,15 +15,22 @@ mod platform {
     use std::slice;
     #[cfg(feature = "native-replay")]
     use std::sync::Once;
+    #[cfg(target_os = "linux")]
     use std::sync::atomic::{AtomicI32, Ordering};
     use std::sync::{Mutex, OnceLock};
 
     #[cfg(feature = "native-replay")]
     include!(concat!(env!("OUT_DIR"), "/nvn_tables.rs"));
 
+    #[cfg(target_os = "linux")]
     const CLOCK_MONOTONIC: c_int = 1;
+    #[cfg(target_os = "macos")]
+    const CLOCK_MONOTONIC: c_int = 6;
+    #[cfg(target_os = "linux")]
     const TIMER_ABSTIME: c_int = 1;
+    #[cfg(target_os = "linux")]
     const EINTR: c_int = 4;
+    #[cfg(target_os = "linux")]
     const SC_PAGESIZE: c_int = 30;
 
     #[repr(C)]
@@ -30,6 +40,7 @@ mod platform {
         tv_nsec: i64,
     }
 
+    #[cfg(target_os = "linux")]
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct Iovec {
@@ -39,6 +50,10 @@ mod platform {
 
     unsafe extern "C" {
         fn clock_gettime(clockid: c_int, tp: *mut Timespec) -> c_int;
+    }
+
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" {
         fn clock_nanosleep(
             clockid: c_int,
             flags: c_int,
@@ -55,6 +70,36 @@ mod platform {
             riovcnt: c_ulong,
             flags: c_ulong,
         ) -> isize;
+    }
+
+    // macOS: Mach calls for the memory read and the footprint
+    #[cfg(target_os = "macos")]
+    #[repr(C)]
+    #[derive(Default)]
+    struct MachTaskBasicInfo {
+        virtual_size: u64,
+        resident_size: u64,
+        resident_size_max: u64,
+        user_time: [i32; 2],
+        system_time: [i32; 2],
+        policy: i32,
+        suspend_count: i32,
+    }
+
+    #[cfg(target_os = "macos")]
+    const MACH_TASK_BASIC_INFO: c_int = 20;
+
+    #[cfg(target_os = "macos")]
+    unsafe extern "C" {
+        static mach_task_self_: c_uint;
+        fn vm_read_overwrite(
+            task: c_uint,
+            address: usize,
+            size: usize,
+            data: usize,
+            outsize: *mut usize,
+        ) -> c_int;
+        fn task_info(task: c_uint, flavor: c_int, info: *mut c_int, count: *mut c_uint) -> c_int;
     }
 
     #[cfg(feature = "native-replay")]
@@ -190,6 +235,17 @@ mod platform {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn plat_wait_until(abs: u64) {
+        // no clock_nanosleep on macOS: sleep the rest (std::thread::sleep resumes after a signal)
+        let now = plat_abs_time();
+        if abs > now {
+            std::thread::sleep(std::time::Duration::from_nanos(abs - now));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn plat_wait_until(abs: u64) {
         let ts = Timespec {
@@ -206,6 +262,24 @@ mod platform {
     }
 
     // ---- Memory ----
+    #[cfg(target_os = "macos")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn plat_mem_read(addr: u64, out: *mut c_void, len: usize) -> c_int {
+        if len == 0 {
+            return 0;
+        }
+        if out.is_null() || addr == 0 {
+            return -1;
+        }
+        // a read that fails instead of faulting, as process_vm_readv on Linux
+        let mut got: usize = 0;
+        let r = unsafe {
+            vm_read_overwrite(mach_task_self_, addr as usize, len, out as usize, &mut got)
+        };
+        if r == 0 && got == len { 0 } else { -1 }
+    }
+
+    #[cfg(target_os = "linux")]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn plat_mem_read(addr: u64, out: *mut c_void, len: usize) -> c_int {
         if len == 0 {
@@ -226,6 +300,28 @@ mod platform {
         if n == len as isize { 0 } else { -1 }
     }
 
+    #[cfg(target_os = "macos")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn plat_footprint_bytes() -> i64 {
+        // the resident size, as /proc/self/statm's on Linux
+        let mut info = MachTaskBasicInfo::default();
+        let mut count = (std::mem::size_of::<MachTaskBasicInfo>() / 4) as c_uint;
+        let r = unsafe {
+            task_info(
+                mach_task_self_,
+                MACH_TASK_BASIC_INFO,
+                (&mut info as *mut MachTaskBasicInfo).cast(),
+                &mut count,
+            )
+        };
+        if r == 0 {
+            info.resident_size as i64
+        } else {
+            -1
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn plat_footprint_bytes() -> i64 {
         let Ok(text) = std::fs::read_to_string("/proc/self/statm") else {
@@ -244,6 +340,19 @@ mod platform {
         rss.wrapping_mul(page) as i64
     }
 
+    #[cfg(target_os = "macos")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn plat_maps_count(max: *mut c_int) -> c_int {
+        // no mapping count on macOS: unknown, as a failed read on Linux
+        if !max.is_null() {
+            unsafe {
+                *max = 0;
+            }
+        }
+        -1
+    }
+
+    #[cfg(target_os = "linux")]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn plat_maps_count(max: *mut c_int) -> c_int {
         static CACHED_MAX: AtomicI32 = AtomicI32::new(0);
@@ -356,7 +465,9 @@ mod platform {
             write_c_string(
                 out,
                 n,
-                if cfg!(target_arch = "aarch64") {
+                if cfg!(target_os = "macos") {
+                    "arm64 macOS"
+                } else if cfg!(target_arch = "aarch64") {
                     "aarch64 Linux"
                 } else {
                     "x86_64 Linux"
@@ -868,6 +979,17 @@ mod platform {
     // whole process (libLLVM, libxml2, ICU keep their own bindings). The replay opens the
     // loader as "libvulkan.so"; systems with only the runtime package ship the versioned
     // soname, so map that one name to libvulkan.so.1 and pass every other call through.
+    #[cfg(all(feature = "native-replay", target_os = "linux"))]
+    const VULKAN_LOADER_ALTERNATIVES: &[&std::ffi::CStr] = &[c"libvulkan.so.1"];
+    // macOS: the Vulkan loader (Homebrew vulkan-loader, or the LunarG SDK) by its own name, then
+    // by Homebrew's prefixes, which dlopen does not search
+    #[cfg(all(feature = "native-replay", target_os = "macos"))]
+    const VULKAN_LOADER_ALTERNATIVES: &[&std::ffi::CStr] = &[
+        c"libvulkan.1.dylib",
+        c"/opt/homebrew/lib/libvulkan.1.dylib",
+        c"/usr/local/lib/libvulkan.1.dylib",
+    ];
+
     #[cfg(feature = "native-replay")]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn dm_desktop_dlopen(
@@ -880,13 +1002,18 @@ mod platform {
         }
         let name = unsafe { std::ffi::CStr::from_ptr(filename) };
         if name.to_bytes() == b"libvulkan.so" {
-            let h1 = unsafe { dlopen(c"libvulkan.so.1".as_ptr(), flags) };
-            if !h1.is_null() {
-                static LOGGED: Once = Once::new();
-                LOGGED.call_once(|| {
-                    eprintln!("[dm] desktop-host: loaded libvulkan.so.1 for libvulkan.so");
-                });
-                return h1;
+            for alt in VULKAN_LOADER_ALTERNATIVES {
+                let h1 = unsafe { dlopen(alt.as_ptr(), flags) };
+                if !h1.is_null() {
+                    static LOGGED: Once = Once::new();
+                    LOGGED.call_once(|| {
+                        eprintln!(
+                            "[dm] desktop-host: loaded {} for libvulkan.so",
+                            alt.to_string_lossy()
+                        );
+                    });
+                    return h1;
+                }
             }
         }
         h
@@ -897,7 +1024,10 @@ mod platform {
         let so = c"libvulkan.so";
         let h = unsafe { dm_desktop_dlopen(so.as_ptr(), 2) };
         if h.is_null() {
-            return Err("no Vulkan loader: cannot open libvulkan.so or libvulkan.so.1".to_string());
+            return Err(format!(
+                "no Vulkan loader: cannot open libvulkan.so or {:?}",
+                VULKAN_LOADER_ALTERNATIVES
+            ));
         }
         unsafe {
             dlclose(h);
@@ -983,37 +1113,52 @@ mod platform {
     }
 }
 
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
 ))]
 pub use platform::{init_runtime, keep_rt_symbols, preflight_vulkan};
 
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 pub fn init_runtime() {}
 
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 pub fn keep_rt_symbols() {}
 
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 pub fn preflight_vulkan() -> Result<(), String> {
-    Err("desktop-host is only supported on x86_64 or aarch64 Linux".to_string())
+    Err("desktop-host is only supported on x86_64 or aarch64 Linux or arm64 macOS".to_string())
 }
 
 #[cfg(all(
     test,
-    not(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
+    not(any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
     ))
 ))]
 mod non_native_tests {
