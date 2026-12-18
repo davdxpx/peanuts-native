@@ -1613,7 +1613,7 @@ mod tests {
             0
         );
 
-        let mut buf = [0i8; 256];
+        let mut buf = [0 as std::ffi::c_char; 256];
         let n = unsafe { pn_rg_shadow_summary(rg, buf.as_mut_ptr(), buf.len()) };
         assert!(n > 0 && n < buf.len());
         let text = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }

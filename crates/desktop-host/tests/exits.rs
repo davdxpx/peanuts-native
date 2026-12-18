@@ -1,25 +1,43 @@
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::fs;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::path::Path;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use std::process::Command;
 
 macro_rules! skip_without_x86_64_linux {
     ($name:ident) => {
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )))]
         #[test]
-        #[ignore = "desktop-host is only supported on x86_64 Linux"]
+        #[ignore = "desktop-host is only supported on x86_64 or aarch64 Linux"]
         fn $name() {}
     };
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_desktop-host")
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 #[cfg_attr(
     not(feature = "native-replay"),
@@ -67,7 +85,10 @@ fn failing_run_removes_stale_report_and_exits_nonzero() {
 
 skip_without_x86_64_linux!(failing_run_removes_stale_report_and_exits_nonzero);
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn empty_or_comma_only_filter_is_a_clear_error() {
     for filter in ["", " , "] {
@@ -102,7 +123,7 @@ skip_without_x86_64_linux!(empty_or_comma_only_filter_is_a_clear_error);
 
 #[cfg(all(
     target_os = "linux",
-    target_arch = "x86_64",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
     not(feature = "native-replay")
 ))]
 #[test]
@@ -137,7 +158,10 @@ fn without_native_replay_feature_exits_nonzero_before_running() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn assert_baseline_path_refused(cwd: &Path, out: &Path) {
     let res = Command::new(binary())
         .current_dir(cwd)
@@ -160,7 +184,10 @@ fn assert_baseline_path_refused(cwd: &Path, out: &Path) {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn refuses_device_baseline_paths_before_removing_or_writing_them() {
     let dir = std::env::temp_dir().join(format!(
@@ -259,7 +286,10 @@ fn refuses_device_baseline_paths_before_removing_or_writing_them() {
 
 skip_without_x86_64_linux!(refuses_device_baseline_paths_before_removing_or_writing_them);
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn missing_parent_dotdot_symlink_is_refused_and_leaves_baseline_untouched() {
     let dir = std::env::temp_dir().join(format!(

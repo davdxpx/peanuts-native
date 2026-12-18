@@ -1,6 +1,9 @@
 #![allow(clippy::missing_safety_doc)]
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod platform {
     use core::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
     use std::cell::UnsafeCell;
@@ -87,7 +90,7 @@ mod platform {
         let bytes = s.as_bytes();
         let k = bytes.len().min(n - 1);
         unsafe {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), out as *mut u8, k);
+            ptr::copy_nonoverlapping(bytes.as_ptr(), out.cast::<u8>(), k);
             *out.add(k) = 0;
         }
     }
@@ -350,7 +353,15 @@ mod platform {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn plat_device_model(out: *mut c_char, n: usize) {
         unsafe {
-            write_c_string(out, n, "x86_64 Linux");
+            write_c_string(
+                out,
+                n,
+                if cfg!(target_arch = "aarch64") {
+                    "aarch64 Linux"
+                } else {
+                    "x86_64 Linux"
+                },
+            );
         }
     }
 
@@ -972,21 +983,39 @@ mod platform {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub use platform::{init_runtime, keep_rt_symbols, preflight_vulkan};
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 pub fn init_runtime() {}
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 pub fn keep_rt_symbols() {}
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 pub fn preflight_vulkan() -> Result<(), String> {
-    Err("desktop-host is only supported on x86_64 Linux".to_string())
+    Err("desktop-host is only supported on x86_64 or aarch64 Linux".to_string())
 }
 
-#[cfg(all(test, not(all(target_os = "linux", target_arch = "x86_64"))))]
+#[cfg(all(
+    test,
+    not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))
+))]
 mod non_native_tests {
     #[test]
     fn stub_reports_unsupported_target() {

@@ -728,7 +728,7 @@ fn c_abi() {
     assert_eq!(out, want);
     let geo = vertex(0x10300, 3, false, &[&[0]]);
     assert_eq!(vcall(&geo, &mut out, &mut n, &mut err), -3);
-    let text: Vec<u8> = err.iter().map(|&c| c as u8).collect();
+    let text: Vec<u8> = err.iter().map(|&c| c.to_ne_bytes()[0]).collect();
     assert_eq!(&text, b"relay: geometry\0");
 
     let want = relay_pixel(&SPV_PFB_FRAG, &args(1, PN_PSO_PFB_EARLY), &plan).unwrap();

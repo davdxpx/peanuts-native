@@ -1,4 +1,7 @@
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn main() {
     match real_main() {
         Ok(0) => {}
@@ -10,13 +13,19 @@ fn main() {
     }
 }
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 fn main() {
-    eprintln!("desktop-host: only supported on x86_64 Linux");
+    eprintln!("desktop-host: only supported on x86_64 or aarch64 Linux");
     std::process::exit(2);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[cfg_attr(not(feature = "native-replay"), allow(dead_code))]
 mod linux {
     use std::collections::HashSet;
@@ -747,7 +756,10 @@ mod linux {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn real_main() -> Result<i32, String> {
     linux::real_main()
 }

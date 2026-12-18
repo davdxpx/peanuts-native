@@ -96,7 +96,7 @@ mod hook {
             unsafe { free(p.cast()) };
             v
         });
-        (out, s, e, err[0] as u8)
+        (out, s, e, err[0].to_ne_bytes()[0])
     }
 
     #[test]

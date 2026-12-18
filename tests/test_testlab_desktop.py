@@ -428,8 +428,8 @@ class MatrixDesktopSeparationTests(unittest.TestCase):
 
 @unittest.skipUnless(
     sys.platform.startswith("linux")
-    and platform.machine().lower() in ("x86_64", "amd64"),
-    "requires x86_64 Linux for desktop-host",
+    and platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64"),
+    "requires x86_64 or aarch64 Linux for desktop-host",
 )
 class ReportEntryPointSeparationTests(unittest.TestCase):
     def test_every_report_entry_point_keeps_desktop_and_device_apart(self):
