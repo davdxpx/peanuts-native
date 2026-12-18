@@ -158,6 +158,10 @@ mod linux {
             Ok("software:softpipe")
         } else if lower.contains("swiftshader") {
             Ok("software:swiftshader")
+        } else if lower.contains("moltenvk") {
+            // A real GPU behind a translation layer: still correctness-only (platform
+            // "desktop"), but kept apart from the software drivers' reports.
+            Ok("translation:moltenvk")
         } else {
             let name = haystack.trim();
             let name = if name.is_empty() {
@@ -166,7 +170,7 @@ mod linux {
                 name
             };
             Err(format!(
-                "the desktop lane requires a software Vulkan driver (llvmpipe/lavapipe); got {name}"
+                "the desktop lane requires a software Vulkan driver (llvmpipe/lavapipe) or MoltenVK; got {name}"
             ))
         }
     }
@@ -689,6 +693,22 @@ mod linux {
             assert!(err.contains("requires a software Vulkan driver"), "{err}");
             assert_eq!(hardware["platform"], json!("android"));
             assert_eq!(hardware["vulkan_impl"], json!("native"));
+        }
+
+        #[test]
+        fn tags_moltenvk_report_as_desktop_translation() {
+            let mut report = json!({
+                "platform": "android",
+                "vulkan_impl": "native",
+                "arch": "aarch64",
+                "device": {"gpu_renderer": "Apple M2", "driver_name": "MoltenVK"},
+                "driver_profile": {"gpu_name": "Apple M2", "driver_info": "1.4.2"},
+                "results": [row("hal.probe", "PASS")],
+            });
+            tag_desktop_report(&mut report).expect("tag");
+            assert_eq!(report["platform"], json!("desktop"));
+            assert_eq!(report["vulkan_impl"], json!("translation:moltenvk"));
+            assert_eq!(report["device"]["gpu_renderer"], json!("Apple M2"));
         }
 
         fn new_temp_dir(prefix: &str) -> PathBuf {
