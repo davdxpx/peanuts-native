@@ -232,10 +232,10 @@
     "engine/gfx/vk_android/vka_gml.h": 32,
     "engine/gfx/vk_android/vka_gprof.c": 207,
     "engine/gfx/vk_android/vka_guest.c": {
-      "ceiling": 833,
-      "platform_lines": 5,
-      "platform_exception": "x86_64 desktop replay (testlab level 2): GUEST_BIGSTACK without an ARM64 guest",
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 834,
+      "platform_lines": 8,
+      "platform_exception": "x86_64 desktop replay (testlab level 2): GUEST_BIGSTACK without an ARM64 guest; macOS desktop replay (MoltenVK): the same entry in Mach-O assembly",
+      "exception": "upstream/dev intake ba5eb6f58a; platform guard: the #elif line of the GUEST_BIGSTACK aarch64 guard counts, its macOS branch is platform lines"
     },
     "engine/gfx/vk_android/vka_guest_crop.h": 45,
     "engine/gfx/vk_android/vka_guest_ext.h": 24,
@@ -251,8 +251,8 @@
     "engine/gfx/vk_android/vka_mapbudget.h": 153,
     "engine/gfx/vk_android/vka_mclear_spv.h": 44,
     "engine/gfx/vk_android/vka_mem.c": {
-      "ceiling": 2529,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 2531,
+      "exception": "upstream/dev intake ba5eb6f58a; platform guard: the #if/#endif pair that leaves the process-wide mmap/munmap/mprotect/mremap definitions out of the macOS desktop replay (MoltenVK) counts; no logic"
     },
     "engine/gfx/vk_android/vka_memu.c": 220,
     "engine/gfx/vk_android/vka_memu.h": 34,
@@ -486,10 +486,10 @@
     "engine/host/plat/front_android.c": 33,
     "engine/host/plat/movie_avc_android.c": 316,
     "engine/host/plat/plat.h": {
-      "ceiling": 184,
-      "platform_lines": 21,
-      "platform_exception": "x86_64 desktop replay (testlab level 2): no Bionic TLS slot and no ARM64 signal context",
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 187,
+      "platform_lines": 33,
+      "platform_exception": "x86_64 desktop replay (testlab level 2): no Bionic TLS slot and no ARM64 signal context; macOS desktop replay (MoltenVK): a Mach-O section name and the Darwin arm64 signal context",
+      "exception": "upstream/dev intake ba5eb6f58a; platform guard: the #if line of the PLAT_TABLE section guard and the #elif line of the aarch64 signal context count, their macOS branches are platform lines"
     },
     "engine/host/plat/plat_android.c": 990,
     "engine/host/plat/plat_guestmap.h": 8,

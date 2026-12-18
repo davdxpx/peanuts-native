@@ -23,7 +23,11 @@
 
 // ---- Object file conventions (Mach-O vs ELF) ----
 // A table the host collects at load time (hle.h HLE_FORCE, the swhle and swnvn tables): a Mach-O section in __DATA, an ELF section bounded by __start_ / __stop_
+#if defined(__APPLE__)   // the desktop replay on macOS (MoltenVK; crates/desktop-host/include/desktop_compat_apple.h): a Mach-O section
+#define PLAT_TABLE(name) __attribute__((used, section("__DATA," #name)))
+#else
 #define PLAT_TABLE(name) __attribute__((used, retain, section(#name)))
+#endif
 // The table's bytes and size; NULL when the image has none
 PLAT_FN const void *plat_table(const char *name, unsigned long *size);
 // A C symbol in inline assembly text (Mach-O prefixes an underscore), and its page / page offset relocations
@@ -145,7 +149,18 @@ PLAT_FN void plat_on_signal(int sig, void (*fn)(void *), void *ctx);       // fn
 
 // ---- Signal contexts ----
 // Registers of a signal handler's ucontext_t (crash.c, probe.c, the pause signal of hle_thread.c)
-#if defined(__aarch64__)
+#if defined(__APPLE__) && defined(__aarch64__)
+#define PLAT_UC_X(uc, i) ((uc)->uc_mcontext->__ss.__x[i])
+#define PLAT_UC_FP(uc) ((uc)->uc_mcontext->__ss.__fp)
+#define PLAT_UC_LR(uc) ((uc)->uc_mcontext->__ss.__lr)
+#define PLAT_UC_SP(uc) ((uc)->uc_mcontext->__ss.__sp)
+#define PLAT_UC_PC(uc) ((uc)->uc_mcontext->__ss.__pc)
+#define PLAT_UC_CPSR(uc) ((uc)->uc_mcontext->__ss.__cpsr)
+#define PLAT_UC_V(uc) ((uc)->uc_mcontext->__ns.__v)
+#define PLAT_UC_FPSR(uc) ((uc)->uc_mcontext->__ns.__fpsr)
+#define PLAT_UC_FPCR(uc) ((uc)->uc_mcontext->__ns.__fpcr)
+#define PLAT_UC_ESR(uc) ((uc)->uc_mcontext->__es.__esr)
+#elif defined(__aarch64__)
 #include <asm/sigcontext.h>
 struct fpsimd_context *plat_uc_fpsimd(ucontext_t *uc);
 uint64_t plat_uc_esr(ucontext_t *uc);

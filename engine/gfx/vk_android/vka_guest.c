@@ -23,7 +23,11 @@ static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  /
 // Hades: every entry the guest gets for a call that can reach the driver's compiler, device creation or WSI runs on the big
 // host stack (dm_bigstack_enter carries x0-x7) with the host's FPCR (vka_fpenv.h, as vka_gl.c's HOOK): the driver's compiler and the threads it starts at
 // device creation must not inherit the game's flush-to-zero FPCR. Hades creates ~1,900 pipelines a minute on game threads.
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__APPLE__)   // the desktop replay on macOS: the same entry in Mach-O assembly
+#define GUEST_BIGSTACK(fn) extern const char fn##_bs[];                                              \
+    __asm__(".text\n.p2align 2\n.private_extern _" #fn "_bs\n_" #fn "_bs:\n"                      \
+            "    adrp x16, _" #fn "@PAGE\n    add x16, x16, _" #fn "@PAGEOFF\n    b _dm_bigstack_enter\n");
+#elif defined(__aarch64__)
 #define GUEST_BIGSTACK(fn) extern const char fn##_bs[];                                              \
     __asm__(".text\n.p2align 2\n.hidden " #fn "_bs\n" #fn "_bs:\n"                                  \
             "    adrp x16, " #fn "\n    add x16, x16, :lo12:" #fn "\n    b dm_bigstack_enter\n");
