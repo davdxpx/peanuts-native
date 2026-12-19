@@ -55,3 +55,41 @@ pub fn choose(p: &PnMemProbe) -> PnMemChoice {
         PnMemChoice::ShadowBufferPool
     }
 }
+
+/// Which of an AHardwareBuffer handle's fds holds the buffer's memory, for the alias's own map of it
+/// (`vka_fd_alias.h`, `vka_ahb_fd`). Arm's gralloc puts the dmabuf first. MediaTek's (Android 16,
+/// Mali-G615) puts an `anon_inode:gralloc_extra` fd first, which refuses `mmap` (EACCES), then the
+/// dmabuf, then a small metadata memfd. `look` gives an fd's name and length, `None` when it cannot
+/// be read. The answer is the first fd named as a dmabuf that is at least `min_len` long, else the
+/// first that long, else 0 (the first, as before).
+pub fn ahb_fd_pick(
+    fds: &[i32],
+    min_len: u64,
+    look: impl Fn(i32) -> Option<(String, u64)>,
+) -> usize {
+    let mut sized = None;
+    for (i, &fd) in fds.iter().enumerate() {
+        let Some((name, len)) = look(fd) else {
+            continue;
+        };
+        if len < min_len {
+            continue;
+        }
+        if name.contains("dmabuf") {
+            return i;
+        }
+        sized.get_or_insert(i);
+    }
+    sized.unwrap_or(0)
+}
+
+/// [`ahb_fd_pick`]'s `look` on this process: the fd's `/proc/self/fd` link and the length of what
+/// it names.
+pub fn fd_look(fd: i32) -> Option<(String, u64)> {
+    let path = format!("/proc/self/fd/{fd}");
+    let name = std::fs::read_link(&path)
+        .ok()?
+        .to_string_lossy()
+        .into_owned();
+    Some((name, std::fs::metadata(&path).ok()?.len()))
+}

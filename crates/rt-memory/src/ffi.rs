@@ -557,6 +557,24 @@ pub unsafe extern "C" fn pn_mem_ahb_probe_due(probe: *const PnMemProbe) -> bool 
     unsafe { probe.as_ref() }.is_some_and(strategy::ahb_probe_due)
 }
 
+/// The index of the AHardwareBuffer handle's fd that holds the buffer's memory
+/// ([`strategy::ahb_fd_pick`] with [`strategy::fd_look`]); 0 (the first) on a null pointer, no fds or
+/// a panic.
+///
+/// # Safety
+/// `fds` is null or points at `n_fds` fds.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_ahb_fd_pick(fds: *const i32, n_fds: i32, min_len: u64) -> i32 {
+    if fds.is_null() || n_fds <= 0 {
+        return 0;
+    }
+    // SAFETY: the caller passes n_fds fds.
+    let fds = unsafe { core::slice::from_raw_parts(fds, n_fds as usize) };
+    guard(0, || {
+        strategy::ahb_fd_pick(fds, min_len, strategy::fd_look) as i32
+    })
+}
+
 // ---------- the texture cache's shadow (DM_VK_MEM_SHADOW) ----------
 
 static SHADOW: Mutex<Option<MemShadow>> = Mutex::new(None);

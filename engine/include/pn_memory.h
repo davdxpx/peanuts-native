@@ -615,6 +615,18 @@ enum PnMemChoice pn_mem_choose(const struct PnMemProbe *probe);
 bool pn_mem_ahb_probe_due(const struct PnMemProbe *probe);
 
 /**
+ * The index of the AHardwareBuffer handle's fd that holds the buffer's memory
+ * ([`strategy::ahb_fd_pick`] with [`strategy::fd_look`]); 0 (the first) on a null pointer, no fds or
+ * a panic.
+ *
+ * # Safety
+ * `fds` is null or points at `n_fds` fds.
+ */
+int32_t pn_mem_ahb_fd_pick(const int32_t *fds,
+                           int32_t n_fds,
+                           uint64_t min_len);
+
+/**
  * A view (`view`, the Vulkan handle) of the image `image` (the cache's pointer) was made.
  */
 void pn_mem_sh_view(uint64_t view, uint64_t image);

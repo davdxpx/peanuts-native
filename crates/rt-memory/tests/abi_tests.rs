@@ -119,6 +119,46 @@ fn prune_plan_through_the_abi_respects_out_cap() {
 }
 
 #[test]
+fn ahb_fd_pick_takes_the_dmabuf() {
+    let n = 65536;
+    // Arm's gralloc: the dmabuf first
+    let arm = |fd: i32| match fd {
+        5 => Some(("/dmabuf:G:pid [1]".to_string(), 65536)),
+        6 => Some(("/memfd:gralloc_shared_memory (deleted)".to_string(), 6480)),
+        _ => None,
+    };
+    assert_eq!(ahb_fd_pick(&[5, 6], n, arm), 0);
+    // MediaTek's (razr 2025, Mali-G615, Android 16): gralloc_extra (no mmap, no length), dmabuf, metadata memfd
+    let mtk = |fd: i32| match fd {
+        7 => Some(("anon_inode:gralloc_extra".to_string(), 0)),
+        8 => Some(("/dmabuf:G:pid [14023]".to_string(), 65536)),
+        9 => Some(("/memfd:gralloc_shared_memory (deleted)".to_string(), 6480)),
+        _ => None,
+    };
+    assert_eq!(ahb_fd_pick(&[7, 8, 9], n, mtk), 1);
+    // an older kernel's name, and a dmabuf too short for the buffer
+    let old = |fd: i32| match fd {
+        1 => Some(("anon_inode:dmabuf".to_string(), 4096)),
+        2 => Some(("anon_inode:dmabuf".to_string(), 1 << 20)),
+        _ => None,
+    };
+    assert_eq!(ahb_fd_pick(&[1, 2], n, old), 1);
+    // no name says dmabuf: the first long enough; nothing readable or long enough: the first
+    let unnamed = |fd: i32| match fd {
+        3 => Some(("anon_inode:[x]".to_string(), 16)),
+        4 => Some(("/somewhere".to_string(), 65536)),
+        _ => None,
+    };
+    assert_eq!(ahb_fd_pick(&[3, 4], n, unnamed), 1);
+    assert_eq!(ahb_fd_pick(&[3, 9], n, unnamed), 0);
+    assert_eq!(ahb_fd_pick(&[], n, unnamed), 0);
+    // through the C ABI: null, no fds and an fd that is not open answer 0
+    assert_eq!(unsafe { pn_mem_ahb_fd_pick(core::ptr::null(), 2, n) }, 0);
+    assert_eq!(unsafe { pn_mem_ahb_fd_pick([-1].as_ptr(), 0, n) }, 0);
+    assert_eq!(unsafe { pn_mem_ahb_fd_pick([-1, -2].as_ptr(), 2, n) }, 0);
+}
+
+#[test]
 fn strategy_follows_the_probes() {
     let p = |force_shadow, placed_ok, fd_ok, prefer_fd, ahb_wanted, ahb_ok| PnMemProbe {
         force_shadow,
