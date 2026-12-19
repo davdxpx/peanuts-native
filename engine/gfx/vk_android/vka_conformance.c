@@ -456,7 +456,7 @@ static conf_status_t run_hal_probe(ANativeWindow *w, conf_res_t *out) {
     char backend[64] = "?", mem[64] = "?";
     json_extract_str(g_hal_json, "selected_backend", backend, sizeof backend);
     json_extract_str(g_hal_json, "memory_strategy", mem, sizeof mem);
-    snprintf(out->detail, sizeof out->detail, "backend=%s memory_strategy=%s", backend, mem);
+    snprintf(out->detail, sizeof out->detail, "backend=%s memory_strategy=%s (before the device's own memory probes: hal.adaptive has the one in use)", backend, mem);
     return CONF_PASS;
 }
 
@@ -600,8 +600,8 @@ static conf_status_t run_hal_adaptive(ANativeWindow *w, conf_res_t *out) {
     snprintf(out->path, sizeof out->path, "native");
     out->simulated = 0;
     snprintf(out->detail, sizeof out->detail,
-             "tier=%s bcn_mask=0x%02x quirks=%#x tex_cache=%uMB staging=%uMB workers=%u flow=%u->%u->%u->pause(ok)",
-             tier_name, (unsigned)mask, hal->quirks, hal->tex_cache_budget_mb,
+             "memory=%s tier=%s bcn_mask=0x%02x quirks=%#x tex_cache=%uMB staging=%uMB workers=%u flow=%u->%u->%u->pause(ok)",
+             vka_hal_mem_name(), tier_name, (unsigned)mask, hal->quirks, hal->tex_cache_budget_mb,
              hal->staging_budget_mb, hal->packer_recommended_workers,
              a1.lsfg_flow_pct, a2.lsfg_flow_pct, a3.lsfg_flow_pct);
     return CONF_PASS;
