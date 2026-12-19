@@ -2111,6 +2111,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Fix:** Remove `!f->srgb` and `!im->f.srgb` checks from storage view creation eligibility in `engine/gfx/vk_android/vka_tex.c`. Storage views are created with `VK_FORMAT_R8G8B8A8_UNORM`, while sRGB views strip the storage bit.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../games/0400486024DEC000/README.md) (shader `4f41ccf24f163e0d`, NDVE cs_movie#1).
 
+### Preparing shaders loses its last checkpoint during a cache write (Android)
+
+- **Symptom:** after a stopped save, the main parts file still exists but its `.done` stamp is missing. The next launch walks the lists again and starts empty if the file exceeds `DM_VK_PSO_PARTS_KEEP_MB`.
+- **Cause:** `pcl_save` removed the stamp before writing the temporary cache. An interrupted or failed write left the old data without its progress.
+- **Fix:** `pc_write_parts` stages and closes both files before moving the old stamp aside. If the data rename fails it restores that stamp. Once the new data replaces the old file, only the new stamp can accompany it. A stop during the final renames can still leave the cache unstamped.
+- **Found on:** reproduced in the host cache writer while investigating [#3224](https://github.com/igawa6/peanuts-native/issues/3224). The timing of the Android kill in that report is unknown.
+
 ### A program's first draw compiled or skipped: shader parts prepared before the game starts (Android)
 
 - **Symptom:** (Android, Vulkan, a driver with graphics pipeline libraries: Turnip; an entry of this fork) the build has translated every shader, yet whatever is drawn for the first time stutters, or with background pipelines (`DM_VK_PSO_ASYNC`, the launcher's default) is missing or black for a moment, and stays so where the game keeps what it drew. Super Mario Odyssey 1.4.1 on the AYN Thor (Turnip 26.2.0-R5), no pipeline cache and no prewarm (`DM_VK_PREWARM=0`), from the title screen through the opening cutscene (6,300 frames): 16,743 draws skipped waiting for 304 pipelines, the longest 2.3 s after its miss; 26 pipelines of small targets made on the frame path in 875 ms, the worst frame 957 ms.

@@ -283,16 +283,44 @@ static void pc_open_once(void) {
     cw_start();
 }
 static void pc_open(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, pc_open_once); }   // (the prewarm threads it starts call it too: they wait for it)
-// fclose consumes the stream even on failure; close once before renaming, and retain the old file on any failure.
-static int pc_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
+// fclose consumes the stream even on failure. Only a complete, closed file is ready to rename.
+static int pc_stage(const char *tmp, const void *data, size_t len) {
     FILE *f = data ? fopen(tmp, "wb") : NULL;
-    if (f) {
-        int ok = fwrite(data, 1, len, f) == len;
-        if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;   // the data on disk before the rename makes it the cache: a power loss must not leave an empty or torn file
-        if (fclose(f)) ok = 0;
-        if (ok && !rename(tmp, path)) return 1;
-    }
+    if (!f) return 0;
+    int ok = fwrite(data, 1, len, f) == len;
+    if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;   // sync the complete file before the rename
+    if (fclose(f)) ok = 0;
+    return ok;
+}
+static int pc_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
+    if (pc_stage(tmp, data, len) && !rename(tmp, path)) return 1;
     unlink(tmp);
+    return 0;
+}
+// Keep the previous checkpoint throughout both writes. A delta only adds programs, so its older stamp is safe.
+// For a main replacement the old stamp could describe a different list. Move it aside only for the two renames:
+// a stop between them can leave an unstamped cache, never an old stamp on new data.
+static int pc_write_parts(const char *path, const char *delta, const void *data, size_t len, const void *stamp, size_t sn) {
+    char tmp[1300], sp[1200], stt[1300], old[1300];
+    snprintf(tmp, sizeof tmp, "%s.tmp", delta ? delta : path);
+    snprintf(sp, sizeof sp, "%s.done", path);
+    snprintf(stt, sizeof stt, "%s.done.tmp", path);
+    if (delta) return pc_write_atomic(delta, tmp, data, len) && pc_write_atomic(sp, stt, stamp, sn);
+    int saved, ok;
+    if (!pc_stage(tmp, data, len) || !pc_stage(stt, stamp, sn)) goto fail;
+    snprintf(old, sizeof old, "%s.done.prev", path);
+    saved = !rename(sp, old);
+    if (!saved && errno != ENOENT) goto fail;
+    if (rename(tmp, path)) {
+        if (saved) rename(old, sp);
+        goto fail;
+    }
+    ok = !rename(stt, sp);
+    if (saved) unlink(old);
+    if (ok) return 1;
+fail:
+    unlink(tmp);
+    unlink(stt);
     return 0;
 }
 // The cache and the prewarm list to their files. vkGetPipelineCacheData runs without g_mu (the cache is internally synchronized): holding it there kept the replay thread's
@@ -2187,9 +2215,7 @@ static void pcl_save(int force) {
         gr = vk.vkGetPipelineCacheData(V.dev, c, &n, d);
     }
     if (gr == VK_SUCCESS) {
-        char tmp[1300], sp[1200], stt[1300]; snprintf(tmp, sizeof tmp, "%s.tmp", path); snprintf(sp, sizeof sp, "%s.done", g_pcl_path); snprintf(stt, sizeof stt, "%s.done.tmp", g_pcl_path);
-        if (!ig) unlink(sp);   // (a cache file without its stamp is walked again: never a stamp ahead of its file)   // a delta is written before its stamp instead (an older stamp holds less)
-        if (pc_write_atomic(path, tmp, d, n) && pc_write_atomic(sp, stt, &st, sizeof st)) {
+        if (pc_write_parts(g_pcl_path, ig ? g_pcd_path : NULL, d, n, &st, sizeof st)) {
             g_pcl_saved = made;
             if (!ig) { g_learn_main = ld; if (g_pcd_path[0]) unlink(g_pcd_path); g_pcl_fold = 0; }   // the main file holds the merged delta now
             VLOG("shader parts cache: %zu bytes written to %s (%u of the profile's programs and %u of the game's own prepared), %.0f ms", n, path, st.pairs_done, st.learn_done, (now_ns() - t) / 1e6);
