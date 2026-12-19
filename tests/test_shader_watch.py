@@ -149,12 +149,13 @@ class OffMeansOff(unittest.TestCase):
         self.assertIn('Extra environment', row[0][2])
 
     def test_the_memory_floor_never_waits(self):
-        # on a driver that does not prewarm every thread stops below the floor, before the wait for the others (which would wait for a thread that stopped)
+        # t_android_psoguard checks the memory decisions, including the full floor for learned-only drivers.
         m = body(self.s, 'static void *pw_main(void *a)')
-        floor = m.index('if (g_sw_only && mem_mb) {')
-        wait = m.index('if (me > 0 && mem_mb && !g_sw_only) {')
-        self.assertLess(floor, wait)
-        self.assertIn('break;', m[floor:wait])
+        floor = m.index('vkpg_warm_memory(av, mem_mb, me == 0, g_sw_only)')
+        wait = m.index('usleep(250000)', floor)
+        self.assertIn('if (action == VKPG_WARM_STOP)', m[floor:wait])
+        self.assertIn('atomic_exchange(&low_mem, 1)', m[floor:wait])
+        self.assertIn('if (atomic_load(&low_mem) || atomic_load(&g_pp_skip)) break;', m[wait:])
 
     def test_the_start_counts_only_what_it_waits_for(self):
         self.assertIn('for (;; sw_step(&sw_cur)) {', self.s)

@@ -571,6 +571,11 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Fix:** `pp_prepare` in `engine/gfx/vk_android/vka_pso.c` counts the process's maps at each progress poll. At the background compiler's 75% budget it asks the workers to finish their current programs and stop. The usual exit saves the completed prefix and drops eligible shader modules. Preparation resumes on the next launch. A draw can still compile a missing pipeline.
 - **Check:** `engine/host/tests/t_android_psogate.c` covers the budget and an unknown count or limit. This check cannot interrupt a driver call already in progress.
 - **Found on:** Overcooked! All You Can Eat 1.0.12 on AYN Thor with Turnip 27.0.0-R2, [#2637](https://github.com/igawa6/peanuts-native/issues/2637).
+### A relaunch keeps prewarming pipelines with little memory left (Android)
+- **Symptom:** A first launch succeeds. Later launches compile saved pipeline keys while the game loads, and Android can close the process before the title screen.
+- **Cause:** Below `DM_VK_PREWARM_MEM_MB` the first worker kept compiling the ordinary list. Those keys came from earlier runs and may never be needed in this one. Unlike a frame waiting for a pipeline, this work can stop.
+- **Fix:** In `vka_pso.c` the last worker now has the same half-threshold as the single compute warmer. Below it, stop the group between keys, including workers waiting for memory. Waiting for memory to return on every thread could block guest entry. The list survives, and a draw can still build its pipeline. Drivers warming only learned keys keep their full threshold.
+- **Found on:** [Kirby Star Allies](../../games/01007E3006DDA000/README.md), [#1756](https://github.com/igawa6/peanuts-native/issues/1756). On AYN Thor, raising the threshold above device memory reproduced the first worker taking all 32 keys, then none after the change. The reported 8 GB Android termination remains unverified.
 
 ### Long driver compiles at once fill the process's memory maps (Android)
 
