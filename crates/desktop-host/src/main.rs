@@ -1,4 +1,10 @@
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 fn main() {
     match real_main() {
         Ok(0) => {}
@@ -10,13 +16,25 @@ fn main() {
     }
 }
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
+)))]
 fn main() {
-    eprintln!("desktop-host: only supported on x86_64 Linux");
+    eprintln!("desktop-host: only supported on x86_64 or aarch64 Linux or arm64 macOS");
     std::process::exit(2);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 #[cfg_attr(not(feature = "native-replay"), allow(dead_code))]
 mod linux {
     use std::collections::HashSet;
@@ -149,6 +167,10 @@ mod linux {
             Ok("software:softpipe")
         } else if lower.contains("swiftshader") {
             Ok("software:swiftshader")
+        } else if lower.contains("moltenvk") {
+            // A real GPU behind a translation layer: still correctness-only (platform
+            // "desktop"), but kept apart from the software drivers' reports.
+            Ok("translation:moltenvk")
         } else {
             let name = haystack.trim();
             let name = if name.is_empty() {
@@ -157,7 +179,7 @@ mod linux {
                 name
             };
             Err(format!(
-                "the desktop lane requires a software Vulkan driver (llvmpipe/lavapipe); got {name}"
+                "the desktop lane requires a software Vulkan driver (llvmpipe/lavapipe) or MoltenVK; got {name}"
             ))
         }
     }
@@ -691,6 +713,22 @@ mod linux {
             assert_eq!(hardware["vulkan_impl"], json!("native"));
         }
 
+        #[test]
+        fn tags_moltenvk_report_as_desktop_translation() {
+            let mut report = json!({
+                "platform": "android",
+                "vulkan_impl": "native",
+                "arch": "aarch64",
+                "device": {"gpu_renderer": "Apple M2", "driver_name": "MoltenVK"},
+                "driver_profile": {"gpu_name": "Apple M2", "driver_info": "1.4.2"},
+                "results": [row("hal.probe", "PASS")],
+            });
+            tag_desktop_report(&mut report).expect("tag");
+            assert_eq!(report["platform"], json!("desktop"));
+            assert_eq!(report["vulkan_impl"], json!("translation:moltenvk"));
+            assert_eq!(report["device"]["gpu_renderer"], json!("Apple M2"));
+        }
+
         fn new_temp_dir(prefix: &str) -> PathBuf {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -756,7 +794,13 @@ mod linux {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 fn real_main() -> Result<i32, String> {
     linux::real_main()
 }

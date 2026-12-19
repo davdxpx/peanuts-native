@@ -98,7 +98,7 @@ fn line() -> String {
     let mut b = [0 as c_char; 512];
     // SAFETY: 512 writable bytes.
     let n = unsafe { pn_pso_relay_line(b.as_mut_ptr(), b.len()) };
-    String::from_utf8(b[..n].iter().map(|&c| c as u8).collect()).unwrap()
+    String::from_utf8(b[..n].iter().map(|&c| c.to_ne_bytes()[0]).collect()).unwrap()
 }
 
 fn refused() -> u64 {

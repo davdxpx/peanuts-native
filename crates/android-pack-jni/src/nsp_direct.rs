@@ -186,7 +186,7 @@ impl<'a> NxRomfs<'a> {
             let mut sz = 0u64;
             let p = (lib.names)(h, &mut sz);
             if sz > 0 && !p.is_null() {
-                r.names = std::slice::from_raw_parts(p as *const u8, sz as usize).to_vec();
+                r.names = std::slice::from_raw_parts(p.cast::<u8>(), sz as usize).to_vec();
             }
         }
         Ok(r)

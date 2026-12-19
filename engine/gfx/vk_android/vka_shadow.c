@@ -48,7 +48,7 @@ static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,
 #include <stdlib.h>
 #include <string.h>
 
-uint64_t dm_guest_unmapped(uintptr_t addr, uint64_t len);
+uint64_t dm_guest_unmapped(uintptr_t addr, size_t len);
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n);
 void dm_guest_write_prepare(void *addr, size_t len);
 

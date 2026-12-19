@@ -1,12 +1,13 @@
 line	ref	note	disposition	proof	phase	function
 1	PEANUTS	The readiness check's Vulkan facts (vk_android.h nxhost_vk_readiness): what the device and the driver the game would run on report, for the launcher to compare with the host's own needs and the game profile's req rows (app Readiness.java; app/README.md "Readiness check"). Its own instance, made and destroyed here, on the same driver the replay loads (DM_VK_DRIVER through vka_driver_open, else the system's libvulkan.so) and the same physical device (the first, as vka_dev.c takes). PEANUTS: a temporary device checks guest-buffer mapping and is destroyed before the replay's own vka_init. Nothing here decides: the facts are "key=value" lines whose keys the profiles' readiness.tsv rows name (games/README.md "Readiness rows"), and a key the driver does not report is simply absent (it reads as missing)	open			
 16	#47	PEANUTS: probe actual guest-buffer remaps (#47)	open			
-191	PEANUTS	PEANUTS: enable placed maps when advertised	open			probe_memory_impl
-194	PEANUTS	PEANUTS	open			probe_memory_impl
-196	PEANUTS	PEANUTS	open			probe_memory_impl
-212	PEANUTS	PEANUTS: the shared probe loads allocation functions below	open			probe_memory_impl
-221	PEANUTS	PEANUTS begin: use the same guest buffer usage, memory type and remap/readback as launch.	open			probe_memory_impl
-259	#47	PEANUTS: a temporary device probes guest-buffer remaps, including advertised support (#47), and the exported-alias fallback. Unadvertised placed maps remain supported (vka_dev.c vka_placed_probe: Qualcomm 512.863).	open			placed_memory_probe
-333	PEANUTS	PEANUTS: probe advertised drivers too	open			nxhost_vk_readiness
-334	PEANUTS	PEANUTS	open			nxhost_vk_readiness
-436	driver	---------- Standalone HAL capability probe (nxhost_vk_hal_probe -> driver-profile.json) ---------- Emits privacy-safe JSON ("format": "peanuts-hal-probe/1") WITHOUT calling vka_init(), so Vulkan 1.1/1.2 and non-placed Mali devices still emit a full profile.	open			jput_esc
+184	PEANUTS	PEANUTS: enable placed maps when advertised	open			probe_memory_impl
+188	PEANUTS	PEANUTS	open			probe_memory_impl
+192	driver	VK_KHR_portability_subset whenever offered (MoltenVK)	open			probe_memory_impl
+193	PEANUTS	PEANUTS	open			probe_memory_impl
+209	PEANUTS	PEANUTS: the shared probe loads allocation functions below	open			probe_memory_impl
+218	PEANUTS	PEANUTS begin: use the same guest buffer usage, memory type and remap/readback as launch.	open			probe_memory_impl
+261	#47	PEANUTS: a temporary device probes guest-buffer remaps, including advertised support (#47), and the exported-alias fallback. Unadvertised placed maps remain supported (vka_dev.c vka_placed_probe: Qualcomm 512.863).	open			placed_memory_probe
+338	PEANUTS	PEANUTS: probe advertised drivers too	open			nxhost_vk_readiness
+339	PEANUTS	PEANUTS	open			nxhost_vk_readiness
+440	driver	---------- Standalone HAL capability probe (nxhost_vk_hal_probe -> driver-profile.json) ---------- Emits privacy-safe JSON ("format": "peanuts-hal-probe/1") WITHOUT calling vka_init(), so Vulkan 1.1/1.2 and non-placed Mali devices still emit a full profile.	open			jput_esc
