@@ -713,6 +713,8 @@ static conf_status_t run_mem_leak_10k(ANativeWindow *w, conf_res_t *out) {
         mtl_pool_del(mem);
     }
     mtl_finish();
+    // The warmup's last finish can leave the driver paging its code in (Mali-G615: 11.7 MiB of libGLES_mali.so, racing the snapshot below): wait for file RSS to hold within 64 KiB for 200 ms, at most 1.5 s
+    for (int i = 0, calm = 0; i < 60 && calm < 8; i++) { double f0 = 0.0, f1 = 0.0; conf_rss_breakdown_mb(NULL, &f0, NULL); struct timespec ts = {0, 25000000L}; nanosleep(&ts, NULL); conf_rss_breakdown_mb(NULL, &f1, NULL); calm = (f1 - f0 < 0.0625 && f0 - f1 < 0.0625) ? calm + 1 : 0; }
 
     uint64_t placed0 = vka_mem_placed_bytes(NULL);
     double rss0 = conf_rss_mb();
