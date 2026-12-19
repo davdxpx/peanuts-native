@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -9,19 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from .errors import EnvironmentProblem
+from .judge_client import _judge_json
 from .paths import STATE_SCHEMA
 from .util import _as_number, _run_capture
 
 
-def state_path_for(report_path: Path) -> Path:
-    """Sidecar path for a report: ``<report>.state.json`` next to the report."""
-    return Path(str(report_path) + ".state.json")
-
 def write_state_sidecar(report_path: Path, state: dict[str, Any]) -> Path:
-    path = state_path_for(report_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return path
+    return Path(_judge_json(["write-state", str(report_path)], payload=state))
+
 
 def parse_performance_mode(text: str) -> int | None:
     for line in (text or "").splitlines():

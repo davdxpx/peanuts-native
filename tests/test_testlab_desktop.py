@@ -105,6 +105,7 @@ class DesktopLevelTests(unittest.TestCase):
             repo = base / "repo"
             report_dir = repo / "build" / "testlab" / "reports"
             log_dir = repo / "build" / "testlab" / "logs"
+            judge = testlab.ensure_judge_binary()
             binary = repo / "crates" / "target" / "debug" / desktop_exe_name()
             binary.parent.mkdir(parents=True)
             binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -144,6 +145,7 @@ class DesktopLevelTests(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, env_patch, clear=False),
                 mock.patch.object(testlab, "REPO", repo),
+                mock.patch.object(testlab, "ensure_judge_binary", return_value=judge),
                 mock.patch.object(testlab, "REPORT_DIR", report_dir),
                 mock.patch.object(testlab, "LOG_DIR", log_dir),
                 mock.patch.object(
@@ -247,6 +249,19 @@ class DesktopLevelTests(unittest.TestCase):
             out.splitlines()[-1],
             f"counts: NEW-FAIL={failed} KNOWN=0 FIXED=0 PASS={passed}",
         )
+
+    def test_skip_fails_even_with_zero_exit(self):
+        report = desktop_report()
+        report["results"][0]["status"] = "SKIP"
+        rc, out, err, *_ = self._run_level2(report_data=report)
+        self.assertEqual(rc, 1)
+        self.assertIn("NEW-FAIL  hal.probe  SKIP path=native", out)
+        self.assertIn("NEW-FAIL (hal.probe)", err)
+
+    def test_nonzero_exit_with_passing_rows_keeps_process_failure(self):
+        rc, out, _, *_ = self._run_level2(report_data=desktop_report(), run_rc=2, run_stderr="first\nlast\n")
+        self.assertEqual(rc, 2)
+        self.assertIn("NEW-FAIL  desktop_run  desktop-host exited 2: last", out)
 
     def test_level2_exits_2_when_desktop_host_writes_no_report(self):
         rc, out, err, _recorded, _reports, _icd = self._run_level2(
@@ -352,6 +367,15 @@ class DesktopLevelTests(unittest.TestCase):
 
 
 class FormatHostRunTests(unittest.TestCase):
+    def test_build_failure_survives_unavailable_judge(self):
+        verdict = testlab.HostVerdict("NEW-FAIL", "desktop_build", "cargo build failed")
+        with mock.patch.object(testlab, "ensure_judge_binary", side_effect=testlab.InputError("no cargo")):
+            text = testlab.format_host_run([verdict], [Path("build.log")])
+        self.assertIn("NEW-FAIL  desktop_build  cargo build failed", text)
+        self.assertIn("build.log", text)
+        self.assertIn("no cargo", text)
+
+
     def test_report_line_is_optional_and_displayed_relative_to_root(self):
         verdicts = [testlab.HostVerdict("PASS", "hal.probe", "ok")]
         root = Path(tempfile.gettempdir()) / "repo"
@@ -439,6 +463,12 @@ class ReportEntryPointSeparationTests(unittest.TestCase):
                 "combine": "mix",
                 "judge-run": "mix",
                 "report-info": "single",
+                "host-run": "desktop",
+                "write-state": None,
+                "device-crash": None,
+                "matrix": "separate",
+                "corpus": None,
+                "corpus-times": None,
                 "scenario-list": None,
                 "validate": None,
             }
@@ -517,6 +547,15 @@ class ReportEntryPointSeparationTests(unittest.TestCase):
                             proc = testlab._judge_proc(["judge-run", *args])
                             self.assertEqual(proc.returncode, 2, proc.stderr)
                             self.assertIn("desktop/software", proc.stderr)
+                    elif command == "host-run":
+                        result = testlab._judge_json(["host-run"], payload={
+                            "desktop": {"report": desktop, "code": 0, "tail": ""},
+                        })
+                        self.assertEqual(result["failed"], [])
+                    elif command == "matrix":
+                        result = testlab._judge_proc(["matrix", desktop, device])
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("### Desktop/software", result.stdout)
                     elif command == "report-info":
                         desktop_info = testlab.report_info(desktop_path)
                         device_info = testlab.report_info(device_path)

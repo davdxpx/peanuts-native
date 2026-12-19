@@ -27,7 +27,7 @@ mod linux {
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
 
-    use conformance::is_device_baseline_path;
+    use conformance::{is_device_baseline_path, judge::desktop_passed};
     use serde_json::{Value, json};
 
     const DEFAULT_FILTER: &str = "hal.probe,hal.adaptive,mem.alias";
@@ -275,39 +275,30 @@ mod linux {
     fn validate_results(tokens: &[String], rows: &[Value]) -> Result<(), (i32, String)> {
         let mut missing = Vec::new();
         let mut bad = Vec::new();
+        let mut check = |row: &Value| {
+            if !desktop_passed(row) {
+                let id = row["id"].as_str().unwrap_or("?");
+                let status = row["status"].as_str().unwrap_or("");
+                let detail = row["detail"].as_str().unwrap_or("");
+                bad.push(describe_bad_row(id, status, detail));
+            }
+        };
         if tokens.is_empty() {
             if rows.is_empty() {
                 return Err((2, "report has no scenario results".to_string()));
             }
-            for row in rows {
-                let id = row.get("id").and_then(Value::as_str).unwrap_or("?");
-                let status = row.get("status").and_then(Value::as_str).unwrap_or("");
-                if status != "PASS" && status != "PASS-FALLBACK" {
-                    let detail = row.get("detail").and_then(Value::as_str).unwrap_or("");
-                    bad.push(describe_bad_row(id, status, detail));
-                }
-            }
+            rows.iter().for_each(check);
         } else {
             for token in tokens {
-                let matched: Vec<&Value> = rows
-                    .iter()
-                    .filter(|row| {
-                        row.get("id")
-                            .and_then(Value::as_str)
-                            .is_some_and(|id| id_matches(token, id))
-                    })
-                    .collect();
-                if matched.is_empty() {
-                    missing.push(format!("filter '{token}' matched no scenario"));
-                    continue;
-                }
-                for row in matched {
-                    let id = row.get("id").and_then(Value::as_str).unwrap_or("?");
-                    let status = row.get("status").and_then(Value::as_str).unwrap_or("");
-                    if status != "PASS" && status != "PASS-FALLBACK" {
-                        let detail = row.get("detail").and_then(Value::as_str).unwrap_or("");
-                        bad.push(describe_bad_row(id, status, detail));
+                let mut found = false;
+                for row in rows {
+                    if row["id"].as_str().is_some_and(|id| id_matches(token, id)) {
+                        found = true;
+                        check(row);
                     }
+                }
+                if !found {
+                    missing.push(format!("filter '{token}' matched no scenario"));
                 }
             }
         }

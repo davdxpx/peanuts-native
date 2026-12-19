@@ -6,7 +6,6 @@ import re
 import subprocess
 import sys
 import time
-from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +27,6 @@ from .paths import (
     DEFAULT_SCENARIOS,
     FLAKY_TESTS,
     HOST_KNOWN_HEADER,
-    HOST_VERDICTS,
     LOG_DIR,
     MIN_PYTHON,
     PYTHON,
@@ -75,8 +73,6 @@ class HostVerdict:
     flaky: tuple[str, ...] = ()
     flaky_failed: tuple[str, ...] = ()
 
-    def line(self) -> str:
-        return f"{self.verdict}  {self.name}  {self.reason}"
 
 def load_host_known(path: Path = DEFAULT_HOST_KNOWN) -> dict[tuple[str, str], HostKnownEntry]:
     """Parse ``tests/testlab/host-known.tsv`` (4 tab-separated columns)."""
@@ -775,18 +771,29 @@ def format_host_run(
     root: Path = REPO,
     report_path: Path | None = None,
 ) -> str:
-    lines = [row.line() for row in verdicts]
+    host = {
+        "rows": [(row.verdict, row.name, row.reason) for row in verdicts],
+        "flaky": sum(len(row.flaky) + len(row.flaky_failed) for row in verdicts),
+    }
+    try:
+        rendered = _judge_json(["host-run"], payload={"host": host})
+    except (InputError, OSError) as exc:
+        # A broken toolchain may also prevent building the formatter.
+        if not host_exit_code(verdicts):
+            raise
+        rendered = {"lines": ["  ".join(row) for row in host["rows"]], "counts": f"judge unavailable: {exc}"}
+    return host_output(rendered, logs, root, report_path)
+
+
+def host_output(rendered: dict, logs: list[Path], root: Path, report_path: Path | None) -> str:
+    lines = list(rendered["lines"])
     if logs:
         lines.append("logs: " + " ".join(_display_path(path, root) for path in logs))
     if report_path is not None:
         lines.append("report: " + _display_path(report_path, root))
-    counts = Counter(row.verdict for row in verdicts)
-    parts = [f"{name}={counts.get(name, 0)}" for name in HOST_VERDICTS]
-    flaky_count = sum(len(row.flaky) + len(row.flaky_failed) for row in verdicts)
-    if flaky_count:
-        parts.append(f"FLAKY={flaky_count}")
-    lines.append("counts: " + " ".join(parts))
+    lines.append(rendered["counts"])
     return "\n".join(lines) + "\n"
+
 
 def preflight_level(
     level: int,

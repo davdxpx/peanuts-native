@@ -29,6 +29,8 @@ conformance-judge report-info <report.json>
 conformance-judge report-info --batch <report.json>...
 conformance-judge matrix [--scenarios <file>] <report.json>...
 conformance-judge scenario-list [--scenarios <scenarios.toml>]
+conformance-judge host-run < run.json
+conformance-judge write-state <report.json> < state.json
 conformance-judge device-crash <reason>
 conformance-judge validate [--scenarios <scenarios.toml>] [--known-dir <known-dir>]
 ```
@@ -89,6 +91,12 @@ orders files by modification time and name before calling the judge.
 `report-info` includes the optional state sidecar as `state`. Batch mode returns
 one object per input in order, with an `error` field for unreadable reports.
 Single-file mode still exits 2 on invalid input.
+
+`host-run` accepts either `{"host":{"rows":[["PASS","step","ok"]],"flaky":0}}`
+or `{"desktop":{"report":"report.json","code":0,"tail":""}}` on stdin.
+It returns formatted lines, counts and failed IDs for the whole run.
+`write-state` reads device state from stdin and returns the written sidecar
+path as a JSON string.
 
 ## Library
 

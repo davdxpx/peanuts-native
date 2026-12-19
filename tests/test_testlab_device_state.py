@@ -154,7 +154,6 @@ class DeviceStateParsingTests(unittest.TestCase):
             write_json(report_path, rp6())
             sidecar = write_state(report_path, state)
             self.assertEqual(sidecar, Path(str(report_path) + ".state.json"))
-            self.assertEqual(testlab.state_path_for(report_path), sidecar)
             self.assertEqual(testlab.report_info(report_path)["state"], state)
             self.assertIsNone(testlab.report_info(write_json(Path(td) / "missing.json", rp6()))["state"])
             bad = write_json(Path(td) / "bad.json", rp6())

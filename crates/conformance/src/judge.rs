@@ -27,7 +27,7 @@ pub const VERDICTS: &[&str] = &[
 ];
 pub const ACTIONABLE: &[&str] = &["NEW-FAIL", "NEW-SKIP", "REGRESSION"];
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct VerdictRow {
     pub verdict: String,
     pub id: String,
@@ -579,12 +579,26 @@ pub fn judge_report(
     verdicts
 }
 
+pub fn desktop_passed(row: &Value) -> bool {
+    row["status"]
+        .as_str()
+        .is_some_and(|s| PASS_STATUSES.contains(&s))
+}
+
+fn format_line(row: &VerdictRow, detail: impl std::fmt::Display) -> String {
+    format!("{}  {}  {detail}", row.verdict, row.id)
+}
+
+pub fn format_host_row(row: &VerdictRow) -> String {
+    format_line(row, &row.reason)
+}
+
 pub fn format_row(row: &VerdictRow) -> String {
     let sim = if row.simulated { " [sim]" } else { "" };
     let inject = injected_tag(&row.injected);
-    format!(
-        "{}  {}  {}{}{}  {}",
-        row.verdict, row.id, row.path, sim, inject, row.reason
+    format_line(
+        row,
+        format_args!("{}{sim}{inject}  {}", row.path, row.reason),
     )
 }
 

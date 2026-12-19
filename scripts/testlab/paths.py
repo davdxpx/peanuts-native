@@ -44,7 +44,6 @@ CERTIFIED_HEADER = ("device_key", "model", "gpu", "driver", "ram_gb", "owner", "
 
 INJECTIONS = ("leak", "slow", "bcn", "clear", "devlost")
 
-HOST_VERDICTS = ("NEW-FAIL", "KNOWN", "FIXED", "PASS")
 
 
 FLAKY_TESTS = frozenset(("spv_passes_500_shader_benchmark",))

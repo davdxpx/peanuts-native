@@ -181,14 +181,14 @@ class DeviceRunRepeatTests(unittest.TestCase):
                 )
                 if report_json is not None:
                     saved_report = json.loads(report_json.read_text(encoding="utf-8"))
-                    sidecar = testlab.state_path_for(report_json)
+                    sidecar = Path(f"{report_json}.state.json")
                     if sidecar.is_file():
                         report_sidecar = json.loads(sidecar.read_text(encoding="utf-8"))
             if baseline is not None or any("--save-baseline" in a for a in extra_args if isinstance(a, str)):
                 path = baselines / "qualcommstock.json"
                 if path.is_file():
                     saved_report = json.loads(path.read_text(encoding="utf-8"))
-                    sidecar = testlab.state_path_for(path)
+                    sidecar = Path(f"{path}.state.json")
                     if sidecar.is_file():
                         saved_state = json.loads(sidecar.read_text(encoding="utf-8"))
             return (

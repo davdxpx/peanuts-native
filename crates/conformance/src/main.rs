@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod corpus;
+mod host;
 mod matrix;
 
 use std::env;
@@ -21,7 +22,7 @@ use conformance::{
     row_is_legacy, spread_lines_for, state_thermal_throttled,
 };
 
-const USAGE: &str = "usage: conformance-judge <corpus|corpus-times|compare|rejudge|combine|judge-run|report-info|matrix|scenario-list|device-crash|validate> ...\nSee crates/conformance/README.md for the commands, verdicts and exit codes.";
+const USAGE: &str = "usage: conformance-judge <corpus|corpus-times|compare|rejudge|combine|judge-run|report-info|matrix|scenario-list|host-run|write-state|device-crash|validate> ...\nSee crates/conformance/README.md for the commands, verdicts and exit codes.";
 
 enum Command {
     Corpus,
@@ -65,6 +66,8 @@ enum Command {
     ScenarioList {
         scenarios: Option<String>,
     },
+    HostRun,
+    WriteState(String),
     DeviceCrash(String),
     Validate {
         scenarios: Option<String>,
@@ -387,6 +390,8 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::ScenarioList { scenarios })
         }
+        "host-run" if rest.is_empty() => Ok(Command::HostRun),
+        "write-state" if rest.len() == 1 => Ok(Command::WriteState(rest[0].clone())),
         "device-crash" if rest.len() == 1 => Ok(Command::DeviceCrash(rest[0].clone())),
         "validate" => {
             let mut scenarios = None;
@@ -870,18 +875,29 @@ fn run_judge_run(
     }))
 }
 
+fn stdin_json<T: serde::de::DeserializeOwned>() -> Result<T, InputError> {
+    serde_json::from_reader(std::io::stdin().lock())
+        .map_err(|e| InputError::new(format!("invalid JSON input: {e}")))
+}
+
 fn run_command(command: Command) -> Result<i32, InputError> {
     match command {
-        Command::Corpus | Command::CorpusTimes => {
-            let input = std::io::stdin().lock();
-            let invalid =
-                |e: serde_json::Error| InputError::new(format!("invalid corpus input: {e}"));
-            let value = if matches!(command, Command::Corpus) {
-                corpus::judge(serde_json::from_reader(input).map_err(invalid)?)?
-            } else {
-                corpus::timings(serde_json::from_reader(input).map_err(invalid)?)
-            };
-            write_json_stdout(&value)?;
+        Command::WriteState(report) => {
+            let path = conformance::write_state_sidecar(Path::new(&report), &stdin_json()?)
+                .map_err(|e| InputError::new(format!("cannot write state for {report}: {e}")))?;
+            write_json_stdout(&json!(path))?;
+            Ok(0)
+        }
+        Command::HostRun => {
+            write_json_stdout(&host::render(stdin_json()?))?;
+            Ok(0)
+        }
+        Command::Corpus => {
+            write_json_stdout(&corpus::judge(stdin_json()?)?)?;
+            Ok(0)
+        }
+        Command::CorpusTimes => {
+            write_json_stdout(&corpus::timings(stdin_json()?))?;
             Ok(0)
         }
         Command::Help => {

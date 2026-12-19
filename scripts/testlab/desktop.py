@@ -8,17 +8,16 @@ baseline.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
 
 from .baselines import short_commit, timestamp_now
-from .errors import EnvironmentProblem
-from .host import HostVerdict, format_host_run
+from .errors import EnvironmentProblem, InputError
+from .host import HostVerdict, format_host_run, host_output
+from .judge_client import _judge_json
 from .paths import LOG_DIR, REPORT_DIR, REPO
 from .util import _display_path, _find_executable, _run_capture, _run_logged, _write_log
 
@@ -70,63 +69,6 @@ def _first_stderr_line(text: str) -> str:
         if line.strip():
             return line.strip()
     return ""
-
-
-def desktop_verdicts(
-    report_path: Path | None,
-    desktop_rc: int,
-    run_log: Path,
-    stderr: str = "",
-) -> list[HostVerdict]:
-    verdicts: list[HostVerdict] = []
-    report: Any = None
-    if report_path is not None and report_path.is_file():
-        try:
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            verdicts.append(
-                HostVerdict(
-                    "NEW-FAIL",
-                    "desktop_report",
-                    f"cannot read desktop report {_display_path(report_path)}: {exc}",
-                    log=run_log,
-                )
-            )
-    if isinstance(report, dict):
-        rows = report.get("results")
-        if isinstance(rows, list):
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                sid = str(row.get("id", "?"))
-                status = str(row.get("status", ""))
-                path = str(row.get("path", "?"))
-                detail = str(row.get("detail", "") or "")
-                if status in ("PASS", "PASS-FALLBACK"):
-                    reason = f"path={path}"
-                    if detail:
-                        reason += f"; {detail}"
-                    verdicts.append(HostVerdict("PASS", sid, reason, log=run_log))
-                else:
-                    what = status or "FAIL"
-                    reason = f"{what} path={path}"
-                    if detail:
-                        reason += f"; {detail}"
-                    verdicts.append(HostVerdict("NEW-FAIL", sid, reason, log=run_log))
-        if desktop_rc != 0 and not any(row.verdict == "NEW-FAIL" for row in verdicts):
-            tail = _first_stderr_line(stderr)
-            reason = f"desktop-host exited {desktop_rc}"
-            if tail:
-                reason += f": {tail}"
-            verdicts.append(HostVerdict("NEW-FAIL", "desktop_run", reason, log=run_log))
-    if not verdicts:
-        reason = f"desktop-host exited {desktop_rc} without a report"
-        for line in reversed(stderr.strip().splitlines()):
-            if line.strip():
-                reason += f": {line.strip()}"
-                break
-        verdicts.append(HostVerdict("NEW-FAIL", "desktop_run", reason, log=run_log))
-    return verdicts
 
 
 def cmd_run_desktop(args: argparse.Namespace) -> int:
@@ -222,34 +164,27 @@ def cmd_run_desktop(args: argparse.Namespace) -> int:
     )
     desktop_rc = int(run_proc.returncode)
     shell_rc = 128 + (-desktop_rc) if desktop_rc < 0 else desktop_rc
-    verdicts = desktop_verdicts(
-        report_path,
-        shell_rc,
-        run_log,
-        stderr=run_proc.stderr or "",
-    )
+    tail = _first_stderr_line(run_proc.stderr or "")
+    desktop = {"report": str(report_path), "code": shell_rc, "tail": tail}
+    try:
+        rendered = _judge_json(["host-run"], payload={"desktop": desktop})
+    except (InputError, OSError) as exc:
+        if not shell_rc:
+            raise
+        print(f"testlab: desktop-host exited {shell_rc}; log: {_display_path(run_log, repo)}; {exc}", file=sys.stderr)
+        return shell_rc
     shown_report = report_path if report_path.is_file() else None
-    sys.stdout.write(
-        format_host_run(
-            verdicts,
-            [build_log, run_log],
-            root=repo,
-            report_path=shown_report,
-        )
-    )
-    failed = [verdict for verdict in verdicts if verdict.verdict == "NEW-FAIL"]
-    exit_rc = shell_rc
-    if exit_rc == 0 and failed:
-        exit_rc = 1
+    sys.stdout.write(host_output(rendered, [build_log, run_log], repo, shown_report))
+    failed = rendered["failed"]
+    exit_rc = shell_rc or int(bool(failed))
     if shell_rc != 0:
-        tail = _first_stderr_line(run_proc.stderr or "")
         message = f"testlab: desktop-host exited {shell_rc}"
         if tail:
             message += f": {tail}"
         message += f"; log: {_display_path(run_log, repo)}"
         print(message, file=sys.stderr)
     elif failed:
-        names = ", ".join(verdict.name for verdict in failed)
+        names = ", ".join(failed)
         print(
             f"testlab: desktop-host exited 0 but reported NEW-FAIL ({names}); "
             f"log: {_display_path(run_log, repo)}",
