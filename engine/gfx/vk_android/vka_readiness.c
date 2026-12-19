@@ -180,12 +180,15 @@ static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, V
         return;
     }
     float prio = 1; VkDeviceQueueCreateInfo q = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = qf, .queueCount = 1, .pQueuePriorities = &prio};
-    const char *exts[6]; uint32_t next = 0;   // PEANUTS: enable placed maps when advertised
+    const char *exts[7]; uint32_t next = 0;   // PEANUTS: enable placed maps when advertised
     if (ahb_ext) { exts[next++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; exts[next++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }   // as vka_dev.c for DM_VK_AHB_ALIAS
     if (map2_ext) exts[next++] = VK_KHR_MAP_MEMORY_2_EXTENSION_NAME;
     if (fd_ext) exts[next++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
     if (advertised) exts[next++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;   // PEANUTS
     if (!v12 && bda_ext) exts[next++] = VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME;
+    { PFN_vkEnumerateDeviceExtensionProperties edp = (PFN_vkEnumerateDeviceExtensionProperties)gipa(inst, "vkEnumerateDeviceExtensionProperties"); uint32_t ne = 0; VkExtensionProperties *e = NULL;   // as vka_dev.c: the spec requires
+      if (edp && !edp(pd, NULL, &ne, NULL) && ne && (e = calloc(ne, sizeof *e)) && !edp(pd, NULL, &ne, e)) for (uint32_t i = 0; i < ne; i++) if (!strcmp(e[i].extensionName, "VK_KHR_portability_subset")) { exts[next++] = "VK_KHR_portability_subset"; break; }
+      free(e); }   // VK_KHR_portability_subset whenever offered (MoltenVK)
     VkPhysicalDeviceMapMemoryPlacedFeaturesEXT placed = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT};   // PEANUTS
     VkPhysicalDeviceBufferDeviceAddressFeatures bda = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
     void *feat_next = NULL;

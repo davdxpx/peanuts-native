@@ -176,8 +176,8 @@
     "engine/gfx/vk_android/vka_cubeview.h": 21,
     "engine/gfx/vk_android/vka_depthcopy_spv.h": 60,
     "engine/gfx/vk_android/vka_dev.c": {
-      "ceiling": 2067,
-      "exception": "record shaderClipDistance feature flag for rt-pso clip_dist lowering"
+      "ceiling": 2068,
+      "exception": "record shaderClipDistance feature flag for rt-pso clip_dist lowering; VK_KHR_portability_subset enabled at vkCreateDevice whenever the driver offers it, as the Vulkan spec requires (MoltenVK, macOS desktop replay); a no-op where it is absent"
     },
     "engine/gfx/vk_android/vka_dgate.h": 28,
     "engine/gfx/vk_android/vka_dgates.h": 9,
@@ -306,7 +306,10 @@
     "engine/gfx/vk_android/vka_rcgpu.h": 57,
     "engine/gfx/vk_android/vka_readback.h": 114,
     "engine/gfx/vk_android/vka_readback.inc": 289,
-    "engine/gfx/vk_android/vka_readiness.c": 842,
+    "engine/gfx/vk_android/vka_readiness.c": {
+      "ceiling": 845,
+      "exception": "VK_KHR_portability_subset enabled at vkCreateDevice whenever the driver offers it, as the Vulkan spec requires (MoltenVK, macOS desktop replay); a no-op where it is absent"
+    },
     "engine/gfx/vk_android/vka_relist.h": 72,
     "engine/gfx/vk_android/vka_replay.c": 514,
     "engine/gfx/vk_android/vka_resscale.h": 124,
