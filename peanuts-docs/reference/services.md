@@ -222,6 +222,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** Super Mario Sunshine in Super Mario 3D All-Stars on an AYN Odin 3, a test run's empty save folder picked for a smoke route recording.
 
 <!-- commits keep the save folder (#485) -->
+### Repeated warnings for one blocked save
+
+- **Symptom:** a game retries a save so quickly that thousands of identical journal warnings bury the first error in the log.
+- **Cause:** every commit reported the same unfinished journal while the save folder was unwritable.
+- **Fix:** `commit_mount_locked` reports the blockage once per backing transaction. Each retry still attempts recovery and refuses to publish a partial save. Once the journal clears, a later blockage can report again.
+- **Check:** `t_fs_commit_list` retries through two mount names, checks for one warning and commits after the marker clears.
+- **Found on:** Super Mario Bros. Wonder 1.2.1 on AYN Thor, Android 13. Restoring write access to the test folder during the retry loop let the game finish saving and return to the map.
+
 ### Commits keep the Android save folder itself
 
 - **Symptom:** (Android) a folder sync tool (Syncthing) watching `files/saves/<id>` never sees a save the game made; the files reach the other device only at its next full rescan (hourly by default). The log reads `save commit #N: …/<id>.work swapped atomically into …/<id>`.

@@ -152,6 +152,20 @@ int main(void) {
     CHECK(read_save("alias:/a", got, sizeof got) && !strcmp(got, "pending0") && same(path, "good"), "the alias shares the pending write instead of recloning over it");
     const char *aliases[] = {"save", "alias", "save"};
     CHECK(write_save("alias:/a", "alias-new") == RES_OK, "write through alias"); n = dm_fs_commit_count();
+    // a stuck Android journal. Both names must refuse the commit, with one warning between them.
+    snprintf(bpath, sizeof bpath, "%s.pend2", save); put(bpath, "blocked");
+    FILE *log = tmpfile(); int saved = dup(STDERR_FILENO);
+    if (!log || saved < 0 || dup2(fileno(log), STDERR_FILENO) < 0) return 2;
+    Result blocked = h_fs_Commit("alias"), retry = commit(one, 1);
+    fflush(stderr);
+    if (dup2(saved, STDERR_FILENO) < 0) return 2;
+    close(saved); rewind(log);
+    int warnings = 0; char line[2048];
+    while (fgets(line, sizeof line, log)) if (strstr(line, "earlier commit's journal")) warnings++;
+    fclose(log);
+    CHECK(blocked != RES_OK && retry != RES_OK && same(path, "good"), "both retries keep the committed version");
+    CHECK(warnings == 1, "one journal warning across both names");
+    unlink(bpath);
     CHECK(commit(aliases, 3) == RES_OK && same(path, "alias-new"), "aliases sharing one backing transaction commit together");
     CHECK(dm_fs_commit_count() == n + 1, "duplicates do not commit twice");
     fail_write = 1; write_calls = 0;

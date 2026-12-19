@@ -66,6 +66,7 @@ typedef struct {
     int txn_root;                    // canonical mount entry for this backing transaction, or -1
     int save;                        // mounted as save data (a transaction, or its read-only fallback): Unmount frees its name (h_fs_Unmount)
     int held;                        // a save the game has mounted and not unmounted since: another mount of its name fails (mount_rom_ex)
+    int journal_reported;            // one warning per blocked save transaction, under its write lock
     _Atomic int poison;              // failure state belongs to this backing, not to the process
     _Atomic uint64_t first_write_ns;
 } mount_t;
@@ -428,6 +429,7 @@ static Result mount_rom_ex(const char *name, const char *dir, int ro, int txn, i
         else {
             strlcpy(g_mnt[s].commit, dir, sizeof g_mnt[0].commit);
             g_mnt[s].txn_root = s;
+            g_mnt[s].journal_reported = 0;   // a mount slot can be reused
             atomic_store(&g_mnt[s].poison, 0);
             atomic_store(&g_mnt[s].first_write_ns, 0);
             strlcpy(g_mnt[s].dir, work, sizeof g_mnt[0].dir); }
@@ -1187,7 +1189,12 @@ static Result commit_mount_locked(int i, int *notify_error) {
     }
     char neu[1100]; snprintf(neu, sizeof neu, "%s.new", g_mnt[i].commit);
     Result r = RES_OK; int sr;
-    if (save_journal_pending(g_mnt[i].commit)) { LOG("[RED] save commit: an earlier commit's journal (%s.pend1 / .pend2) could not be finished; this commit is refused (it is finished at the next mount)", g_mnt[i].commit); r = RES_FAIL; }
+    // a game can retry thousands of times. Keep trying recovery, but don't bury the original error in identical warnings.
+    int pending = save_journal_pending(g_mnt[i].commit);
+    if (pending && !g_mnt[txn].journal_reported)
+        LOG("[RED] save commit: an earlier commit's journal (%s.pend1 / .pend2) could not be finished; commits are refused until recovery succeeds", g_mnt[i].commit);
+    g_mnt[txn].journal_reported = pending;
+    if (pending) r = RES_FAIL;
     else if (!access(neu, F_OK) && rm_tree(neu)) { LOG("[RED] save commit: cannot clear the %s left over errno=%d (committed version unchanged)", neu, errno); r = RES_FAIL; }
     else if (plat_clone_changed(g_mnt[i].dir, g_mnt[i].commit, neu)) {   // a copy of what changed (#571)
         LOG("[RED] save commit: clonefile %s failed errno=%d (committed version unchanged)", neu, errno); r = RES_FAIL; }
