@@ -533,6 +533,45 @@ mod platform {
         }
     }
 
+    // ---- NVN GL interop (engine/gfx/nvn/nvn_internal.h) ----
+    // The replay's GL layer, vka_gl.c, needs EGL and is left out of this build. Since the NVN
+    // split (#3472) the NVN files call it with no weak defaults, so these answer as a build
+    // without a GL layer: no shareable GL texture, no GL fence.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_tex_desc(_name: u32, _d: *mut c_void) -> c_int {
+        note("nvn_gl_tex_desc");
+        0
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_tex_bind(_serial: u64, _name: u32) {
+        note("nvn_gl_tex_bind");
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_tex_release(_serial: u64) {}
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_sync_from_gl(_glsync: *const c_void) -> u64 {
+        note("nvn_gl_sync_from_gl");
+        0
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_sync_wait(_h: u64, _timeout_ns: u64) -> c_int {
+        note("nvn_gl_sync_wait");
+        0
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_sync_free(_h: u64) {}
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nvn_gl_sync_to_gl(_fence: u64, _fenced: u32) -> u64 {
+        note("nvn_gl_sync_to_gl");
+        0
+    }
+
     // ---- Host services (explicit headless stubs) ----
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn dm_backtrace(_fp: u64) {
