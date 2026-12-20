@@ -2340,7 +2340,14 @@ static void pp_prepare(void) {
         if (low > g_pp_total) low = g_pp_total;
         for (int i = 0; i < nt; i++) { uint32_t c = atomic_load(&g_pp_cur[i]); if (c != UINT32_MAX) { live = 1; if (c < low) low = c; } }
         if (!live) break;
-        if (atomic_load(&g_pp_skip)) continue;   // (no more saves: the threads are ending)
+        if (atomic_load(&g_pp_skip) || atomic_load(&g_pg_lowmem)) continue;   // no more periodic saves: the threads are ending
+        // A large shader library can exhaust vm.max_map_count while GiBs of RAM are still free. Count once per progress poll, off the workers.
+        int mx = 0, maps = plat_maps_count(&mx);
+        if (vkpg_prep_maps_full(maps, mx)) {
+            if (!atomic_exchange(&g_pg_lowmem, 1))
+                VLOG("preparing shaders: memory maps %d of %d, reached the %d %% budget; stopping after the current programs", maps, mx, VKPG_MAPS_BUDGET_PCT);
+            continue;
+        }
         if (now_ns() - last > 30000000000ull) {
             last = now_ns(); pp_mark(low);
             pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu);
@@ -2351,7 +2358,8 @@ static void pp_prepare(void) {
     uint32_t made_to = atomic_load(&g_pp_left) < g_pp_total ? atomic_load(&g_pp_left) : g_pp_total;
     pp_mark(made_to);
     if (atomic_load(&g_pg_skipped)) VLOG("preparing shaders: %u program(s) left out (a run ended inside them)", (unsigned)atomic_load(&g_pg_skipped));
-    if (made_to < g_pp_total) VLOG("preparing shaders: stopped at %u of %u programs (Play anyway): the rest is prepared at the next start", made_to, g_pp_total);
+    if (made_to < g_pp_total) VLOG("preparing shaders: stopped at %u of %u programs (%s): the rest is prepared at the next start", made_to, g_pp_total,
+                                 atomic_load(&g_pg_lowmem) ? "memory pressure" : "Play anyway");
     pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu);
     // pause detached vk-prewarm workers during pp_prepare and wait only for any already-in-flight build
     // (at most one key on 1-slot Turnip, typically already 0), drop shader modules while quiesced, then resume prewarm
@@ -2360,7 +2368,7 @@ static void pp_prepare(void) {
     size_t dropped = (kept || !quiesced) ? 0 : vka_shader_drop_modules();
     vka_pwq_resume(&g_pw_quiesce);
     VLOG("preparing shaders: done, %u programs in %.1f s (%llu with their shader parts made, %llu of them in under 3 ms: found in the cache; %llu without: a shader the library lacks or the driver refused; %.0f ms of compiles over %d threads); "
-         "%zu shader modules made for it dropped", g_pp_total, (now_ns() - t0) / 1e9, (unsigned long long)atomic_load(&g_pp_made), (unsigned long long)atomic_load(&g_pp_quick), (unsigned long long)atomic_load(&g_pp_none),
+         "%zu shader modules made for it dropped", made_to, (now_ns() - t0) / 1e9, (unsigned long long)atomic_load(&g_pp_made), (unsigned long long)atomic_load(&g_pp_quick), (unsigned long long)atomic_load(&g_pp_none),
          atomic_load(&g_pp_ns) / 1e6, up, dropped);   // g_pp_quick
 }
 // The programs the game sets (nvnProgramSetShaders): one the lists lack is added to the learned list and its shader parts are compiled here, while no draw waits for
