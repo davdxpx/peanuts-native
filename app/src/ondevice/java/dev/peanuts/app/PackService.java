@@ -732,7 +732,13 @@ public final class PackService extends Service {
                 }
             }
             if (dev.peanuts.build.PnkStore.installedMeta(this, j.titleId()) != null) {
-                dev.peanuts.build.PnkStore.placeForPack(this, PackNative.repo(), j.titleId());
+                // Profile.shownVersion returns "version <disp>" or ""; strip the display prefix so kit.toml [builds."<ver>"] matches.
+                String buildSelector = Profile.shownVersion(j.titleId(), j.version());
+                if (buildSelector != null && buildSelector.startsWith("version ")) {
+                    buildSelector = buildSelector.substring("version ".length()).trim();
+                }
+                if (buildSelector == null || buildSelector.isEmpty()) buildSelector = String.valueOf(j.version());
+                dev.peanuts.build.PnkStore.placeForPack(this, PackNative.repo(), j.titleId(), buildSelector);
             }
             int i;
             while ((i = nextStep(j)) >= 0) {   // PEANUTS: nextStep (the rewrite beside)

@@ -336,6 +336,13 @@ public final class PnkImporterJvmTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && "--shaders-only".equals(args[0])) {
+            Path workDir = Path.of(args[1]);
+            Files.createDirectories(workDir);
+            runPnkV1ShaderLayoutTests(workDir);
+            System.out.println("ok");
+            return;
+        }
         Path opsDir = Path.of(args[0]);
         Path workDir = opsDir.getParent().resolve("store_work");
         Files.createDirectories(workDir);
@@ -764,7 +771,262 @@ public final class PnkImporterJvmTest {
         check(refused.notes.size() == 2 && refused.notes.get(0).startsWith("[nxlaunch] compat peanuts/0100000000010000@1.0.0: not loaded")
                 && refused.notes.get(1).contains("the fixes kit must be official"), "each says why: " + refused.notes);
 
+        // 15. .pnk v1 shader layouts (kit.toml + shaders/base + base+<dir> + standalone:<dir> + traversal guards).
+        runPnkV1ShaderLayoutTests(workDir.resolve("pnk_v1_shaders"));
+
         System.out.println("ok");
+    }
+
+    private static void writeInstalledMeta(File pnkRoot, String titleId, String version) throws Exception {
+        File kd = PnkStore.kitDir(pnkRoot, titleId);
+        Files.createDirectories(kd.toPath());
+        String json = "{\"title_id\":\"" + titleId + "\",\"id\":\"peanuts/" + titleId
+                + "\",\"name\":\"Shader Test\",\"version\":\"" + version
+                + "\",\"tier\":\"official\",\"tier_level\":0,\"signature_state\":\"verified\","
+                + "\"engine_baseline\":4,\"compat_status\":\"playable\"}";
+        Files.writeString(new File(kd, ".installed.json").toPath(), json, StandardCharsets.UTF_8);
+    }
+
+    private static void writeFile(File root, String rel, String content) throws Exception {
+        File f = new File(root, rel);
+        File parent = f.getParentFile();
+        if (parent != null) Files.createDirectories(parent.toPath());
+        Files.writeString(f.toPath(), content, StandardCharsets.UTF_8);
+    }
+
+    private static void runPnkV1ShaderLayoutTests(Path root) throws Exception {
+        Files.createDirectories(root);
+        File filesRoot = root.resolve("files").toFile();
+        File cacheRoot = root.resolve("cache").toFile();
+        Context ctx = new Context(filesRoot, cacheRoot);
+        File pnkRoot = PnkStore.dir(ctx);
+        File repo = root.resolve("repo").toFile();
+
+        // 15a. Single-mode "base" kit (no tables/ dir) via 3-arg and 4-arg placeForPack.
+        String idSingle = "0100111100001000";
+        File kdSingle = PnkStore.kitDir(pnkRoot, idSingle);
+        writeInstalledMeta(pnkRoot, idSingle, "1.0.0");
+        writeFile(kdSingle, "kit.toml",
+                "format = \"pnk/1\"\n"
+                + "[game]\n"
+                + "program_id = \"" + idSingle + "\"\n"
+                + "[builds.\"1.0.0\"] # single build\n"
+                + "main = \"11112222333344445555666677778888\"\n"
+                + "shaders = \"base\" # base mode\n");
+        writeFile(kdSingle, "shaders/base/shader_map.tsv", "single_map\n");
+        writeFile(kdSingle, "shaders/base/shader_pairs.tsv", "single_pairs\n");
+        writeFile(kdSingle, "profile/game.tsv",
+                "title_id\t0x" + idSingle + "\nname\tSingle Game\nstatus\tplayable\n"
+                + "build\t0\t1.0.0\tmain=11112222333344445555666677778888\n");
+        Files.createDirectories(new File(kdSingle, "seeds").toPath());
+        Files.write(new File(kdSingle, "seeds/vk_prewarm.bin").toPath(), new byte[] {1, 2, 3});
+        check(!new File(kdSingle, "tables").exists(), "v1 kit must not have tables/ dir");
+
+        File destSingle = new File(repo, "games/" + idSingle);
+        PnkStore.placeForPack(pnkRoot, repo, idSingle);
+        check("single_map\n".equals(Files.readString(new File(destSingle, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                "3-arg placeForPack copies shaders/base/shader_map.tsv");
+        check("single_pairs\n".equals(Files.readString(new File(destSingle, "shader_pairs.tsv").toPath(), StandardCharsets.UTF_8)),
+                "3-arg placeForPack copies shaders/base/shader_pairs.tsv");
+        check(new File(destSingle, "vk_prewarm.bin").isFile(), "seeds/vk_prewarm.bin copied");
+        check(!new File(destSingle, ".installed.json").exists(), ".installed.json not copied");
+        check(!new File(repo, "games/" + idSingle + ".pnk.tmp").exists(), "no .pnk.tmp left behind");
+
+        PnkStore.deleteQuietly(destSingle);
+        PnkStore.placeForPack(pnkRoot, repo, idSingle, null);
+        check("single_map\n".equals(Files.readString(new File(destSingle, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                "4-arg placeForPack(null) copies shaders/base/shader_map.tsv");
+        check("single_pairs\n".equals(Files.readString(new File(destSingle, "shader_pairs.tsv").toPath(), StandardCharsets.UTF_8)),
+                "4-arg placeForPack(null) copies shaders/base/shader_pairs.tsv");
+
+        PnkStore.deleteQuietly(destSingle);
+        PnkStore.placeForPack(ctx, repo, idSingle, "1.0.0");
+        check("single_map\n".equals(Files.readString(new File(destSingle, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                "Context 4-arg placeForPack copies shaders/base/shader_map.tsv");
+
+        // 15b. Multi-version kit: 1.0.0 ("base"), 1.1.0 ("base+v110"), 200 ("standalone:v200").
+        String idMulti = "0100222200002000";
+        File kdMulti = PnkStore.kitDir(pnkRoot, idMulti);
+        writeInstalledMeta(pnkRoot, idMulti, "1.1.0");
+        String main100 = "11112222333344445555666677778888";
+        String main110 = "aaaabbbbccccdddd1111222233334444";
+        String main200 = "ccccddddeeeeffff0000111122223333";
+        writeFile(kdMulti, "kit.toml",
+                "format = \"pnk/1\"\n"
+                + "[game]\n"
+                + "program_id = \"" + idMulti + "\"\n"
+                + "[builds.\"1.0.0\"] # double-quoted\n"
+                + "main = \"" + main100 + "\"\n"
+                + "shaders = \"base\" # base shaders\n"
+                + "[builds.'1.1.0'] # single-quoted\n"
+                + "main = '" + main110 + "'\n"
+                + "shaders = 'base+v110' # overlay shaders\n"
+                + "[builds.\"1.1.0\".extra]\n"
+                + "shaders = \"bogus\" # sub-table must be ignored\n"
+                + "[builds.200] # bare key\n"
+                + "main = \"" + main200 + "\"\n"
+                + "shaders = \"standalone:v200\" # standalone shaders\n");
+        writeFile(kdMulti, "shaders/base/shader_map.tsv", "base_map\n");
+        writeFile(kdMulti, "shaders/base/shader_pairs.tsv", "base_pairs\n");
+        writeFile(kdMulti, "shaders/base/base_only.tsv", "from_base\n");
+        writeFile(kdMulti, "shaders/v110/shader_map.tsv", "v110_map\n");
+        writeFile(kdMulti, "shaders/v110/v110_only.tsv", "from_v110\n");
+        writeFile(kdMulti, "shaders/v200/shader_map.tsv", "v200_map\n");
+        writeFile(kdMulti, "shaders/v200/v200_only.tsv", "from_v200\n");
+        String multiGameTsv =
+                "title_id\t0x" + idMulti + "\nname\tMulti Game\nstatus\tplayable\n"
+                + "build\t0\t1.0.0\tmain=" + main100 + "\n"
+                + "build\tv1507328\t1.1.0\tmain=" + main110 + "\n"
+                + "build\tv2000000\t-\tmain=" + main200 + "\n"
+                + "package\tv1507328\n";
+        writeFile(kdMulti, "profile/game.tsv", multiGameTsv);
+        Files.createDirectories(new File(kdMulti, "seeds").toPath());
+        Files.write(new File(kdMulti, "seeds/vk_prewarm.bin").toPath(), new byte[] {4, 5, 6});
+        check(!new File(kdMulti, "tables").exists(), "multi kit must not have tables/ dir");
+
+        File destMulti = new File(repo, "games/" + idMulti);
+
+        // Selecting "1.1.0", numeric version ("1507328", "v1507328"), >=16-hex prefix, and null (via package row).
+        for (String sel : new String[] {"1.1.0", "1507328", "v1507328", "AAAABBBBCCCCDDDD", main110, null, "   "}) {
+            PnkStore.deleteQuietly(destMulti);
+            PnkStore.placeForPack(pnkRoot, repo, idMulti, sel);
+            String label = "selector=" + sel;
+            check("v110_map\n".equals(Files.readString(new File(destMulti, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": v110 must override shader_map.tsv");
+            check("base_pairs\n".equals(Files.readString(new File(destMulti, "shader_pairs.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": base shader_pairs.tsv must be kept");
+            check("from_base\n".equals(Files.readString(new File(destMulti, "base_only.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": base_only.tsv must be kept");
+            check("from_v110\n".equals(Files.readString(new File(destMulti, "v110_only.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": v110_only.tsv must be copied");
+            check(!new File(destMulti, "v200_only.tsv").exists(), label + ": v200 files must not leak");
+            check(new File(destMulti, "vk_prewarm.bin").isFile(), label + ": seeds must be copied");
+        }
+
+        // Selecting "1.0.0" copies only shaders/base (no v110 or v200 leak).
+        PnkStore.deleteQuietly(destMulti);
+        PnkStore.placeForPack(pnkRoot, repo, idMulti, "1.0.0");
+        check("base_map\n".equals(Files.readString(new File(destMulti, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                "1.0.0: base shader_map.tsv");
+        check("base_pairs\n".equals(Files.readString(new File(destMulti, "shader_pairs.tsv").toPath(), StandardCharsets.UTF_8)),
+                "1.0.0: base shader_pairs.tsv");
+        check(!new File(destMulti, "v110_only.tsv").exists(), "1.0.0: no v110 leak");
+        check(!new File(destMulti, "v200_only.tsv").exists(), "1.0.0: no v200 leak");
+
+        // 15c. "standalone:v200" (bare key "200" and numeric via game.tsv main=<id> when display is "-").
+        for (String sel : new String[] {"200", "2000000"}) {
+            PnkStore.deleteQuietly(destMulti);
+            PnkStore.placeForPack(pnkRoot, repo, idMulti, sel);
+            String label = "standalone selector=" + sel;
+            check("v200_map\n".equals(Files.readString(new File(destMulti, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": v200 shader_map.tsv");
+            check("from_v200\n".equals(Files.readString(new File(destMulti, "v200_only.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": v200_only.tsv");
+            check(!new File(destMulti, "shader_pairs.tsv").exists(), label + ": no base shader_pairs.tsv leak");
+            check(!new File(destMulti, "base_only.tsv").exists(), label + ": no base_only.tsv leak");
+            check(!new File(destMulti, "v110_only.tsv").exists(), label + ": no v110 leak");
+        }
+
+        // 15d. Unlisted build selector and short (<16-hex) prefix fall back to shaders/base.
+        for (String sel : new String[] {"9.9.9", "aaaabbbbccccddd"}) {
+            PnkStore.deleteQuietly(destMulti);
+            PnkStore.placeForPack(pnkRoot, repo, idMulti, sel);
+            String label = "fallback selector=" + sel;
+            check("base_map\n".equals(Files.readString(new File(destMulti, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": falls back to shaders/base");
+            check("base_pairs\n".equals(Files.readString(new File(destMulti, "shader_pairs.tsv").toPath(), StandardCharsets.UTF_8)),
+                    label + ": keeps base shader_pairs.tsv");
+            check(!new File(destMulti, "v110_only.tsv").exists(), label + ": no v110 leak");
+            check(!new File(destMulti, "v200_only.tsv").exists(), label + ": no v200 leak");
+        }
+
+        // Without package row on a multi-version kit, null buildSelector falls back to shaders/base.
+        writeFile(kdMulti, "profile/game.tsv", multiGameTsv.replace("package\tv1507328\n", ""));
+        PnkStore.deleteQuietly(destMulti);
+        PnkStore.placeForPack(pnkRoot, repo, idMulti, null);
+        check("base_map\n".equals(Files.readString(new File(destMulti, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                "null without package falls back to shaders/base");
+        check(!new File(destMulti, "v110_only.tsv").exists(), "null without package: no v110 leak");
+
+        // All builds sharing one non-base mode use it when buildSelector is null.
+        String idShared = "0100333300003000";
+        File kdShared = PnkStore.kitDir(pnkRoot, idShared);
+        writeInstalledMeta(pnkRoot, idShared, "2.0.0");
+        writeFile(kdShared, "kit.toml",
+                "format = \"pnk/1\"\n"
+                + "[builds.\"2.0.0\"]\nshaders = \"standalone:v200\"\n"
+                + "[builds.\"2.0.1\"]\nshaders = \"standalone:v200\"\n");
+        writeFile(kdShared, "shaders/base/base_only.tsv", "should_not_copy\n");
+        writeFile(kdShared, "shaders/v200/shader_map.tsv", "shared_v200\n");
+        File destShared = new File(repo, "games/" + idShared);
+        PnkStore.placeForPack(pnkRoot, repo, idShared, null);
+        check("shared_v200\n".equals(Files.readString(new File(destShared, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
+                "shared standalone mode used when buildSelector is null");
+        check(!new File(destShared, "base_only.tsv").exists(), "shared standalone mode never copies base");
+
+        // Copy order: tables/ < shaders/ < seeds/ < profile/.
+        String idOrder = "0100444400004000";
+        File kdOrder = PnkStore.kitDir(pnkRoot, idOrder);
+        writeInstalledMeta(pnkRoot, idOrder, "1.0.0");
+        writeFile(kdOrder, "kit.toml",
+                "format = \"pnk/1\"\n[builds.\"1.0.0\"]\nshaders = \"base+v110\"\n");
+        writeFile(kdOrder, "tables/order_t.tsv", "from_tables\n");
+        writeFile(kdOrder, "tables/order_s.tsv", "from_tables\n");
+        writeFile(kdOrder, "tables/order_p.tsv", "from_tables\n");
+        writeFile(kdOrder, "shaders/base/order_t.tsv", "from_base\n");
+        writeFile(kdOrder, "shaders/v110/order_t.tsv", "from_v110\n");
+        writeFile(kdOrder, "shaders/base/order_s.tsv", "from_base\n");
+        writeFile(kdOrder, "seeds/order_s.tsv", "from_seeds\n");
+        writeFile(kdOrder, "seeds/order_p.tsv", "from_seeds\n");
+        writeFile(kdOrder, "profile/order_p.tsv", "from_profile\n");
+        File destOrder = new File(repo, "games/" + idOrder);
+        PnkStore.placeForPack(pnkRoot, repo, idOrder, "1.0.0");
+        check("from_v110\n".equals(Files.readString(new File(destOrder, "order_t.tsv").toPath(), StandardCharsets.UTF_8)),
+                "shaders overrides tables");
+        check("from_seeds\n".equals(Files.readString(new File(destOrder, "order_s.tsv").toPath(), StandardCharsets.UTF_8)),
+                "seeds overrides shaders");
+        check("from_profile\n".equals(Files.readString(new File(destOrder, "order_p.tsv").toPath(), StandardCharsets.UTF_8)),
+                "profile overrides seeds");
+
+        // 15e. Invalid/traversal modes throw IOException, preserve existing dest, leave no .pnk.tmp.
+        String idBad = "0100555500005000";
+        File kdBad = PnkStore.kitDir(pnkRoot, idBad);
+        writeInstalledMeta(pnkRoot, idBad, "1.0.0");
+        writeFile(kdBad, "shaders/base/shader_map.tsv", "base_map\n");
+        writeFile(kdBad, "outside/leak.tsv", "leak\n");
+        File destBad = new File(repo, "games/" + idBad);
+        writeFile(destBad, "sentinel.tsv", "keep_me\n");
+        String[] badModes = new String[] {
+                "base+../outside",
+                "standalone:../outside",
+                "base+base",
+                "bogus",
+                "",
+                "base+",
+                "standalone:",
+                "base+/abs",
+                "base+a//b",
+                "base+a\\\\b",
+                "base+a\\u0000b",
+                "base+./v110",
+                "base+v110/.",
+                "base+v110/"
+        };
+        for (String badMode : badModes) {
+            writeFile(kdBad, "kit.toml",
+                    "format = \"pnk/1\"\n[builds.\"1.0.0\"]\nshaders = \"" + badMode + "\"\n");
+            boolean threw = false;
+            try {
+                PnkStore.placeForPack(pnkRoot, repo, idBad, "1.0.0");
+            } catch (IOException expected) {
+                threw = true;
+            }
+            check(threw, "invalid shader mode must throw IOException: " + badMode);
+            check("keep_me\n".equals(Files.readString(new File(destBad, "sentinel.tsv").toPath(), StandardCharsets.UTF_8)),
+                    "existing dest must be preserved on invalid mode: " + badMode);
+            check(!new File(destBad, "leak.tsv").exists(), "traversal must not copy leak.tsv: " + badMode);
+            check(!new File(repo, "games/" + idBad + ".pnk.tmp").exists(), "no .pnk.tmp left behind: " + badMode);
+        }
     }
 
     /** One kit as the import leaves it: pnk-ops' installed folder in its place, and its .installed.json */
@@ -932,6 +1194,54 @@ class PnkImporterTests(unittest.TestCase):
             self.assertEqual(gb.title_id, 0x0100BBBB00002000)
             self.assertIn("main", gb.words("modules"))
             self.assertEqual(gb.get("status"), "bring-up")
+
+    @unittest.skipUnless(
+        shutil.which("javac") and shutil.which("java"),
+        "JDK required",
+    )
+    def test_pnk_store_v1_shader_layouts_on_jvm(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            json_pkg = d / "src/org/json"
+            json_pkg.mkdir(parents=True)
+            (json_pkg / "JSONException.java").write_text(ORG_JSON_EXCEPTION, encoding="utf-8")
+            (json_pkg / "JsonParser.java").write_text(ORG_JSON_SHIM, encoding="utf-8")
+            (json_pkg / "JSONObject.java").write_text(ORG_JSON_OBJECT_JAVA, encoding="utf-8")
+            (json_pkg / "JSONArray.java").write_text(ORG_JSON_ARRAY_JAVA, encoding="utf-8")
+            ctx_pkg = d / "src/android/content"
+            ctx_pkg.mkdir(parents=True)
+            (ctx_pkg / "Context.java").write_text(ANDROID_CONTEXT_JAVA, encoding="utf-8")
+            test_file = d / "PnkImporterJvmTest.java"
+            test_file.write_text(JVM_TEST_JAVA, encoding="utf-8")
+
+            cls_dir = d / "cls"
+            cls_dir.mkdir()
+            srcs = [
+                json_pkg / "JSONException.java",
+                json_pkg / "JsonParser.java",
+                json_pkg / "JSONObject.java",
+                json_pkg / "JSONArray.java",
+                ctx_pkg / "Context.java",
+                PNK_NATIVE_JAVA,
+                PNK_IMPORTER_JAVA,
+                PNK_STORE_JAVA,
+                test_file,
+            ]
+            javac_res = subprocess.run(
+                ["javac", "-Xlint:all,-try", "-Werror", "-encoding", "UTF-8", "-d", str(cls_dir), *map(str, srcs)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(javac_res.returncode, 0, javac_res.stdout + javac_res.stderr)
+
+            work_dir = d / "pnk_v1_shaders"
+            java_res = subprocess.run(
+                ["java", "-cp", str(cls_dir), "dev.peanuts.build.PnkImporterJvmTest", "--shaders-only", str(work_dir)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(java_res.returncode, 0, java_res.stdout + java_res.stderr)
+            self.assertEqual(java_res.stdout.strip(), "ok")
 
 
 if __name__ == "__main__":
