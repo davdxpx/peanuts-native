@@ -290,6 +290,7 @@ While downloads are allowed, the app first brings the newer kit, so it can tell 
 - **What's new** shows the kit's versions and what each one changed.
 
 The game's **Build** area shows its kit in the **Build kit** row, with its version; tap it for **What's new in the build kit**.
+The game's page shows a **What's new** line only while a newer kit is ready that its build does not have yet; it goes once you rebuild.
 
 ### Can I use a build kit that is not from the releases?
 

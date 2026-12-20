@@ -10,15 +10,15 @@ amiibo is off by default. **Settings › Users › amiibo** turns it on for ever
 comes first. A change counts from the game's next start (`dev.peanuts.amiibo.AmiiboSwitch`, its own prefs file `peanuts_amiibo`).
 
 - A game started with amiibo on gets `PN_AMIIBO=1`. The host's loader then resolves the game's `nn::nfc` and `nn::nfp` imports to
-  `dm/peanuts/peanuts_amiibo.c` before its own take-over table (`dm/host/loader.c` `force_lookup`, one marked hook under the compile-time `PN_AMIIBO`
-  of `android/host/CMakeLists.txt`). The file's take-overs sit in a table of their own (the section `pnamiibo`), so `hle_sdk16.c`'s block stays in the
+  `engine/peanuts/peanuts_amiibo.c` before its own take-over table (`engine/host/loader.c` `force_lookup`, one marked hook under the compile-time `PN_AMIIBO`
+  of `app/host/CMakeLists.txt`). The file's take-overs sit in a table of their own (the section `pnamiibo`), so `hle_sdk16.c`'s block stays in the
   host unchanged; the loader's own duplicate check only looks inside one table.
 - Every other game gets `hle_sdk16.c`'s nfc and nfp block, exactly as without amiibo: NFC reported off by `nn::nfc`, `nn::nfp` with no tag. Peanuts'
   stand is not reached: no helper thread starts, nothing is read or written, and the launcher's amiibo answers refuse (`enabled=0` in the status).
 
 ## How a game sees it
 
-With amiibo on, the SDK's `nn::nfp` calls are taken over by `dm/peanuts/peanuts_amiibo.c` in place of `hle_sdk16.c`'s block. The take-over sits above
+With amiibo on, the SDK's `nn::nfp` calls are taken over by `engine/peanuts/peanuts_amiibo.c` in place of `hle_sdk16.c`'s block. The take-over sits above
 the NFC service and above the figures' encryption: a game asks for plain structures and gets them from what the app hands over.
 
 | Call | Answer |
@@ -44,7 +44,7 @@ game's data leaves the others'.
 ## What the app keeps
 
 - `res/raw/amiibo_db.tsv` (peanuts source set): every amiibo of [AmiiboAPI](https://github.com/N3evin/AmiiboAPI) (MIT, Copyright (c) 2017 Nevin Vu)
-  with its name, series and type, and what each does in which Switch game, offline. `peanuts/scripts/amiibo-db.py` makes it from a pinned commit.
+  with its name, series and type, and what each does in which Switch game, offline. `scripts/amiibo-db.py` makes it from a pinned commit.
 - `files/amiibo/own/<ID>-<UID>/`: one of the player's amiibo. `tag.txt` (ID, UID, from a file or the list), `placed.tsv` (per game: how often, when
   last), and what the host writes: `area-<access ID>.bin` with the game's title ID beside it (`.title`) and `common.txt` (writes, last written).
 - `files/amiibo/games.txt`: games seen initializing nfp while amiibo was on for them, so their page shows the amiibo area though AmiiboAPI does not

@@ -80,6 +80,9 @@ Good to know while a mod is added:
   **Not now** (or **Play without them**, before a start) skips that: the game then starts without those shaders and leaves out
   what draws with them, and the next start asks again.
 
+Some games' Mods section also has **Get mods**: mods tried in Peanuts Native for the game, with who made them and how each
+version played. **Get** opens the mod's download page in your browser, where you download it and open it with **Add mod**.
+
 To remove a mod, tap the bin at the end of its row and confirm **Delete this mod?** with **Delete**. The mod and its files are
 deleted from this device, and for a mod with code, the builds with mods made with it too. The game and its saves are not changed.
 A large mod can take minutes to delete: its row shows how far it is.
@@ -180,7 +183,7 @@ kit converts the rest for version 4.0.1 on your device: CTGP's 16 cups with thei
 music, pictures and names, and the game's own cups and tracks stay as they are. It installs as a mod of files, so it needs no build
 with mods.
 
-More on what works: [the game's note](../../../dm/games/0100152000022000/README.md#ctgp-deluxe-android).
+More on what works: [the game's note](../../../games/0100152000022000/README.md#ctgp-deluxe-android).
 
 ### How do I update a mod kit, or go back?
 

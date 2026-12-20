@@ -2,25 +2,25 @@
 # A window for scripts/pack_android.py: pick a game (a .nup file or a dump folder), see what it holds and whether the tools work, then prepare its pack
 # (the rewritten code and the Vulkan shader library) with a progress bar and the packer's log. The packing itself is pack_android.py's, run as a subprocess with
 # the arguments the window shows, so the command line and the window make the same pack.
-# Start it with scripts/bananative.command (macOS) or scripts/bananative.bat (Windows), which find or make the environment it needs (android/environment.yml).
+# Start it with scripts/peanuts-packer.command (macOS) or scripts/peanuts-packer.bat (Windows), which find or make the environment it needs (packer/environment.yml).
 # Usage: <env python> scripts/pack_gui.py [<game folder | .nup file>]   (exit 1 when Tk is missing)
 import os, queue, re, signal, subprocess, sys, threading, time
 from pathlib import Path
-from typing import Any   # PEANUTS(upstream-candidate): Popen keyword values have heterogeneous platform-specific types.
+from typing import Any   # Popen keyword values have heterogeneous platform-specific types.
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(REPO / 'dm/games')); sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(REPO / 'games')); sys.path.insert(0, str(REPO / 'packer'))
 try:
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
 except ImportError:
-    sys.exit(f'[RED] {sys.executable} has no Tk: use the environment of android/environment.yml (conda-forge Python has Tk), or brew install python-tk')
+    sys.exit(f'[RED] {sys.executable} has no Tk: use the environment of packer/environment.yml (conda-forge Python has Tk), or brew install python-tk')
 import pack_dump
 import game
-import bananative_env
+import packer_env
 
 PACKER = REPO / 'scripts/pack_android.py'
 WINDOWS = os.name == 'nt'
-bananative_env.apply()   # the environment's programs (spirv-val) and .NET runtime for the packer's subprocesses, also when started without the launcher
+packer_env.apply()   # the environment's programs (spirv-val) and .NET runtime for the packer's subprocesses, also when started without the launcher
 
 RE_SPLIT = re.compile(r'^progress: (\d+)/(\d+)')            # shader_split.py
 RE_BUILD = re.compile(r'^progress (\d+) (\d+) ?(.*)')       # vk_android_build.py
@@ -31,8 +31,8 @@ def inspect(path):
     """(title ID, name or None, [versions], DLC count, default pack folder, profile note) of a game folder or .nup file"""
     app, vers, dlc = pack_dump.scan(path)
     tid = f'{app:016X}'
-    try: g = game.load(tid); name, note = g.get('name', '?'), f'profile dm/games/{tid}'
-    except SystemExit: name, note = None, f'no profile dm/games/{tid}: this game cannot be packed yet'
+    try: g = game.load(tid); name, note = g.get('name', '?'), f'profile games/{tid}'
+    except SystemExit: name, note = None, f'no profile games/{tid}: this game cannot be packed yet'
     return tid, name, sorted(vers), len(dlc), path.parent / f'{tid}-work' / 'android-pack', note
 
 
@@ -87,7 +87,7 @@ class App:
         self.log.tag_configure('red', foreground='#d03030'); self.log.tag_configure('me', foreground='gray')
 
         self.tools_ok = self.has_zstd = False
-        threading.Thread(target=lambda: self.q.put(('tools', bananative_env.check())), daemon=True).start()
+        threading.Thread(target=lambda: self.q.put(('tools', packer_env.check())), daemon=True).start()
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(100, self.pump)
         if initial: self.choose(Path(initial).expanduser().resolve())
@@ -122,7 +122,7 @@ class App:
         cmd = [sys.executable, '-u', str(PACKER), self.game.get(), '-J', str(self.J.get())]
         if self.has_zstd: cmd += ['--shader-python', sys.executable]   # else the packer looks for python3.14 / python3 with zstd on PATH
         if self.version.get() != 'newest': cmd += ['--version', '0' if self.version.get() == 'base' else self.version.get()]
-        assert self.info is not None   # PEANUTS(upstream-candidate): commands require the inspected game.
+        assert self.info is not None   # commands require the inspected game.
         if self.out.get().strip() and Path(self.out.get()) != self.info[4]: cmd += ['--out', self.out.get().strip()]
         if self.no_shaders.get(): cmd.append('--no-shaders')
         return cmd
@@ -132,7 +132,7 @@ class App:
         cmd = self.command()
         self.clear(); self.say('$ ' + ' '.join(cmd), 'me'); self.no_job = False
         # stop() ends the packer with its subprocesses: on macOS they share its session; on Windows the packer puts them in a kill-on-close job (pack_android.py)
-        group: dict[str, Any] = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {'start_new_session': True}   # pyright: ignore[reportAttributeAccessIssue]  # PEANUTS: Windows-only API absent from Darwin stubs.
+        group: dict[str, Any] = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {'start_new_session': True}   # pyright: ignore[reportAttributeAccessIssue]  # Windows-only API absent from Darwin stubs.
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1, cwd=str(REPO),
                                      env=dict(os.environ, PYTHONUNBUFFERED='1', PYTHONUTF8='1'), **group)
         self.t0 = time.monotonic(); self.set_stage('Starting'); self.bar.configure(mode='indeterminate'); self.bar.start(15)
@@ -159,10 +159,10 @@ class App:
         self.root.destroy()
 
     def show_pack(self):
-        assert self.info is not None   # PEANUTS(upstream-candidate): opening the pack requires the inspected game.
+        assert self.info is not None   # opening the pack requires the inspected game.
         out = Path(self.out.get().strip() or self.info[4])
         d = out if out.is_dir() else out.parent
-        if WINDOWS: os.startfile(d)   # pyright: ignore[reportAttributeAccessIssue]  # PEANUTS: Windows-only API absent from Darwin stubs.
+        if WINDOWS: os.startfile(d)   # pyright: ignore[reportAttributeAccessIssue]  # Windows-only API absent from Darwin stubs.
         else: subprocess.run(['open', str(d)])
 
     # the log and the progress bar

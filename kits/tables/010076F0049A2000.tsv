@@ -1,0 +1,4 @@
+# large tables kept out of games/<title ID>/ (peanuts-docs/development/tables.md): name, git blob id, bytes. Written by scripts/tables.py
+pso_manifest.tsv	76685ffb3179203169a2840ba7645ef98b9e3645	265519
+shader_map.tsv	ac3aef73ca7d291fc375413dd0f515f1c8e43792	58378
+shader_pairs.tsv	ac32dd3e8e7de6b9e9141a8f83214dc650cb8206	154

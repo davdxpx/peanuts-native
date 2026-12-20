@@ -1,5 +1,5 @@
 # The in-game menus
-<!-- PEANUTS begin: the in-game menus (#678-#680), in place of upstream's one in-game panel -->
+<!-- the in-game menus (#678-#680), in place of upstream's one in-game panel -->
 
 Two menus open over a running game, as on a console, and the game goes on behind both:
 
@@ -57,7 +57,7 @@ The live lines refresh once a second while the tab shows.
 - **Full game speed at low frame rates** (games whose speed follows their frame rate) and **Hold 60 fps: never drop to 30, no frame holds**.
 - **Upscaler** (and **FSR sharpness**): for a game whose upscaler the app replaces; applies from the next frame. Hidden for a game with Resolution presets unless Settings > Developer > Tester settings is on.
 - **Dynamic resolution**: a slider from Off to 30 %.
-- **Frame generation**: the on switch, target, multiplier and motion estimation resolution ([Settings: Performance](Settings-Performance.md#frame-generation)).
+- **Frame generation**: the generator (**Off**, **ZeroFG**, **LSFG**), target, multiplier and, for LSFG, motion estimation resolution ([Settings: Performance](Settings-Performance.md#frame-generation)). A new generator takes over from the next frame. The generator is kept for this game (the same as the game page's Frame generation); the other choices count for every game.
 - The game's own **live** switches, if its profile has any.
 
 The live lines on this tab (the frame rate now) refresh twice a second while it shows.
@@ -75,7 +75,7 @@ Only for a game with mods: the game's mods, as on its Mods & Cheats page.
 
 Settings > App > **Mods tab** (and a game's own Mods & Cheats page) can hide the Cheats and Mods tabs.
 
-### Players <!-- PEANUTS -->
+### Players
 Only while the game runs in a [Peanuts Local](../multiplayer/local/README.md) room: everyone in the room, the host first and marked **Host**, your own row marked **This device**. The host also sees the room code and **Remove** on every other row (it asks first; the player sees **Removed by the host.** and can join again).
 
 ### Controls
@@ -109,4 +109,3 @@ The app asks once which layout you want (twice if you pick **Later** the first t
 ## Sources
 
 `InGamePanel.java`, `InGamePeanuts.java`, `SaveGuard.java`, `dev/peanuts/ingame/` (`GameMenu`, `Rail`, `GameRows`, `BottomScreen`, `BottomMenu`, `PeanutsTab`, `Session`, `Power`), `SidePanel.java`, `PadPanel.java`, `TouchControls.java`, `PanelLook.java`, `Overlay.java`, `Lsfg.java`, `GameUpscaler.java`.
-<!-- PEANUTS end -->

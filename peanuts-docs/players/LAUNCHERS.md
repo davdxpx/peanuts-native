@@ -2,7 +2,7 @@
 
 How a Peanuts-built game starts from outside the app: a home screen shortcut, or an emulator frontend
 (ES-DE, Daijisho, Beacon, Pegasus, or anything that runs `am start`). Both paths reuse upstream's own
-emulator-frontend entry point (`peanuts-docs/development/android/FRONTENDS.md`, `dev.nxnative.android.FrontendLaunch`), so there is
+emulator-frontend entry point (`peanuts-docs/development/android/FRONTENDS.md`, `dev.peanuts.app.FrontendLaunch`), so there is
 one launch contract, not two: a title ID or a game file, resolved against the library, started if it is
 ready, or handed to Home if it is not.
 
@@ -16,13 +16,13 @@ shortcut later starts the game directly if it is ready, or opens Home with that 
 build, keys, or firmware fonts.
 
 The shortcut's intent carries only the game's title ID, never a file path, and it is always explicit (it
-names `dev.nxnative.android.FrontendLaunch` directly, never a broad action another app could also answer).
+names `dev.peanuts.app.FrontendLaunch` directly, never a broad action another app could also answer).
 `FrontendLaunch` looks that title ID up again in the library's own list before doing anything, so a
 shortcut (or anything else that starts this exact component with an unknown title ID) can never reach a
 file outside the library. If the game or its pack is later moved, the shortcut keeps working: it follows
 the title ID's card, not a fixed path.
 
-Code: `android/app/src/main/java/dev/peanuts/launch/GameShortcuts.java`.
+Code: `app/src/main/java/dev/peanuts/launch/GameShortcuts.java`.
 
 ## Dynamic shortcuts (last 3 played)
 
@@ -33,7 +33,7 @@ reaches its own host (`GameActivity.onCreate`, one marked line), it moves to the
 nothing to tap. The same title-ID-only, explicit-intent contract as a pinned shortcut applies: a dynamic
 shortcut can only ever point at a title this device actually started.
 
-Code: `android/app/src/main/java/dev/peanuts/launch/RecentGames.java`.
+Code: `app/src/main/java/dev/peanuts/launch/RecentGames.java`.
 
 ## Frontend folder
 
@@ -67,8 +67,8 @@ adb shell am start -n dev.nxnative.android.peanuts/dev.nxnative.android.peanuts.
 The app writes the entries by their path, so it needs All files access (as it does for the games); the row says when it is
 waiting for it. A frontend's player for Peanuts Native lists `nutshell` beside `nup` among its file extensions.
 
-Code: `android/app/src/main/java/dev/peanuts/launch/FrontendFolder.java` (the folder, the launch's title ID) and
-`FrontendEntry.java` (names and texts, checked on the JVM by `peanuts/tests/test_frontend_folder.py`).
+Code: `app/src/main/java/dev/peanuts/launch/FrontendFolder.java` (the folder, the launch's title ID) and
+`FrontendEntry.java` (names and texts, checked on the JVM by `tests/test_frontend_folder.py`).
 
 ## The launch contract, for emulator frontends
 
@@ -216,7 +216,7 @@ player chooses there, "From the game" and "Remove" stay until "Fetch from the fr
   `FrontendEntry`, one marked line in `FrontendLaunch.onCreate`) are Peanuts additions.
 - `FrontendLaunch`, the resolution logic (`ready`, `byTitleId`, `pickedGame`, the URI/path handling), the
   `<applicationId>.Launch` and `<applicationId>.Open` aliases, and the whole "what happens" behaviour are
-  upstream's (`peanuts-docs/development/android/FRONTENDS.md`, `android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java`,
+  upstream's (`peanuts-docs/development/android/FRONTENDS.md`, `app/src/main/java/dev/peanuts/app/FrontendLaunch.java`,
   `Shortcuts.java`). Peanuts' alias only gives frontends a second, build-stable name for the same code; it
   adds no new resolution logic and no new file-access path.
 - The library already registers every Peanuts-built game into upstream's own game list

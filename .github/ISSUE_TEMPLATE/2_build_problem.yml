@@ -1,4 +1,4 @@
-# Written by peanuts/scripts/issue_forms.py: change that script, then run it.
+# Written by scripts/issue_forms.py: change that script, then run it.
 name: "Build problem"
 description: "Adding a game went wrong: the import, Prepare or the companion failed, stopped or never finished, or the app closed during it"
 labels: ["bug"]
@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Requests for new games are not accepted.** Issues are for problems with the games and versions the app already supports (the [Supported games](https://github.com/igawa6/peanuts-native#supported-games) list). An issue asking for a game, another version or DLC is closed.
+        **Requests for new games are not accepted.** Issues are for problems with the games and versions the app already supports (the [Supported games](https://github.com/igawa6/peanuts-native/blob/main/peanuts-docs/players/supported-games.md) list). An issue asking for a game, another version or DLC is closed.
 
         Thanks for the report. A build is traced with its **build log**, so that field matters most. Most other fields are a pick from a list.
         **The game was built and then misbehaves** when you play? Use **Game problem**. **The game is not listed, has no Build button, or says Wrong version, File gone or Not Supported Yet**? Use **Setup or app problem**.
@@ -158,6 +158,8 @@ body:
         - "Hades II 0.0.126424 (0100A00019DE0000)"
         - "Hogwarts Legacy 1.0.5 (0100F7E00C70E000)"
         - "Hollow Knight 1.5.12620 (0100633007D48000)"
+        - "Hollow Knight: Silksong 1.1.33182 (010013C00E930000)"
+        - "Hollow Knight: Silksong 1.0.30000b (010013C00E930000)"
         - "Hollow Knight: Silksong 1.0.30000 (010013C00E930000)"
         - "Hyrule Warriors: Age of Calamity 1.4.1 (01002B00111A2000)"
         - "Hyrule Warriors: Age of Calamity 1.3.0 (01002B00111A2000)"
@@ -195,12 +197,14 @@ body:
         - "Mina the Hollower 1.0.0 (0100DCD01F306000)"
         - "Minecraft Dungeons II 1.1.3.0 (0100A7C01B792000)"
         - "Monster Hunter Rise 16.0.2 (0100B04011742000)"
+        - "Monster Hunter Stories 2: Wings of Ruin 1.6.1 (0100E21011446000)"
         - "Monster Hunter Stories 2: Wings of Ruin 1.5.2 (0100E21011446000)"
         - "Monster Sanctuary 2.1.0 (0100A0F00DA68000)"
         - "MotoGP 25 1.0.4 (01006C7021024000)"
         - "My Time at Sandrock 1.4.2.0 (0100B63016916000)"
         - "NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS 1.70 (01005A20190A6000)"
         - "NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (US release) 1.70 (0100D2D0190A4000)"
+        - "NBA 2K26 1.10 (0100CBF022E18000)"
         - "NBA 2K26 1.03 (0100CBF022E18000)"
         - "New Pokémon Snap update v0 (0100F4300BF2C000)"
         - "NieR:Automata The End of YoRHa Edition (Asian release) 1.0.3 (0100B8E016F76000)"
@@ -214,6 +218,7 @@ body:
         - "One Piece: Pirate Warriors 4 1.0.0 (01008FE00E2F6000)"
         - "Ori and the Blind Forest: Definitive Edition 1.0.2 (010061D00DB74000)"
         - "Ori and the Will of the Wisps 1.2.1 (01008DD013200000)"
+        - "Outer Wilds 1.1.15.1027 (01003DC0144B6000)"
         - "Outer Wilds 1.1.14 (01003DC0144B6000)"
         - "Paper Mario: The Thousand-Year Door 1.0.1 (0100ECD018EBE000)"
         - "Pepper Grinder 1.0.4 (0100B98019068000)"
@@ -380,7 +385,10 @@ body:
       label: "Peanuts Native version"
       description: "Settings › About shows it. In an older version, please try the newest first: many problems are fixed there."
       options:
-        - "0.2.0 (the newest)"
+        - "0.2.2.1 (the newest)"
+        - "0.2.2"
+        - "0.2.1"
+        - "0.2.0"
         - "0.1.x or older"
         - "A test or development build (say which in \"Anything else\")"
     validations:

@@ -1,0 +1,40 @@
+# how many large tables of the games are tracked in games/ on dev and wait for a maintainer's sweep out of the tree
+# (scripts/tables.py sweep, peanuts-docs/development/tables.md). A notice, never a failure: a new game's tables land in its folder as before.
+# The same for the games table of games/README.md, which scripts/games_table.py writes from each game's note and game.tsv: a pull request that adds a
+# game leaves it alone, and a maintainer runs the script on dev when this says the table is behind.
+name: tables
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  awaiting-sweep:
+    name: Large tables awaiting a sweep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Count them
+        run: |
+          [ -f scripts/tables.py ] || exit 0
+          out=$(python3 scripts/tables.py sweep --check) && echo "$out" || echo "::notice title=Large tables in games/::$out"
+
+  games-table:
+    name: Games table awaiting a refresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare it
+        run: |
+          [ -f scripts/games_table.py ] || exit 0
+          out=$(python3 scripts/games_table.py --check) && echo "$out" || echo "::notice title=Games table::$(echo "$out" | head -n 5 | tr '\n' ' ')(run python3 scripts/games_table.py)"

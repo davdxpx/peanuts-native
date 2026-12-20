@@ -31,7 +31,7 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **A game on the DLSS stand-in** has its own Upscaler list instead: **GSR 2 (smooth images)**, **FSR 1 (sharp, fast)**, **Bilinear (fastest, softest)**, **FSR 3.1 (sharp, steady)**, with **Motion clarity** and a sharpness row where the mode has them.
 
 ### CRT filter
-<!-- PEANUTS: the CRT filter (CrtFilter) -->
+<!-- the CRT filter (CrtFilter) -->
 - **What it does:** draws the picture as a CRT shows it. The choices:
   - Off
   - Scanlines
@@ -79,6 +79,10 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **What to expect:** hidden for a game with Resolution presets unless Tester settings are on.
 - **Default:** 40 % to 100 %.
 
+### Frame generation for this game
+- **What it does:** picks the [frame generator](#frame-generation) for this game only: **Off**, **ZeroFG** or **LSFG**. The first entry, **Default**, follows Settings. Its target, multiplier and motion estimation resolution are the ones in Settings, for every game. A `DM_LSFG` or `DM_FG_BACKEND` line in the game's **Extra environment** still wins at its start.
+- **Default:** follows Settings.
+
 ### GPU driver
 - **What it does:** picks the Vulkan driver for this game: **System (the phone's own driver)**, or an installed one such as Turnip. First entry is **Default** (the one from Settings) or **Recommended (…)**. Applies at the next start. See [GPU drivers](faq/gpu-drivers.md).
 
@@ -99,8 +103,14 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 
 ## Frame generation
 
-- **What it does:** adds generated frames between the game's frames, using Lossless Scaling's frame generation (LSFG). It needs a `Lossless.dll` you already own: the app looks in `Documents/Emulation/bios`, `Switch2` and `Download` on the phone's storage and copies the first it finds, or you pick one with **Pick Lossless.dll**. Without a usable file the overlay says LSFG is unavailable.
-- **Settings:** on / off; **Target frame rate** (Fixed, 60, 90, 120); **Frames per game frame** (2x, 3x, 4x, with Fixed); **Motion estimation resolution** (25, 50, 75, 100 %; lower is faster). The in-game panel applies changes from the next frame.
+- **What it does:** adds generated frames between the game's frames. Pick the generator in Settings › **Frame generation**:
+  - **Off**.
+  - **ZeroFG**: built into the app, needs nothing.
+  - **LSFG**: Lossless Scaling's frame generation. It needs a `Lossless.dll` you already own: the app looks in `Documents/Emulation/bios`, `Switch2` and `Download` on the phone's storage and copies the first it finds. If it finds none, choosing LSFG opens the file picker; **Pick Lossless.dll** in **Frame generation options** does the same later. Without a usable file LSFG does not run, and the in-game panel says it needs your `Lossless.dll`. The app never runs ZeroFG in its place.
+- **Settings:** **Frame generation options**, shown while a generator is picked: **Target frame rate** (Fixed, 60, 90, 120); **Frames per game frame** (2x, 3x, 4x, with Fixed); **Motion estimation resolution** (25, 50, 75, 100 %; lower is faster; LSFG only). The in-game panel applies changes from the next frame, a change of generator too.
+- **Per game:** the generator can be picked for one game on its page ([Speed](#frame-generation-for-this-game)); a game without its own follows Settings. The in-game panel's list changes the running game's own generator; its other choices change the ones for every game.
+- **Overlay and stats:** with the frame rate item on, the overlay names the generator that runs (`ZeroFG` or `LSFG`): an **FG** row in the table style, before the frame rate in the pill style, a line of its own in the classic style, which says `no FG` when the one picked cannot run. The stats page's pill reads `ZeroFG 2×`, `LSFG 60` or `FG off`.
+- **From an older version:** frame generation that was on becomes **LSFG** when the app finds your `Lossless.dll`, else **ZeroFG**. Off stays off.
 - **What to expect:** the game's own frame is shown last, so the picture is one game frame behind. The app also makes no more generated frames than the screen's refresh leaves room for. A game that is limited by the GPU gets no free frames from it: how much it costs on a phone is **not measured yet** in this wiki.
 - **Default:** off; motion estimation 50 %.
 
@@ -118,4 +128,4 @@ Games with Resolution presets can show **Advanced (for testers)** when Tester se
 
 ## Sources
 
-`GameSettings.java`, `GameUpscaler.java`, `DlssTune.java`, `Prefs.java`, `Lsfg.java`, `Overlay.java`, `ResPresets.java`, `Profile.java`, `res/values/strings.xml`, `dm/games/*/game.tsv`, `android/README.md`.
+`GameSettings.java`, `GameUpscaler.java`, `DlssTune.java`, `Prefs.java`, `Lsfg.java`, `Overlay.java`, `ResPresets.java`, `Profile.java`, `res/values/strings.xml`, `games/*/game.tsv`, `app/README.md`.

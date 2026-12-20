@@ -1,5 +1,5 @@
 <!-- A pull request that changes one game's files only (CONTRIBUTING.md, "The game lane"). Open it with this form: add ?template=game.md to the compare page's address.
-     Scripts check the rest (python3 peanuts/scripts/pr_ready.py, and the Game rules check). Here go the facts no script can check, each as what was run. -->
+     Scripts check the rest (python3 scripts/pr_ready.py, and the Game rules check). Here go the facts no script can check, each as what was run. -->
 
 ## The game
 
@@ -7,7 +7,7 @@
 
 ## What players get
 
-<!-- What is better for someone playing it, in a sentence or two. The same words go into the version's row in peanuts/kits/games/<title ID>.tsv. -->
+<!-- What is better for someone playing it, in a sentence or two. The same words go into the version's row in kits/games/<title ID>.tsv. -->
 
 ## Checked on
 
@@ -20,4 +20,4 @@
 - Smoke route: <!-- a new or changed smoke.tsv: the run its save, keys and reach come from; or a video of the run attached with its log, for the maintainers to write it -->
 - Not checked: <!-- every item above that did not run -->
 
-Attached: the log of each run (Settings > Share log); a new game: the `vk_pipelines.keys` of each driver's run.
+Attached: the log of each run (Settings > Help > Share log); a new game: the `vk_pipelines.keys` of each driver's run.

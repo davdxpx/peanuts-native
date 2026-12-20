@@ -13,7 +13,7 @@ There is one such file now. It was checked on a PC (the tests below, and a real 
 The game runs with its code rewritten, so some words in memory differ from the game's file.
 `main.changed.tsv` lists them as runs (offset and length). `main.orig.bin` holds the file's own bytes of those
 runs, one run after the other in the table's order. The companion runtime needs it for two things
-(`dm/peanuts/peanuts.c`, `rt_orig_load`):
+(`engine/peanuts/peanuts.c`, `rt_orig_load`):
 
 - A companion that reads the game's code (to know the build, or to take an address from an instruction) gets
   the file's bytes in place of the rewritten ones.
@@ -21,12 +21,12 @@ runs, one run after the other in the table's order. The companion runtime needs 
   own functions) is only given one when the runtime can tell which code the rewriter changed. Without
   `main.orig.bin` every patch of the plan is refused, and the companion falls back to pressing buttons.
 
-The rewriter has written the file since 2026-11-14 (`dm/tools/patch_nso.py`). A pack built before that has
+The rewriter has written the file since 2026-11-14 (`packer/patch_nso.py`). A pack built before that has
 `main.changed.tsv` and `main.patched.bin`, but no `main.orig.bin`.
 
 ### What the app does
 
-At a game's start (`dev.peanuts.pack.PackUpgrade`, called from `dev.peanuts.Companion.start`, before the host
+At a game's start (`dev.peanuts.pack.PackUpgrade`, called from `dev.peanuts.companion.Companion.start`, before the host
 starts), when the pack has no `main.orig.bin`:
 
 1. It makes `main.orig.bin.part`, empty, at once. While that file is there and less than a minute old, the
@@ -87,8 +87,8 @@ Other modules (`sdk.orig.bin`, `subsdk0.orig.bin`) are written by the rewriter t
 The same for a pack on a PC, before it is pushed to the device:
 
 ```
-python3 peanuts/scripts/pack_origfill.py <pack folder> <game .nup or dump folder>
-python3 peanuts/scripts/pack_origfill.py <pack folder> <game> --module all
+python3 scripts/pack_origfill.py <pack folder> <game .nup or dump folder>
+python3 scripts/pack_origfill.py <pack folder> <game> --module all
 ```
 
 It prints one line per module and exits with 1 when a file could not be made. `--module all` also makes the
@@ -97,6 +97,6 @@ keeps a module's code (`write_orig`), so this command is only for a pack that is
 
 ## Tests
 
-`peanuts/tests/test_origfill.py`: a pack made by the rewriter itself gets the same `main.orig.bin` back after
+`tests/test_origfill.py`: a pack made by the rewriter itself gets the same `main.orig.bin` back after
 it is taken away, from the Python and from the Java; both refuse the same cases with the same sentence and
 leave nothing behind; the file is written through `.part` and never a second time.

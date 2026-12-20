@@ -1,4 +1,4 @@
-# PEANUTS: .github/CODEOWNERS lists the protected files and who may change each. Any other account's pull request that touches one fails here and is closed.
+# .github/CODEOWNERS lists the protected files and who may change each. Any other account's pull request that touches one fails here and is closed.
 # The list is read from the base branch, never from the pull request, and nothing of the pull request is checked out or run: only its author and its file
 # names are read, from the API. pull_request_target runs the default branch's copy of this file, so a pull request cannot change its own check, and its
 # token may close. pull_request gives dev the check before a release brings this file to main; its token cannot close a fork's pull request.

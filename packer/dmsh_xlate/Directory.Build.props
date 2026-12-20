@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <RyuSrc Condition="'$(RyuSrc)' == ''">$(MSBuildThisFileDirectory)../../third_party/ryujinx</RyuSrc>
+  </PropertyGroup>
+</Project>

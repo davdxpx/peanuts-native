@@ -30,11 +30,33 @@ backup.
 To keep the save somewhere else, pick a folder in the game's page › **Files** › **Folders** › **Save folder**. A save from an older version of
 the app that is still beside the game is copied into the app's storage at the game's next start; the old folder is kept as it was.
 
+### Can I keep every game's save in one folder, for a sync app?
+
+Yes: Settings › Library › **Add folder** › **Saves**, then pick an empty folder, on the phone or an SD card (the app needs All files access for
+it). Each game's save goes in a folder named after its title ID, with its device save (`<title ID>_device`) and the other users' saves
+(`<title ID>_user_<user>`) beside it, so a sync app such as Syncthing, a file manager or a save editor can reach them, and they stay when the
+app is uninstalled.
+
+- **Setting it** copies every game's save there first, checks each file of the copy, and only then plays from there. Nothing is deleted: the
+  saves in the app's storage stay as they were. A game whose folder there already holds a different save (one a sync app brought from another
+  device, say) asks which one to keep, showing when each was saved; the one a copy goes over is backed up first.
+- **Pick another** and **Turn off** (open the **Saves folder** row) copy the saves the same way, to the new folder or back into the app's
+  storage, and ask the same way.
+- **When the folder is not there** (an SD card that is out, a folder renamed, All files access taken back), no game starts on an older or a new
+  empty save in its place: its card says **Saves folder out of reach**, and **Fix the saves folder** tries again once the folder is back. A
+  folder that is gone for good can be turned off with **Turn off anyway**: each game then plays its copy in the app's storage, and setting the
+  folder again later asks about each game with two different saves.
+- A game with a save folder of its own (**Folders** › **Save folder**) keeps that one.
+
+Beside each save the app keeps working files that a sync app should leave out: `*.lock`, `*.work`, `*.new`, `*.re`, `*.restore`,
+`*.restore-set`, `*.old`, `*.pend1`, `*.pend2` and `.*.copying` (in Syncthing, the folder's Ignore Patterns).
+
 ### Where do backups go, and do they stay when I uninstall the app?
 
 **Back up saves** says where under its name. When the app can write to its shared folder, the backups go there, a folder for each game, and
 they stay when the app is uninstalled. Otherwise **Back up saves** makes a `.zip` in a place you pick, which stays too. The save itself is in
-the app's storage, which Android removes with the app: back it up before you uninstall.
+the app's storage, which Android removes with the app: back it up before you uninstall, or keep every save in a
+[saves folder](#can-i-keep-every-games-save-in-one-folder-for-a-sync-app).
 
 ### Can I back up a save while I play?
 
@@ -67,7 +89,7 @@ Tap a user's card for what you can do with it (on a device with two screens, it 
 Every game you start in the app plays as the user playing now, whose card says **Playing now**. With two or more users, switch it in one of
 these ways:
 
-- The user's picture at the top right of Home opens **Profile** (their card in Settings › Users) and **Switch profile**, which switches the
+- The user's picture at the end of the bar at the top right of Home opens **Profile** (their card in Settings › Users) and **Switch profile**, which switches the
   user playing now.
 - **Switch to** on a user's card in Settings › Users does the same.
 

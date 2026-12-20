@@ -5,12 +5,12 @@ Version numbers, tags, version codes, hotfix branches and the beta channel of th
 
 ## Version numbers
 
-`X.Y.Z.W`, in `peanuts/VERSION` and `-PnxVersion`:
+`X.Y.Z.W`, in `VERSION` and `-PnxVersion`:
 
 - `Y` is a large release (0.2.0), `Z` a regular one (0.1.11).
 - `W` is a hotfix of `X.Y.Z` (0.1.11.1): fixes only, nothing new. A version without it is `W` = 0 and is written with three numbers.
 
-After a change to `peanuts/VERSION`, run `peanuts/scripts/games_catalog.py` and `peanuts/scripts/issue_forms.py` (CI checks both).
+After a change to `VERSION`, run `scripts/games_catalog.py` and `scripts/issue_forms.py` (CI checks both). The README's version badge and its paragraph on what the version was checked on are edited by hand at a release.
 
 ## Tags
 
@@ -22,7 +22,7 @@ After a change to `peanuts/VERSION`, run `peanuts/scripts/games_catalog.py` and 
 
 ## Version code
 
-Without `-PnxVersionCode`, `android/app/build.gradle` computes it from `-PnxVersion`: `X·10⁷ + Y·10⁵ + Z·10² + W` (0.1.11 is 101100, 0.1.11.1 is 101101,
+Without `-PnxVersionCode`, `app/build.gradle` computes it from `-PnxVersion`: `X·10⁷ + Y·10⁵ + Z·10² + W` (0.1.11 is 101100, 0.1.11.1 is 101101,
 0.2.0 is 200000). It rises with every release and hotfix, and Android and the updater (`ApkCheck`) refuse a lower one. `Y` up to 99, `Z` up to 999 and `W`
 up to 99 fit; another version stops the build unless `-PnxVersionCode` is given. A build without a version (`0.1-bringup`) keeps version code 1.
 
@@ -30,7 +30,8 @@ up to 99 fit; another version stops the build unless `-PnxVersionCode` is given.
 
 - Every fix lands on `dev` first.
 - A hotfix is made on `hotfix-X.Y.Z.W`, branched from the release's tag (`vX.Y.Z-1`, or the previous hotfix's tag). It takes only the fixes, cherry-picked
-  from `dev` (`git cherry-pick -x`), and sets `peanuts/VERSION` to `X.Y.Z.W`. The hotfix is built and tagged from that branch.
+  from `dev` (`git cherry-pick -x`), and sets `VERSION` to `X.Y.Z.W`. The hotfix is built and tagged from that branch.
+- Until `main` has this layout, its catalog workflow still writes the games table into `README.md` and `peanuts-docs/project/README.github.md`, so the next merge of `main` into `dev`, and the release merge, conflict in those two files. Resolve both by keeping `dev`'s side.
 
 ## Beta channel
 
@@ -38,8 +39,8 @@ Every app release and hotfix is published as a GitHub pre-release first (`gh rel
 made a full release, with the same tag and APK:
 
 ```sh
-peanuts/scripts/beta-release.sh promote v0.1.12-1        # refuses before 24 hours; --now to promote anyway, --dry-run to see the edit
-peanuts/scripts/beta-release.sh withdraw v0.1.12-1       # a fault that must reach nobody else: the release becomes a draft again
+scripts/beta-release.sh promote v0.1.12-1        # refuses before 24 hours; --now to promote anyway, --dry-run to see the edit
+scripts/beta-release.sh withdraw v0.1.12-1       # a fault that must reach nobody else: the release becomes a draft again
 ```
 
 A withdrawn release is offered by no app, old or new. Its tag stays. Players who installed it keep it, since no app takes a lower version code; the fix
@@ -67,5 +68,5 @@ hotfix counts as one of them.
 
 ## Without a new APK
 
-Game profiles, shader maps and build kits keep coming through the kits release of the version's line (`peanuts/scripts/release-kits.sh`, [BUILD-KITS.md](../development/BUILD-KITS.md)).
+Game profiles, shader maps and build kits keep coming through the kits release of the version's line (`scripts/release-kits.sh`, [BUILD-KITS.md](../development/BUILD-KITS.md)).
 A change to the app's code, its tools or a profile's `patches.py` needs an app release or a hotfix.

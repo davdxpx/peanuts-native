@@ -173,7 +173,8 @@ count. A tab shows only for a state that has games, **Building** only while some
 when every game is in one state. **File gone** and **Wrong version** games are under **Build needed**. With a controller, L
 and R step through the tabs.
 
-The library's buttons are in Home's header, or on a phone held upright in the dock at the bottom:
+The library's buttons are at the start of the bar at Home's top right, or on a phone held upright in the dock at the bottom. In
+the bar each button is an icon: with a controller, the button you move to shows its name under the bar; with a finger, hold it.
 
 - **Find** searches by name. **Find** and **Sort** show once you have two games.
 - **Sort** orders the games by **Last played** (the default), by name from A to Z, by **Recently added** or by **Play time**.
