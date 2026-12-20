@@ -430,6 +430,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** the host now signals it once when it is bound for a connected controller, and again when a player's controller connects or goes away.
 - **Found on:** [The Legend of Zelda: Link's Awakening](../../games/01006BB00C6F0000/README.md) (SDK 8.2.0).
 
+### Accidental HOME button presses
+
+- **Symptom:** the game aborts with Result `0x58cca` in `hid::IsUnintendedHomeButtonInputProtectionEnabled` before the controller instructions.
+- **Cause:** the SDK asks the HID service for the setting while initialising the controllers. The host handles npad input directly and has no service session for that query.
+- **Fix:** remember the setting per npad ID in `hle_hid.c`. The game can read it before a controller connects and change it through `EnableUnintendedHomeButtonInputProtection`. The front end still handles the HOME button.
+- **Found on:** WarioWare: Move It! 1.0.0 (SDK 14.3.0, `sdk+0x4a2848`).
+
 ### Six-axis sensors
 
 - **Symptom:** motion moves never happen; shaking does nothing (Super Mario Odyssey: cap throws by shaking).

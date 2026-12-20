@@ -93,6 +93,14 @@ static void t_slots(void) {
 }
 
 static void t_npads(void) {
+    const uint32_t first = 0, handheld = NPAD_HANDHELD;
+    CHECK(!h_hid_GetHomeProtection(&first), "HOME protection starts off");
+    h_hid_SetHomeProtection(&first, true);
+    CHECK(h_hid_GetHomeProtection(&first) && !h_hid_GetHomeProtection(&handheld), "HOME protection is per npad");
+    h_hid_SetHomeProtection(&handheld, true);
+    h_hid_SetHomeProtection(&first, false);
+    CHECK(!h_hid_GetHomeProtection(&first) && h_hid_GetHomeProtection(&handheld), "clearing No1 preserves Handheld");
+    h_hid_SetHomeProtection(&handheld, false);
     // One player (the keyboard, or one controller): as before, everything is player 1 on No1 docked
     g_mode = 1; dm_pad_players(0);
     // no style before the game has set its supported styles; the style events bound before are signalled when it does (No1 docked, Handheld in handheld mode),
