@@ -66,6 +66,7 @@ fn today(driver_id: i32, driver_version: u32, _adreno_740: bool) -> PnBackendDef
                 || (((driver_version >> 22) & 0x3ff) == 26
                     && ((driver_version >> 12) & 0x3ff) < 99)),
         depth_eq_relax: false,
+        guarded_log2: m, // vka_shader.c prep_words
     }
 }
 
@@ -224,7 +225,7 @@ fn ffi_fills_and_rejects_null() {
 #[test]
 fn layout_is_stable() {
     assert_eq!(core::mem::size_of::<PnBackendDefaultsInput>(), 16);
-    assert_eq!(core::mem::size_of::<PnBackendDefaults>(), 52);
+    assert_eq!(core::mem::size_of::<PnBackendDefaults>(), 56);
     assert_eq!(
         core::mem::offset_of!(PnBackendDefaults, prewarm_threads),
         12
@@ -251,6 +252,7 @@ fn layout_is_stable() {
         50
     );
     assert_eq!(core::mem::offset_of!(PnBackendDefaults, depth_eq_relax), 51);
+    assert_eq!(core::mem::offset_of!(PnBackendDefaults, guarded_log2), 52);
     assert_eq!(
         core::mem::offset_of!(PnBackendDefaultsInput, adreno_740),
         12

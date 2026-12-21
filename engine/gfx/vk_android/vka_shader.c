@@ -767,6 +767,12 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
     }
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
     if (e->flags & DMSH_VK_F_SUBGROUP) quad_shfl(key, e->stage, w, nb);   // quad shuffles keep their helper lanes
+    int gl = SHADER_CFG_GET(guarded_log2, -1), sites = 0;   // DM_VK_GUARDED_LOG2 (restart; crates/rt-pso guarded_log2.rs has the why): Arm's driver drew Trails in the Sky 1st Chapter's characters black
+    if (e->stage == DMSH_VK_STAGE_FS && (gl >= 0 ? gl : vka_hal_defaults()->guarded_log2)) {
+        size_t on = 0; uint32_t *o = pn_pso_guarded_log2_alloc(*w, *nb / 4, &on, &sites);
+        if (o) { free(*w); *w = o; *nb = on * 4; }
+        static _Atomic int n; if (o && atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: %d log2 that only a condition uses kept from a negative operand (DM_VK_GUARDED_LOG2)", (unsigned long long)key, sites);
+    }
     gs_fill(key, e->stage, w, nb);
     vka_tf_prep(key, w, nb);   // a transform feedback capture variant's words get their capture (vka_tf.c; a key of no variant, every library key among them: untouched)
 }

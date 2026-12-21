@@ -57,7 +57,7 @@
 /**
  * Layout version of `PnBackendDefaults`; bump on any field change.
  */
-#define PN_BACKEND_DEFAULTS_VERSION 5
+#define PN_BACKEND_DEFAULTS_VERSION 6
 
 /**
  * No queue family can run the replay.
@@ -593,6 +593,11 @@ typedef struct PnBackendDefaults {
      * non-depth-writing draws (off on every backend until proven on hardware).
      */
     bool depth_eq_relax;
+    /**
+     * `DM_VK_GUARDED_LOG2`: a pixel shader's `log2` that only a condition's `exp2` reads takes no negative
+     * operand (Arm's driver lets the NaN the guest drops through).
+     */
+    bool guarded_log2;
 } PnBackendDefaults;
 
 /**

@@ -331,7 +331,10 @@
       "exception": "PR #65 DrawTexture and UBO rounding via Rust; closing #endif for __ANDROID__"
     },
     "engine/gfx/vk_android/vka_selftest_spv.h": 444,
-    "engine/gfx/vk_android/vka_shader.c": 1723,
+    "engine/gfx/vk_android/vka_shader.c": {
+      "ceiling": 1729,
+      "exception": "prep_words calls pn_pso_guarded_log2_alloc (DM_VK_GUARDED_LOG2) and logs its sites"
+    },
     "engine/gfx/vk_android/vka_shadow.c": 990,
     "engine/gfx/vk_android/vka_shlib.c": 96,
     "engine/gfx/vk_android/vka_shlib.h": {

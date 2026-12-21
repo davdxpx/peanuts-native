@@ -11,7 +11,7 @@ use crate::hal::{
 };
 
 /// Layout version of `PnBackendDefaults`; bump on any field change.
-pub const PN_BACKEND_DEFAULTS_VERSION: u32 = 5;
+pub const PN_BACKEND_DEFAULTS_VERSION: u32 = 6;
 
 /// What the defaults depend on besides the backend.
 #[repr(C)]
@@ -119,6 +119,9 @@ pub struct PnBackendDefaults {
     /// `DM_VK_DEPTH_EQ_RELAX`: relax `NVN_DEPTH_FUNC_EQUAL` to `NVN_DEPTH_FUNC_LEQUAL` for
     /// non-depth-writing draws (off on every backend until proven on hardware).
     pub depth_eq_relax: bool,
+    /// `DM_VK_GUARDED_LOG2`: a pixel shader's `log2` that only a condition's `exp2` reads takes no negative
+    /// operand (Arm's driver lets the NaN the guest drops through).
+    pub guarded_log2: bool,
 }
 
 /// Qualcomm's own driver before 512.800: driver ID 8 and version 512.x with x below 800
@@ -214,6 +217,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         robust_buffer_access: false,
         push_desc_force_off: panvk_push_desc_broken(input.driver_id, input.driver_version),
         depth_eq_relax: false,
+        guarded_log2: input.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY,
     }
 }
 
