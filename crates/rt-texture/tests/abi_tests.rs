@@ -141,3 +141,105 @@ fn checked_in_header_matches_cbindgen() {
         "engine/include/pn_texture.h is stale: regenerate it with cbindgen"
     );
 }
+
+unsafe extern "C" fn test_page_hash(ctx: *mut c_void, page_index: u32) -> u64 {
+    let slice = unsafe { core::slice::from_raw_parts(ctx as *const u64, 4) };
+    slice[page_index as usize]
+}
+
+#[test]
+fn hot_tbuf_ffi_lifecycle() {
+    assert_eq!(pn_tex_hot_max_bytes(1.0), HOT_DEFAULT_MAX_BYTES);
+    assert_eq!(pn_tex_hot_max_bytes(0.0), 0);
+
+    let tracker = pn_tex_hot_new();
+    assert!(!tracker.is_null());
+    let mem = 0x2000_0800usize;
+    let size = 10 * 1024;
+    let mut hashes = [10u64, 20, 30, 0];
+
+    unsafe {
+        assert!(!pn_tex_hot_note_fault(
+            tracker,
+            7,
+            mem,
+            size,
+            1,
+            HOT_DEFAULT_MAX_BYTES
+        ));
+        assert!(!pn_tex_hot_note_fault(
+            tracker,
+            7,
+            mem,
+            size,
+            2,
+            HOT_DEFAULT_MAX_BYTES
+        ));
+        assert!(!pn_tex_hot_note_fault(
+            tracker,
+            7,
+            mem,
+            size,
+            3,
+            HOT_DEFAULT_MAX_BYTES
+        ));
+        assert!(pn_tex_hot_note_fault(
+            tracker,
+            7,
+            mem,
+            size,
+            4,
+            HOT_DEFAULT_MAX_BYTES
+        ));
+
+        assert!(pn_tex_hot_activate(
+            tracker,
+            7,
+            mem,
+            size,
+            4,
+            Some(test_page_hash),
+            hashes.as_ptr() as *mut c_void,
+        ));
+        assert_eq!(pn_tex_hot_active_count(tracker), 1);
+        assert!(pn_tex_hot_is_active(tracker, 7));
+
+        hashes[1] = 21;
+        let mut res = PnHotScanResult {
+            kind: PnHotScanKind::NotActive,
+            lo: 0,
+            hi: 0,
+        };
+        assert!(pn_tex_hot_scan(
+            tracker,
+            7,
+            mem,
+            size,
+            5,
+            Some(test_page_hash),
+            hashes.as_ptr() as *mut c_void,
+            &mut res,
+        ));
+        assert_eq!(res.kind, PnHotScanKind::Changed);
+        assert_eq!((res.lo, res.hi), (2048, 6144));
+
+        hashes[0] = 11;
+        let mut lo = 0usize;
+        let mut hi = 0usize;
+        assert!(pn_tex_hot_diff(
+            tracker,
+            7,
+            mem,
+            size,
+            Some(test_page_hash),
+            hashes.as_ptr() as *mut c_void,
+            &mut lo,
+            &mut hi,
+        ));
+        assert_eq!((lo, hi), (0, 2048));
+
+        assert!(pn_tex_hot_remove(tracker, 7));
+        assert_eq!(pn_tex_hot_active_count(tracker), 0);
+        pn_tex_hot_free(tracker);
+    }
+}

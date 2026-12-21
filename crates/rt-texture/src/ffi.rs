@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::format::{self, PnFormatPlan};
+use crate::hot_tbuf::{self, HotScanOutcome, HotTbufTracker};
 use crate::pool;
 use crate::upload::{self, PnUploadIn, PnUploadPart, PnUploadPiece, PnUploadPlan};
 use crate::viewlearn::{self, Learned, ViewLearn};
@@ -337,4 +338,243 @@ pub extern "C" fn pn_tex_vl_learn(a: i32, b: i32, w: u32, h: u32, run: bool) -> 
             }
         }
     })
+}
+
+// ---------- adaptive hot texel buffer bypass (hot_tbuf.rs) ----------
+
+/// Opaque handle to a [`HotTbufTracker`].
+pub struct PnHotTbuf(HotTbufTracker);
+
+/// Outcome kind returned by `pn_tex_hot_scan`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PnHotScanKind {
+    NotActive = 0,
+    Changed = 1,
+    Unchanged = 2,
+    Demote = 3,
+}
+
+/// Scan result written by `pn_tex_hot_scan`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PnHotScanResult {
+    pub kind: PnHotScanKind,
+    pub lo: usize,
+    pub hi: usize,
+}
+
+/// Page hash callback invoked with `(ctx, page_index)`.
+pub type PnHotHashFn = Option<unsafe extern "C" fn(ctx: *mut c_void, page_index: u32) -> u64>;
+
+/// Converts `DM_VK_TBUF_HOT` numeric value to maximum eligible buffer size in bytes (`0` = off).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_tex_hot_max_bytes(env_val: f64) -> usize {
+    hot_tbuf::hot_tbuf_max_bytes(env_val)
+}
+
+/// Allocates a new hot texel buffer tracker. Free with `pn_tex_hot_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_tex_hot_new() -> *mut PnHotTbuf {
+    Box::into_raw(Box::new(PnHotTbuf(HotTbufTracker::new())))
+}
+
+/// Frees a tracker allocated by `pn_tex_hot_new` (null is a no-op).
+///
+/// # Safety
+/// `tracker` is null or came from `pn_tex_hot_new` and has not been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_tex_hot_free(tracker: *mut PnHotTbuf) {
+    if !tracker.is_null() {
+        // SAFETY: created via Box::into_raw in pn_tex_hot_new.
+        drop(unsafe { Box::from_raw(tracker) });
+    }
+}
+
+/// Number of buffers currently active in unprotected page-hash mode.
+///
+/// # Safety
+/// `tracker` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_tex_hot_active_count(tracker: *const PnHotTbuf) -> usize {
+    // SAFETY: caller guarantees null or valid pointer.
+    unsafe { tracker.as_ref() }.map_or(0, |t| t.0.active_count())
+}
+
+/// Returns true when `serial` is active in unprotected page-hash mode.
+///
+/// # Safety
+/// `tracker` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_tex_hot_is_active(tracker: *const PnHotTbuf, serial: u64) -> bool {
+    // SAFETY: caller guarantees null or valid pointer.
+    unsafe { tracker.as_ref() }.is_some_and(|t| t.0.is_active(serial))
+}
+
+/// Records a dirty-page fault upload for `serial`; returns true when eligible for promotion.
+///
+/// # Safety
+/// `tracker` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_tex_hot_note_fault(
+    tracker: *mut PnHotTbuf,
+    serial: u64,
+    mem: usize,
+    size: usize,
+    frame: u64,
+    max_bytes: usize,
+) -> bool {
+    // SAFETY: caller guarantees null or valid pointer.
+    let Some(t) = (unsafe { tracker.as_mut() }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        t.0.note_fault(serial, mem, size, frame, max_bytes)
+    }))
+    .unwrap_or(false)
+}
+
+/// Promotes `serial` into active unprotected page-hash mode using `hash_fn` for baseline hashes.
+///
+/// # Safety
+/// `tracker` is null or valid; `hash_fn` may be called with `ctx` for each page in `[mem, mem+size)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_tex_hot_activate(
+    tracker: *mut PnHotTbuf,
+    serial: u64,
+    mem: usize,
+    size: usize,
+    frame: u64,
+    hash_fn: PnHotHashFn,
+    ctx: *mut c_void,
+) -> bool {
+    // SAFETY: caller guarantees null or valid pointer.
+    let (Some(t), Some(hash_fn)) = (unsafe { tracker.as_mut() }, hash_fn) else {
+        return false;
+    };
+    if mem == 0 || size == 0 {
+        return false;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let (pa0, np) = hot_tbuf::hot_page_span(mem, size);
+        let mut hashes = Vec::with_capacity(np as usize);
+        for k in 0..np {
+            // SAFETY: caller callback with caller context.
+            hashes.push(unsafe { hash_fn(ctx, k) });
+        }
+        t.0.activate(serial, mem, size, frame, pa0, hashes);
+        true
+    }))
+    .unwrap_or(false)
+}
+
+/// Scans an active hot buffer's pages via `hash_fn`, updating stored hashes and writing `*out`.
+///
+/// # Safety
+/// `tracker` and `out` are null or valid; `hash_fn` may be called with `ctx`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn pn_tex_hot_scan(
+    tracker: *mut PnHotTbuf,
+    serial: u64,
+    mem: usize,
+    size: usize,
+    frame: u64,
+    hash_fn: PnHotHashFn,
+    ctx: *mut c_void,
+    out: *mut PnHotScanResult,
+) -> bool {
+    // SAFETY: caller guarantees null or valid pointers.
+    let (Some(t), Some(hash_fn), Some(out)) = (unsafe { tracker.as_mut() }, hash_fn, unsafe {
+        out.as_mut()
+    }) else {
+        return false;
+    };
+    *out = PnHotScanResult {
+        kind: PnHotScanKind::NotActive,
+        lo: 0,
+        hi: 0,
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: caller callback with caller context.
+        let outcome =
+            t.0.scan_and_update(serial, mem, size, frame, |k| unsafe { hash_fn(ctx, k) });
+        *out = match outcome {
+            HotScanOutcome::NotActive => PnHotScanResult {
+                kind: PnHotScanKind::NotActive,
+                lo: 0,
+                hi: 0,
+            },
+            HotScanOutcome::Changed { lo, hi } => PnHotScanResult {
+                kind: PnHotScanKind::Changed,
+                lo,
+                hi,
+            },
+            HotScanOutcome::Unchanged => PnHotScanResult {
+                kind: PnHotScanKind::Unchanged,
+                lo: 0,
+                hi: 0,
+            },
+            HotScanOutcome::Demote => PnHotScanResult {
+                kind: PnHotScanKind::Demote,
+                lo: 0,
+                hi: 0,
+            },
+        };
+        true
+    }))
+    .unwrap_or(false)
+}
+
+/// Checks if any page changed since stored hashes without updating them (demotion race check).
+///
+/// # Safety
+/// `tracker`, `out_lo`, and `out_hi` are null or valid; `hash_fn` may be called with `ctx`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn pn_tex_hot_diff(
+    tracker: *const PnHotTbuf,
+    serial: u64,
+    mem: usize,
+    size: usize,
+    hash_fn: PnHotHashFn,
+    ctx: *mut c_void,
+    out_lo: *mut usize,
+    out_hi: *mut usize,
+) -> bool {
+    // SAFETY: caller guarantees null or valid pointers.
+    let (Some(t), Some(hash_fn)) = (unsafe { tracker.as_ref() }, hash_fn) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: caller callback with caller context.
+        if let Some((lo, hi)) =
+            t.0.diff_without_update(serial, mem, size, |k| unsafe { hash_fn(ctx, k) })
+        {
+            // SAFETY: caller guarantees null or valid out pointers.
+            if let Some(p) = unsafe { out_lo.as_mut() } {
+                *p = lo;
+            }
+            if let Some(p) = unsafe { out_hi.as_mut() } {
+                *p = hi;
+            }
+            true
+        } else {
+            false
+        }
+    }))
+    .unwrap_or(false)
+}
+
+/// Removes `serial` from the tracker; returns true if it was active.
+///
+/// # Safety
+/// `tracker` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_tex_hot_remove(tracker: *mut PnHotTbuf, serial: u64) -> bool {
+    // SAFETY: caller guarantees null or valid pointer.
+    let Some(t) = (unsafe { tracker.as_mut() }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| t.0.remove(serial))).unwrap_or(false)
 }

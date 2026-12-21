@@ -8,6 +8,32 @@
 #include <stdbool.h>
 
 /**
+ * Page granularity matching `SB_PG`.
+ */
+#define HOT_PAGE_BYTES 4096
+
+/**
+ * Consecutive frames of CPU write faults required before promoting a buffer.
+ */
+#define HOT_PROMOTE_STREAK 4
+
+/**
+ * Maximum frame gap between consecutive faults that still counts toward a streak
+ * (2 covers 30 fps / double-buffered resources as well as 60 fps).
+ */
+#define HOT_MAX_FRAME_GAP 2
+
+/**
+ * Consecutive unchanged frames before demoting a hot buffer back to `PROT_READ`.
+ */
+#define HOT_DEMOTE_IDLE_FRAMES 16
+
+/**
+ * Default maximum size (bytes) eligible for unprotected hash tracking when `DM_VK_TBUF_HOT=1`.
+ */
+#define HOT_DEFAULT_MAX_BYTES ((8 * 1024) * 1024)
+
+/**
  * Pairs the table holds.
  */
 #define PN_TEX_VL_CAP 512
@@ -67,6 +93,21 @@ typedef enum PnTexDecode PnTexDecode;
 typedef uint8_t PnTexDecode;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
+
+/**
+ * Outcome kind returned by `pn_tex_hot_scan`.
+ */
+typedef enum PnHotScanKind {
+    PnHotScanKind_NotActive = 0,
+    PnHotScanKind_Changed = 1,
+    PnHotScanKind_Unchanged = 2,
+    PnHotScanKind_Demote = 3,
+} PnHotScanKind;
+
+/**
+ * Opaque handle to a [`HotTbufTracker`].
+ */
+typedef struct PnHotTbuf PnHotTbuf;
 
 /**
  * The plan: pieces in level, then layer order, and the parts of each piece in row order after
@@ -204,6 +245,20 @@ typedef struct PnUploadPart {
      */
     bool decode;
 } PnUploadPart;
+
+/**
+ * Page hash callback invoked with `(ctx, page_index)`.
+ */
+typedef uint64_t (*PnHotHashFn)(void *ctx, uint32_t page_index);
+
+/**
+ * Scan result written by `pn_tex_hot_scan`.
+ */
+typedef struct PnHotScanResult {
+    enum PnHotScanKind kind;
+    size_t lo;
+    size_t hi;
+} PnHotScanResult;
 
 #ifdef __cplusplus
 extern "C" {
@@ -345,6 +400,105 @@ int32_t pn_tex_vl_formats(int32_t a, uint32_t w, uint32_t h, bool img, int32_t *
  * written): `PN_TEX_VL_*` (a pair kept across runs is written at once).
  */
 int32_t pn_tex_vl_learn(int32_t a, int32_t b, uint32_t w, uint32_t h, bool run);
+
+/**
+ * Converts `DM_VK_TBUF_HOT` numeric value to maximum eligible buffer size in bytes (`0` = off).
+ */
+size_t pn_tex_hot_max_bytes(double env_val);
+
+/**
+ * Allocates a new hot texel buffer tracker. Free with `pn_tex_hot_free`.
+ */
+struct PnHotTbuf *pn_tex_hot_new(void);
+
+/**
+ * Frees a tracker allocated by `pn_tex_hot_new` (null is a no-op).
+ *
+ * # Safety
+ * `tracker` is null or came from `pn_tex_hot_new` and has not been freed.
+ */
+void pn_tex_hot_free(struct PnHotTbuf *tracker);
+
+/**
+ * Number of buffers currently active in unprotected page-hash mode.
+ *
+ * # Safety
+ * `tracker` is null or valid.
+ */
+size_t pn_tex_hot_active_count(const struct PnHotTbuf *tracker);
+
+/**
+ * Returns true when `serial` is active in unprotected page-hash mode.
+ *
+ * # Safety
+ * `tracker` is null or valid.
+ */
+bool pn_tex_hot_is_active(const struct PnHotTbuf *tracker, uint64_t serial);
+
+/**
+ * Records a dirty-page fault upload for `serial`; returns true when eligible for promotion.
+ *
+ * # Safety
+ * `tracker` is null or valid.
+ */
+bool pn_tex_hot_note_fault(struct PnHotTbuf *tracker,
+                           uint64_t serial,
+                           size_t mem,
+                           size_t size,
+                           uint64_t frame,
+                           size_t max_bytes);
+
+/**
+ * Promotes `serial` into active unprotected page-hash mode using `hash_fn` for baseline hashes.
+ *
+ * # Safety
+ * `tracker` is null or valid; `hash_fn` may be called with `ctx` for each page in `[mem, mem+size)`.
+ */
+bool pn_tex_hot_activate(struct PnHotTbuf *tracker,
+                         uint64_t serial,
+                         size_t mem,
+                         size_t size,
+                         uint64_t frame,
+                         PnHotHashFn hash_fn,
+                         void *ctx);
+
+/**
+ * Scans an active hot buffer's pages via `hash_fn`, updating stored hashes and writing `*out`.
+ *
+ * # Safety
+ * `tracker` and `out` are null or valid; `hash_fn` may be called with `ctx`.
+ */
+bool pn_tex_hot_scan(struct PnHotTbuf *tracker,
+                     uint64_t serial,
+                     size_t mem,
+                     size_t size,
+                     uint64_t frame,
+                     PnHotHashFn hash_fn,
+                     void *ctx,
+                     struct PnHotScanResult *out);
+
+/**
+ * Checks if any page changed since stored hashes without updating them (demotion race check).
+ *
+ * # Safety
+ * `tracker`, `out_lo`, and `out_hi` are null or valid; `hash_fn` may be called with `ctx`.
+ */
+bool pn_tex_hot_diff(const struct PnHotTbuf *tracker,
+                     uint64_t serial,
+                     size_t mem,
+                     size_t size,
+                     PnHotHashFn hash_fn,
+                     void *ctx,
+                     size_t *out_lo,
+                     size_t *out_hi);
+
+/**
+ * Removes `serial` from the tracker; returns true if it was active.
+ *
+ * # Safety
+ * `tracker` is null or valid.
+ */
+bool pn_tex_hot_remove(struct PnHotTbuf *tracker, uint64_t serial);
 
 int32_t pn_tex_target_view(int32_t target, uint32_t layers);
 
