@@ -640,6 +640,21 @@ int32_t pn_pso_prewarm_prefetch_mode_for_ram(int32_t configured,
 bool pn_pso_prewarm_should_stop(uint64_t avail_mb, uint64_t total_ram_mb, uint64_t min_avail_mb);
 
 /**
+ * C ABI of [`one_lane()`]. Returns a `malloc`'d module (release with `free`), or null when nothing changed. `err` says
+ * why a rewrite was refused and may be filled with a module returned: the other rewrite's.
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words. Non-null outputs must be writable for their stated sizes.
+ */
+uint32_t *pn_pso_one_lane_alloc(const uint32_t *w,
+                                size_t nw,
+                                bool quad,
+                                size_t *out_nw,
+                                int *sites,
+                                char *err,
+                                size_t errn);
+
+/**
  * C ABI of [`quad_shfl`]. Returns a `malloc`'d module (release with `free`), or null.
  *
  * # Safety
