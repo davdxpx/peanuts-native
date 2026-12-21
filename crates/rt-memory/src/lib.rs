@@ -30,6 +30,7 @@
 
 pub mod bounds;
 pub mod bss_fileback;
+pub mod fb_set;
 pub mod ffi;
 pub mod gmem_radix;
 pub mod gml_coalesce;
@@ -48,6 +49,7 @@ pub use bss_fileback::{
     PN_MEM_BSS_PUNCH_AGE_MS, PN_MEM_BSS_RAM_CEIL_MB, PN_MEM_BSS_SWEEP_DEFAULT_CAP, PnBssDecision,
     PnPunchRange,
 };
+pub use fb_set::{FbSetSpec, FbSettingVal, decode_aarch64_adrp_add, parse_fb_set_spec};
 
 pub use ffi::*;
 pub use gmem_radix::{

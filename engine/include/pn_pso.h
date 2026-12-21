@@ -586,6 +586,23 @@ int32_t pn_pso_precise_depth(const uint32_t *w,
                              size_t *out_nw);
 
 /**
+ * C ABI wrapper for [`is_first_square_draw`].
+ */
+bool pn_pso_is_first_square_draw(uint64_t serial, uint64_t frame, uint32_t w, uint32_t h);
+
+/**
+ * C ABI wrapper for [`scale_docked_150`]. Writes scaled even dimensions into `*out_w` and `*out_h`.
+ *
+ * # Safety
+ * `out_w` and `out_h` are null or valid writable pointers.
+ */
+bool pn_pso_scale_docked_150(uint32_t w,
+                             uint32_t h,
+                             int32_t opmode,
+                             uint32_t *out_w,
+                             uint32_t *out_h);
+
+/**
  * C ABI of [`blob_hash`]: returns `0` when `data` is null or `len == 0`.
  *
  * # Safety
