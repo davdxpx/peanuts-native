@@ -31,6 +31,12 @@ include = [
     "PnWatchdog",
     "PnWatchdogInput",
     "PnWatchdogAction",
+    "PnGpuFloorBackend",
+    "PnGpuFloorConfig",
+    "PnGpuFloorSample",
+    "PnGpuFloorDecision",
+    "PnGpuFloorStats",
+    "PnGpuFloorController",
 ]
 
 [enum]
