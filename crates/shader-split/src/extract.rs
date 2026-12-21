@@ -7,6 +7,10 @@
 // packer/shader_split.py (davdxpx, igawa6).
 
 mod cpck;
+pub mod fenrir;
+pub mod monogame;
+pub mod rgg;
+pub mod saber;
 mod zip;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1776,6 +1780,21 @@ fn scan_blob_inner(
     if data.starts_with(b"CPCK") && label.to_ascii_lowercase().ends_with(".fxcb") {
         return cpck::scan(data, label, out, max_blob_bytes, &mut left.as_mut().unwrap()[1]);
     }
+    if data.starts_with(b"PARC")
+        && label
+            .to_ascii_lowercase()
+            .rsplit('.')
+            .next()
+            .is_some_and(|e| e.starts_with("par"))
+    {
+        return rgg::scan_parc(data, label, out, max_blob_bytes);
+    }
+    if data.starts_with(b"HSPK") {
+        return fenrir::scan_hspk(data, label, out, max_blob_bytes);
+    }
+    if label.to_ascii_lowercase().ends_with(".zxnb") {
+        return monogame::scan_zxnb(data, label, out, max_blob_bytes);
+    }
     if data.starts_with(b"PK\x03\x04") {
         return zip::scan(Cursor::new(data), data.len() as u64, label, out, cur_depth, left, max_blob_bytes);
     }
@@ -1844,6 +1863,18 @@ fn scan_blob_inner(
     }
     if data.windows(4).any(|w| w == GLSLC_MAGIC) {
         out.extend(extract_glslc(data, label, false)?)?;
+    }
+    if data.windows(6).any(|w| w == b"MGFX\x0a\x28") {
+        let _ = monogame::scan_mgfx10(data, label, out)?;
+    }
+    if label.to_ascii_lowercase().ends_with(".nvn") {
+        let ts = saber::extract_truesky_nvn(data, label);
+        if !ts.is_empty() {
+            out.extend(ts)?;
+        }
+    }
+    if label.to_ascii_lowercase().ends_with(".sdc") {
+        let _ = saber::scan_sdc(data, label, out, max_blob_bytes)?;
     }
 
     Ok(())
@@ -1965,6 +1996,8 @@ fn scan_stream<R: Read + Seek>(
         scan_blob_with_limit(&image, label, out, max_blob_bytes)?;
         if label == "main" {
             scan_tfxo_streams(&image, label, out, max_blob_bytes)?;   // after main's own records, as split_once reads main
+            rgg::scan_sllz_streams(&image, label, out, max_blob_bytes)?;
+            fenrir::scan_nsgz_streams(&image, label, out, max_blob_bytes)?;
         }
         return Ok(());
     }
