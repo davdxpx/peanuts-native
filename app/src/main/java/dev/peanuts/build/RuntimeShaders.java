@@ -88,6 +88,11 @@ final class RuntimeShaders {
         catch (IOException e) { Log.w(TAG, "capture: no capture keys for " + titleId + " (" + e.getMessage() + ")"); return ""; }
     }
 
+    /** Deletes the split's kept scan results (Job.splitScan), which the packer leaves for the split after the capture (PackService.splitsAgain), when none follows */
+    static void deleteScan(Context c, String titleId) {
+        PnkStore.deleteQuietly(new File(c.getNoBackupFilesDir(), "split.scan/" + titleId));
+    }
+
     static File captureDir(File work) { return new File(work, "glslc_capture"); }
 
     static int captured(File dir) {

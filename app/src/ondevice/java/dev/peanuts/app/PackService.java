@@ -797,11 +797,12 @@ public final class PackService extends Service {
                 ranNow.add(s);
                 if (s.equals("rewrite")) j.codeModules(Outputs.codeModules(j.pack()));   // what the pack step and a later check of this step look for
                 save(j, true);
-                if (s.equals("split")) Job.deleteTree(j.splitScan(this));   // recorded done: the scan results are no longer needed
+                if (s.equals("split") && !splitsAgain(j)) Job.deleteTree(j.splitScan(this));   // recorded done: the scan results are no longer needed
             }
             if (j.next() < 0) {
                 dev.peanuts.build.PnkStore.recordBuilt(j.pack(), kitNow);   // every step done: the pack is made with the kit placed above
                 j.state("done", null, null);
+                if (!splitsAgain(j)) Job.deleteTree(j.splitScan(this));   // before the split goes: splitsAgain reads its map
                 // the split and the translation results are not needed once the library is in the pack
                 try {
                     if (!dev.peanuts.build.ReuseCheck.due(getNoBackupFilesDir(), j.titleId())) Outputs.delete(new File(j.dir(), "split"));   // kept for the full check of the shaders this build kept (checkKept), which deletes it
@@ -809,7 +810,6 @@ public final class PackService extends Service {
                 } catch (IOException e) {
                     Log.w(TAG, "split: " + e.getMessage());   // the job is done all the same; a later split begins by deleting it again
                 }
-                Job.deleteTree(j.splitScan(this));
                 Job.deleteTree(j.ueShaders(this));   // an Unreal game's decoded archives (Job.ueShaders)
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
@@ -1685,6 +1685,19 @@ public final class PackService extends Service {
         failure = PrepareText.shadersDiffer(j.name(), ver, differs + ".\n" + log);
         return "the dump's shaders are not the ones this app knows for " + j.name() + " (" + Profile.versionName(j.version()) + ", " + have.getName()
                 + " differs). The dump may be incomplete or modified: dump the game again, then Retry";
+    }
+
+    /**
+     * Whether the split that finished lacks only shaders the game compiles at run time: Build captures them (RuntimeShaders) and runs the split again, which takes
+     * the kept scan results and reads only the captures (#1437). Build deletes the results when no such split follows (RuntimeShaders.deleteScan)
+     */
+    private boolean splitsAgain(Job j) {
+        try {
+            return dev.peanuts.build.RuntimeShaderMap.missingRuntime(new File(PackNative.repo(), "games/" + j.titleId() + "/shader_map.tsv"),
+                    new File(j.dir(), "split/shader_map.tsv")) != null;
+        } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
+            return false;
+        }
     }
 
     // a profile whose every shader is a GLSLC run-time capture (RuntimeShaderMap.allRuntime); false when its map does not read

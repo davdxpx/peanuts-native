@@ -381,9 +381,9 @@ class SplitReuse(unittest.TestCase):
         self.same(again, ref)
 
     def test_runtime_dm_split_vars_preserve_reuse_part(self):
-        # Changing execution-only DM_SPLIT_* vars must not change Context.part or wipe cached results; scan-affecting vars must change part
+        # Changing execution-only DM_SPLIT_* vars (or name a capture folder, #1437) must not change Context.part or wipe cached results; scan-affecting vars must change part
         base_env = {'PN_REUSE_DIR': str(self.reuse)}
-        with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': 'w1', 'DM_SPLIT_RESUME': '/tmp/r1', 'DM_SPLIT_SPILL': '1024', 'DM_SPLIT_LARGE': '4096', 'DM_SPLIT_DIFF_DIR': '/tmp/d1', 'DM_SPLIT_FILES': '/tmp/f1', 'DM_SPLIT_MAINS': '/tmp/m1'}, clear=False):
+        with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': 'w1', 'DM_GLSLC_CAPTURE': '/captures', 'DM_SPLIT_RESUME': '/tmp/r1', 'DM_SPLIT_SPILL': '1024', 'DM_SPLIT_LARGE': '4096', 'DM_SPLIT_DIFF_DIR': '/tmp/d1', 'DM_SPLIT_FILES': '/tmp/f1', 'DM_SPLIT_MAINS': '/tmp/m1'}, clear=False):
             c1 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
         with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': '', 'DM_SPLIT_RESUME': '/tmp/r2', 'DM_SPLIT_SPILL': '999999', 'DM_SPLIT_LARGE': '8192', 'DM_SPLIT_DIFF_DIR': '/tmp/d2', 'DM_SPLIT_FILES': '/tmp/f2', 'DM_SPLIT_MAINS': '/tmp/m2'}, clear=False):
             c2 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)

@@ -151,10 +151,11 @@ class Targeted(unittest.TestCase):
     def game_tsv(self, build):
         (self.prof / 'game.tsv').write_text(f'title_id\t{GAME}\nbuild\tv0\t1.0.0\tmain={build}\nshader_groups\t/Shader/=shader\nshader_note\tTest shaders\n')
 
-    def split(self, name, targeted, resume=None, files=None):
+    def split(self, name, targeted, resume=None, files=None, capture=None):
         out = self.tmp / name
         env = dict(os.environ, DM_GAME=GAME, DM_GAMES_DIR=str(self.tmp / 'profiles'), J='1', DM_SPLIT_SELECTED='0')
-        for k in ('DM_SPLIT_RESUME', 'DM_SPLIT_TARGETED', 'DM_SPLIT_FILES'): env.pop(k, None)
+        for k in ('DM_SPLIT_RESUME', 'DM_SPLIT_TARGETED', 'DM_SPLIT_FILES', 'DM_GLSLC_CAPTURE'): env.pop(k, None)
+        if capture: env['DM_GLSLC_CAPTURE'] = str(capture)
         if files: env['DM_SPLIT_FILES'] = str(files)
         if targeted: env['DM_SPLIT_TARGETED'] = '1'
         if resume: env['DM_SPLIT_RESUME'] = str(resume)
@@ -208,6 +209,31 @@ class Targeted(unittest.TestCase):
         self.assertIn('resuming the split: 24 file(s) already scanned', said)
         self.assertNotIn('only these are scanned', said)
         self.same(full, t2)
+
+    def test_the_split_after_a_capture_scans_no_file_again(self):   # Build's capture start (RuntimeShaders): Android ended the second split of Fire Emblem: Three Houses for memory, each time (#1437)
+        cap = self.tmp / 'captured'; cap.mkdir()   # not glslc_capture beside the RomFS, which every split reads
+        ctl, code = vs(9); at = 0x100
+        out = bytearray(at) + ctl + code
+        out[:4] = b'\x91\x68\x86\x19'; struct.pack_into('<I', out, 0x44, len(out))   # a GLSLC output of one stage (glslc_shaders)
+        (cap / '01.glslc').write_bytes(out)
+        full, _ = self.split('full', False, capture=cap); self.profile_from(full)
+        self.assertIn('/glslc_capture/01.glslc', (full / 'shader_map.tsv').read_text())
+        scan = self.tmp / 'scan'
+        first, said = self.split('first', True, scan)
+        self.assertIn("made a shader_map.tsv that differs from the profile's: every file is scanned", said)
+        self.assertNotIn('/glslc_capture/', (first / 'shader_map.tsv').read_text())
+        # other bytes with the same size and time in a file that holds shaders: a scan of it would lose them
+        a = self.rom / 'Shader/a.bnsh'; st = a.stat()
+        a.write_bytes(bytes(st.st_size)); os.utime(a, ns=(st.st_atime_ns, st.st_mtime_ns))
+        second, said = self.split('second', True, scan, capture=cap)
+        self.assertIn('resuming the split: 2 file(s) already scanned', said)
+        self.assertIn("targeted split: its tables are the profile's, byte for byte", said)
+        self.assertNotIn('every file is scanned', said)
+        self.same(full, second)
+        os.utime(a, ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 9))   # a changed input: the kept results go
+        third, said = self.split('third', True, scan, capture=cap)
+        self.assertNotIn('resuming the split', said)
+        self.assertNotIn('/Shader/a.bnsh', (third / 'shader_map.tsv').read_text())
 
     def test_the_profiles_file_list_takes_such_copies(self):   # shader_files.tsv (DM_SPLIT_FILES of a full split): every file a shader was found in, so the targeted scan reads them
         self.write('Zdup/cross.bnsh', bnsh(vs(1), ps(2)))

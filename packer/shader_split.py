@@ -5137,9 +5137,10 @@ def digest_sources():
 
 def scan_digest(argv, jobs, sources=None):
     """ScanCache's digest: the split's arguments and environment (with DM_PACKER_COMMIT, the app's commit on the phone), every job (with its file's size and
-    modification time) and the content of the tools and the profile (digest_sources)"""
+    modification time) and the content of the tools and the profile (digest_sources). Not DM_GLSLC_CAPTURE: split_once reads the captured outputs on every run and
+    no scan does, so the split after Build's capture start takes the results of the one before it (#1437)"""
     h = hashlib.sha256()
-    h.update(repr((argv, [os.environ.get(k) for k in ('DM_GAME', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS', 'DM_PACKER_COMMIT', 'DM_NRO_DIR', 'DM_SPLIT_DECODER')])).encode())   # PEANUTS: DM_SPLIT_DECODER (ooz_split.py): ooz's results apart
+    h.update(repr((argv, [os.environ.get(k) for k in ('DM_GAME', 'DM_UE_SHADERS', 'DM_PACKER_COMMIT', 'DM_NRO_DIR', 'DM_SPLIT_DECODER')])).encode())   # PEANUTS: DM_SPLIT_DECODER (ooz_split.py): ooz's results apart
     for j in jobs:
         try: st = os.stat(j[0]); t = (st.st_size, st.st_mtime_ns)
         except OSError: t = None
@@ -5398,7 +5399,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
     dlc_v = [nup.default_romfs(root) for _, root in addons]
     if len(romfs_v) != len(main_v): red(f'{len(romfs_v)} RomFS and {len(main_v)} main: they must pair one to one')
     os.environ['DM_SPLIT_MAINS'] = '\n'.join(main_v[::-1])   # PEANUTS: the newest main first, for the readers that need main in the pool's workers (ea_main_image)
-    files, results, common, dumps, nros = [], [], None, [], []
+    files, results, common, dumps, nros, captured = [], [], None, [], [], []
     ue_archived = False   # PEANUTS: the decoded shader code archives were taken (scan_jobs: ue_archived_files)
     for i, (romfs, mainnso) in enumerate(zip(romfs_v, main_v)):
         tag = os.path.basename(os.path.dirname(os.path.abspath(romfs))) if i else ''
@@ -5428,6 +5429,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
         if not names and glsl_sources(img) and 'glslcCompile' in main_imports(img) and glslc_module(os.path.dirname(os.path.abspath(mainnso))):
             print(f'[RED] main holds GLSL sources and imports glslcCompile, but there are no captured GLSLC outputs in {cap}: the shaders the game compiles at run time will have no translation', flush=True)
         for nm in names: found += glslc_shaders(open(os.path.join(cap, nm), 'rb').read(), f'/glslc_capture/{nm}')
+        captured += names
         # Shaders the host saved because the map did not have them (DM_NVN_SHDUMP, nvn_dumps): <version dir>/nvn_shdump, or DM_NVN_SHDUMP_DIR. Taken last, after every
         # file (below): a saved copy has only the control bytes the host keeps, so a shader a file also holds takes the file's copy
         dumps += nvn_dumps(os.environ.get('DM_NVN_SHDUMP_DIR') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'nvn_shdump'))
@@ -5466,6 +5468,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
     mains = [(m, 'main') for m in main_v]
     targeted = os.environ.get('DM_SPLIT_TARGETED') == '1'
     out = None
+    def mark(digest): return ' '.join([digest] + captured)   # a .failed file's text: the captured outputs are in the tables that differed, so with other ones the scan's tables are compared again
     if targeted:
         version = single_shader_version(main_v)   # PEANUTS: a profile can combine several builds while Prepare splits just one
         want, why = profile_files(files, main_v, version)   # PEANUTS: use the active version's unprefixed RomFS paths
@@ -5476,7 +5479,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
         if want is not None:
             big, todo = scan_jobs(files, want, main_v, nros, ue_archived=ue_archived)   # PEANUTS: ue_archived
             dg = scan_digest(inputs, big + todo + mains)
-            if not (rd and os.path.isfile(tf := os.path.join(rd, 'targeted.failed')) and open(tf).read().strip() == dg):   # PEANUTS: not on a rerun that an earlier run's targeted.failed sends to the full scan, as before the modes loop
+            if not (rd and os.path.isfile(tf := os.path.join(rd, 'targeted.failed')) and open(tf).read().strip() == mark(dg)):   # PEANUTS: not on a rerun that an earlier run's targeted.failed sends to the full scan, as before the modes loop
                 print(f'targeted split: {len(want):,} of {len(files):,} RomFS files hold the shaders of the profile\'s shader_map.tsv (main build {", ".join(cast(str, build_id(m)) for m in main_v)}); only these are scanned', flush=True)
             # PEANUTS: on-device split support (see file header) — the direct scan first (DM_SPLIT_DIRECT: the recorded containers of each file, direct_targets), the targeted
             # scan of the whole files when its tables differ; each keeps its own results and its own 'failed' digest (ScanCache's digest with the containers, as the results hold other shaders)
@@ -5485,7 +5488,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
                 modes.insert(0, ('direct', dt, hashlib.sha256((dg + repr(sorted(dt.items()))).encode()).hexdigest()))
             for mode, direct, mdg in modes:
                 failed = os.path.join(rd, mode + '.failed') if rd else None
-                if failed and os.path.isfile(failed) and open(failed).read().strip() == mdg: why = f'the {mode} scan\'s tables were found to differ from the profile\'s by an earlier run on these inputs'; continue
+                if failed and os.path.isfile(failed) and open(failed).read().strip() == mark(mdg): why = f'the {mode} scan\'s tables were found to differ from the profile\'s by an earlier run on these inputs'; continue
                 if direct: print(f'direct split: {len(direct):,} of {len(todo):,} file jobs read only their recorded containers ({sum(len(t) for t, _ in direct.values()):,} containers, DM_SPLIT_DIRECT); the other {len(todo) - len(direct):,} and the {len(big):,} archive jobs are scanned whole', flush=True)
                 stage(f'reading the {len(want):,} files that hold shaders')
                 try:
@@ -5498,7 +5501,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
                     print(f'{mode} split: {agreement}', flush=True); break   # PEANUTS
                 out = None; why = f'the {mode} scan ' + why
                 if failed:
-                    with open(failed, 'w') as f: f.write(mdg + '\n')
+                    with open(failed, 'w') as f: f.write(mark(mdg) + '\n')
                 if mode == modes[-1][0] and ooz_fallback(): raise OozDiffers(why)   # PEANUTS: not a full scan with ooz: main runs the split again with the game's own decoder
                 if mode != modes[-1][0]: print(f'{mode} split: not taken, {why}: the whole files are scanned', flush=True)
         if out is None: print(f'targeted split: not taken, {why}: every file is scanned', flush=True)

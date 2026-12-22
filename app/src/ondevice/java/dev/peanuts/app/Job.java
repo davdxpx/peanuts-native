@@ -710,7 +710,8 @@ final class Job {
     }
 
     /**
-     * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done. In the app's
+     * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done, or, when the
+     * game's run-time shaders are still to capture, until the split after the capture (PackService.splitsAgain). In the app's
      * own storage, not beside the job on shared storage: no other app can put files there for the split to read, and its syncs do not go through FUSE.
      * One folder a game; the files carry a digest of their inputs, so another job of the same game starts it over.
      */

@@ -716,6 +716,7 @@ public final class BuildService extends Service {
             try {
                 pack = stepPrepare(r, dump);
                 if (!cancelled) pack = stepRuntimeShaders(r, dump, pack);
+                RuntimeShaders.deleteScan(this, r.titleId);   // the pack is final; a step that stopped with a Retry keeps it for that
             } catch (IOException e) {
                 prepareFailed = e;   // the companion is still installed (it goes beside the dump's work folder, which Prepare made): the next Build has only the pack left to do
             }
@@ -1212,7 +1213,10 @@ public final class BuildService extends Service {
         log("runtime shaders: " + need + " missing from the pack of " + name + ": capturing");
         int before = RuntimeShaders.captured(RuntimeShaders.captureDir(work));   // captures an earlier build already made
         boolean enough = new RuntimeShaders(this).capture(r.titleId, work, dump, pack, need, (pct, detail) -> progress("prepare", percent.at(BuildPercent.CAPTURE, pct / 100.0, SystemClock.elapsedRealtime()), detail), () -> cancelled);
-        if (cancelled) throw new IOException("Build cancelled.");
+        if (cancelled) {
+            RuntimeShaders.deleteScan(this, r.titleId);
+            throw new IOException("Build cancelled.");
+        }
         if (!enough) {
             int have = RuntimeShaders.captured(RuntimeShaders.captureDir(work));
             if (have == 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped before it got any of the %,d shaders it needs. ", need) + Prepare.RETRY_SHARE);

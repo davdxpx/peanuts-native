@@ -280,6 +280,19 @@ public final class RuntimeShaderMapTest {
         lib = self.library(title, [('1', 1)])
         self.assertEqual(self.detect({'README': 'no shipped map'}, title, lib, static=True), '0')
 
+    def test_the_kept_scan_waits_for_the_split_after_the_capture(self):   # #1437, read from the sources: the packer keeps it, Build deletes it when no split follows
+        pack = (REPO / 'app/src/ondevice/java/dev/peanuts/app/PackService.java').read_text(encoding='utf-8')
+        work = pack[pack.index('while ((i = nextStep(j)) >= 0)'):pack.index('private void finished(Thread w)')]
+        self.assertIn('if (s.equals("split") && !splitsAgain(j)) Job.deleteTree(j.splitScan(this));', work)
+        self.assertEqual(work.count('Job.deleteTree(j.splitScan(this));'), 2, 'no other deletion at the end of the split or the job')
+        self.assertLess(work.index('if (!splitsAgain(j)) Job.deleteTree'), work.index('Outputs.delete(new File(j.dir(), "split"))'), "read before the split's map goes")
+        build = SRC.with_name('BuildService.java').read_text(encoding='utf-8')
+        self.assertRegex(build, r'pack = stepRuntimeShaders\(r, dump, pack\);\n\s*RuntimeShaders\.deleteScan\(this, r\.titleId\);')
+        self.assertRegex(build, r'if \(cancelled\) \{\n\s*RuntimeShaders\.deleteScan\(this, r\.titleId\);\n\s*throw new IOException\("Build cancelled\."\);')
+        job = (REPO / 'app/src/ondevice/java/dev/peanuts/app/Job.java').read_text(encoding='utf-8')
+        for src in (job, SRC.with_name('RuntimeShaders.java').read_text(encoding='utf-8')):   # the two processes name one folder
+            self.assertIn('getNoBackupFilesDir(), "split.scan/" + titleId', src)
+
     # a profile whose every shader is a run-time capture (The Binding of Isaac: Afterbirth+): the on-device first pass may split none (PackService)
     def all_runtime(self, text):
         f = self.root / 'all_runtime_map.tsv'

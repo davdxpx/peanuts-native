@@ -36,7 +36,7 @@ FORMAT = 'pn-split 1'
 SAMPLE_SHARE, SAMPLE_MIN, CHECK_FROM = 50, 1, 3   # batches: one in SAMPLE_SHARE checked, at least SAMPLE_MIN, when at least CHECK_FROM could be kept
 NLG = bytes.fromhex('5824f3a9')   # shader_split.py NLG_DICT: the magic its Next Level Games reader (nlg_shaders) goes by, whatever the file's name
 REPO = Path(__file__).resolve().parents[3]
-ENV = ('DM_GAME', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS', 'DM_NRO_DIR', 'DM_PACKER_COMMIT')
+ENV = ('DM_GAME', 'DM_UE_SHADERS', 'DM_NRO_DIR', 'DM_PACKER_COMMIT')
 # PEANUTS: execution/scheduling/temp-only DM_SPLIT_* vars whose values never change scan_file() outputs
 _RUNTIME_DM_SPLIT = frozenset({'DM_SPLIT_MAINS', 'DM_SPLIT_WORKER', 'DM_SPLIT_RESUME', 'DM_SPLIT_LARGE', 'DM_SPLIT_SPILL', 'DM_SPLIT_DIFF_DIR', 'DM_SPLIT_FILES'})
 
