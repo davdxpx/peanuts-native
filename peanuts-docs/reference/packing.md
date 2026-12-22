@@ -729,6 +729,14 @@
 - **Check:** `engine/peanuts/import/tests/direct_test.c` runs the move in its three ways. With `rename` of a directory made to answer EPERM on Linux (an `LD_PRELOAD` shim), `direct_test` fails with the report's message before and passes after. Not run on a device.
 - **Found on:** a Galaxy Tab S9+ (Android 16, One UI 8.5), DRAGON QUEST III HD-2D Remake 1.1.2, app 0.1.11, as reported in GitHub issue #2524. Applies to every game built directly.
 
+### A direct NSP/XCI build stops at "patches the base game's RomFS, which the base dump lacks" (Android)
+
+- **Symptom:** with **Load NSP / XCI directly** on, the build stops at the import with "Direct NSP/XCI setup failed: the update v327680 patches the base game's RomFS, which the base dump lacks", though the base and the update are both there and complete. Through a .nup the same files import.
+- **Cause:** the base of such a game is a stub: its program NCA has an ExeFS and a logo, no RomFS, and the update's patch carries every byte. The .nup importer has taken such a pair since 0.1.10; the direct extract, the direct reader and the host's own reader (`peanuts_nsp.c`) each had the older check that the base has a RomFS.
+- **Fix:** one rule for all four (`nx_nca_set_update_base`, `nx_nca.c`): such a base gives the patch no base, and an update with a relocation that points into the base is refused with "the update v<n> reads parts of the base game's RomFS, and the base has no RomFS". An update without its base still asks for the base.
+- **Check:** `engine/peanuts/import/tests/direct_test.c` (the fixture's stub base and its update extract and read whole; an update made for another base is refused), and `nsp_test.c` for the host's reader (Linux). Not run on a device.
+- **Found on:** Batman: Arkham Knight (`0100ACD0163D0000`) 1.0.5, GitHub issue igawa6/peanuts-native #979. Applies to every game built directly.
+
 ### A prepared `.nup` of one program alone is refused at launch: "has no program/1 package" (Android)
 
 - **Symptom:** a game whose `.nup` holds one program of a multi-program application (`nximport_cli nup --program 1`) prepares without an error, then its launch is refused with "`<file>` has no program/1 package: import the game again (every program goes into its .nup)". Preparing it again does not help.

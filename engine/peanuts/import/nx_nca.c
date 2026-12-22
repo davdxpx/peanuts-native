@@ -438,6 +438,19 @@ fail:
     free(rb); free(sb); if (b) { free(b->r); free(b->s); free(b); } return -1;
 }
 
+// A base whose program NCA has no RomFS section (Batman: Arkham Knight's 7 MB base, only ExeFS and a logo) gives the patch no base: its relocations must then all point
+// into the update's own data. One that points into the base is refused here, before a check of the hash levels would read it and call the update damaged
+int nx_nca_set_update_base(NxNca *upd, int s, NxNca *base, int base_sec, uint32_t version) {
+    if (nx_nca_set_base(upd, s, base_sec >= 0 ? base : NULL, base_sec)) return -1;
+    if (base_sec >= 0) return 0;
+    const NxBktr *b = upd->sec[s].bktr;
+    for (uint32_t r = 0; r < b->nr; r++) if (!b->r[r].patch && b->r[r].end > b->r[r].virt) {
+        nx_err("the update v%u reads parts of the base game's RomFS, and the base has no RomFS: the base is not the one this update was made for", version);
+        return -1;
+    }
+    return 0;
+}
+
 static const NxReloc *find_reloc(const NxBktr *b, uint64_t v) { return find_reloc_in(b->r, b->nr, v); }
 static const NxSubsec *find_sub(const NxBktr *b, uint64_t p) {
     uint32_t lo = 0, hi = b->ns;

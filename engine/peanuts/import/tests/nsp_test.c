@@ -398,6 +398,8 @@ static void test_stub_base(const FxKeys *k, const FxGame *plain, const char *dir
       if (made) {   // (mounting a .nup that is not there is fatal for the host)
           CHECK(mount_rom("lstub", nup, g.ubuild) && !files_differ("lstub", g.uf, g.nuf), "every file read from it is the fixture's");
           CHECK(!nximport_verify_nup(nup, NULL, NULL), "and it verifies"); } }
+    { char spec[1300]; snprintf(spec, sizeof spec, "nsp:%s|%s", g.base, g.upd);   // the same pair played from its files, without a .nup
+      CHECK(mount_rom("dstub", spec, g.ubuild) && !files_differ("dstub", g.uf, g.nuf), "DM_ROMFS=nsp:<base>|<update> with that base: every file is the fixture's"); }
     { const char *in[2] = { g.base, plain->upd };
       CHECK(nximport_write_nup(bad, in, 2, tid, NULL, NULL) && strstr(nximport_last_error(), "reads parts of the base game's RomFS") && !strstr(nximport_last_error(), "is damaged"),
             "an update that maps ranges of the base, over a base with no RomFS: refused, not as a damaged file, \"%s\"", nximport_last_error()); }
