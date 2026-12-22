@@ -567,6 +567,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** DOOM Eternal (`0100B1A00D8CE000`), about 13,000 registered textures, on an Adreno 840 phone, in a build with the same scan. No frame has been measured with this change yet.
 - **Check:** `make -C engine/host/tests nvn-ftix` runs random adds, deletes, removals and flushes on two copies of the list and compares the linear flush with the indexed one.
 
+### The list of registered textures grows without end (texture follow)
+
+- **Symptom:** (Android) a game starts at full speed and slows down over minutes, match by match, with the GPU mostly idle; `registered` in the log's `texture follow up to frame` lines only climbs (2,900 to 81,500 in one session), and with `DM_VK_TEX_FOLLOW=0` the game keeps its speed.
+- **Cause:** the game initializes its texture objects again without a Finalize. `nvnTextureInitialize` let go of the old serial's image but left its entry in the list of registered textures and added a new one, so the list held every texture the game ever had. Each flush of a mapped range then walked the dead entries over it under `g_ft_mu`, and marked them.
+- **Fix:** every game (`nvn_texture.c` `ft_del`): the entry leaves when its serial ends, at a Finalize or a new Initialize, and is found through the list's address index instead of a scan. When the object is only a copy of a texture object still in use (`gpb_tex_release` says so, [Finalizing a copy of a texture object](nvn-objects.md#finalizing-a-copy-of-a-texture-object-vulkan-replay)), the original's entry stays.
+- **Check:** `tests/test_tex_follow_list.py` runs `nvn_texture.c`'s own code: 2,000 textures initialized again, a flush over all of them, copies finalized and initialized again.
+- **Found on:** [DRAGON BALL: Sparking! ZERO](../../games/010035F022078000/README.md) (GitHub issue igawa6/peanuts-native #2585): in every log `registered` starts to climb where the log has `TextureInitialize on a texture object that is still live`. Not run on a phone with the fix yet.
+
 ### Main guest thread keeps inherited default QoS
 
 - **Symptom:** gameplay has low CPU clocks, large render submission wall time compared with thread CPU time, and default QoS (`0x15`) on the main guest thread while workers report user-interactive (`0x21`).
