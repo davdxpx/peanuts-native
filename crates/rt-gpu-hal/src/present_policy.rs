@@ -109,6 +109,8 @@ pub unsafe extern "C" fn pn_hal_fit_rect(
 mod tests {
     use super::*;
 
+    // Mirrors the nine arguments of `pn_hal_fit_rect`, so each case reads as its C call did.
+    #[allow(clippy::too_many_arguments)]
     fn fit(
         ew: i32,
         eh: i32,

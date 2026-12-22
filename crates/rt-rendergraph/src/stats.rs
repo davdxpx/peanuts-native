@@ -178,16 +178,16 @@ pub unsafe extern "C" fn pn_rg_format_end_stats(
             s.push_str("none");
         }
         let mut na = 0u32;
-        for c in 0..3 {
+        for (c, kind_name) in ATT_KIND_NAMES.iter().enumerate() {
             let mut d = [0u64; 5];
             let mut db = [0u64; 2];
-            for j in 0..5 {
+            for (j, slot) in d.iter_mut().enumerate() {
                 let idx = c * 5 + j;
-                d[j] = delta(at[idx], &mut prev.att[idx]);
+                *slot = delta(at[idx], &mut prev.att[idx]);
             }
-            for j in 0..2 {
+            for (j, slot) in db.iter_mut().enumerate() {
                 let idx = c * 2 + j;
-                db[j] = delta(ab[idx], &mut prev.att_b[idx]);
+                *slot = delta(ab[idx], &mut prev.att_b[idx]);
             }
             if d[3].wrapping_add(d[4]) != 0 {
                 s.push_str(if na == 0 { "; attachments " } else { ", " });
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn pn_rg_format_end_stats(
                 let _ = write!(
                     s,
                     "{} load={}/{:.1}MB clear={} dont_care={} store={}/{:.1}MB store_dont_care={}",
-                    ATT_KIND_NAMES[c],
+                    kind_name,
                     d[0],
                     db[0] as f64 / 1e6,
                     d[1],
