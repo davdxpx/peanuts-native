@@ -436,15 +436,37 @@ mod tests {
         let name = c"storage buffer";
         let c0 = [1u64, 2, 3, 4, 5, 6];
         let _ = UNP_PREV.lock().map(|mut p| *p = [0; 6]);
-        unsafe { pn_rg_format_unplaced(c0.as_ptr(), name.as_ptr(), 0x1000, buf.as_mut_ptr(), buf.len()) };
-        let s1 = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }.to_str().unwrap();
+        unsafe {
+            pn_rg_format_unplaced(
+                c0.as_ptr(),
+                name.as_ptr(),
+                0x1000,
+                buf.as_mut_ptr(),
+                buf.len(),
+            )
+        };
+        let s1 = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap();
         assert!(s1.contains("4 (4) storage buffers not bound"));
         assert!(s1.contains("the last: storage buffer at 0x1000"));
-        unsafe { pn_rg_format_unplaced(c0.as_ptr(), name.as_ptr(), 0x1000, buf.as_mut_ptr(), buf.len()) };
+        unsafe {
+            pn_rg_format_unplaced(
+                c0.as_ptr(),
+                name.as_ptr(),
+                0x1000,
+                buf.as_mut_ptr(),
+                buf.len(),
+            )
+        };
         assert_eq!(buf[0], 0);
         let c1 = [1u64, 2, 3, 7, 5, 6];
-        unsafe { pn_rg_format_unplaced(c1.as_ptr(), name.as_ptr(), 0, buf.as_mut_ptr(), buf.len()) };
-        let s2 = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }.to_str().unwrap();
+        unsafe {
+            pn_rg_format_unplaced(c1.as_ptr(), name.as_ptr(), 0, buf.as_mut_ptr(), buf.len())
+        };
+        let s2 = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap();
         assert!(s2.contains("3 (7) storage buffers not bound"));
         assert!(s2.contains("the last: storage buffer at 0"));
     }
@@ -454,14 +476,18 @@ mod tests {
         let mut buf = [b'x' as c_char; 256];
         let _ = DFEED_PREV.lock().map(|mut p| *p = 0);
         unsafe { pn_rg_format_dfeed_stats(10, 2.0, buf.as_mut_ptr(), buf.len()) };
-        let sd = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }.to_str().unwrap();
+        let sd = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap();
         assert!(sd.contains("depth feedback splits per frame: 5.0"));
         unsafe { pn_rg_format_dfeed_stats(10, 2.0, buf.as_mut_ptr(), buf.len()) };
         assert_eq!(buf[0], 0);
 
         let _ = BAR_PREV.lock().map(|mut p| *p = [0; 3]);
         unsafe { pn_rg_format_bar_stats(20, 12, 4, 4.0, buf.as_mut_ptr(), buf.len()) };
-        let sb = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }.to_str().unwrap();
+        let sb = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap();
         assert!(sb.contains("5.0, 3.0 taken inside it"));
         assert!(sb.contains("1.0 of those ended it later"));
         unsafe { pn_rg_format_bar_stats(20, 12, 4, 4.0, buf.as_mut_ptr(), buf.len()) };
