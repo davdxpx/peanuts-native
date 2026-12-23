@@ -13,6 +13,7 @@ pub mod glattr;
 pub mod guard;
 pub mod hal;
 pub mod live;
+pub mod panvk_hints;
 pub mod push_storage;
 
 pub use adaptive::{
