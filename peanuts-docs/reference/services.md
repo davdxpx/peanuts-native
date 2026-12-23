@@ -235,6 +235,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Check:** `packer/tests/test_android_savepick.py` (`SavePickJvmTest`).
 - **Found on:** Super Mario Sunshine in Super Mario 3D All-Stars on an AYN Odin 3, a test run's empty save folder picked for a smoke route recording.
 
+### The Saves tab and the save of a collection's game (Android)
+
+- **Symptom:** (Android) for a game of a collection the Saves tab says the game has no save, though it was played for hours; Restore saves and Import save say they restored files, and the game starts with the save it had. Kingdom Hearts Final Mix (`010090C022978001`): the log commits to `files/saves/010090C022978000`, the tab names `files/saves/010090C022978001`.
+- **Cause:** a start plays the application's save (`pack.tsv`'s application row), and `Folders.save`, which every row of the tab, the running-game check and the folder line go through, looked under the card's title ID. The game menu's backups copied the right save, and the tab restored them into the folder no game reads.
+- **Fix:** `Folders.save` takes the ID a start takes (`Folders.saveId`, `SavePick.saveId`; before the first build the application's, as it has no profile). Restore saves also lists the backups kept under the application's ID, and marks those made from the old folder. A restore, an import, a delete and a copy name the collection's other games, whose save it is too. A copy without a file is no backup (`SaveStore.backupRunning`), and an empty backup is not restored.
+- **Check:** `packer/tests/test_android_savepick.py` (`CollectionSaveJvmTest`).
+- **Found on:** Kingdom Hearts HD 1.5+2.5 ReMIX, from a player's log (#2985) and the code; not yet run on a phone.
+
 <!-- commits keep the save folder (#485) -->
 ### Repeated warnings for one blocked save
 
