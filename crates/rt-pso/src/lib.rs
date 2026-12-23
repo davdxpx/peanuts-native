@@ -29,6 +29,7 @@ pub mod input_remap;
 mod layouts;
 pub mod learned;
 pub mod module;
+pub mod msaa_to_1x;
 mod operands;
 pub mod pipeline_keys;
 pub mod played;
@@ -83,6 +84,7 @@ pub use has_cap::{has_cap, pn_pso_has_cap};
 pub use img_floatize::{img_floatize, pn_pso_img_floatize_alloc};
 pub use img_retype::{img_retype, pn_pso_img_retype_alloc};
 pub use input_remap::{input_remap, pn_pso_input_remap_alloc};
+pub use msaa_to_1x::{PnClassMasks, msaa_to_1x, pn_pso_class_masks};
 pub use pool_fb::{
     PN_PSO_PFB_EARLY, PN_PSO_PFB_VTX_STORES, PoolFbArgs, PoolFbOut, RelayPlan, pn_pso_pool_fb,
     pn_pso_relay_pixel, pn_pso_relay_plan, pn_pso_relay_vertex, pool_fb, relay_pixel, relay_plan,
