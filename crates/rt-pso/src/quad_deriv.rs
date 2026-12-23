@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! Warp shuffles inside a quad through fine derivatives, for a fragment stage without subgroup operations.
+//! Warp shuffles inside a quad through fine derivatives, for a fragment stage that runs as one lane.
 //!
 //! The Adreno 650 reports subgroup operations in the compute stage only, on Qualcomm's driver and Turnip alike. The
 //! translator reads a neighbour pixel's value with a shuffle wherever the Maxwell code did: the game's own derivatives
 //! (SHFL under the mask 0x1c03) and FSWZADD's quad-corner weights (`SubgroupLocalInvocationId & 3`).
 //! [`crate::subgroup_single()`] gives every pixel its own value and lane 0, so those derivatives are 0 and every pixel takes
 //! the top-left corner's weights: BALL x PIT's distance-field effects drew dark squares on the Retroid Pocket Flip 2.
+//! Arm's Mali-G615 has the operations, but in subgroups of 16 where the library is built for 64: the same squares.
 //!
 //! [`quad_deriv()`] runs before it and rewrites, inside the quad:
 //! - a load of `SubgroupLocalInvocationId` to the pixel's quad corner, `(x & 1) | (y & 1) << 1` of `FragCoord` (Maxwell's
@@ -380,8 +381,8 @@ pub fn quad_deriv(w: &[u32]) -> Result<Option<(Vec<u32>, usize)>, String> {
     Ok(Some((o.words, sites)))
 }
 
-/// What a pixel module becomes on a device whose fragment stage has no subgroup operations: [`quad_deriv()`], when
-/// `quad`, then [`crate::subgroup_single()`].
+/// What a pixel module becomes on a device whose fragment stage has no subgroups the library is right for:
+/// [`quad_deriv()`], when `quad`, then [`crate::subgroup_single()`].
 pub struct OneLane {
     /// The rewritten module; `None` when neither changed it.
     pub words: Option<Vec<u32>>,

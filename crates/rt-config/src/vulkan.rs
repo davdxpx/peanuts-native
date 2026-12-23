@@ -769,7 +769,7 @@ pub struct PnShaderConfig {
     /// `DM_VK_PRECISE_POS`: `-1` = HAL default (`precise_pos`: Arm's driver), `0` = off, `1` = on.
     pub precise_pos: i32,
     /// `DM_VK_QUAD_DERIV`: `-1` = epoch gate `VkQuadDeriv` (resolved here by `apply_epoch_gates`), `0` = off, `1` = on:
-    /// where the fragment stage has no subgroup operations, a pixel shader's quad shuffles and lane reads go through
+    /// where the fragment stage runs as one lane, a pixel shader's quad shuffles and lane reads go through
     /// fine derivatives.
     pub quad_deriv: bool,
     /// `DM_VK_IMG_DECL`: `-1` = auto (`driver != QCOM`), `0` = off, `1` = on.
