@@ -179,6 +179,13 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Check:** `t_audren_layout` checks deliberately unaligned headers, every truncated header/body length, invalid signed sizes and stereo PCM for SDK 4/6/16/21, including recovery from incomplete startup lists. The shipped SDK 6 processor reads the enabled byte at +0x10 before dispatching any command, confirming the 0x11-byte minimum used by the parser. Its UBSan alignment suppression was removed.
 - **Found on:** the sanitizer audit's SDK 4/6 fixtures, representing [Mario Kart 8 Deluxe](../../games/0100152000022000/README.md) and [Fire Emblem: Three Houses](../../games/010055D009F78000/README.md); no game crash was attributed to this undefined load.
 
+### SDK 7: another command has the DeviceSink ID the host expects
+
+- **Symptom:** a crash as the first sound frame is rendered: `audren: DeviceSink inputs 1833 (0 8194 …)`, a count no sink has, then `CRASH sig=11` in `capture`.
+- **Cause:** SDK 7.4's DeviceSink is ID 0x10 with SDK 16's 0x148-byte layout, as in [SDK 8](#sdk-8-command-ids-numbered-differently). Disgaea 4 Complete+'s first full list (4×6 7×24 11×5 12×2 16×1 19×2 21×1) also holds two other commands of ID 0x13, SDK 16's DeviceSink ID. `capture` looked for another sink only when no command had the expected ID, so it read the input count from one of those two.
+- **Fix:** `capture` in `hle_audren.c` takes the one 0x148-byte command with 1 to 6 inputs as the sink when no command of the expected ID has that size and count. `t_audren_layout` (`--sink-id`) covers a list with both.
+- **Found on:** Disgaea 4 Complete+ (`0100A9800E9B4000`) v131072, SDK 7.4.0.
+
 ### SDK 8: command IDs numbered differently
 
 - **Symptom:** no music and no sound effects, only the movies' sound (the log repeats `audren: first-frame commands …` every frame and never prints `DeviceSink inputs`).
