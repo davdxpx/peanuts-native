@@ -76,10 +76,15 @@ final class KitRow extends LinearLayout {
         addView(spin, sp);
         open.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> { if (item.state != null && item.state != KitShelf.State.NONE) KitVersions.open(a, item, again); }));
         this.open = open;
+        stays = !part;
+        if (stays) { open.setId(generateViewId()); open.setNextFocusLeftId(open.getId()); }
         show(i);
     }
 
     private final LinearLayout open;
+    private final boolean stays;   // in the page's list left and right end at the row; on a game's page left goes on to what is beside it
+
+    private void sides() { if (stays) open.setNextFocusRightId(go.getVisibility() == VISIBLE ? NO_ID : open.getId()); }
 
     private static TextView one(TextView t) { t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END); return t; }
 
@@ -126,6 +131,7 @@ final class KitRow extends LinearLayout {
             line.setTextColor(PUi.col(a, R.color.pn_danger));
             go.setText("Try again");
             go.setVisibility(removing || offline ? GONE : VISIBLE);
+            sides();
             return;
         }
         String size = dev.peanuts.build.BuildLogBundle.size(Math.max(s.total, item.size));
@@ -138,6 +144,7 @@ final class KitRow extends LinearLayout {
         app.setVisibility(GONE);
         if (go.isFocused()) open.requestFocus();   // a controller stays on the row while its button is away
         go.setVisibility(GONE);
+        sides();
     }
 
     void show(KitShelf.Item i) {
@@ -183,10 +190,12 @@ final class KitRow extends LinearLayout {
         go.setTextSize(14);
         go.setVisibility(word == null ? GONE : VISIBLE);
         go.setContentDescription(word + " " + i.name);
+        if (stays) { go.setId(generateViewId()); go.setNextFocusRightId(go.getId()); }
         LayoutParams gp = PUi.wrap();
         gp.setMarginStart(PUi.dp(a, 6));
         gp.setMarginEnd(PUi.dp(a, 8));
         addView(go, 1, gp);
+        sides();
         if (focused) (word == null ? open : go).requestFocus();   // a controller stays on the row
     }
 
