@@ -422,6 +422,10 @@ public final class PnkFeedClientJvmTest {
         KitRun.Says nowhere = KitRun.says(tried.runs.get("1.1").subList(1, 2), KitStage.BROKEN, new KitRun.Phone("Mali-G57", "mali", "panvk"));
         check(nowhere.asks() && !nowhere.here() && "Does not run".equals(nowhere.words()), "every report says it does not run: it asks on any phone");
         check("Untested".equals(tried.says("1.0", new KitRun.Phone("Adreno 740", "adreno-7xx", "turnip")).words()) && older.versions.get(2).says("1.1", null) == null, "no runs, and a feed that says nothing");
+        java.util.List<java.util.List<KitRun>> byFamily = KitRun.families(tried.runs.get("1.1"), new KitRun.Phone("Mali-G57", "mali", "panvk"));
+        check(byFamily.size() == 3 && "Mali".equals(byFamily.get(0).get(0).family()) && byFamily.get(1).size() == 2 && byFamily.get(1).get(0).stage == KitStage.VERIFIED
+                && "Adreno 7xx".equals(KitRun.families(tried.runs.get("1.1"), null).get(0).get(0).family()) && "Adreno 7xx".equals(KitRun.families(tried.runs.get("1.1"), new KitRun.Phone("Xclipse 940", "xclipse", "samsung")).get(0).get(0).family()),
+                "the families of the tests dialog: the phone's own first, the best run of each first");
         check(KitRun.missing(tried.runs.get("1.1")).equals(Arrays.asList("Adreno 8xx", "Adreno 6xx", "Xclipse", "PowerVR")) && "NewGPU 1".equals(tried.runs.get("1.1").get(3).family()), "the families nobody tried, and one this app does not know comes last");
         String report = KitTestReport.block("A \"game\"", "0100000000010000", "AYN Thor", "Adreno 740", "Turnip \"R2\"", "1.4.1", KitTestReport.kitVersion("peanuts/0100000000010000 1.2.2 97bd"), "0.2.3", "playable", 1_500_000L, "2026-12-24");
         check(report.equals("# A \"game\", 0100000000010000\n[[device_reports]]\ndevice = \"AYN Thor\"\ngpu = \"Adreno 740\"\ndriver = \"Turnip \\\"R2\\\"\"\ngame_version = \"1.4.1\"\nkit_version = \"1.2.2\"\n"

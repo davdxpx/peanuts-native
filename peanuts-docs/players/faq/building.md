@@ -274,7 +274,8 @@ A game can run on one GPU and not on another, and the driver matters too. So the
 - **Tested on Adreno 7xx**: a GPU of that family. If yours is of another one, nobody has told us of a run on it yet.
 - **Needs Turnip**: it does not run with the driver you use, and it does with that one. You can choose it in the game's settings.
 
-Tap the game to see every GPU it was tried on, and the ones that are missing.
+Tap the game and **All tests** to see every GPU it was tried on, with the driver and the day, and the ones that are missing. A tap on a line of a GPU
+family shows or hides its tests.
 
 An experimental or untested kit can still work. The app asks before it takes one, and **Download** does not put it in place by itself.
 

@@ -74,6 +74,14 @@ public final class KitRun {
     /** "Adreno 740 with Turnip" */
     public String where() { String d = driverWord(driver); return d.isEmpty() ? gpu : gpu + " with " + d; }
 
+    /** The runs family by family, each best first; the phone's own family comes first */
+    public static List<List<KitRun>> families(List<KitRun> runs, Phone me) {
+        java.util.Map<String, List<KitRun>> m = new java.util.LinkedHashMap<>();
+        if (me != null) for (KitRun r : runs) if (r.group.equals(me.group)) { m.put(r.family(), new ArrayList<>()); break; }
+        for (KitRun r : runs) m.computeIfAbsent(r.family(), k -> new ArrayList<>()).add(r);
+        return new ArrayList<>(m.values());
+    }
+
     /** The families nobody has tried the game on, as a player reads them */
     public static List<String> missing(List<KitRun> runs) {
         List<String> out = new ArrayList<>();

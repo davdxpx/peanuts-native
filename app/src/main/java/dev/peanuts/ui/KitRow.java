@@ -158,7 +158,7 @@ final class KitRow extends LinearLayout {
         String needs = !i.waits() || i.app == null || i.app.isEmpty() ? null : "App " + i.app + " or newer", has = i.have != null ? KitShelf.number(i.have) : i.next;
         String tried = i.says == null ? null : i.says.words();
         stage.setText(tried == null ? "" : tried);
-        stage.setTextColor(PUi.col(a, i.says == null || i.says.asks() || i.says.scope == dev.peanuts.build.KitRun.Says.Scope.NOWHERE || i.says.here() ? ink(i.says == null ? null : i.says.stage) : R.color.pn_text_2));   // (green only for a phone like this one)
+        stage.setTextColor(PUi.col(a, ink(i.says)));
         stage.setVisibility(wide && tried != null ? VISIBLE : GONE);
         app.setText(needs == null ? "" : needs);
         app.setTextColor(PUi.col(a, R.color.pn_accent));
@@ -172,6 +172,9 @@ final class KitRow extends LinearLayout {
         open.setContentDescription(i.name + ". " + line.getText() + (has == null ? "" : ". Version " + has) + (tried == null ? "" : ". " + tried));
         button(i);
     }
+
+    /** Green only for a phone like this one, yellow and red where the kit would ask */
+    static int ink(dev.peanuts.build.KitRun.Says s) { return s == null || !s.here() && !s.asks() && s.scope != dev.peanuts.build.KitRun.Says.Scope.NOWHERE ? R.color.pn_text_2 : ink(s.stage); }
 
     /** Green for a kit that was tested, yellow for one that was hardly tried */
     static int ink(dev.peanuts.build.KitStage s) {

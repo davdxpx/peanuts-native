@@ -34,6 +34,9 @@ final class KitVersions {
         List<KitNotes.Note> notes = new ArrayList<>();
         java.util.Map<String, KitStage> stages = java.util.Collections.emptyMap();   // the game versions it builds, and how far each was tried
         java.util.Map<String, List<KitRun>> runs = java.util.Collections.emptyMap();   // and on which GPUs
+        KitRun.Says says;    // what they say to this phone, with the game version it is about
+        KitRun.Phone me;
+        String game, mine;   // mine: the same when it is the version the player has, else null
         String text;   // a companion's notes, as they are written
         Runnable run;
     }
@@ -94,6 +97,8 @@ final class KitVersions {
 
     private List<Entry> kits(Context c, KitShelf.Item i) {
         List<Entry> out = new ArrayList<>();
+        KitRun.Phone me = KitPhone.of(c, i.titleId);
+        String game = String.valueOf(KitShelf.gameVersion(KitShelf.titleOf(c, i.titleId)));
         PnkStore.InstalledKit kit = PnkStore.installedMeta(c, i.titleId), before = PnkStore.previous(c, i.titleId);
         boolean file = kit != null && kit.tierLevel >= 2;
         java.util.Map<String, KitNotes.Version> own = new java.util.HashMap<>();
@@ -113,6 +118,10 @@ final class KitVersions {
             e.usable = v.usable;
             e.stages = v.stages;
             e.runs = v.runs;
+            e.me = me;
+            e.game = v.stages.containsKey(game) ? game : v.stages.isEmpty() ? null : new ArrayList<>(v.stages.keySet()).get(v.stages.size() - 1);
+            e.mine = v.stages.containsKey(game) ? game : null;
+            e.says = v.says(game, me);
             e.notes = !v.notes.isEmpty() || !own.containsKey(v.version) ? v.notes : own.get(v.version).notes;
             boolean use = !file && v.version.equals(i.have), up = file || i.have == null || PnkStore.compareVersions(v.version, i.have) > 0;
             if (use) e.state = "In use";
@@ -207,6 +216,7 @@ final class KitVersions {
             View v = card(e);
             PUi.add(list, v, list.getChildCount() == 0 ? 4 : 8);
             if (first == null && e.primary) first = v;
+            if (e.stages.size() > 1 || KitTests.count(e.runs) > 0) PUi.add(list, tests(e), 4);
         }
         View to = at >= 0 && at < list.getChildCount() ? list.getChildAt(at) : first != null ? first : list.getChildAt(0);
         if (at >= 0) to.requestFocus();
@@ -243,14 +253,10 @@ final class KitVersions {
             r.addView(t);
             PUi.add(c, r, 6);
         }
-        for (KitStage s : KitStage.values()) {
-            List<String> with = new ArrayList<>();
-            for (java.util.Map.Entry<String, KitStage> b : e.stages.entrySet()) if (b.getValue() == s) with.add(b.getKey());
-            if (with.isEmpty()) continue;
-            PUi.add(c, PUi.text(a, s.word + " with game version " + String.join(", ", with), 13, KitRow.ink(s), 600), 6);
-            PUi.add(c, PUi.small(a, s.words), 1);
+        if (e.says != null) {   // what it means for this phone; every test is behind All tests
+            PUi.add(c, PUi.text(a, e.says.words(), 13, KitRow.ink(e.says), 600), 6);
+            PUi.add(c, PUi.small(a, (e.game == null ? "" : "With game version " + e.game + ". ") + e.says.stage.words), 1);
         }
-        if (e.runs.values().stream().anyMatch(r -> !r.isEmpty())) gpus(c, e);
         if (!e.notes.isEmpty()) {
             LinearLayout n = KitsUi.version(a, null, null, e.notes, false);
             n.setBackground(null);
@@ -281,32 +287,24 @@ final class KitVersions {
         return c;
     }
 
-    /** Where the newest game version was tried: a line for each GPU family, the player's own first said by name, and the ones nobody tried */
-    private void gpus(LinearLayout c, Entry e) {
-        String game = null;
-        List<KitRun> runs = null;
-        for (java.util.Map.Entry<String, List<KitRun>> r : e.runs.entrySet()) if (!r.getValue().isEmpty()) { game = r.getKey(); runs = r.getValue(); }
-        PUi.add(c, PUi.text(a, "Where " + game + " was tried", 13, R.color.pn_text, 700), 10);
-        for (int k = 0; k < runs.size(); ) {
-            KitRun first = runs.get(k);
-            List<String> on = new ArrayList<>();
-            for (; k < runs.size() && runs.get(k).family().equals(first.family()); k++) on.add(runs.get(k).where() + (runs.get(k).stage == first.stage ? "" : ": " + runs.get(k).stage.word.toLowerCase(java.util.Locale.ROOT)));
-            LinearLayout r = PUi.row(a);
-            r.addView(PUi.text(a, first.family(), 13, R.color.pn_text, 600), PUi.weight());
-            r.addView(PUi.text(a, first.stage.word, 13, KitRow.ink(first.stage), 600));
-            PUi.add(c, r, 6);
-            PUi.add(c, PUi.small(a, String.join(", ", on)), 1);
-        }
-        List<String> none = KitRun.missing(runs);
-        if (!none.isEmpty()) PUi.add(c, PUi.small(a, "Not tried yet: " + String.join(", ", none)), 6);
+    /** The way to every test of a version, under its card: a stop of its own for a controller */
+    private View tests(Entry e) {
+        int n = KitTests.count(e.runs);
+        LinearLayout r = PUi.row(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(PUi.dp(a, 16), PUi.dp(a, 10), PUi.dp(a, 12), PUi.dp(a, 10));
+        r.setBackground(ThemeParts.pressable(a, ThemeParts.Part.INNER, PUi.col(a, R.color.pn_tint), PUi.dp(a, 14), 0, 0));
+        r.setFocusable(true);
+        r.addView(PUi.text(a, n == 0 ? "Tests by game version" : n == 1 ? "All tests (1)" : "All tests (" + n + ")", 14, R.color.pn_text, 600), PUi.weight());
+        ImageView way = new ImageView(a);
+        way.setImageDrawable(PUi.icon(a, R.drawable.ic_chevron, R.color.pn_text_2));
+        r.addView(way, new LinearLayout.LayoutParams(PUi.dp(a, 18), PUi.dp(a, 18)));
+        r.setOnClickListener(Haptics.on(Haptics.Word.CLICK, v -> KitTests.open(a, item.name, KitShelf.number(e.version), e.stages, e.runs, e.mine, e.me)));
+        r.setContentDescription("All tests of " + KitShelf.number(e.version));
+        return r;
     }
 
-    private static String tried(Entry e) {
-        StringBuilder b = new StringBuilder();
-        for (java.util.Map.Entry<String, KitStage> s : e.stages.entrySet()) b.append(". ").append(s.getValue().word).append(" with game version ").append(s.getKey());
-        for (java.util.Map.Entry<String, List<KitRun>> g : e.runs.entrySet()) for (KitRun r : g.getValue()) b.append(". ").append(r.where()).append(": ").append(r.stage.word);
-        return b.toString();
-    }
+    private static String tried(Entry e) { return e.says == null ? "" : ". " + e.says.words() + (e.game == null ? "" : " with game version " + e.game); }
 
     private static String said(Entry e) {
         StringBuilder b = new StringBuilder();
