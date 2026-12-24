@@ -65,6 +65,7 @@ public final class KitRun {
             case "panvk": return "PanVK";
             case "arm": return "Arm's driver";
             case "samsung": return "Samsung's driver";
+            case "radv": return "RADV";
             case "imagination": return "Imagination's driver";
             default: return "";
         }

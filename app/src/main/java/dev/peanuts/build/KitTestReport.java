@@ -34,6 +34,14 @@ public final class KitTestReport {
 
     private static String line(String v) { return v == null ? "" : v.replaceAll("\\p{Cntrl}+", " "); }
 
+    /** The driver's text of a report: it starts with its kind, as the catalog wants it ("Turnip 27.0.0-R2"), also when the driver goes by a name of its own */
+    public static String driver(String kind, String text) {
+        String word = "turnip".equals(kind) ? "Turnip" : "qualcomm".equals(kind) ? "Qualcomm" : "panvk".equals(kind) ? "PanVK" : "arm".equals(kind) ? "Mali" : "samsung".equals(kind) ? "Samsung"
+                : "radv".equals(kind) ? "RADV" : "imagination".equals(kind) ? "PowerVR" : "";
+        String t = text == null ? "" : text.trim();
+        return word.isEmpty() || t.toLowerCase(java.util.Locale.ROOT).startsWith(word.toLowerCase(java.util.Locale.ROOT)) ? t : (word + " " + t).trim();
+    }
+
     /** The version of the .pnk kit a pack was built with (PnkStore.builtWith), null for a build without one */
     public static String kitVersion(String builtWith) {
         String[] f = builtWith == null ? new String[0] : builtWith.split(" ");

@@ -425,6 +425,8 @@ public final class PnkFeedClientJvmTest {
         String report = KitTestReport.block("A \"game\"", "0100000000010000", "AYN Thor", "Adreno 740", "Turnip \"R2\"", "1.4.1", KitTestReport.kitVersion("peanuts/0100000000010000 1.2.2 97bd"), "0.2.3", "playable", 1_500_000L, "2026-12-24");
         check(report.equals("# A \"game\", 0100000000010000\n[[device_reports]]\ndevice = \"AYN Thor\"\ngpu = \"Adreno 740\"\ndriver = \"Turnip \\\"R2\\\"\"\ngame_version = \"1.4.1\"\nkit_version = \"1.2.2\"\n"
                 + "app_version = \"0.2.3\"\nstatus = \"playable\"\nminutes = 25\ntested_on = \"2026-12-24\"\nlog = \"\"\nnotes = \"\"\n"), "a test report: " + report);
+        check("Turnip Mr. Purple T30".equals(KitTestReport.driver("turnip", "Mr. Purple T30")) && "Turnip 26.1.0".equals(KitTestReport.driver("turnip", "Turnip 26.1.0")) && "PanVK_faux123 (v2)".equals(KitTestReport.driver("panvk", "PanVK_faux123 (v2)"))
+                && "Mali v1.r49p1".equals(KitTestReport.driver("arm", "v1.r49p1")) && "Qualcomm".equals(KitTestReport.driver("qualcomm", "")) && "X".equals(KitTestReport.driver(null, "X")), "a driver's text starts with its kind");
         check(!KitTestReport.block("G", "0100000000010000", "D", null, "S", null, KitTestReport.kitVersion("none"), "0.2.3", "broken", 20_000L, "2026-12-24").matches("(?s).*(gpu =|game_version|kit_version|minutes).*"), "what is not known is left out");
         check(KitStage.EXPERIMENTAL.asks() && KitStage.UNTESTED.asks() && !KitStage.SUPPORTED.asks() && !KitStage.VERIFIED.asks(), "only a kit that was hardly tried asks");
         check(PnkStore.compareVersions("1.1.0-rc.1", "1.1.0") < 0 && PnkStore.compareVersions("1.1.0", "1.1.0-rc.1") > 0 && PnkStore.compareVersions("1.1.0-rc.10", "1.1.0-rc.2") > 0

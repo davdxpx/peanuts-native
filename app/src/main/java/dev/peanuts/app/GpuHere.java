@@ -28,6 +28,6 @@ public final class GpuHere {
         if (i != null) return i.label();
         Map<String, String> f = Prefs.driverFacts(c, Recommend.SYSTEM);
         String w = Readiness.driverWord(f), info = f.getOrDefault("driver.info", "");
-        return w != null ? w : info.isEmpty() ? "System driver" : "System driver (" + info + ")";
+        return w != null ? w : info;
     }
 }

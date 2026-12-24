@@ -24,7 +24,16 @@ pub const GPU_GROUPS: &[&str] = &[
 ];
 
 /// The kinds [`driver_kind`] and [`driver_kind_of_id`] sort drivers into.
-pub const DRIVER_KINDS: &[&str] = &["turnip", "qualcomm", "panvk", "arm", "samsung", "imagination", "other"];
+pub const DRIVER_KINDS: &[&str] = &[
+    "turnip",
+    "qualcomm",
+    "panvk",
+    "arm",
+    "samsung",
+    "radv",
+    "imagination",
+    "other",
+];
 
 /// The least minutes of play of a report that makes a game version verified.
 pub const VERIFIED_MINUTES: f64 = 10.0;
@@ -97,6 +106,7 @@ pub fn gpu_name(raw: &str) -> GpuName {
 /// The kind of a Vulkan driver by its `VkDriverId`, the surest sign of it.
 pub fn driver_kind_of_id(id: u32) -> &'static str {
     match id {
+        3 => "radv",             // MESA_RADV, on Xclipse
         7 | 25 => "imagination", // IMAGINATION_PROPRIETARY, IMAGINATION_OPEN_SOURCE_MESA
         8 => "qualcomm",         // QUALCOMM_PROPRIETARY
         9 => "arm",              // ARM_PROPRIETARY
@@ -119,6 +129,8 @@ pub fn driver_kind(text: &str) -> &'static str {
         "turnip"
     } else if word(&["panvk", "panfrost"]) {
         "panvk"
+    } else if word(&["radv"]) {
+        "radv"
     } else if word(&["qualcomm", "adreno"]) {
         "qualcomm"
     } else if word(&["samsung", "xclipse"]) {
@@ -163,9 +175,12 @@ fn rank(s: BuildStatus) -> u8 {
     }
 }
 
+/// A report with what it says of the kit at hand.
+type Rated<'a> = (&'a DeviceReport, BuildStatus);
+
 /// The report that decides for one GPU and driver, with its status: the newest when it says broken, else the best of those that
 /// ran, of two alike the newer. A report without a date is older than any with one; of one day, the later in the file is newer.
-fn deciding<'a>(mut reports: Vec<(&'a DeviceReport, BuildStatus)>) -> Option<(&'a DeviceReport, BuildStatus)> {
+fn deciding(mut reports: Vec<Rated<'_>>) -> Option<Rated<'_>> {
     reports.sort_by(|a, b| a.0.tested_on.cmp(&b.0.tested_on));
     let newest = *reports.last()?;
     if newest.1 == BuildStatus::Broken {
@@ -179,7 +194,7 @@ impl KitBuild {
     /// that names no GPU or no driver counts for the game version only.
     pub fn from_reports(game_version: &str, kit_version: &str, reports: &[DeviceReport]) -> Self {
         // By group in GPU_GROUPS' order, then by model and driver; what has no GPU goes by its device.
-        let mut by_gpu: BTreeMap<(usize, String, String), Vec<(&DeviceReport, BuildStatus)>> = BTreeMap::new();
+        let mut by_gpu: BTreeMap<(usize, String, String), Vec<Rated<'_>>> = BTreeMap::new();
         for r in reports.iter().filter(|r| r.game_version == game_version) {
             let Some(status) = report_status(r, kit_version) else {
                 continue;
@@ -264,6 +279,7 @@ mod tests {
             ("Mali-G720 r49p1", 9, "arm"),
             ("ARM r44", 9, "arm"),
             ("Samsung 24.0", 21, "samsung"),
+            ("RADV 26.1, Samsung Xclipse 940", 3, "radv"),
             ("Imagination 24.2", 7, "imagination"),
             ("arm64 build", 0, "other"),
             ("", 13, "other"),
