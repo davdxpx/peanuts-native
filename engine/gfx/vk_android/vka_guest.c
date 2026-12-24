@@ -124,9 +124,22 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
     for (uint32_t i = 0; i < in->enabledExtensionCount; ++i) names[i] = android_extension_name(in->ppEnabledExtensionNames[i]);
     VkInstanceCreateInfo ci = *in;
     ci.ppEnabledExtensionNames = names;
+    // The Switch's driver is asked for Vulkan 1.0, and Android's loader leaves the 1.1 entries of such an instance empty. Newer Androids (seen on 16) call one themselves: a driver with
+    // VK_EXT_rgba10x6_formats is asked for its features (vkGetPhysicalDeviceFeatures2) when the game reads the surface's formats, a jump to 0. 1.1 only adds to 1.0
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    if (in->pApplicationInfo) app = *in->pApplicationInfo;
+    uint32_t have = VK_API_VERSION_1_0;
+    PFN_vkEnumerateInstanceVersion version = (PFN_vkEnumerateInstanceVersion)gipa(NULL, "vkEnumerateInstanceVersion");
+    if (version && version(&have) != VK_SUCCESS) have = VK_API_VERSION_1_0;
+    int raised = app.apiVersion < VK_API_VERSION_1_1 && have >= VK_API_VERSION_1_1;
+    if (raised) { app.apiVersion = VK_API_VERSION_1_1; ci.pApplicationInfo = &app; }
     FP_IN; VkResult r = create_instance(&ci, NULL, instance); FP_OUT;
+    if (raised && r != VK_SUCCESS) {   // as the game asked, then
+        ci.pApplicationInfo = in->pApplicationInfo; raised = 0;
+        FP_IN; r = create_instance(&ci, NULL, instance); FP_OUT;
+    }
     if (names != local) free(names);
-    VLOG("guest vkCreateInstance: %d", r);
+    VLOG("guest vkCreateInstance: %d%s", r, raised ? " (Vulkan 1.1 in place of the game's 1.0)" : "");
     return r;
 }
 

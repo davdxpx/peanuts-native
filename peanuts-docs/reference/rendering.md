@@ -1574,6 +1574,13 @@ The Vulkan layer (`engine/gfx/vk/hle_vk.m`) was written for Hades; Super Mario G
 <!-- the guest Vulkan pass-through (engine/gfx/vk_android/vka_guest.c), first run with Hades on Turnip -->
 A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row) calls the phone's own Vulkan loader and driver through `vka_guest.c`; the host wraps only the window, the swapchain, the calls that reach the driver's compiler, and the few calls below. Each entry was found on [Hades](../../games/0100535012974000/README.md) on an AYN Thor with Turnip.
 
+### A Vulkan 1.0 instance on newer Androids (guest Vulkan)
+
+- **Symptom:** `CRASH` with `pc=0` and `lr` in `libvulkan.so`, right after `guest vkGetDeviceQueue` and before the first frame, at every start and with every Turnip build.
+- **Cause:** the game asks for a Vulkan 1.0 instance, as the Switch's driver takes it, and Android's loader leaves the entries of 1.1 empty for it. With a driver that has `VK_EXT_rgba10x6_formats`, a newer loader calls one of them itself (`vkGetPhysicalDeviceFeatures2`) when the game reads the surface's formats.
+- **Fix:** `vka_guest.c` makes the instance as 1.1 when the loader has it, and as the game asked when that is refused. The log says `(Vulkan 1.1 in place of the game's 1.0)`.
+- **Found on:** Kingdom Hearts (`010090C022978003`, of the HD 1.5+2.5 ReMIX) on a Galaxy S25 Ultra (Adreno 830, Android 16), Turnip T30 (#3817, #3820). On an AYN Thor (Android 13) the same game starts without it.
+
 ### A fourth swapchain image on Android (guest Vulkan)
 
 - **Symptom:** `CRASH` in `libvulkan_freedreno.so` `vkResetCommandPool` after the first three presents; the pool handle is a command buffer, or garbage.
