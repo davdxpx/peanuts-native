@@ -101,7 +101,7 @@ public final class KitRun {
         public boolean here() { return scope == Scope.SAME || scope == Scope.FAMILY; }
 
         /** Reason enough to ask before the kit is put in place. That nobody tried this very GPU is not: the row says it, and most games would ask */
-        public boolean asks() { return stage.asks() || here() && stage == KitStage.BROKEN; }
+        public boolean asks() { return stage.asks(); }
 
         /** The few words of a kit's row */
         public String words() {
@@ -122,7 +122,7 @@ public final class KitRun {
             KitRun best = best(runs, me, s);
             if (best == null || best.stage == KitStage.BROKEN && s != Says.Scope.SAME && s != Says.Scope.FAMILY) continue;   // (a game that fails elsewhere says nothing about this phone)
             KitRun other = best.stage == KitStage.BROKEN ? best(runs, me, Says.Scope.OTHER_DRIVER) : null;
-            return new Says(best.stage, s, best, other == null || other.stage.asks() || other.stage == KitStage.BROKEN || driverWord(other.driver).isEmpty() ? null : other);
+            return new Says(best.stage, s, best, other == null || other.stage.asks() || driverWord(other.driver).isEmpty() ? null : other);
         }
         return new Says(all, Says.Scope.NOWHERE, null, null);
     }

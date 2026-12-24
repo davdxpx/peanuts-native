@@ -418,6 +418,8 @@ public final class PnkFeedClientJvmTest {
             check(w[3].equals(says.apply(w)), String.join(" ", w[3], "for", w[0], w[2], "is", says.apply(w)));
         check(tried.says("1.1", new KitRun.Phone("Adreno 750", "adreno-7xx", "qualcomm")).asks() && !tried.says("1.1", new KitRun.Phone("Xclipse 940", "xclipse", "samsung")).asks(), "only what is known of a phone like this one asks");
         check("Does not run on your GPU".equals(KitRun.says(tried.runs.get("1.1").subList(1, 2), KitStage.VERIFIED, new KitRun.Phone("Adreno 750", "adreno-7xx", "qualcomm")).words()), "no other driver to name");
+        KitRun.Says nowhere = KitRun.says(tried.runs.get("1.1").subList(1, 2), KitStage.BROKEN, new KitRun.Phone("Mali-G57", "mali", "panvk"));
+        check(nowhere.asks() && !nowhere.here() && "Does not run".equals(nowhere.words()), "every report says it does not run: it asks on any phone");
         check("Untested".equals(tried.says("1.0", new KitRun.Phone("Adreno 740", "adreno-7xx", "turnip")).words()) && older.versions.get(2).says("1.1", null) == null, "no runs, and a feed that says nothing");
         check(KitRun.missing(tried.runs.get("1.1")).equals(Arrays.asList("Adreno 8xx", "Adreno 6xx", "Xclipse", "PowerVR")) && "NewGPU 1".equals(tried.runs.get("1.1").get(3).family()), "the families nobody tried, and one this app does not know comes last");
         String report = KitTestReport.block("A \"game\"", "0100000000010000", "AYN Thor", "Adreno 740", "Turnip \"R2\"", "1.4.1", KitTestReport.kitVersion("peanuts/0100000000010000 1.2.2 97bd"), "0.2.3", "playable", 1_500_000L, "2026-12-24");

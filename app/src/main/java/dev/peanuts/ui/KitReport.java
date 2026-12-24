@@ -45,7 +45,8 @@ public final class KitReport {
     }
 
     private static void show(Activity a, String name, String text) {
-        new Sheet(a).icon("share").setTitle("Your test report").setMessage("It is about your last run. If you changed the driver since then, correct it. The form asks for the log too: Share log… saves it.\n\n" + text)
+        new Sheet(a).icon("share").setTitle("Your test report").setMessage("It is about your last run. If you changed the driver since then, correct it. The form asks for the log too: Share log… saves it."
+                        + (text.contains("status = \"playable\"") ? "" : " Please write under notes what goes wrong.") + "\n\n" + text)
                 .setPositiveButton("Open the form", (d, w) -> {
                     copy(a, text);
                     Uri u = Uri.parse(FORM).buildUpon().appendQueryParameter("title", "Test report: " + name).appendQueryParameter("report", text).build();

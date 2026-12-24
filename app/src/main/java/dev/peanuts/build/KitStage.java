@@ -9,7 +9,7 @@ public enum KitStage {
     SUPPORTED("Played", "The game was played on Android, but only for a short time or before it had this kit."),
     EXPERIMENTAL("Experimental", "The game starts on Android. Nobody has played further than that yet."),
     UNTESTED("Untested", "Nobody has told us of a run on Android yet."),
-    BROKEN("Does not run", "The game was tried there and does not run yet.");   // only of one GPU and driver (KitRun), never of a whole kit
+    BROKEN("Does not run", "The game was tried on Android and does not run yet.");   // of one GPU and driver (KitRun), and of a game version when every report says so
 
     /** The word a player reads, and what it means */
     public final String word, words;
@@ -23,5 +23,5 @@ public enum KitStage {
     }
 
     /** Too little was tried to put it in place without a question */
-    public boolean asks() { return this == EXPERIMENTAL || this == UNTESTED; }
+    public boolean asks() { return this == EXPERIMENTAL || this == UNTESTED || this == BROKEN; }
 }
