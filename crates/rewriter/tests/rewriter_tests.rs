@@ -90,6 +90,9 @@ fn unity_tsb_last_check_through_the_stack() {
     let mut other = tail;
     other[0] = 0x9102_0269; // add x9, x19, #0x80
     assert_eq!(unity_tsb_loads(&[&check[..], &other].concat()), [3], "it stores another field");
+    let mut ordered = check;
+    ordered[3] = 0x88DF_FD08; // ldar w8, [x8]: nothing to change there, but it is the check the last one follows
+    assert_eq!(unity_tsb_loads(&[&ordered[..], &tail].concat()), [10]);
 }
 
 fn window_module(words: &[u32], other: &[u32]) -> Vec<u8> {
@@ -141,9 +144,9 @@ fn split_exclusive_windows_are_copied_whole() {
         0x54FF_FEE0, 0x17FF_FFF9, 0xD503_201F, 0xD65F_03C0,
     ];
     let options = RewriteOptions { module_name: "main", target: RewriteTarget::Android, ..Default::default() };
-    for (words, parts, between, store) in [
-        (&over[..], ["0x104\tW\t0x110\n", "0x11c\tW\t0x128\n"], 0x110..0x11C, 0x11Cu32),
-        (&first[..], ["0x120\tW\t0x12c\n", "0x104\tW\t0x10c\n"], 0x10C..0x120, 0x104),
+    for (words, parts, between, store, before) in [
+        (&over[..], ["0x104\tW\t0x110\n", "0x11c\tW\t0x128\n"], 0x110..0x11C, 0x11Cu32, Err("branch into window 100")),
+        (&first[..], ["0x120\tW\t0x12c\n", "0x104\tW\t0x10c\n"], 0x10C..0x120, 0x104, Ok("0x124\tx18\n")),
     ] {
         let module = load_module(&window_module(words, &[]), "main").unwrap();
         let out = rewrite_module(&module, &options).unwrap();
@@ -155,7 +158,50 @@ fn split_exclusive_windows_are_copied_whole() {
 
         let enter = [0x1400_0000 | ((store.wrapping_sub(0x200) / 4) & 0x03FF_FFFF) | 0x0300_0000, 0xD65F_03C0];
         let module = load_module(&window_module(words, &enter), "main").unwrap();
-        let error = rewrite_module(&module, &options).unwrap_err().to_string();
-        assert!(error.contains("branch into split window from another function 200"), "{error}");
+        // another function enters the store's part: no split window, and what the rewrite was before there were any
+        match (rewrite_module(&module, &options), before) {
+            (Ok(out), Ok(sites)) => assert_eq!(out.sites_tsv, sites),
+            (Err(error), Err(why)) => assert!(error.to_string().contains(why), "{error}"),
+            (now, before) => panic!("{:?}, before: {before:?}", now.map(|out| out.sites_tsv)),
+        }
+    }
+}
+
+/// Two loads that branch to one store (`test_exclusive_window.py` `test_two_loads_share_a_store`): a copy for each, the store's part in both.
+#[test]
+fn two_loads_share_a_split_window_store() {
+    // 0x100: ldaxrb w18, [x1]; b 0x118; ret; 0x10c: ldaxrb w18, [x1]; b 0x118; ret; 0x118: stlxrb w2, w3, [x1]; cbnz w2, 0x100; ret
+    let words = [0x085F_FC32, 0x1400_0005, 0xD65F_03C0, 0x085F_FC32, 0x1400_0002, 0xD65F_03C0, 0x0802_FC23, 0x35FF_FF22, 0xD65F_03C0];
+    let options = RewriteOptions { module_name: "main", target: RewriteTarget::Android, ..Default::default() };
+    let module = load_module(&window_module(&words, &[]), "main").unwrap();
+    let out = rewrite_module(&module, &options).unwrap();
+    assert_eq!(out.stats.get("retry_window").copied(), Some(2));
+    let windows: Vec<&str> = out.sites_tsv.lines().filter(|l| l.contains("\tW\t")).collect();
+    assert_eq!(windows, ["0x100\tW\t0x108", "0x118\tW\t0x120", "0x10c\tW\t0x114"]);
+
+    let mut adr = words;
+    adr[6] = 0x1000_0005; // adr x5, . in the store's part: the copy would make another address of it
+    adr[7] = 0x0802_FC23;
+    let module = load_module(&window_module(&adr, &[]), "main").unwrap();
+    assert!(rewrite_module(&module, &options).unwrap_err().to_string().contains("adr or literal load"));
+}
+
+/// Forms the rewrite took before there were split windows (`test_exclusive_window.py`): a window in one piece whose middle branches to its store as the
+/// b before it does, and two loads at one store of which only one uses x18.
+#[test]
+fn what_was_rewritten_before_split_windows_still_is() {
+    let windows = |words: &[u32]| -> Vec<String> {
+        let options = RewriteOptions { module_name: "main", target: RewriteTarget::Android, ..Default::default() };
+        let out = rewrite_module(&load_module(&window_module(words, &[]), "main").unwrap(), &options).unwrap();
+        out.sites_tsv.lines().filter(|l| l.contains("\tW\t")).map(str::to_string).collect()
+    };
+    let one = [
+        0x085F_FC32, 0xEB05_009F, 0x5400_0068, 0x9100_0652, 0x1400_0005, 0xD503_201F, 0x3500_0069, 0xD503_3F5F, 0x1400_0003, 0x0802_FC23, 0x35FF_FEC2,
+        0xD65F_03C0,
+    ];
+    assert_eq!(windows(&one), ["0x100\tW\t0x12c"]);
+    for (first, second) in [(0x085F_FC32, 0x085F_FC24), (0x085F_FC24, 0x085F_FC32)] {
+        let words = [first, 0x1400_0005, 0xD65F_03C0, second, 0x1400_0002, 0xD65F_03C0, 0x0802_FC23, 0x35FF_FF22, 0xD65F_03C0];
+        assert_eq!(windows(&words), ["0x100\tW\t0x108", "0x118\tW\t0x120", "0x10c\tW\t0x114"]);
     }
 }

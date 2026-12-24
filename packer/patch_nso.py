@@ -723,15 +723,15 @@ def split_window(insl, i, by_addr, stores):
         branched = branched or m in ('cbz', 'cbnz', 'tbz', 'tbnz') or m.startswith('b.')
     return None
 
-def find_windows(insl):
-    """The windows that use x18: those of one piece, and those split_window finds"""
+def find_windows(insl, whole=()):
+    """The windows that use x18: those of one piece, and those split_window finds. whole: the addresses of loads whose split form does not fit (misfits): taken as before there was one"""
     out, splits, stores, by_addr = [], [], set(), None
     for i, ins in enumerate(insl):
         if ins.mnemonic not in EXCL_LD: continue
         if by_addr is None: by_addr = {x.address: n for n, x in enumerate(insl)}
-        sp = split_window(insl, i, by_addr, stores)
+        sp = None if ins.address in whole else split_window(insl, i, by_addr, stores)
         if sp is not None:
-            if sp and any(has18(x) for x in sp[0] + sp[2]): splits.append(sp)
+            if sp: splits.append(sp)
             continue
         j = i
         while j < len(insl) and insl[j].mnemonic not in EXCL_ST: j += 1
@@ -743,7 +743,34 @@ def find_windows(insl):
         if j + 1 < len(insl) and insl[j + 1].mnemonic in ('cbz', 'cbnz'): j += 1
         seg = insl[i:j + 1]
         if any(has18(x) for x in seg): out.append(seg); stores.add(store)
-    return out, splits
+    used = {sp[2][0].address for sp in splits if any(has18(x) for x in sp[0] + sp[2])}   # for all the loads of a store at once: one left out would branch into the others' part
+    return out, [sp for sp in splits if sp[2][0].address in used]
+
+BRANCHES = ('b', 'bl', 'cbz', 'cbnz', 'tbz', 'tbnz')
+def branch_to(x): return x.operands[-1].imm if x.mnemonic in BRANCHES or x.mnemonic.startswith('b.') else None
+
+def misfits(insl, ws, splits):
+    """The loads (addresses) of the split windows that something in the function does not go with: a window across a part, a branch into a part from code that is not copied with it
+    (the block between the parts, another load's part) and is no retry block. Without their split form the rewrite is what it was before there was one, never an error it was not"""
+    bad, taken, parts = set(), {x.address for w in ws for x in w}, []
+    tails = set()
+    for head, _, tail in splits:
+        own = {x.address for x in (head if tail[0].address in tails else head + tail)}
+        if own & taken: bad.add(head[0].address); continue
+        tails.add(tail[0].address); taken |= own
+        parts.append((head[0].address, {x.address for x in head + tail}, head + tail))
+    targets = {branch_to(x) for x in insl}
+    for k, x in enumerate(insl):
+        t = branch_to(x)
+        if t is None: continue
+        into = [w for w in parts if t in w[1] and t != w[0]]
+        if not into: continue
+        own = [w for w in parts if x.address in w[1]]
+        if own and x.mnemonic != 'bl' and all(t in w[1] for w in own): continue   # copied with it
+        rb = retry_block(insl, k, into[0][2]) if not own and x.mnemonic not in ('b', 'bl') else None
+        if rb and not any(y.address in taken for y in rb[0]) and not any(y.address in targets for y in rb[0][1:]): continue
+        bad |= {w[0] for w in into + own}
+    return bad
 
 def window_adrp(x, S, pc):
     """An adrp inside a window, copied to pc: the same page from the copy's address (x18 as its stand-in S). Pikmin 4 1.1.1 main+0x43da140 (Unreal Engine 4.26.2): ldaxr x9,[x9]; cmp; b.ne;
@@ -784,7 +811,7 @@ def site_window(seg):
             dd = dis(w, pc); assert dd.operands[-1].imm == newt and dd.mnemonic == m
         elif m == 'adrp': w = window_adrp(x, S, copy0 + 4 * k)
         else:
-            assert m not in ('adr', 'bl', 'br', 'blr', 'ret') and not (m == 'ldr' and '[' not in x.op_str), hex(x.address)  # PEANUTS (PR #164)
+            assert m not in ('adr', 'bl', 'br', 'blr', 'ret') and w & 0x3B000000 != 0x18000000, hex(x.address)  # PEANUTS (PR #164)
         words.append(w)
     for w in words: emit(w)
     for t in [hi] + ex_targets:   # fall-through first
@@ -838,7 +865,7 @@ def site_retry_window(parts):
                 dd = dis(w, pc); assert dd.operands[-1].imm == newt and dd.mnemonic == m
             elif m == 'adrp': w = window_adrp(x, S, pc)
             else:
-                assert m not in ('adr', 'adrp', 'b', 'bl', 'br', 'blr', 'ret') and not (m == 'ldr' and '[' not in x.op_str), hex(x.address)
+                assert m not in ('adr', 'adrp', 'b', 'bl', 'br', 'blr', 'ret') and w & 0x3B000000 != 0x18000000, hex(x.address)   # nor a literal load (ldr, ldrsw, prfm)
             emit(w)
         if ft is not None: emit(STRX(S, T)); emit(LDP(S, T, 31, -16)); emit(B(here(), ft)); emit(NOP)
     for t in ex_targets:
@@ -2203,6 +2230,7 @@ class Tracked(dict):
 # PEANUTS(upstream-candidate): actual unwind extents for the scheduled resolver.
 scheduled_bounds = None
 
+split_misfits = set()   # loads whose split form another function or a jump table enters (enters_split): find_windows takes them as before
 def analyse_fn(fa, fb):
     """One function's windows (addresses), retry blocks ([(addresses, fall-through)] pairs), retry block interiors, tail call br, jump tables [(br, entry)] in order, and
     whether it read the tables of other functions (a worker only), scheduled dispatches, and split windows [(addresses, fall-through or None, addresses)]"""
@@ -2210,13 +2238,19 @@ def analyse_fn(fa, fb):
     if os.getpid() != MAIN_PID: jumps, tabjumps = Tracked(), Tracked()   # a worker: only this function's tables, and a note of any read (Tracked)
     own_j, own_t = len(jumps), len(tabjumps)
     insl = disasm_fn(fa, fb)
-    ws, splits = find_windows(insl)
+    whole = set(split_misfits)
+    while True:
+        ws, splits = find_windows(insl, whole)
+        if not splits or not (bad := misfits(insl, ws, splits)): break
+        whole |= bad
     done, tails, rets = set(), [], []
     scheduled_dispatches = {}  # PEANUTS(upstream-candidate): return dispatch windows to the parent
     for wseg in ws:
         done |= {x.address for x in wseg}
+    stores = set()   # two loads may branch to the same store: each copy has the store's part of its own
     for head, _, tail in splits:
-        assert not any(x.address in done for x in head + tail), f'split window overlaps a window {head[0].address:x}'
+        assert not any(x.address in done for x in (head if tail[0].address in stores else head + tail)), f'split window overlaps a window {head[0].address:x}'
+        stores.add(tail[0].address)
         done |= {x.address for x in head + tail}
     spans = ws + [head + tail for head, _, tail in splits]   # the windows, a split one as its two parts
     for j, ins in enumerate(insl):
@@ -2266,7 +2300,7 @@ def analyse_fn(fa, fb):
             t = x.operands[-1].imm
             if t in inwin and t not in heads:
                 wseg = next(w for w in spans if any(y.address == t for y in w))
-                if x.mnemonic != 'bl' and any(y.address == x.address for y in wseg): continue  # PEANUTS(upstream-candidate): local jump is relocated within the copy
+                if x.mnemonic != 'bl' and (own := [w for w in spans if any(y.address == x.address for y in w)]) and all(any(y.address == t for y in w) for w in own): continue  # PEANUTS(upstream-candidate): local jump is relocated within the copy
                 rb = retry_block(insl, k, wseg) if x.mnemonic not in ('b', 'bl') else None
                 assert rb, f'branch into window {x.address:x}'
                 assert not any(y.address in done for y in rb[0]), f'retry block overlaps a window {rb[0][0].address:x}'
@@ -2280,7 +2314,37 @@ def analyse_fn(fa, fb):
 progress('functions')   # PEANUTS(upstream-candidate): analyse_fn in workers, what crosses functions here (above)
 scheduled_dispatches = {}  # PEANUTS(upstream-candidate): merge worker results before global validation
 split_mid = {}   # each instruction of a split window but its first → the function (or piece) its entries were checked in
-for (fa, fb), r in zip(funcs, in_parallel(analyse_fn, funcs, 'functions')):
+def direct_branches():
+    """(at, target) of each b, bl, b.cond, cbz / cbnz, tbz / tbnz of the module"""
+    for start, end in CODE_RANGES:
+        for (word,), at in zip(struct.iter_unpack('<I', memoryview(IMG)[start:end]), range(start, end, 4)):
+            if word & 0x7C000000 == 0x14000000: disp, sign = word & 0x3FFFFFF, 1 << 25  # b / bl
+            elif word >> 24 == 0x54 or word & 0x7E000000 == 0x34000000:  # b.cond / bc.cond / cbz / cbnz
+                disp, sign = (word >> 5) & 0x7FFFF, 1 << 18
+            elif word & 0x7E000000 == 0x36000000: disp, sign = (word >> 5) & 0x3FFF, 1 << 13  # tbz / tbnz
+            else: continue
+            yield at, at + 4 * ((disp ^ sign) - sign)
+def enters_split(found):
+    """The loads of split windows that another function (or piece) branches into or a jump table leads into"""
+    mid = {}
+    for f, r in zip(funcs, found):
+        for head, _, tail in r[8]:
+            for a in head[1:] + tail: mid.setdefault(a, (f, set()))[1].add(head[0])
+    if not mid: return set()
+    bad = {l for r in found for _, tgt in r[5] for t in tgt if t in mid for l in mid[t][1]}
+    for at, t in direct_branches():
+        if t in mid and not mid[t][0][0] <= at < mid[t][0][1]: bad |= mid[t][1]
+    return bad
+found = in_parallel(analyse_fn, funcs, 'functions')
+while bad := enters_split(found):
+    split_misfits |= bad
+    for n, (fa, fb) in enumerate(funcs):
+        if any(fa <= a < fb for a in bad):
+            had = len(jumps), len(tabjumps)
+            found[n] = analyse_fn(fa, fb)
+            for d, h in zip((jumps, tabjumps), had):
+                for key in list(d)[h:]: del d[key]   # its tables go in below, in their turn
+for (fa, fb), r in zip(funcs, found):
     if r[6]: r = analyse_fn(fa, fb)   # it read the jump tables: again with every earlier function's (jumps, tabjumps are this process's now)
     wl, rets, rmid, tails, jl, tl, _, scheduled, splits = r  # PEANUTS(upstream-candidate)
     scheduled_dispatches.update(scheduled)  # PEANUTS(upstream-candidate)
@@ -2288,7 +2352,7 @@ for (fa, fb), r in zip(funcs, in_parallel(analyse_fn, funcs, 'functions')):
     for wseg in ws:
         windows.append(wseg); done |= {x.address for x in wseg}
     for head, ft, tail in splits:   # copied as a retry block is: two parts under one prologue
-        assert not any(a in done for a in head + tail), f'split window overlaps a window {head[0]:x}'
+        assert not any(a in done for a in (head if any(t == tail for _, t in split_windows) else head + tail)), f'split window overlaps a window {head[0]:x}'
         split_windows.append((head, tail)); done |= set(head + tail)
         split_mid.update(dict.fromkeys(head[1:] + tail, (fa, fb)))
         retries.append([([dis(struct.unpack_from('<I', IMG, a)[0], a) for a in head], ft), ([dis(struct.unpack_from('<I', IMG, a)[0], a) for a in tail], tail[-1] + 4)])
@@ -2316,20 +2380,13 @@ for at, targets in tabjumps.items(): assert split_mid.keys().isdisjoint(targets)
 if scheduled_dispatches or split_mid:
     protected = {at for end, head in scheduled_dispatches.items() for at in range(head + 4, end + 4, 4)}
     # A direct branch or call in another function can also bypass the guard.
-    for start, end in CODE_RANGES:
-        for (word,), at in zip(struct.iter_unpack('<I', memoryview(IMG)[start:end]), range(start, end, 4)):
-            if word & 0x7C000000 == 0x14000000: disp, sign = word & 0x3FFFFFF, 1 << 25  # b / bl
-            elif word >> 24 == 0x54 or word & 0x7E000000 == 0x34000000:  # b.cond / bc.cond / cbz / cbnz
-                disp, sign = (word >> 5) & 0x7FFFF, 1 << 18
-            elif word & 0x7E000000 == 0x36000000: disp, sign = (word >> 5) & 0x3FFF, 1 << 13  # tbz / tbnz
-            else: continue
-            target = at + 4 * ((disp ^ sign) - sign)
-            assert target not in protected, f'branch {at:x} enters scheduled dispatch at {target:x}'
-            if target in split_mid: assert split_mid[target][0] <= at < split_mid[target][1], f'branch into split window from another function {at:x}'
+    for at, target in direct_branches():
+        assert target not in protected, f'branch {at:x} enters scheduled dispatch at {target:x}'
+        if target in split_mid: assert split_mid[target][0] <= at < split_mid[target][1], f'branch into split window from another function {at:x}'
 if scheduled_dispatches:
     print('scheduled offset jump tables: ' + ', '.join(f'{at:x}' for at in scheduled_dispatches))
 
-win_spans = [(w[0].address, w[-1].address + 4) for w in windows] + [(part[0], part[-1] + 4) for w in split_windows for part in w]
+win_spans = list(dict.fromkeys([(w[0].address, w[-1].address + 4) for w in windows] + [(part[0], part[-1] + 4) for w in split_windows for part in w]))
 def in_windows(at): return any(lo <= at < hi for lo, hi in win_spans)
 def put_branch(at, to): struct.pack_into('<I', IMG, at, B(at, to))
 for wseg in windows:

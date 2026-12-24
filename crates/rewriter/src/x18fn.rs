@@ -137,8 +137,9 @@ fn store_part(insl: &[Ins], i: usize, k: usize, pos: usize) -> Option<Vec<usize>
     None
 }
 
-/// `find_windows(insl)`: indices of the instructions of each window that uses x18, those of one piece and the split ones.
-pub fn find_windows(insl: &[Ins]) -> (Vec<Vec<usize>>, Vec<Split>) {
+/// `find_windows(insl, whole)`: indices of the instructions of each window that uses x18, those of one piece and the split ones. `whole`: the
+/// addresses of loads whose split form does not fit (`misfits`), taken as before there was one.
+pub fn find_windows(insl: &[Ins], whole: &HashSet<usize>) -> (Vec<Vec<usize>>, Vec<Split>) {
     let (mut out, mut splits) = (Vec::new(), Vec::new());
     let mut stores: HashSet<usize> = HashSet::new();
     let mut by_addr: Option<HashMap<usize, usize>> = None;
@@ -147,11 +148,10 @@ pub fn find_windows(insl: &[Ins]) -> (Vec<Vec<usize>>, Vec<Split>) {
             continue;
         }
         let by_addr = by_addr.get_or_insert_with(|| insl.iter().enumerate().map(|(n, x)| (x.address, n)).collect());
-        match split_window(insl, i, by_addr, &stores) {
+        let found = if whole.contains(&insl[i].address) { Found::Neither } else { split_window(insl, i, by_addr, &stores) };
+        match found {
             Found::Split(sp) => {
-                if sp.0.iter().chain(&sp.2).any(|&k| has18(&insl[k])) {
-                    splits.push(sp);
-                }
+                splits.push(sp);
                 continue;
             }
             Found::Retry => continue,
@@ -176,7 +176,57 @@ pub fn find_windows(insl: &[Ins]) -> (Vec<Vec<usize>>, Vec<Split>) {
             stores.insert(store);
         }
     }
+    // For all the loads of a store at once: one left out would branch into the others' part
+    let used: HashSet<usize> =
+        splits.iter().filter(|sp| sp.0.iter().chain(&sp.2).any(|&k| has18(&insl[k]))).map(|sp| sp.2[0]).collect();
+    splits.retain(|sp| used.contains(&sp.2[0]));
     (out, splits)
+}
+
+/// `misfits(insl, ws, splits)`: the loads (addresses) of the split windows that something in the function does not go with: a window across a part,
+/// a branch into a part from code that is not copied with it (the block between the parts, another load's part) and is no retry block. Without their
+/// split form the rewrite is what it was before there was one, never an error it was not.
+fn misfits(insl: &[Ins], ws: &[Vec<usize>], splits: &[Split]) -> HashSet<usize> {
+    let mut bad = HashSet::new();
+    let mut taken: HashSet<usize> = ws.iter().flatten().copied().collect();
+    let mut tails = HashSet::new();
+    let mut parts: Vec<Vec<usize>> = Vec::new();
+    for (head, _, tail) in splits {
+        let both: Vec<usize> = head.iter().chain(tail).copied().collect();
+        let own = if tails.contains(&tail[0]) { &both[..head.len()] } else { &both[..] };
+        if own.iter().any(|k| taken.contains(k)) {
+            bad.insert(insl[head[0]].address);
+            continue;
+        }
+        tails.insert(tail[0]);
+        taken.extend(own);
+        parts.push(both);
+    }
+    let to = |x: &Ins| usize::try_from(x.last_imm()).ok().filter(|_| x.is_branch_or_bl());
+    let targets: HashSet<usize> = insl.iter().filter_map(to).collect();
+    for (k, x) in insl.iter().enumerate() {
+        let Some(t) = to(x) else { continue };
+        let holds = |w: &&Vec<usize>| w.iter().any(|&y| insl[y].address == t);
+        let into: Vec<&Vec<usize>> = parts.iter().filter(|w| insl[w[0]].address != t).filter(holds).collect();
+        if into.is_empty() {
+            continue;
+        }
+        let own: Vec<&Vec<usize>> = parts.iter().filter(|w| w.contains(&k)).collect();
+        if !own.is_empty() && x.mnemonic != "bl" && own.iter().all(holds) {
+            continue; // copied with it
+        }
+        if own.is_empty()
+            && x.mnemonic != "b"
+            && x.mnemonic != "bl"
+            && let Some((rb, _)) = retry_block(insl, k, into[0])
+            && !rb.iter().any(|y| taken.contains(y))
+            && !rb[1..].iter().any(|&y| targets.contains(&insl[y].address))
+        {
+            continue;
+        }
+        bad.extend(into.iter().chain(&own).map(|w| insl[w[0]].address));
+    }
+    bad
 }
 
 /// `retry_block(insl, k, wseg)`: (the retry block, the window from its store on), as indices.
@@ -220,18 +270,29 @@ pub struct FnResult {
     pub splits: Vec<Split>,
 }
 
-/// `analyse_fn(fa, fb)` with the module's tables found so far in `cx` (the new ones are appended to them).
-pub fn analyse_fn(dis: &Dis, cx: &mut Ctx, fa: usize, fb: usize) -> Result<FnResult, String> {
+/// `analyse_fn(fa, fb)` with the module's tables found so far in `cx` (the new ones are appended to them). `whole`: as in `find_windows`.
+pub fn analyse_fn(dis: &Dis, cx: &mut Ctx, fa: usize, fb: usize, whole: &HashSet<usize>) -> Result<FnResult, String> {
     let own_j = cx.jumps.len();
     let own_t = cx.tabjumps.len();
     let insl = dis.function(cx.img, fa, fb);
-    let (ws, splits) = find_windows(&insl);
+    let mut whole = whole.clone();
+    let (ws, splits) = loop {
+        let (ws, splits) = find_windows(&insl, &whole);
+        let bad = if splits.is_empty() { HashSet::new() } else { misfits(&insl, &ws, &splits) };
+        if bad.is_empty() {
+            break (ws, splits);
+        }
+        whole.extend(bad);
+    };
     let mut done: HashSet<usize> = ws.iter().flatten().map(|&i| insl[i].address).collect();
     // the windows, a split one as its two parts
     let mut spans = ws.clone();
+    // Two loads may branch to the same store: each copy has the store's part of its own
+    let mut stores: HashSet<usize> = HashSet::new();
     for (head, _, tail) in &splits {
         let both: Vec<usize> = head.iter().chain(tail).copied().collect();
-        if both.iter().any(|&i| done.contains(&insl[i].address)) {
+        let own = if stores.insert(tail[0]) { &both[..] } else { &head[..] };
+        if own.iter().any(|&i| done.contains(&insl[i].address)) {
             return Err(format!("split window overlaps a window {:x}", insl[head[0]].address));
         }
         done.extend(both.iter().map(|&i| insl[i].address));
@@ -349,7 +410,8 @@ pub fn analyse_fn(dis: &Dis, cx: &mut Ctx, fa: usize, fb: usize) -> Result<FnRes
         let t = t as usize;
         if inwin.contains(&t) && !heads.contains(&t) {
             let wseg = spans.iter().find(|w| w.iter().any(|&y| insl[y].address == t)).unwrap();
-            if x.mnemonic != "bl" && wseg.contains(&k) {
+            let mut own = spans.iter().filter(|w| w.contains(&k)).peekable();
+            if x.mnemonic != "bl" && own.peek().is_some() && own.all(|w| w.iter().any(|&y| insl[y].address == t)) {
                 continue;
             }
             let rb = if x.mnemonic != "b" && x.mnemonic != "bl" { retry_block(&insl, k, wseg) } else { None };
@@ -473,6 +535,51 @@ pub struct Merged {
     pub tailcalls: BTreeSet<usize>,
 }
 
+/// (at, target) of each b, bl, b.cond, cbz / cbnz, tbz / tbnz of the module
+fn direct_branches<'a>(img: &'a [u8], code_ranges: &'a [(usize, usize)]) -> impl Iterator<Item = (usize, usize)> + 'a {
+    code_ranges.iter().flat_map(|&(start, end)| (start..end.saturating_sub(3)).step_by(4)).filter_map(|at| {
+        let word = u32::from_le_bytes(img[at..at + 4].try_into().unwrap());
+        let (disp, sign) = if word & 0x7C000000 == 0x14000000 {
+            (word & 0x3FFFFFF, 1u32 << 25)
+        } else if word >> 24 == 0x54 || word & 0x7E000000 == 0x34000000 {
+            ((word >> 5) & 0x7FFFF, 1 << 18)
+        } else if word & 0x7E000000 == 0x36000000 {
+            ((word >> 5) & 0x3FFF, 1 << 13)
+        } else {
+            return None;
+        };
+        usize::try_from(at as i64 + 4 * (((disp ^ sign) as i64) - sign as i64)).ok().map(|target| (at, target))
+    })
+}
+
+/// The loads of split windows that another function (or piece) branches into or a jump table leads into.
+fn enters_split(img: &[u8], code_ranges: &[(usize, usize)], funcs: &[(usize, usize)], found: &[Result<FnResult, String>]) -> HashSet<usize> {
+    // each instruction of a split window but its first → its function (or piece), the loads whose window it is in
+    let mut mid: HashMap<usize, ((usize, usize), Vec<usize>)> = HashMap::new();
+    for (&f, r) in funcs.iter().zip(found) {
+        for (head, _, tail) in r.iter().flat_map(|r| &r.splits) {
+            for &a in head[1..].iter().chain(tail) {
+                mid.entry(a).or_insert_with(|| (f, Vec::new())).1.push(head[0]);
+            }
+        }
+    }
+    let mut bad = HashSet::new();
+    if mid.is_empty() {
+        return bad;
+    }
+    for (_, targets) in found.iter().flatten().flat_map(|r| &r.tabjumps) {
+        bad.extend(targets.iter().filter_map(|t| mid.get(t)).flat_map(|m| &m.1));
+    }
+    for (at, target) in direct_branches(img, code_ranges) {
+        if let Some(((fa, fb), loads)) = mid.get(&target)
+            && !(*fa..*fb).contains(&at)
+        {
+            bad.extend(loads);
+        }
+    }
+    bad
+}
+
 /// The x18 functions' analysis of the module: `funcs` are `sorted({func_of(a) for each x18 site})`, `sites18` the x18 sites sorted,
 /// `code_ranges` the text outside the data blocks.
 #[allow(clippy::too_many_arguments)]
@@ -506,8 +613,22 @@ pub fn analyse_all(
     }
     let new_ctx = || Ctx { img, jumps: Vec::new(), tabjumps: Vec::new(), ro, fde, func_of, scheduled: BTreeMap::new() };
     // Each function on its own (only its own tables), as in the Python's worker processes
-    let first: Vec<Result<FnResult, String>> =
-        split.par_iter().map(|&(fa, fb)| with_dis(|d| analyse_fn(d, &mut new_ctx(), fa, fb))).collect();
+    let mut whole: HashSet<usize> = HashSet::new();
+    let mut first: Vec<Result<FnResult, String>> =
+        split.par_iter().map(|&(fa, fb)| with_dis(|d| analyse_fn(d, &mut new_ctx(), fa, fb, &whole))).collect();
+    // A split window that another function (or piece) branches into, or a jump table leads into, is none
+    loop {
+        let bad = enters_split(img, code_ranges, &split, &first);
+        if bad.is_empty() {
+            break;
+        }
+        whole.extend(&bad);
+        for (&(fa, fb), r) in split.iter().zip(&mut first) {
+            if bad.iter().any(|a| (fa..fb).contains(a)) {
+                *r = with_dis(|d| analyse_fn(d, &mut new_ctx(), fa, fb, &whole));
+            }
+        }
+    }
     let mut m = Merged::default();
     let mut done: HashSet<usize> = HashSet::new();
     let mut rmid_all: BTreeSet<usize> = BTreeSet::new();
@@ -521,7 +642,7 @@ pub fn analyse_all(
             let mut cx = new_ctx();
             cx.jumps = m.jumps.clone();
             cx.tabjumps = m.tabjumps.clone();
-            r = with_dis(|d| analyse_fn(d, &mut cx, fa, fb))?;
+            r = with_dis(|d| analyse_fn(d, &mut cx, fa, fb, &whole))?;
         }
         scheduled.extend(r.scheduled.iter().copied());
         for w in &r.windows {
@@ -529,7 +650,8 @@ pub fn analyse_all(
         }
         m.windows.extend(r.windows.iter().cloned());
         for (head, ft, tail) in r.splits {
-            if head.iter().chain(&tail).any(|a| done.contains(a)) {
+            let shared = m.splits.iter().any(|(_, t)| *t == tail);
+            if head.iter().chain(tail.iter().filter(|_| !shared)).any(|a| done.contains(a)) {
                 return Err(format!("split window overlaps a window {:x}", head[0]));
             }
             done.extend(head.iter().chain(&tail).copied());
@@ -586,31 +708,14 @@ pub fn analyse_all(
     }
     if !scheduled.is_empty() || !split_mid.is_empty() {
         let protected: HashSet<usize> = scheduled.iter().flat_map(|&(end, head)| (head + 4..end + 4).step_by(4)).collect();
-        for &(start, end) in code_ranges {
-            let mut at = start;
-            while at + 4 <= end {
-                let word = u32::from_le_bytes(img[at..at + 4].try_into().unwrap());
-                let (disp, sign) = if word & 0x7C000000 == 0x14000000 {
-                    (word & 0x3FFFFFF, 1u32 << 25)
-                } else if word >> 24 == 0x54 || word & 0x7E000000 == 0x34000000 {
-                    ((word >> 5) & 0x7FFFF, 1 << 18)
-                } else if word & 0x7E000000 == 0x36000000 {
-                    ((word >> 5) & 0x3FFF, 1 << 13)
-                } else {
-                    at += 4;
-                    continue;
-                };
-                let target = at as i64 + 4 * (((disp ^ sign) as i64) - sign as i64);
-                if target >= 0 && protected.contains(&(target as usize)) {
-                    return Err(format!("branch {at:x} enters scheduled dispatch at {target:x}"));
-                }
-                if target >= 0
-                    && let Some(&(fa, fb)) = split_mid.get(&(target as usize))
-                    && !(fa..fb).contains(&at)
-                {
-                    return Err(format!("branch into split window from another function {at:x}"));
-                }
-                at += 4;
+        for (at, target) in direct_branches(img, code_ranges) {
+            if protected.contains(&target) {
+                return Err(format!("branch {at:x} enters scheduled dispatch at {target:x}"));
+            }
+            if let Some(&(fa, fb)) = split_mid.get(&target)
+                && !(fa..fb).contains(&at)
+            {
+                return Err(format!("branch into split window from another function {at:x}"));
             }
         }
     }

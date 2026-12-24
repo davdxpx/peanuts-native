@@ -149,11 +149,48 @@ class SplitWindow(unittest.TestCase):
         words = store_first(); words[5] = OTHER_STORE   # right after the clrex
         self.assertIn(['0x104', 'W', '0x10c'], self.rewrite({0x100: words})[0])
 
-    def test_nothing_enters_a_part(self):
-        for words, at, to in ((over_a_block(), 0x100, 0x11c), (store_first(), 0x118, 0x104)):
-            enter = list(words); enter[(at - 0x100) // 4] = cbz(0, at, to, 1) if at == 0x100 else b(at, to)
-            self.rewrite({0x100: enter}, f'branch into window {at:x}')
-            self.rewrite({0x100: words, 0x200: [b(0x200, to), RET]}, 'branch into split window from another function 200')
+    def test_a_part_that_other_code_enters_is_no_split(self):
+        """It is rewritten as before there was the split form: over_a_block stopped with the window its load and store then make, store_first got a stub for its cmp"""
+        for enter in ({0x100: [cbz(0, 0x100, 0x11c, 1), *over_a_block()[1:]]}, {0x100: over_a_block(), 0x200: [b(0x200, 0x11c), RET]}):
+            self.rewrite(enter, 'branch into window 100')
+        inside = store_first(); inside[6] = b(0x118, 0x104)
+        for enter in ({0x100: inside}, {0x100: store_first(), 0x200: [b(0x200, 0x104), RET]}):
+            rows = self.rewrite(enter)[0]
+            self.assertIn(['0x124', 'x18'], rows); self.assertFalse(any(r[1] == 'W' for r in rows))
+
+    def test_a_window_in_one_piece_whose_middle_enters_the_store_part(self):   # a b before the store, which code between them branches to as well: one copy of it all
+        words = [LDAXRB18, CMP5, bcond(8, 0x108, 0x114), ADD18, b(0x110, 0x124), NOP, cbz(9, 0x118, 0x124, 1), CLREX, b(0x120, 0x12c), STLXRB, cbz(2, 0x128, 0x100, 1), RET]
+        self.assertEqual([r for r in self.rewrite({0x100: words})[0] if r[1] == 'W'], [['0x100', 'W', '0x12c']])
+
+    def test_two_loads_share_a_store_and_one_of_them_has_x18(self):
+        for first, second in ((LDAXRB18, LDAXRB18 & ~0x1f | 4), (LDAXRB18 & ~0x1f | 4, LDAXRB18)):
+            words = [first, b(0x104, 0x118), RET, second, b(0x110, 0x118), RET, STLXRB, cbz(2, 0x11c, 0x100, 1), RET]
+            rows = self.rewrite({0x100: words})[0]
+            self.assertEqual([r for r in rows if r[1] == 'W'], [['0x100', 'W', '0x108'], ['0x118', 'W', '0x120'], ['0x10c', 'W', '0x114']])
+
+    def test_two_loads_share_a_store(self):   # each load's copy has the store's part of its own; a failed store goes on at the first load, as in the original
+        words = [LDAXRB18, b(0x104, 0x118), RET, LDAXRB18, b(0x110, 0x118), RET, STLXRB, cbz(2, 0x11c, 0x100, 1), RET]
+        rows, changed, patched = self.rewrite({0x100: words})
+        self.assertEqual([r for r in rows if r[1] == 'W'], [['0x100', 'W', '0x108'], ['0x118', 'W', '0x120'], ['0x10c', 'W', '0x114']])
+        self.assertTrue({0x108, 0x114}.isdisjoint(changed))
+        for load in (0x100, 0x10c):
+            ins = self.copy_of(patched, load)
+            self.assertEqual([x.mnemonic for x in ins[:4]], ['ldaxrb', 'b', 'stlxrb', 'cbnz'])
+            self.assertEqual(ins[1].operands[0].imm, ins[2].address)
+            back = ins[3].operands[-1].imm
+            if load == 0x100: self.assertEqual(back, ins[0].address)
+            else: self.assertEqual([x.operands[0].imm for x in ins if x.address == back + 8], [0x100])
+
+    def test_an_address_in_a_part_stops_the_rewrite(self):   # the copy would make another address of it
+        words = [LDAXRB18, b(0x104, 0x10c), RET, 0x10000005, STLXRB, cbz(2, 0x114, 0x100, 1), RET]   # adr x5, .
+        self.rewrite({0x100: words}, '0x10c')
+        words[3] = 0x98000005   # ldrsw x5, <literal>
+        self.rewrite({0x100: words}, '0x10c')
+        self.rewrite({0x100: [LDAXRB18, 0x98000005, STLXRB, cbz(2, 0x10c, 0x100, 1), RET]}, '0x104')   # in one piece
+
+    def test_a_shared_store_that_goes_on_inside_one_load_part_is_no_split(self):   # the other load's copy would leave for code that is not the copy's; as before
+        words = [LDAXRB18, ADD18, b(0x108, 0x11c), RET, LDAXRB18, b(0x114, 0x11c), RET, STLXRB, cbz(2, 0x120, 0x104, 1), RET]
+        self.rewrite({0x100: words}, 'branch into window 108')
 
     def test_a_block_that_falls_into_the_store_is_no_split(self):
         words = over_a_block(); words[6] = NOP

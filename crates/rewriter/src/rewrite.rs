@@ -349,6 +349,11 @@ fn has_unity_2018(img: &[u8]) -> bool {
     false
 }
 
+/// adr, or a load or prefetch of a literal: a copy elsewhere would mean another address
+fn reads_near_pc(w: u32) -> bool {
+    w & 0x9F00_0000 == 0x1000_0000 || w & 0x3B00_0000 == 0x1800_0000
+}
+
 /// How far after a found handshake load the last check of its function may store (`patch_nso.py` `UNITY_TSB_TAIL`).
 const UNITY_TSB_TAIL: usize = 0x400;
 
@@ -374,8 +379,8 @@ fn unity_tsb_sites(img: &[u8], ranges: &[(usize, usize)]) -> Vec<usize> {
             _ => None,
         }
     };
-    // (the stlr, the load, the base register and the field stored)
-    let mut hits: Vec<(usize, usize, (u32, u32))> = Vec::new();
+    // (the stlr, the load, the base register and the field stored, whether the load is an ldar already: nothing to change, but a last check may follow it)
+    let mut hits: Vec<(usize, usize, (u32, u32), bool)> = Vec::new();
     let mut tails = Vec::new();
     for &(s, e) in ranges {
         let mut o = s;
@@ -409,14 +414,14 @@ fn unity_tsb_sites(img: &[u8], ranges: &[(usize, usize)]) -> Vec<usize> {
                         let limit = (o + 68).min(e);
                         let mut a = o + 4;
                         if o + 24 <= e && unity_tsb_tail([4, 8, 12, 16, 20].map(|k| word_at(img, o + k))) {
-                            tails.push((o, o + 16, (base, f1)));
+                            tails.push((o, o + 16, (base, f1), false));
                         }
                         while a + 4 <= limit {
                             let q2 = word_at(img, a);
                             if let Some(xm_r) = xm
-                                && (q2 & 0xFFFF_FFE0) == (0xB940_0000 | (xm_r << 5))
+                                && (q2 & 0xFFFF_FFE0 == 0xB940_0000 | (xm_r << 5) || q2 & 0xFFFF_FFE0 == 0x88DF_FC00 | (xm_r << 5))
                             {
-                                hits.push((o, a, (base, f1)));
+                                hits.push((o, a, (base, f1), q2 & 0xFFFF_FC00 == 0x88DF_FC00));
                                 break;
                             }
                             if xm.is_none()
@@ -448,7 +453,7 @@ fn unity_tsb_sites(img: &[u8], ranges: &[(usize, usize)]) -> Vec<usize> {
         }
     }
     if !hits.is_empty() {
-        let inside: BTreeSet<usize> = hits.iter().flat_map(|&(o, l, _)| (o + 4..=l).step_by(4)).collect();
+        let inside: BTreeSet<usize> = hits.iter().flat_map(|&(o, l, ..)| (o + 4..=l).step_by(4)).collect();
         let mut targets = BTreeSet::new();
         for &(s, e) in ranges {
             let mut o = s;
@@ -463,12 +468,12 @@ fn unity_tsb_sites(img: &[u8], ranges: &[(usize, usize)]) -> Vec<usize> {
                 o += 4;
             }
         }
-        hits.retain(|&(o, l, _)| !(o + 4..=l).step_by(4).any(|a| targets.contains(&a)));
+        hits.retain(|&(o, l, ..)| !(o + 4..=l).step_by(4).any(|a| targets.contains(&a)));
         // The slot does not say which field it holds: only after a load found above for the same field of the same buffer
-        tails.retain(|&(o, _, field)| hits.iter().any(|h| h.2 == field && o > h.0 && o - h.0 <= UNITY_TSB_TAIL));
+        tails.retain(|&(o, _, field, _)| hits.iter().any(|h| h.2 == field && o > h.0 && o - h.0 <= UNITY_TSB_TAIL));
         hits.append(&mut tails);
     }
-    let mut out: Vec<usize> = hits.into_iter().map(|(_, l, _)| l).collect();
+    let mut out: Vec<usize> = hits.into_iter().filter(|h| !h.3).map(|h| h.1).collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -877,11 +882,13 @@ pub fn rewrite_module(module: &Module, opts: &RewriteOptions<'_>) -> Result<Rewr
         .map_err(RewriteError::Internal)?;
     let windows: Vec<Vec<usize>> = merged.windows;
     let retries: Vec<x18fn::TwoParts> = merged.retries;
-    // [start, end) of each window, a split one's two parts apart
+    // [start, end) of each window, a split one's two parts apart, a store's part that two loads share once
+    let mut seen = BTreeSet::new();
     let win_spans: Vec<(usize, usize)> = windows
         .iter()
         .chain(merged.splits.iter().flat_map(|(head, tail)| [head, tail]))
         .map(|w| (w[0], *w.last().unwrap() + 4))
+        .filter(|&span| seen.insert(span))
         .collect();
     let jumps: Vec<(usize, (usize, usize))> = merged.jumps;
     let tabjumps: Vec<(usize, Vec<usize>)> = merged.tabjumps;
@@ -959,6 +966,8 @@ pub fn rewrite_module(module: &Module, opts: &RewriteOptions<'_>) -> Result<Rewr
                 let rd = orig_w & 31;
                 let new_rd = if rd == 18 { s_reg } else { rd };
                 w = enc_adrp(new_rd, copy0 + 4 * (k as i64), dec.pc_rel_target_off).map_err(RewriteError::Internal)?;
+            } else if reads_near_pc(orig_w) {
+                return Err(RewriteError::Internal(format!("adr or literal load in a window's copy {x_addr:x}")));
             }
             words.push(w);
         }
@@ -1038,6 +1047,8 @@ pub fn rewrite_module(module: &Module, opts: &RewriteOptions<'_>) -> Result<Rewr
                     let rd = orig_w & 31;
                     let new_rd = if rd == 18 { s_reg } else { rd };
                     w = enc_adrp(new_rd, pc, dec.pc_rel_target_off).map_err(RewriteError::Internal)?;
+                } else if reads_near_pc(orig_w) {
+                    return Err(RewriteError::Internal(format!("adr or literal load in a window's copy {a:x}")));
                 }
                 emitter.emit(w);
             }

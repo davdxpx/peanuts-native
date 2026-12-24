@@ -227,6 +227,71 @@ pub fn fixture_windows_and_spin() -> Vec<u8> {
     build_uncompressed_nso(&text, &ro, &data, 0x2000, [0x22u8; 32])
 }
 
+/// Exclusive windows whose store does not follow their load (over a block, store first, one store for two loads) and Unity 2018's handshake
+/// loads: a check, one that is an `ldar` already, and the last check through a stack slot after each.
+pub fn fixture_split_windows_and_unity() -> Vec<u8> {
+    let mut w = vec![NOP; 0x280];
+    let mut fns = Vec::new();
+    for (at, code) in [
+        (
+            0x100u32,
+            &[
+                0x3500_0080u32, 0x085F_FC32, 0x34FF_FFD2, 0x1400_0004, NOP, NOP, RET, NOP, 0x0802_FC23, 0x35FF_FEE2, RET, // test_exclusive_window.py over_a_block
+            ][..],
+        ),
+        (
+            0x200,
+            &[
+                0x1400_0008, 0xC802_FC23, 0x3500_00C2, 0x1400_000A, 0xD503_3F5F, NOP, 0x1400_0002, NOP, 0xC85F_FC24, 0xEB12_009F, 0x54FF_FEE0, 0x17FF_FFF9,
+                NOP, RET, // store_first
+            ],
+        ),
+        // ldaxrb w18, [x1]; b 0x318; ret; the same; stlxrb w2, w3, [x1]; cbnz w2, 0x300; ret
+        (0x300, &[0x085F_FC32, 0x1400_0005, RET, 0x085F_FC32, 0x1400_0002, RET, 0x0802_FC23, 0x35FF_FF22, RET]),
+        // add x9, x19, #0x40; stlr w8, [x9]; add x8, x19, #0xd8; ldr w8, [x8]; nop; then ... cmp w20, #1; b.eq; ldr x8, [sp, #0x10]; ldr w8, [x8]; cbz w8
+        (
+            0x400,
+            &[
+                0x9101_0269, 0x889F_FD28, 0x9103_6268, 0xB940_0108, NOP, 0x9101_0269, 0x889F_FD28, 0x7100_069F, 0x5400_0080, 0xF940_0BE8, 0xB940_0108,
+                0x3400_0048, NOP, RET,
+            ],
+        ),
+        // the same with the first load an ldar, for the other pair of fields
+        (
+            0x500,
+            &[
+                0x9102_0269, 0x889F_FD28, 0x9104_6268, 0x88DF_FD08, NOP, 0x9102_0269, 0x889F_FD28, 0x7100_069F, 0x5400_0080, 0xF940_0BE8, 0xB940_0108,
+                0x3400_0048, NOP, RET,
+            ],
+        ),
+        // a window in one piece whose middle branches to its store, as the b before the store does
+        (
+            0x600,
+            &[
+                0x085F_FC32, 0xEB05_009F, 0x5400_0068, 0x9100_0652, 0x1400_0005, NOP, 0x3500_0069, 0xD503_3F5F, 0x1400_0003, 0x0802_FC23, 0x35FF_FEC2, RET,
+            ],
+        ),
+        // two loads at one store, x18 in the second only
+        (0x700, &[0x085F_FC24, 0x1400_0005, RET, 0x085F_FC32, 0x1400_0002, RET, 0x0802_FC23, 0x35FF_FF22, RET]),
+        // store_first again, and a function that branches to its store: no split window
+        (
+            0x800,
+            &[
+                0x1400_0008, 0xC802_FC23, 0x3500_00C2, 0x1400_000A, 0xD503_3F5F, NOP, 0x1400_0002, NOP, 0xC85F_FC24, 0xEB12_009F, 0x54FF_FEE0, 0x17FF_FFF9,
+                NOP, RET,
+            ],
+        ),
+        (0x900, &[0x17FF_FFC1, RET]),
+    ] {
+        w[at as usize / 4..][..code.len()].copy_from_slice(code);
+        fns.push((at, 4 * code.len() as u32));
+    }
+    let (mut ro, data) = append_mod0_and_eh_frame(&mut w, &fns);
+    ro.extend_from_slice(b"UnityGfxDeviceWorker\x002018.4.23f1\0");
+    ro.resize((ro.len() + 0xFFF) & !0xFFF, 0);
+    build_uncompressed_nso(&words_to_bytes(&w), &ro, &data, 0x2000, [0x23u8; 32])
+}
+
 /// Fixture 4: byte jump table (`adr x18; ldrb; add x18; br x18`) + offset jump table (`cmp; b.hi; ldrsw; add x18; br x18`).
 pub fn fixture_jump_tables() -> Vec<u8> {
     let mut w = vec![NOP; 0x200];

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use golden::{
     append_mod0_and_eh_frame, fixture_benchmark_4mb, fixture_core_rewrites, fixture_core_rewrites_with_bss,
-    fixture_fps_target, fixture_jump_tables, fixture_loader_census, fixture_spin_self_loop, fixture_ue_cvar,
-    fixture_ue_malloc, fixture_windows_and_spin, fixture_x18_classes, repo_root, resolve_python,
+    fixture_fps_target, fixture_jump_tables, fixture_loader_census, fixture_spin_self_loop,
+    fixture_split_windows_and_unity, fixture_ue_cvar, fixture_ue_malloc, fixture_windows_and_spin, fixture_x18_classes, repo_root, resolve_python,
     run_python_patch_nso, run_rust_rewriter, sha256_hex,
 };
 use pnk_patchops::parse_patches;
@@ -95,6 +95,17 @@ fn golden_parity_windows_and_spin_waits() {
     let nso = fixture_windows_and_spin();
     verify_fixture_parity("windows_and_spin", &nso, RewriteTarget::Android);
     verify_fixture_parity("windows_and_spin", &nso, RewriteTarget::Apple);
+}
+
+#[test]
+fn golden_parity_split_windows_and_unity_loads() {
+    let nso = fixture_split_windows_and_unity();
+    verify_fixture_parity("split_windows_and_unity", &nso, RewriteTarget::Android);
+    let (rs, _, _) = run_rust_rewriter("main", &nso, RewriteTarget::Android);
+    let word = |at: usize| u32::from_le_bytes(rs["main.patched.bin"][at..at + 4].try_into().unwrap());
+    // both kinds are there to compare: six windows in two parts (two stores shared) and one in one piece, and every plain load of the two handshakes made an ldar
+    assert_eq!(String::from_utf8_lossy(&rs["main.sites.tsv"]).matches("\tW\t").count(), 11);
+    assert_eq!([0x40C, 0x428, 0x50C, 0x528].map(word), [0x88DF_FD08; 4]);
 }
 
 #[test]
