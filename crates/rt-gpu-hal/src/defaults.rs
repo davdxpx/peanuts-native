@@ -151,6 +151,9 @@ pub struct PnBackendDefaults {
     /// A pipeline with a geometry shader has its primitive topology fixed, not set by the draw: Arm's driver draws nothing
     /// where both meet (Mali-G57, r40p0, a program of plain Vulkan calls). `DM_VK_GS_FIXED_TOPOLOGY`.
     pub fixed_topology_gs: bool,
+    /// `DM_VK_SCRATCH_DEPTH`: a pass into one R11G11B10F, RGBA32F or R8G8 image without a depth buffer gets one that
+    /// nothing reads or writes (Arm's driver at times leaves such a target empty, damaged or without a channel).
+    pub scratch_depth: bool,
 }
 
 /// A live switch's value, or `default` while it is unset (negative).
@@ -291,6 +294,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         chunk_first_default: if mali_stock { 24 } else { 0 },
         d16_array_uncompressed: turnip && input.adreno_740,
         fixed_topology_gs: mali_stock,
+        scratch_depth: input.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY,
     }
 }
 

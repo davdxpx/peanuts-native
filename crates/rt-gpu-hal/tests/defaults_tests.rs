@@ -93,6 +93,7 @@ fn today(
         },
         chunk_first_default: if m { 24 } else { 0 },
         d16_array_uncompressed: t && adreno_740, // vka_tex.c vka_tex_init
+        scratch_depth: m, // vka_tex.c vka_tex_init
         guarded_log2: m, // rt-pso module/chain.rs prepare
         fixed_topology_gs: m, // rt-vk-backend pipeline/make.rs fixed_topology
     }
@@ -311,6 +312,7 @@ fn layout_is_stable() {
         core::mem::offset_of!(PnBackendDefaults, d16_array_uncompressed),
         64
     );
+    assert_eq!(core::mem::offset_of!(PnBackendDefaults, scratch_depth), 66);
     assert_eq!(
         core::mem::offset_of!(PnBackendDefaultsInput, adreno_740),
         12
