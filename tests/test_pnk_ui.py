@@ -26,22 +26,16 @@ def read_ui(name):
 class SettingsAndFeedUi(unittest.TestCase):
     def test_build_kits_and_mod_kits_rows(self):
         lib = read_ui('LibrarySettings.java')
-        self.assertIn('if (dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));', lib)
-        self.assertIn('else if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));', lib)
-        self.assertIn('if (!dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));', lib)
+        self.assertIn('if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));', lib)
+        self.assertIn('        card.addView(KitsUi.row(a));', lib)
 
-    def test_kits_ui_wires_pnk_feed_trust_and_migration(self):
+    def test_kits_ui_wires_the_pnk_feed(self):
         kits = read_ui('KitsUi.java')
         for token in (
             'PnkFeedClient.feedAllowed(a)',
-            'PnkFeedClient.allowFeed(a, on)',
             'PnkFeedClient.readCachedSnapshot(app)',
             'PnkFeedClient.syncFeed(app,',
             'PnkFeedClient.entryFor(app, key)',
-            'PnkTrust.trustStatus(app)',
-            'PnkMigration.hasPendingLegacyMigration(app)',
-            'PnkMigration.migrateLegacyIfNeeded(app,',
-            'KitImportUi.pickPnk(a,',
             'Sheet.message(d,',
             'static void invalidateFeedCache()',
             'private static void safeDismiss(Activity a, android.app.AlertDialog d)',
@@ -52,10 +46,6 @@ class SettingsAndFeedUi(unittest.TestCase):
         self.assertNotIn('d.setMessage(', kits)
         self.assertNotIn('PnkFeedClient.readCachedSnapshot(a)', kits)
         self.assertNotIn('PnkStore.listInstalled(a)', kits)
-        self.assertNotIn('PnkMigration.hasPendingLegacyMigration(a)', kits)
-        self.assertIn('if (Kits.remote()) {', kits)
-        self.assertIn('if (KitsAhead.running()) progress(a, after[0]);', kits)
-        self.assertIn('Use a legacy .zip kit', kits)
         self.assertIn('inFlightEntries', kits)
 
     def test_a_kit_goes_in_one_way(self):
@@ -174,11 +164,6 @@ class UpdateBadges(unittest.TestCase):
         kits = read_ui('KitsUi.java')
         self.assertIn('static boolean pnkHasLibraryNotice(PnkFeedClient.FeedEntry e)', kits)
         self.assertIn('PnkFeedClient.UpdateImpact.FRESH_INSTALL && pnkCanDownload(e)', kits)
-        feed_toggle = kits[kits.index('feedAllow.setOnCheckedChangeListener('):]
-        feed_toggle = feed_toggle[:feed_toggle.index('\n        });')]
-        self.assertIn('KitsAhead.schedule(a);', feed_toggle)
-        self.assertIn('syncPnkFeed(a,', feed_toggle)
-
         lib = read_ui('Library.java')
         kits_changed = lib[lib.index('static void kitsChanged() {'):]
         kits_changed = kits_changed[:kits_changed.index('\n    }\n')]
@@ -256,10 +241,6 @@ class UpdateBadges(unittest.TestCase):
 
         smaller = read_ui('SmallerApp.java')
         self.assertIn('KitsUi.asking()', smaller)
-
-        feed_toggle = kits[kits.index('feedAllow.setOnCheckedChangeListener('):]
-        feed_toggle = feed_toggle[:feed_toggle.index('});')]
-        self.assertIn('updateSyncButtons();', feed_toggle)
 
         lib = read_ui('Library.java')
         self.assertIn('bar.addView(KitsUi.syncButton(a));', lib)

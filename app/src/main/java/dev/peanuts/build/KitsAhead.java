@@ -49,6 +49,13 @@ public final class KitsAhead extends JobService {
         js.schedule(job(c, DAILY).setPeriodic(24 * 3600_000L).build());
     }
 
+    /** The player's one answer to downloads of build kits: the signed .pnk ones, and in an APK that carries no tables the releases' own, which a build falls back on */
+    public static void allow(Context c, boolean on) {
+        PnkFeedClient.allowFeed(c, on);
+        if (Kits.remote()) Kits.allow(c, on);
+        schedule(c);
+    }
+
     /** One check as soon as the network allows (a new game in the library, Check now) */
     public static void now(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
@@ -301,7 +308,7 @@ public final class KitsAhead extends JobService {
                         }
                         feedOk = snap.signatureVerified;
                     }
-                    if (Kits.remote() && Kits.allowed(app) && !PeanutsPrefs.kitsAhead(app).equals("build")) {
+                    if (!feedTried && Kits.remote() && Kits.allowed(app) && !PeanutsPrefs.kitsAhead(app).equals("build")) {   // allowed in an earlier app version, and not asked about the signed ones yet
                         Kits.ahead(app, wanted(app), log, t);
                     } else if (!feedTried) {
                         t.end(Kits.Tally.End.OFF);

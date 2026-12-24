@@ -353,7 +353,7 @@ public final class KitsPage extends Activity {
     private void mode(String m) {
         if (companions) PeanutsPrefs.companionsAuto(this, m.equals("mine"));
         else {
-            PnkFeedClient.allowFeed(this, !m.equals("off"));
+            KitsAhead.allow(this, !m.equals("off"));
             if (!m.equals("off")) PeanutsPrefs.kitsAhead(this, m);
             KitsUi.updateSyncButtons();
         }

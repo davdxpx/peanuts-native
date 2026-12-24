@@ -78,6 +78,7 @@ final class PackCheck {
      * null when it cannot be told (no tools in this APK, or no key file). Cached by the files' sizes and times, in memory and across launches (Verdict, stored per pack with the APK's install time; only true or false).
      */
     static Boolean code(Context c, Pack p, File game) {
+        if (!"none".equals(dev.peanuts.build.PnkStore.builtWith(p.dir))) return null;   // made from a .pnk kit's tables, which this key does not know: PnkStore.changedSince judges it
         String[] mods = p.modules;
         String gv = p.gameVersion(game);   // the dump's version with the pack's build (BuildCheck.build)
         StringBuilder id = new StringBuilder(p.dir.getPath()).append('|').append(game.getPath());

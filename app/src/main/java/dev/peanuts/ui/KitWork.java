@@ -23,7 +23,7 @@ import dev.peanuts.build.PnkStore;
  * them closes. A row, a tile and a versions sheet of the same game read the same step ({@link #of}), so each shows the same progress. Keys: "k:" and the title
  * ID for a kit, "c:" and the title ID for a companion.
  */
-final class KitWork {
+public final class KitWork {
     private KitWork() {}
 
     /** One download and install: waiting for its turn, then its bytes, then the checks and the move into place */
@@ -134,18 +134,31 @@ final class KitWork {
     static void kit(Context c, String titleId, PnkFeedClient.KitVersion v, java.util.function.Consumer<Exception> end) {
         Context app = c.getApplicationContext();
         String id = PnkStore.requireTitleId(titleId);
-        add(app, "k:" + id, v.version, s -> {
-            File staged = PnkFeedClient.fetchVersionToStage(app, id, v, progress(s));
-            try {
-                s.checks();
-                PnkImporter.ProbeResult probe = new PnkImporter().probeKit(staged);
-                if (!id.equalsIgnoreCase(probe.titleId) || probe.tier.level >= 2) throw new IOException("This is not the signed kit of the game.");
-                PnkFeedClient.FeedEntry e = PnkFeedClient.entryFor(app, id);
-                put(app, staged, probe, false);
-                PnkFeedClient.KitVersion newest = e == null ? null : e.newest();
-                PnkFeedClient.hold(app, id, newest != null && PnkStore.compareVersions(v.version, newest.version) < 0 ? newest.version : null);   // an earlier one the player chose
-            } finally { PnkStore.deleteQuietly(staged); }
-        }, x -> { KitsUi.kitChanged(); if (end != null) end.accept(x); });
+        add(app, "k:" + id, v.version, s -> bring(app, id, v, progress(s), s::checks), x -> { KitsUi.kitChanged(); if (end != null) end.accept(x); });
+    }
+
+    private static void bring(Context app, String id, PnkFeedClient.KitVersion v, PnkFeedClient.Progress p, Runnable checks) throws IOException, PnkImporter.PnkException {
+        File staged = PnkFeedClient.fetchVersionToStage(app, id, v, p);
+        try {
+            checks.run();
+            PnkImporter.ProbeResult probe = new PnkImporter().probeKit(staged);
+            if (!id.equalsIgnoreCase(probe.titleId) || probe.tier.level >= 2) throw new IOException("This is not the signed kit of the game.");
+            PnkFeedClient.FeedEntry e = PnkFeedClient.entryFor(app, id);
+            put(app, staged, probe, false);
+            PnkFeedClient.KitVersion newest = e == null ? null : e.newest();
+            PnkFeedClient.hold(app, id, newest != null && PnkStore.compareVersions(v.version, newest.version) < 0 ? newest.version : null);   // an earlier one the player chose
+        } finally { PnkStore.deleteQuietly(staged); }
+    }
+
+    /** A build's first step (BuildService): the newest signed kit this app can use, for a game that has none in place; the feed is read first when it does not name the game. Off the main thread */
+    public static void get(Context c, String titleId, PnkFeedClient.Progress p) throws IOException, PnkImporter.PnkException {
+        Context app = c.getApplicationContext();
+        String id = PnkStore.requireTitleId(titleId);
+        PnkFeedClient.FeedEntry e = PnkFeedClient.entryFor(app, id);
+        if (e == null) { PnkFeedClient.syncFeed(app, p); e = PnkFeedClient.entryFor(app, id); }
+        if (e == null || e.newest() == null) throw new IOException("the feed has no kit of it for this app");
+        bring(app, id, e.newest(), p, () -> { });
+        UI.post(KitsUi::kitChanged);
     }
 
     /** After a download the player asked for: the kits that came for games of the library that have none are put in place. An update stays the player's, and so does a kit that was hardly tried (KitStage.asks): its row says so and asks. Reads files */
