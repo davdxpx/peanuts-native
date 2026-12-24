@@ -2279,6 +2279,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** strip leftover `GroupNonUniform*` capabilities and dead rewritten subgroup built-in variable/decorations/entry-point interface IDs in `vka_spv_subgroup_single()`, and reuse existing `SCInput` per-vertex arrays (`gin[l]`) when `gin_sig[l] == s` in `vka_spv_gs_link()`. Verified with `spirv-val` and `engine/host/tests/t_android_spvpatch.c`.
 - **Found on:** DOOM (2016) (1.4.1, profile pending).
 
+### A literal operand keeps a dead subgroup built-in in the single-lane rewrite
+
+- **Symptom:** (Android, a stage the device has no subgroup operations for, such as the Adreno 650's fragment stage) some modules `vka_spv_subgroup_single` rewrote fail `spirv-val`: `Operand 3 of Decorate requires one of these capabilities: Kernel GroupNonUniform SubgroupBallotKHR` on `OpDecorate ... BuiltIn SubgroupLocalInvocationId`. No effect seen: the drivers tried (Turnip, Qualcomm's) accept such modules, and a stricter driver or a validation layer would refuse them.
+- **Cause:** to decide whether a rewritten built-in variable is still used, the rewrite looked at every word of each function-body instruction other than loads and access chains, literals included. A literal that equals the variable's id (an `OpCompositeExtract` index, an `OpExtInst` instruction number, a switch case) kept the variable and its decorations, while the `GroupNonUniform*` capabilities they need went, since no subgroup instruction was left.
+- **Fix:** general (`engine/gfx/vk_android/vka_spvpatch.c` `vka_spv_subgroup_single`): only id operands count, read by the grammar's operand layouts (`vka_spv_ids`), and a built-in that does stay (one copied to a function variable, say) keeps the capabilities its decoration needs. Checks: `t_android_spvpatch`, a pixel shader whose extract index equals its built-in's id and one that copies the built-in, both valid after the rewrite (both invalid before).
+- **Found on:** [BALL x PIT](../../games/010086A022444000/README.md) (library `v-67daf7a35f16`): 165 of its 2,554 pixel shaders with subgroup operations, on a Retroid Pocket Flip 2 (Adreno 650), GitHub issue #3122.
+
 ### Valid compute SPIR-V rejected by Qualcomm's pipeline compiler
 
 - **Symptom:** `vkCreateComputePipelines` returns `-13` on a module that passes `spirv-val --target-env vulkan1.3`. The compute dispatch cannot run.
