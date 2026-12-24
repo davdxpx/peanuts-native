@@ -147,6 +147,9 @@ int main(void) {
     CHECK(commit(one, 1) != RES_OK && same(path, "new"), "poisoned list commit fails without publishing bad bytes");
     CHECK(dm_fs_commit_count() == n && g_nfail == nf + 1, "refused transaction not counted; front end notified");
     CHECK(write_save("save:/a", "good") == RES_OK && commit(one, 1) == RES_OK && same(path, "good"), "next clean transaction succeeds");
+    // a game that starts its save afresh deletes "save:/" with all in it, and writes on in the same run
+    CHECK(h_fs_DeleteDirRec("save:/") == RES_OK && !read_save("save:/a", got, sizeof got) && same(path, "good"), "deleting the save's root empties it; the committed save is whole until the Commit");
+    CHECK(h_fs_CreateFile("save:/a", 0) == RES_OK && write_save("save:/a", "afresh") == RES_OK && commit(one, 1) == RES_OK && same(path, "afresh"), "a save is written and committed after its root was deleted");
     CHECK(write_save("save:/a", "pending0") == RES_OK, "stage a write before the alias is mounted");
     CHECK(h_fs_MountSave("alias", NULL) == RES_OK, "mount an alias of the same host transaction");
     CHECK(read_save("alias:/a", got, sizeof got) && !strcmp(got, "pending0") && same(path, "good"), "the alias shares the pending write instead of recloning over it");
