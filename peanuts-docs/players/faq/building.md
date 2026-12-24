@@ -246,14 +246,15 @@ The page lists your games with the kit each one uses, the app version it needs, 
 - **Download** says which kits come by themselves, once a day on Wi-Fi: **My games**, **All games** (so every game builds
   without internet), **Only when I build**, or **Off**. **Kits for the next app too** also keeps kits that wait for a newer
   app, and **Use mobile data** lets downloads use it. While a download runs, the tile shows how far it is; **Hide** closes
-  its dialog and leaves it running.
+  its dialog and leaves it running. A game of yours that has no kit yet gets the one you downloaded this way at once.
 - **Import a file** takes a `.pnk` kit, or an older `.zip` one, from the device.
 - **Update all** takes every update in the list.
 - The choices below show your games, the ones with an update, the ones that wait for a newer app, the ones with a kit from a
   file, or every game. The glass searches, and the bin removes a kit.
 
-Tap a game for its versions: what each one changed, the app it needs, and a button to update or to go back. A download alone
-changes no game: the new kit is used when you update the game's kit and build the game again.
+Tap a game for its versions: what each one changed, the app it needs, and a button to update or to go back. The
+daily download alone changes no game: a kit it brought says "Downloaded, not in use yet", and an update waits until you
+take it. A built game uses its new kit once you build it again.
 
 ### A new kit made a game worse. Can I go back?
 

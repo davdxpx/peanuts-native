@@ -258,7 +258,10 @@ public final class KitsAhead extends JobService {
     }
 
     /** The player's download (Settings › App › Build kits): now, in this process, or the run going on. mobile: Use mobile data this time */
-    public static Kits.Tally start(Context c, boolean mobile) { return go(c, 0, mobile, null); }
+    public static Kits.Tally start(Context c, boolean mobile) { return start(c, mobile, null); }
+
+    /** end (or null): off the main thread, once the run has ended */
+    public static Kits.Tally start(Context c, boolean mobile, Runnable end) { return go(c, 0, mobile, end); }
 
     /** Cancel: the kit downloading now is dropped and the run ends; a check now that waits for the network goes too (the daily one stays) */
     public static void stop(Context c) {

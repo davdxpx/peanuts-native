@@ -1091,8 +1091,14 @@ final class KitsUi {
     /** The player's download (KitsAhead.start; the run going on when there is one), in its dialog; after (or null): when the dialog closes. Every tap that starts
      * kit downloads comes here (this sheet, SmallerApp's yes); the daily check and a library scan stay in the background */
     static void download(Activity a, Runnable after) {
-        KitsAhead.start(a, false);
+        start(a, false);
         progress(a, after);
+    }
+
+    /** The player's run: what it brings for games without a kit is put in place at its end, also when the page is closed */
+    static void start(Activity a, boolean mobile) {
+        Context app = a.getApplicationContext();
+        KitsAhead.start(app, mobile, () -> KitWork.place(app));
     }
 
     private static android.app.AlertDialog shown;   // the download's dialog while it shows: one at a time
@@ -1134,15 +1140,16 @@ final class KitsUi {
             } else {
                 long[] s = t.of > 0 ? new long[] {t.have, t.of, t.haveBytes, t.ofBytes} : Kits.status(a, KitsAhead.wanted(a));
                 String here = s[0] + " of " + s[1] + " kits are here already and can be used.";
-                Runnable again = () -> { KitsAhead.start(a, false); fill[0].run(); };
+                Runnable again = () -> { start(a, false); fill[0].run(); };
                 switch (t.end) {
                     case ALL:
                         head.setText(s[1] == 0 ? "None of your games has a build kit to download yet." : "All " + s[1] + " kits are on this device (" + BuildLogBundle.size(s[2]) + ").");
                         button(yes, "Done", d::dismiss); button(no, null, null);
+                        if (s[1] > 0) bar.postDelayed(() -> { if (!a.isDestroyed() && d.isShowing()) d.dismiss(); }, 1500);   // nothing left to decide: it closes itself
                         break;
                     case METERED:
                         head.setText("There is no Wi-Fi, and Use mobile data is off. " + BuildLogBundle.size(t.ofBytes - t.haveBytes) + " are missing. " + here);
-                        button(yes, "Use mobile data this time", () -> { KitsAhead.start(a, true); fill[0].run(); });
+                        button(yes, "Use mobile data this time", () -> { start(a, true); fill[0].run(); });
                         button(no, "Wait for Wi-Fi", () -> { KitsAhead.now(a); d.dismiss(); });
                         break;
                     case OFFLINE:

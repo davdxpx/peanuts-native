@@ -47,6 +47,7 @@ final class KitShelf {
         String have, next;      // the version in use and the one offered or waiting, null for none
         String app;             // the app version it needs, in the release's words, null when nothing says it
         long size;              // of the one offered
+        boolean here;           // the one offered is downloaded already
         PnkFeedClient.FeedEntry entry;      // a kit's
         CompanionPort.Item catalog;         // a companion's newest release
         File root;                          // where the game's companion goes, null without a built game
@@ -110,7 +111,7 @@ final class KitShelf {
         i.state = kit(e, i.have, k != null && k.tierLevel >= 2, t != null && t.status == LibraryScanner.Status.READY && t.packDir != null && PnkStore.changedSince(c, titleId, t.packDir));
         if (e == null) return i;
         PnkFeedClient.KitVersion v = i.waits() ? e.waiting() : e.newest();
-        if (v != null) { i.next = v.version; i.size = v.sizeBytes; i.app = v.minAppVersion; }
+        if (v != null) { i.next = v.version; i.size = v.sizeBytes; i.app = v.minAppVersion; i.here = PnkFeedClient.isAhead(c, titleId, v); }
         if (!i.waits() && !i.updates()) for (PnkFeedClient.KitVersion x : e.versions) if (x.version.equals(i.have)) i.app = x.minAppVersion;   // the one in use says its own
         return i;
     }
@@ -214,7 +215,7 @@ final class KitShelf {
             case RUNNING: return i.next + " is ready. Close the game first";
             case WAITS: return i.next + (i.app == null ? " waits for the next app" : " waits for app " + i.app);
             case APP: return i.app == null ? "Needs a newer app" : "Needs app " + i.app;
-            case GET: return (i.companion ? "Not installed" : "Not on this device yet") + size;
+            case GET: return i.here ? "Downloaded, not in use yet" : (i.companion ? "Not installed" : "Not on this device yet") + size;
             case FILE: return i.companion ? "From a file, not checked" : "From a file, not signed";
             case KEPT: return "From a file. You keep it";
             case HELD: return "You keep this one. " + i.next + " is out";

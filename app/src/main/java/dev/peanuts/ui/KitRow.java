@@ -136,6 +136,7 @@ final class KitRow extends LinearLayout {
         bar.setProgress(s.permille());
         spin.setVisibility(s.checking ? VISIBLE : GONE);
         app.setVisibility(GONE);
+        if (go.isFocused()) open.requestFocus();   // a controller stays on the row while its button is away
         go.setVisibility(GONE);
     }
 
@@ -159,7 +160,7 @@ final class KitRow extends LinearLayout {
         button(i);
     }
 
-    private static boolean needsNet(KitShelf.Item i) { return i.state == KitShelf.State.UPDATE || i.state == KitShelf.State.SIGNED || i.state == KitShelf.State.GET; }
+    private static boolean needsNet(KitShelf.Item i) { return !i.here && (i.state == KitShelf.State.UPDATE || i.state == KitShelf.State.SIGNED || i.state == KitShelf.State.GET); }
 
     private void button(KitShelf.Item i) {
         String word = null;
@@ -168,7 +169,7 @@ final class KitRow extends LinearLayout {
             if (i.removable()) { word = "Remove"; r = () -> KitAsk.remove(a, i, again); }
         } else if (i.state != null && (!offline || !needsNet(i))) switch (i.state) {
             case UPDATE: word = "Update"; r = () -> start(a, i, null); break;
-            case GET: word = i.companion ? "Install" : "Get"; r = () -> start(a, i, null); break;
+            case GET: word = i.companion ? "Install" : i.here ? "Use" : "Get"; r = () -> start(a, i, null); break;
             case SIGNED: word = "Switch"; r = () -> KitAsk.signed(a, i, again); break;
             case BUILD: if (a instanceof KitsPage) { word = "Build"; r = () -> ((KitsPage) a).build(i.titleId); } break;
             case APP: word = "Update app"; r = () -> UpdatePage.open(a); break;

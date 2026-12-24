@@ -148,6 +148,13 @@ final class KitWork {
         }, x -> { KitsUi.kitChanged(); if (end != null) end.accept(x); });
     }
 
+    /** After a download the player asked for: the kits that came for games of the library that have none are put in place. An update stays the player's. Reads files */
+    static void place(Context app) {
+        dev.peanuts.build.Kits.Tally t = dev.peanuts.build.KitsAhead.run();
+        if (t == null || t.end == dev.peanuts.build.Kits.Tally.End.STOPPED) return;
+        for (KitShelf.Item i : KitShelf.kits(app)) if (i.mine && i.here && i.state == KitShelf.State.GET) kit(app, i.titleId, i.entry.newest(), null);
+    }
+
     /** Keeps a version that waits for the next app on this device */
     static void ahead(Context c, String titleId, PnkFeedClient.KitVersion v) {
         Context app = c.getApplicationContext();
