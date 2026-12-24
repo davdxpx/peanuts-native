@@ -57,7 +57,7 @@
 /**
  * Layout version of `PnBackendDefaults` and `PnBackendDefaultsInput`; bump on any field change.
  */
-#define PN_BACKEND_DEFAULTS_VERSION 12
+#define PN_BACKEND_DEFAULTS_VERSION 13
 
 /**
  * `DM_VK_CHUNK_PASS` on Qualcomm's own driver when unset (`chunk_pass_default`): an open pass is split and submitted
@@ -658,6 +658,11 @@ typedef struct PnBackendDefaults {
      * a compressed one after depth writes (`rt-texture d16_array_no_compression`).
      */
     bool d16_array_uncompressed;
+    /**
+     * `DM_VK_RGBA8UI_PLAIN`: an `R8G8B8A8_UINT` image is made without lossless compression. Turnip on an Adreno 735 or 750
+     * reads wrong 16x4 blocks from a compressed one (`rt-texture rgba8ui_no_compression`).
+     */
+    bool rgba8ui_uncompressed;
 } PnBackendDefaults;
 
 /**
@@ -684,6 +689,10 @@ typedef struct PnBackendDefaultsInput {
      * The device name names an Adreno 810 (probed in `vka_dev.c`).
      */
     bool adreno_810;
+    /**
+     * The device name names an Adreno 735 or 750 (probed in `vka_dev.c`).
+     */
+    bool adreno_735_750;
 } PnBackendDefaultsInput;
 
 /**

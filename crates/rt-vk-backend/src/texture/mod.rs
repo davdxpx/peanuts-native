@@ -196,6 +196,8 @@ pub struct PnVkbTexDevice {
     pub vertex_stores: bool,
     /// Sampled D16 arrays go without lossless compression (`PnBackendDefaults::d16_array_uncompressed`).
     pub plain_d16: bool,
+    /// `R8G8B8A8_UINT` images go without lossless compression (`PnBackendDefaults::rgba8ui_uncompressed`).
+    pub plain_rgba8ui: bool,
     pub fns: PnVkbTexFns,
 }
 
