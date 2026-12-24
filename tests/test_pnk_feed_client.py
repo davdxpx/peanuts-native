@@ -319,7 +319,7 @@ public final class PnkFeedClientJvmTest {
         String goodSha = sha256Hex("hello-pnk".getBytes(StandardCharsets.UTF_8));
         String feedJson = "{"
                 + "\"version\":2,"
-                + "\"feed_serial\":10,"
+                + "\"serial\":10,"
                 + "\"channel\":\"stable\","
                 + "\"generated_at\":\"2026-12-20T14:00:00Z\","
                 + "\"kits\":["
@@ -436,7 +436,7 @@ public final class PnkFeedClientJvmTest {
         // Bad signature must leave existing cached feed.json / feed.eval.json completely untouched.
         PnkFeedClient.FeedSnapshot badSig = PnkFeedClient.verifyAndParseFeed(
                 (f, s, pk, inst) -> "{\"ok\":false,\"signature_verified\":false,\"error\":\"bad sig\",\"channel\":\"\",\"generated_at\":\"\",\"entries\":[]}",
-                "{\"feed_serial\":99}",
+                "{\"serial\":99}",
                 "ff".repeat(64),
                 "",
                 Collections.emptyList(),
@@ -752,7 +752,7 @@ public final class PnkFeedClientJvmTest {
         String recTid = "0100FFFF00006000";
         String recOldSha = sha256Hex("rec-old".getBytes(StandardCharsets.UTF_8));
         String recNewSha = sha256Hex("rec-new".getBytes(StandardCharsets.UTF_8));
-        String recFeed = "{\"version\":2,\"feed_serial\":12,\"channel\":\"stable\",\"generated_at\":\"2026-12-20T16:00:00Z\",\"kits\":["
+        String recFeed = "{\"version\":2,\"serial\":12,\"channel\":\"stable\",\"generated_at\":\"2026-12-20T16:00:00Z\",\"kits\":["
                 + "{\"title_id\":\"" + recTid + "\",\"kit_id\":\"peanuts/rec\",\"name\":\"Rec\",\"kit_version\":\"1.2.0\","
                 + "\"tier\":\"official\",\"engine_baseline\":3,\"core_api\":1,\"sha256\":\"" + recNewSha + "\","
                 + "\"download_url\":\"https://example.com/rec.pnk\",\"min_app_version\":\"0.2.3\",\"impact\":\"content\"}]}";

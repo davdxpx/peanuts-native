@@ -139,6 +139,7 @@ public final class KitImportUi {
     static String userErrorMessage(String code, String message, Throwable error) {
         if ("native_unavailable".equals(code)) return "This app build cannot read .pnk kits.";
         if ("tier_gate".equals(code)) return "This kit is not signed.";
+        if ("needs_newer_app".equals(code)) return "This kit needs a newer app. Update Peanuts Native, then try again.";
         if (message != null && !message.trim().isEmpty()) return "This kit was not used: " + message.trim();
         if (error instanceof SecurityException) return "The app could not read the selected file.";
         if (error instanceof IOException) return "This file could not be read or opened.";

@@ -14,9 +14,9 @@ base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
 jni-sys = "=0.3.0"   # no dependencies (0.3.1 and 0.4 bring a proc-macro crate)
 # .pnk build kits (peanuts-docs/development/pnk-kits.md): the format, its checks and the profile compiler, from github.com/davdxpx/pnk-crates
-pnk = { git = "https://github.com/davdxpx/pnk-crates", rev = "16a0e99d68e48da024253c357395c63582b197c6" }
-pnk-format = { git = "https://github.com/davdxpx/pnk-crates", rev = "16a0e99d68e48da024253c357395c63582b197c6" }
-pnk-profile = { git = "https://github.com/davdxpx/pnk-crates", rev = "16a0e99d68e48da024253c357395c63582b197c6" }
+pnk = { git = "https://github.com/davdxpx/pnk-crates", rev = "d030bc9d3dfb17399285958ab77e1a1d080e6739" }
+pnk-format = { git = "https://github.com/davdxpx/pnk-crates", rev = "d030bc9d3dfb17399285958ab77e1a1d080e6739" }
+pnk-profile = { git = "https://github.com/davdxpx/pnk-crates", rev = "d030bc9d3dfb17399285958ab77e1a1d080e6739" }
 serde_json = "1"
 
 [profile.release]

@@ -36,19 +36,11 @@ pub const EPOCH_CURRENT: u32 = 3;
 pub const FEATURES: &[&str] = &["kit.options", "kit.recommend"];
 
 fn app_support() -> AppSupport<'static> {
-    AppSupport {
-        epoch_floor: EPOCH_FLOOR,
-        epoch_current: EPOCH_CURRENT,
-        features: Some(FEATURES),
-        version: None,
-    }
+    AppSupport::new(EPOCH_FLOOR, EPOCH_CURRENT, FEATURES)
 }
 
 pub(crate) fn app_baseline_window() -> BaselineWindow {
-    BaselineWindow {
-        floor: EPOCH_FLOOR,
-        current: EPOCH_CURRENT,
-    }
+    BaselineWindow::new(EPOCH_FLOOR, EPOCH_CURRENT)
 }
 
 /// `{"ok":true,…}`: the `pnk` result's fields after the flag the app reads first.
@@ -517,16 +509,10 @@ mod tests {
             scope: &[&str],
             expires_at: Option<&str>,
         ) -> DelegationEntry {
-            let p = pk(seed);
-            DelegationEntry {
-                key_id: key_id_hex(&p),
-                pubkey: p,
-                role,
-                scope_title_ids: scope.iter().map(|s| s.to_string()).collect(),
-                valid_from: None,
-                expires_at: expires_at.map(str::to_string),
-                note: None,
-            }
+            let mut e = DelegationEntry::new(pk(seed), role);
+            e.scope_title_ids = scope.iter().map(|s| s.to_string()).collect();
+            e.expires_at = expires_at.map(str::to_string);
+            e
         }
 
         let root_seed = [0x11u8; 32];
@@ -568,15 +554,8 @@ mod tests {
         .unwrap();
         let rev_toml = sign_signed_toml(
             &root_seed,
-            format_revocations_toml(
-                1,
-                &[RevocationEntry {
-                    key_id: key_id_hex(&pk(&revoked_seed)),
-                    revoked_on: None,
-                    reason: None,
-                }],
-            )
-            .as_bytes(),
+            format_revocations_toml(1, &[RevocationEntry::new(key_id_hex(&pk(&revoked_seed)))])
+                .as_bytes(),
         )
         .unwrap();
 

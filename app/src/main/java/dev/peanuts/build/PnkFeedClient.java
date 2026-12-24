@@ -927,8 +927,8 @@ public final class PnkFeedClient {
         if (feedJson == null || feedJson.isEmpty()) return 0L;
         try {
             JSONObject obj = new JSONObject(feedJson);
-            if (obj.has("feed_serial") && !obj.isNull("feed_serial")) {
-                return obj.optLong("feed_serial", 0L);
+            if (obj.has("serial") && !obj.isNull("serial")) {
+                return obj.optLong("serial", 0L);
             }
             return obj.optLong("version", 0L);
         } catch (JSONException e) {
