@@ -799,14 +799,15 @@ static void settle_aside(const char *d) {
         if (S_ISDIR(st.st_mode)) { settle_aside(p); continue; }
         if (strncmp(e->d_name, SWAP_ASIDE, sizeof SWAP_ASIDE - 1) || !S_ISREG(st.st_mode) || !e->d_name[sizeof SWAP_ASIDE - 1]) continue;
         if (snprintf(q, sizeof q, "%s/%s", d, e->d_name + sizeof SWAP_ASIDE - 1) >= (int)sizeof q) continue;
-        if (lstat(q, &sq)) { if (rename(p, q)) LOG("[RED] save swap: %s could not go back to %s (errno=%d)", p, q, errno); else LOG("save swap: %s back to its name (its new version was missing)", p); }
+        if (lstat(q, &sq)) { if (errno != ENOENT) continue;   // unreadable is not missing: the old file would replace the new one
+            if (rename(p, q)) LOG("[RED] save swap: %s could not go back to %s (errno=%d)", p, q, errno); else LOG("save swap: %s back to its name (its new version was missing)", p); }
         else if (S_ISREG(sq.st_mode)) unlink(p);
     }
     closedir(dd);
 }
 static void swap_settle_aside(const char *b) {
     char m[4200]; struct stat st;
-    for (int k = 1; k <= 2; k++) { snprintf(m, sizeof m, "%s.pend%d", b, k); if (!lstat(m, &st)) return; }
+    for (int k = 1; k <= 2; k++) { snprintf(m, sizeof m, "%s.pend%d", b, k); if (!lstat(m, &st) || errno != ENOENT) return; }
     settle_aside(b);
 }
 
