@@ -96,13 +96,15 @@ public final class KitRun {
         public final KitRun run;       // the one it rests on, null for NOWHERE
         public final KitRun instead;   // it does not run here, but with this other driver it does; else null
 
-        Says(KitStage stage, Scope scope, KitRun run, KitRun instead) { this.stage = stage; this.scope = scope; this.run = run; this.instead = instead; }
+        private final KitStage all;    // how far the kit was tried anywhere
+
+        Says(KitStage stage, Scope scope, KitRun run, KitRun instead, KitStage all) { this.stage = stage; this.scope = scope; this.run = run; this.instead = instead; this.all = all; }
 
         /** It is about a phone like this one, so it can be relied on */
         public boolean here() { return scope == Scope.SAME || scope == Scope.FAMILY; }
 
         /** Reason enough to ask before the kit is put in place. That nobody tried this very GPU is not: the row says it, and most games would ask */
-        public boolean asks() { return stage.asks(); }
+        public boolean asks() { return here() ? stage.asks() : all.asks(); }
 
         /** The few words of a kit's row */
         public String words() {
@@ -123,9 +125,9 @@ public final class KitRun {
             KitRun best = best(runs, me, s);
             if (best == null || best.stage == KitStage.BROKEN && s != Says.Scope.SAME && s != Says.Scope.FAMILY) continue;   // (a game that fails elsewhere says nothing about this phone)
             KitRun other = best.stage == KitStage.BROKEN ? best(runs, me, Says.Scope.OTHER_DRIVER) : null;
-            return new Says(best.stage, s, best, other == null || other.stage.asks() || driverWord(other.driver).isEmpty() ? null : other);
+            return new Says(best.stage, s, best, other == null || other.stage.asks() || driverWord(other.driver).isEmpty() ? null : other, all);
         }
-        return new Says(all, Says.Scope.NOWHERE, null, null);
+        return new Says(all, Says.Scope.NOWHERE, null, null, all);
     }
 
     private static KitRun best(List<KitRun> runs, Phone me, Says.Scope s) {

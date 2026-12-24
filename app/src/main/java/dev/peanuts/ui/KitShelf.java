@@ -90,6 +90,17 @@ final class KitShelf {
         return t;
     }
 
+    /** The game version the player has, as its kit names it ("1.4.1"): the one it was built with, else the newest file's; null when the kit names none. Reads files */
+    static String gameVersion(LibraryScanner.Title t) {
+        if (t == null) return null;
+        long v = t.version();
+        if (t.packDir != null) try {
+            for (String l : java.nio.file.Files.readAllLines(new File(t.packDir, "pack.tsv").toPath())) if (l.startsWith("version\t")) v = Long.parseLong(l.substring(8).trim());
+        } catch (java.io.IOException | RuntimeException e) { /* no pack: the file's */ }
+        String d = t.profileBuilds.get(v);
+        return d != null ? d : t.supportedBuilds.get(v);
+    }
+
     // ---- Build kits ----
 
     /** Where a game's kit stands. have: the version in use (installed, or the app's own tables'), null for none; file: it is from a file nobody signed */
@@ -117,7 +128,7 @@ final class KitShelf {
         if (k == null || k.tierLevel < 2) for (PnkFeedClient.KitVersion x : e.versions) if (x.version.equals(i.have)) use = x;
         if (use != null && !i.waits() && !i.updates()) i.app = use.minAppVersion;   // the one in use says its own
         PnkFeedClient.KitVersion says = use != null ? use : i.have == null ? v : null;
-        if (says != null) i.says = says.says(t == null ? null : t.supportedBuilds.get(t.version()), KitPhone.of(c, titleId));
+        if (says != null) i.says = says.says(gameVersion(t), KitPhone.of(c, titleId));
         return i;
     }
 

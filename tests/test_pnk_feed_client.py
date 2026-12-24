@@ -418,6 +418,7 @@ public final class PnkFeedClientJvmTest {
             check(w[3].equals(says.apply(w)), String.join(" ", w[3], "for", w[0], w[2], "is", says.apply(w)));
         check(tried.says("1.1", new KitRun.Phone("Adreno 750", "adreno-7xx", "qualcomm")).asks() && !tried.says("1.1", new KitRun.Phone("Xclipse 940", "xclipse", "samsung")).asks(), "only what is known of a phone like this one asks");
         check("Does not run on your GPU".equals(KitRun.says(tried.runs.get("1.1").subList(1, 2), KitStage.VERIFIED, new KitRun.Phone("Adreno 750", "adreno-7xx", "qualcomm")).words()), "no other driver to name");
+        check(!tried.says("1.1", new KitRun.Phone("Mali-G57", "mali", "arm")).asks(), "experimental with another driver, but tested elsewhere: it does not ask");
         KitRun.Says nowhere = KitRun.says(tried.runs.get("1.1").subList(1, 2), KitStage.BROKEN, new KitRun.Phone("Mali-G57", "mali", "panvk"));
         check(nowhere.asks() && !nowhere.here() && "Does not run".equals(nowhere.words()), "every report says it does not run: it asks on any phone");
         check("Untested".equals(tried.says("1.0", new KitRun.Phone("Adreno 740", "adreno-7xx", "turnip")).words()) && older.versions.get(2).says("1.1", null) == null, "no runs, and a feed that says nothing");

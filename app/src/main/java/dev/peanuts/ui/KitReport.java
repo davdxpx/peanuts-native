@@ -39,7 +39,7 @@ public final class KitReport {
         LibraryScanner.Title t = KitShelf.titleOf(c, titleId);
         KitRun.Phone me = KitPhone.of(c, titleId);
         PlayLedger.Entry played = PlayTime.of(c, titleId);
-        return KitTestReport.block(name, titleId, GpuHere.device(), me.gpu, KitTestReport.driver(me.driver, GpuHere.label(c, titleId)), t == null ? null : t.supportedBuilds.get(t.version()),
+        return KitTestReport.block(name, titleId, GpuHere.device(), me.gpu, KitTestReport.driver(me.driver, GpuHere.label(c, titleId)), KitShelf.gameVersion(t),
                 KitTestReport.kitVersion(PnkStore.builtWith(t == null ? null : t.packDir)), BuildConfig.VERSION_NAME, status, played == null ? 0 : played.lastRun,
                 new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date(played == null || played.last <= 0 ? System.currentTimeMillis() : played.last)));
     }
