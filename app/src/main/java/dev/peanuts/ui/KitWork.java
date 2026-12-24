@@ -183,7 +183,7 @@ public final class KitWork {
 
     /**
      * Puts a read kit file in place as the game's kit and does what an install brings with it: the game table is read again and the kit's controller layouts
-     * are kept. A kit that holds the same as the one before (a file kit the project signed as it was) asks for no build: the pack is recorded as built with it
+     * are kept. A kit that builds the same as the one before (a file kit the project signed as it was, one that only says it was tested now) asks for no build: the pack is recorded as built with it
      */
     static PnkStore.InstalledKit put(Context app, File staged, PnkImporter.ProbeResult probe, boolean allowUnsigned) throws IOException, PnkImporter.PnkException {
         String id = PnkStore.requireTitleId(probe.titleId);
@@ -194,7 +194,7 @@ public final class KitWork {
         boolean same = false;
         try {
             PnkImporter.DiffResult d = importer.diffKitImpact(staged, dir);
-            same = d.installedVersion != null && d.changes.isEmpty() && !probe.modules.isEmpty();
+            same = d.installedVersion != null && ("none".equals(d.impact) || "meta".equals(d.impact)) && !probe.modules.isEmpty();
         } catch (PnkImporter.PnkException e) { /* nothing readable before: it is a new kit */ }
         String was = PnkStore.identity(root, id);
         PnkStore.InstalledKit kit = PnkStore.install(app, importer, probe, staged, allowUnsigned);

@@ -402,6 +402,8 @@ public final class PnkFeedClientJvmTest {
         check(tried.stage("1.1") == KitStage.VERIFIED && tried.stage("1.0") == KitStage.UNTESTED && tried.stage(null) == KitStage.UNTESTED && tried.stage("9") == KitStage.UNTESTED
                 && older.versions.get(2).stage("1.1") == null, "the stage of a kit version");
         check(KitStage.EXPERIMENTAL.asks() && KitStage.UNTESTED.asks() && !KitStage.SUPPORTED.asks() && !KitStage.VERIFIED.asks(), "only a kit that was hardly tried asks");
+        check(PnkStore.compareVersions("1.1.0-rc.1", "1.1.0") < 0 && PnkStore.compareVersions("1.1.0", "1.1.0-rc.1") > 0 && PnkStore.compareVersions("1.1.0-rc.10", "1.1.0-rc.2") > 0
+                && PnkStore.compareVersions("1.2.0+fix", "1.1.0") > 0 && PnkStore.compareVersions("1.2.0+a", "1.2.0") == 0 && PnkStore.compareVersions("1.0.10", "1.0.9") > 0, "version order");
         // The player went back from 1.2.0: it is not offered again, and a newer one would be
         PnkFeedClient.FeedEntry back = PnkFeedClient.parseSnapshot(feedJson, evalOk, Arrays.asList(instAlpha), Collections.singletonMap(tidOk, "1.2.0"), Collections.emptyMap(), 1L, null).entries.get(0);
         check(!back.hasUpdate && back.compatible && back.impact == PnkFeedClient.UpdateImpact.NONE, "a version the player went back from is not offered again");
