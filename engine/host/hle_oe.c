@@ -216,6 +216,9 @@ int dm_program_return(int index) {
     h_oe_ExecProgram(index, NULL, 0);
     return 0;
 }
+// the console's crash report after an application error, switched through am's proxy (never created here: the SDK's own code read a null pointer at the start of a game that calls it)
+HLE_FORCE("_ZN2nn2oe17EnableCrashReportEv", "system crash report switch; the host writes its own log", void, h_oe_EnableCrashReport, void) {}
+HLE_FORCE("_ZN2nn2oe18DisableCrashReportEv", "system crash report switch; the host writes its own log", void, h_oe_DisableCrashReport, void) {}
 HLE_FORCE("_ZN2nn2oe16DisableRecordingEv", "video recording switch; the host has no system recording", void, h_oe_DisableRec, void) {}
 // Silence the game's sound in system video captures (through am; FINAL FANTASY RESONANCE imports both): the host records nothing
 HLE_FORCE("_ZN2nn2oe13MuteRecordingEv", "mute the sound of system video recording; the host has no system recording", void, h_oe_MuteRec, void) {}
