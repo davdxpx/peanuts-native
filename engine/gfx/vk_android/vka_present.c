@@ -957,7 +957,6 @@ static int present_one(const pq_item *it) {
     uint64_t acq_dt = now_ns() - t0;
     g_drawable_ns += acq_dt;
     g_fg_acq_ns += acq_dt;   // per-game-frame swapchain acquire wait
-    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("vkAcquireNextImageKHR");
     if (r == VK_ERROR_OUT_OF_DATE_KHR) { g_recreate = 1; vka_tex_drop(im); return 0; }
     if (r == VK_SUBOPTIMAL_KHR) suboptimal();   // presented this once; the next present recreates when the size or the rotation changed
     if (vka_acq_timeout(&g_acq_to, r == VK_TIMEOUT)) {   // the presentation engine gives no image back: a new swapchain at the next present (vka_acqwait.h)
