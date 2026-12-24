@@ -1849,6 +1849,25 @@ bool pn_bcn_decode_surface(int32_t nvn_format,
                            size_t dst_row_bytes);
 
 /**
+ * Fills one subresource of a texture made for a replay with the bytes a capture has for it: BC blocks (`captured_vk`, the captured image's `VkFormat`) are decoded when the image was
+ * made decoded (`block_w` 1: this GPU reads no BC, the captured one did), anything else is copied. The sizes alone do not tell the two apart: a 2x2 BC3 level is 16 bytes either way.
+ * False when the sizes do not fit.
+ *
+ * # Safety
+ * `src` must point to `src_len` readable bytes, `dst` to `dst_len` writable ones, and the two must not overlap.
+ */
+bool pn_bcn_fill_captured(uint32_t captured_vk,
+                          int32_t nvn_format,
+                          uint32_t block_w,
+                          uint32_t width,
+                          uint32_t height,
+                          uint32_t depth,
+                          const uint8_t *src,
+                          size_t src_len,
+                          uint8_t *dst,
+                          size_t dst_len);
+
+/**
  * A texture a sparse pool holds and the CPU fills (streamed ones): its content is what is mapped behind it, read through the
  * page table. A render target or shader image there is the GPU's.
  */

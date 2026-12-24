@@ -1206,3 +1206,44 @@ pub unsafe extern "C" fn pn_bcn_decode_surface(
         dst_row_bytes,
     )
 }
+
+/// Fills one subresource of a texture made for a replay with the bytes a capture has for it: BC blocks (`captured_vk`, the captured image's `VkFormat`) are decoded when the image was
+/// made decoded (`block_w` 1: this GPU reads no BC, the captured one did), anything else is copied. The sizes alone do not tell the two apart: a 2x2 BC3 level is 16 bytes either way.
+/// False when the sizes do not fit.
+///
+/// # Safety
+/// `src` must point to `src_len` readable bytes, `dst` to `dst_len` writable ones, and the two must not overlap.
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_bcn_fill_captured(
+    captured_vk: u32,
+    nvn_format: i32,
+    block_w: u32,
+    width: u32,
+    height: u32,
+    depth: u32,
+    src: *const u8,
+    src_len: usize,
+    dst: *mut u8,
+    dst_len: usize,
+) -> bool {
+    if src.is_null() || dst.is_null() {
+        return false;
+    }
+    // SAFETY: the caller guarantees `src_len` readable and `dst_len` writable bytes that do not overlap.
+    let (src, dst) = unsafe {
+        (
+            core::slice::from_raw_parts(src, src_len),
+            core::slice::from_raw_parts_mut(dst, dst_len),
+        )
+    };
+    // VK_FORMAT_BC1_RGB_UNORM_BLOCK to VK_FORMAT_BC7_SRGB_BLOCK
+    if (131..=146).contains(&captured_vk) && block_w <= 1 {
+        return decode_surface(nvn_format, width, height, depth, src, 0, dst, 0);
+    }
+    if src.len() != dst.len() {
+        return false;
+    }
+    dst.copy_from_slice(src);
+    true
+}

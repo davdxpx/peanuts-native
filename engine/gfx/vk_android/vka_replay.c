@@ -155,9 +155,8 @@ static void fill_tex(const uint8_t *d, size_t n) {
     vka_img *im = vka_tex_get(&h.t, cb);
     if (!im) { vcap_cb_run(cb); RFAIL("texture ser=%llu %ux%u: the replay made no image for it", (unsigned long long)h.t.serial, h.width, h.height); }
     cap_tsub *subs; uint64_t total; uint32_t ns = vcap_subs(im, &subs, &total);
-    // Another format of the same texel size: live, the texture shared an image another texture of that memory made first (vka_tex.c same_shape, learned view formats);
-    // here the captured textures are made in another order. The bytes are the same texels (each subresource's size is checked below), so they fill its own image
-    if ((uint32_t)im->f.vk != h.pixfmt) { static int n; if (n++ < 4) VLOG("nxreplay: texture ser=%llu captured as VkFormat %u, made as VkFormat %d: filled with the same bytes", (unsigned long long)h.t.serial, h.pixfmt, im->f.vk); }
+    // Another format: the same texels when, live, it shared an image another texture made first (vka_tex.c same_shape), or BC blocks this GPU does not read (pn_bcn_fill_captured)
+    if ((uint32_t)im->f.vk != h.pixfmt) { static int n; if (n++ < 4) VLOG("nxreplay: texture ser=%llu captured as VkFormat %u, made as VkFormat %d: filled with the same bytes or its BC blocks decoded", (unsigned long long)h.t.serial, h.pixfmt, im->f.vk); }
     if (im->w != h.width || im->h != h.height || im->levels != h.levels || im->layers != h.slices || ns != h.nsub) {
         vcap_cb_run(cb);
         RFAIL("texture ser=%llu: captured as %ux%u VkFormat %u, %u levels, %u layers; this build makes it %ux%u VkFormat %d, %u levels, %u layers (the replay's image creation changed)",
@@ -167,8 +166,9 @@ static void fill_tex(const uint8_t *d, size_t n) {
     VkDeviceSize off = 0; const uint8_t *src = px;
     for (uint32_t i = 0; i < ns; i++) {
         cap_tsub c; memcpy(&c, cs + (size_t)i * sizeof c, sizeof c);
-        if (c.bytes != subs[i].bytes || src + c.bytes > d + n) { vcap_cb_run(cb); RFAIL("texture ser=%llu: subresource %u differs from the capture's", (unsigned long long)h.t.serial, i); }
-        memcpy(hb.p + off, src, (size_t)c.bytes); src += c.bytes; off += (c.bytes + 15) & ~15ull;
+        int ok = src + c.bytes <= d + n && pn_bcn_fill_captured(h.pixfmt, h.t.d.format, im->f.bw, c.w, c.h, c.d, src, c.bytes, hb.p + off, subs[i].bytes);
+        if (!ok) { vcap_cb_run(cb); RFAIL("texture ser=%llu: subresource %u differs from the capture's", (unsigned long long)h.t.serial, i); }
+        src += c.bytes; off += (subs[i].bytes + 15) & ~15ull;
     }
     vcap_img_copy(cb, im, subs, ns, hb.b, 1);
     if (!vcap_cb_run(cb)) RFAIL("texture ser=%llu: the upload did not finish", (unsigned long long)h.t.serial);

@@ -4,7 +4,7 @@
 
 use rt_texture::bcn::{
     PnBcnFormatInfo, PnBcnTargetFormat, bcn_format_info, decode_surface, is_bcn_nvn_format,
-    pn_bcn_decode_surface, pn_bcn_format_info, pn_bcn_is_nvn_format,
+    pn_bcn_decode_surface, pn_bcn_fill_captured, pn_bcn_format_info, pn_bcn_is_nvn_format,
 };
 
 #[test]
@@ -227,4 +227,41 @@ fn bcn_decodes_partial_blocks_with_tight_and_padded_rows() {
             assert!(row[5..].iter().all(|&b| b == 0xAA));
         }
     }
+}
+
+/// A capture's blocks are decoded only for an image made decoded, and by the captured format: at 2x2 the BC3 block and its four texels are the same 16 bytes long.
+#[test]
+fn captured_blocks_fill_a_decoded_image() {
+    let fill = |vk, nvn, bw, side, src: &[u8], out: usize| {
+        let mut dst = vec![0xAA; out];
+        let ok = unsafe {
+            pn_bcn_fill_captured(
+                vk,
+                nvn,
+                bw,
+                side,
+                side,
+                1,
+                src.as_ptr(),
+                src.len(),
+                dst.as_mut_ptr(),
+                out,
+            )
+        };
+        ok.then_some(dst)
+    };
+    // BC3: alpha 7, colour white
+    let mut bc3 = [0u8; 16];
+    bc3[0] = 7;
+    bc3[8..12].fill(0xFF);
+    let texels = [255, 255, 255, 7].repeat(4);
+    assert_eq!(fill(137, 0x48, 1, 2, &bc3, 16), Some(texels.clone()));
+    assert_eq!(fill(43, 0x48, 1, 2, &texels, 16), Some(texels));
+    assert_eq!(fill(137, 0x48, 4, 2, &bc3, 16), Some(bc3.to_vec()));
+    // BC4 as R8, and sizes that do not fit
+    let bc4 = [9, 9, 0, 0, 0, 0, 0, 0];
+    assert_eq!(fill(139, 0x49, 1, 4, &bc4, 16), Some(vec![9; 16]));
+    assert_eq!(fill(139, 0x49, 1, 4, &bc4[..4], 16), None);
+    assert_eq!(fill(139, 0x49, 1, 4, &bc4, 8), None);
+    assert_eq!(fill(37, 0x25, 1, 2, &bc3, 12), None);
 }
