@@ -386,7 +386,7 @@ public final class PnkFeedClientJvmTest {
         // The library picked an older version for this app: it is offered as any other, whatever its min_app_version says, and the newest is only named.
         String evalOlder = evalOk.replace("\"action\":\"update\",\"installed_version\":\"1.1.0\",\"size\":4321}",
                 "\"action\":\"update\",\"size\":4321,\"versions\":[{\"kit_version\":\"1.3.0\",\"min_app_version\":\"0.2.4\",\"usable\":false,\"missing\":[\"kit.next\"],\"size\":7},"
-                + "{\"kit_version\":\"1.2.0\",\"usable\":true,\"builds\":[{\"version\":\"1.0\",\"status\":\"untested\"},{\"version\":\"1.1\",\"status\":\"verified\"},{\"version\":\"1.2\",\"status\":\"a later word\"}]},{\"kit_version\":\"1.1.0\",\"usable\":true}],"
+                + "{\"kit_version\":\"1.2.0\",\"usable\":true,\"builds\":[{\"version\":\"1.2\",\"status\":\"a later word\"},{\"version\":\"1.0\",\"status\":\"untested\"},{\"version\":\"1.1\",\"status\":\"verified\"}]},{\"kit_version\":\"1.1.0\",\"usable\":true}],"
                 + "\"changes\":[{\"version\":\"1.3.0\",\"date\":\"2026-12-24\",\"lines\":[{\"kind\":\"new\",\"text\":\"C\"}]},"
                 + "{\"version\":\"1.2.0\",\"date\":\"2026-12-23\",\"lines\":[{\"kind\":\"fixed\",\"text\":\"A\"},{\"kind\":\"changed\",\"text\":\"B\",\"authors\":[\"someone\"]}]}]}")
                 .replace("\"min_app_version\":\"0.2.3\"", "\"min_app_version\":\"9.9.9\"");
@@ -394,6 +394,8 @@ public final class PnkFeedClientJvmTest {
         PnkFeedClient.FeedEntry older = PnkFeedClient.parseSnapshot(feedJson, evalOlder, Arrays.asList(instAlpha), Collections.emptyMap(), Collections.emptyMap(), 1L, null).entries.get(0);
         check(older.compatible && older.hasUpdate && "1.2.0".equals(older.version) && "1.3.0".equals(older.waiting().version) && "0.2.4".equals(older.waiting().minAppVersion),
                 "an older version for this app is an update, the newest waits");
+        check(PnkFeedClient.resolveImpact("update", null, true, true) == PnkFeedClient.UpdateImpact.UPDATE && PnkFeedClient.resolveImpact("update", "meta", true, true) == PnkFeedClient.UpdateImpact.META_ONLY
+                && PnkFeedClient.resolveImpact("update", null, false, true) == PnkFeedClient.UpdateImpact.FRESH_INSTALL, "an update of a feed that does not say what it asks for promises and threatens nothing");
         check(older.versions.size() == 3 && older.versions.get(0).sizeBytes == 7L && "C".equals(older.versions.get(0).notes.get(0).text)
                 && older.versions.get(1).notes.size() == 2 && older.versions.get(1).notes.get(1).authors.equals(Collections.singletonList("someone"))
                 && older.versions.get(2).notes.isEmpty(), "each version with what it changed, newest first");
@@ -403,7 +405,10 @@ public final class PnkFeedClientJvmTest {
                 && older.versions.get(2).stage("1.1") == null, "the stage of a kit version");
         check(KitStage.EXPERIMENTAL.asks() && KitStage.UNTESTED.asks() && !KitStage.SUPPORTED.asks() && !KitStage.VERIFIED.asks(), "only a kit that was hardly tried asks");
         check(PnkStore.compareVersions("1.1.0-rc.1", "1.1.0") < 0 && PnkStore.compareVersions("1.1.0", "1.1.0-rc.1") > 0 && PnkStore.compareVersions("1.1.0-rc.10", "1.1.0-rc.2") > 0
-                && PnkStore.compareVersions("1.2.0+fix", "1.1.0") > 0 && PnkStore.compareVersions("1.2.0+a", "1.2.0") == 0 && PnkStore.compareVersions("1.0.10", "1.0.9") > 0, "version order");
+                && PnkStore.compareVersions("1.2.0+fix", "1.1.0") > 0 && PnkStore.compareVersions("1.2.0+a", "1.2.0") == 0 && PnkStore.compareVersions("1.0.10", "1.0.9") > 0
+                && PnkStore.compareVersions("x", "0.1") < 0 && PnkStore.compareVersions("0.1", "x") > 0, "version order");
+        check(PnkFeedClient.skippedIn("{\"skipped\":[{\"title_id\":\"0100abcd00000000\",\"reason\":\"no sha256\"}]}").equals(java.util.Map.of("0100ABCD00000000", "no sha256"))
+                && PnkFeedClient.skippedIn("{}").isEmpty() && PnkFeedClient.skippedIn(null).isEmpty(), "entries this app could not read");
         // The player went back from 1.2.0: it is not offered again, and a newer one would be
         PnkFeedClient.FeedEntry back = PnkFeedClient.parseSnapshot(feedJson, evalOk, Arrays.asList(instAlpha), Collections.singletonMap(tidOk, "1.2.0"), Collections.emptyMap(), 1L, null).entries.get(0);
         check(!back.hasUpdate && back.compatible && back.impact == PnkFeedClient.UpdateImpact.NONE, "a version the player went back from is not offered again");

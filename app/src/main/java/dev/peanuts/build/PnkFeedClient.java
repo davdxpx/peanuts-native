@@ -80,6 +80,7 @@ public final class PnkFeedClient {
         NONE,
         META_ONLY,
         PLAY_ONLY,
+        UPDATE,   // the feed does not say what it asks for: the kit itself does, once it is here (PnkImporter.diff)
         REBUILD_CONTENT,
         REBUILD_SHADERS,
         REBUILD_CODE,
@@ -347,6 +348,25 @@ public final class PnkFeedClient {
         return out;
     }
 
+    /** Why the last feed's kit of a game was left out: this app could not read its entry. null when it was not */
+    public static String skipped(Context c, String titleId) {
+        try { return skippedIn(PnkFeed.readCachedFeed(new File(cacheDir(c), CACHE_EVAL_FILE))).get(PnkStore.requireTitleId(titleId)); }
+        catch (IOException | RuntimeException e) { return null; }
+    }
+
+    /** The entries a feed's answer names as left out: title ID, and why */
+    static Map<String, String> skippedIn(String evalJson) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        try {
+            JSONArray left = evalJson == null ? null : new JSONObject(evalJson).optJSONArray("skipped");
+            for (int i = 0; left != null && i < left.length(); i++) {
+                JSONObject o = left.optJSONObject(i);
+                if (o != null) out.put(o.optString("title_id", "").toUpperCase(Locale.ROOT), o.optString("reason", ""));
+            }
+        } catch (JSONException e) { /* the answer itself is refused where it is read */ }
+        return out;
+    }
+
     /** Looks up a single game's entry from the cached feed snapshot. */
     public static FeedEntry entryFor(Context c, String titleId) {
         if (!PnkStore.isValidTitleId(titleId)) return null;
@@ -571,6 +591,7 @@ public final class PnkFeedClient {
             PnkFeed.writeCachedFeed(new File(cacheDirectory, CACHE_SIG_FILE), sigHex);
             PnkFeed.writeCachedFeed(new File(cacheDirectory, CACHE_EVAL_FILE), evalJson);
         }
+        for (Map.Entry<String, String> s : skippedIn(evalJson).entrySet()) android.util.Log.w("peanuts", "pnk feed: the kit of " + s.getKey() + " was left out: " + s.getValue());
         return parseSnapshot(feedJson, evalJson, installed, held, own, fetchedAtMs, null);
     }
 
@@ -596,7 +617,7 @@ public final class PnkFeedClient {
     }
 
     private static Map<String, KitStage> stagesOf(JSONArray builds) {
-        Map<String, KitStage> out = new java.util.LinkedHashMap<>();
+        Map<String, KitStage> out = new java.util.TreeMap<>((x, y) -> { int c = PnkStore.compareVersions(x, y); return c != 0 ? c : x.compareTo(y); });   // (a kit may name them in any order)
         for (int i = 0; builds != null && i < builds.length(); i++) {
             JSONObject b = builds.optJSONObject(i);
             if (b != null) out.put(b.optString("version", ""), KitStage.of(b.optString("status", "")));
@@ -826,7 +847,7 @@ public final class PnkFeedClient {
                     break;
             }
         }
-        return installed ? UpdateImpact.REBUILD_CONTENT : UpdateImpact.FRESH_INSTALL;
+        return installed ? UpdateImpact.UPDATE : UpdateImpact.FRESH_INSTALL;
     }
 
     interface StreamToFile {

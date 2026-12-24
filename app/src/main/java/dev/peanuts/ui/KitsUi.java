@@ -416,6 +416,8 @@ final class KitsUi {
             case PLAY_ONLY:
             case META_ONLY:
                 return "Update ready, no rebuild";
+            case UPDATE:
+                return "Update available";
             case REBUILD_CONTENT:
             case REBUILD_SHADERS:
             case REBUILD_CODE:
@@ -440,6 +442,8 @@ final class KitsUi {
                 return ver + " is ready. No rebuild required.";
             case META_ONLY:
                 return ver + " updates metadata only. No rebuild required.";
+            case UPDATE:
+                return ver + " is available. The app says after the download if the game has to be built again.";
             case REBUILD_SHADERS:
                 return ver + " is available. Rebuilding shaders is required.";
             case REBUILD_CODE:
