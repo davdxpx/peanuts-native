@@ -155,13 +155,13 @@ final class KitRow extends LinearLayout {
         line.setTextColor(PUi.col(a, offline && needsNet(i) ? R.color.pn_text_2 : KitShelf.ink(i)));
         bar.setVisibility(GONE);
         spin.setVisibility(GONE);
-        String needs = i.app == null || i.app.isEmpty() ? null : "App " + i.app + " or newer", has = i.have != null ? KitShelf.number(i.have) : i.next;
-        String tried = i.stage == null ? null : i.stage.word;
+        String needs = !i.waits() || i.app == null || i.app.isEmpty() ? null : "App " + i.app + " or newer", has = i.have != null ? KitShelf.number(i.have) : i.next;
+        String tried = i.says == null ? null : i.says.words();
         stage.setText(tried == null ? "" : tried);
-        stage.setTextColor(PUi.col(a, ink(i.stage)));
+        stage.setTextColor(PUi.col(a, i.says == null || i.says.asks() || i.says.scope == dev.peanuts.build.KitRun.Says.Scope.NOWHERE || i.says.here() ? ink(i.says == null ? null : i.says.stage) : R.color.pn_text_2));   // (green only for a phone like this one)
         stage.setVisibility(wide && tried != null ? VISIBLE : GONE);
         app.setText(needs == null ? "" : needs);
-        app.setTextColor(PUi.col(a, i.waits() ? R.color.pn_accent : R.color.pn_text_2));
+        app.setTextColor(PUi.col(a, R.color.pn_accent));
         app.setVisibility(wide && needs != null ? VISIBLE : GONE);
         version.setText(has == null ? "" : has);
         version.setVisibility(wide && has != null ? VISIBLE : GONE);
@@ -175,7 +175,7 @@ final class KitRow extends LinearLayout {
 
     /** Green for a kit that was tested, yellow for one that was hardly tried */
     static int ink(dev.peanuts.build.KitStage s) {
-        return s == dev.peanuts.build.KitStage.VERIFIED ? R.color.pn_leaf : s != null && s.asks() ? R.color.pn_accent : R.color.pn_text_2;
+        return s == dev.peanuts.build.KitStage.BROKEN ? R.color.pn_danger : s == dev.peanuts.build.KitStage.VERIFIED ? R.color.pn_leaf : s != null && s.asks() ? R.color.pn_accent : R.color.pn_text_2;
     }
 
     private static boolean needsNet(KitShelf.Item i) { return !i.here && (i.state == KitShelf.State.UPDATE || i.state == KitShelf.State.SIGNED || i.state == KitShelf.State.GET); }
@@ -187,7 +187,7 @@ final class KitRow extends LinearLayout {
             if (i.removable()) { word = "Remove"; r = () -> KitAsk.remove(a, i, again); }
         } else if (i.state != null && (!offline || !needsNet(i))) switch (i.state) {
             case UPDATE: word = "Update"; r = () -> start(a, i, null); break;
-            case GET: word = i.companion ? "Install" : i.here ? "Use" : "Get"; r = () -> KitAsk.get(a, i, i.stage, i.next, () -> start(a, i, null)); break;
+            case GET: word = i.companion ? "Install" : i.here ? "Use" : "Get"; r = () -> KitAsk.get(a, i, i.says, i.next, () -> start(a, i, null)); break;
             case SIGNED: word = "Switch"; r = () -> KitAsk.signed(a, i, again); break;
             case BUILD: if (a instanceof KitsPage) { word = "Build"; r = () -> ((KitsPage) a).build(i.titleId); } break;
             case APP: word = "Update app"; r = () -> UpdatePage.open(a); break;

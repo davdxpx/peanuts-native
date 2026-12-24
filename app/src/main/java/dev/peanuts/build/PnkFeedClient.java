@@ -100,7 +100,9 @@ public final class PnkFeedClient {
         public final List<KitNotes.Note> notes;
         public final Map<String, KitStage> stages;   // each game version it builds, oldest first, and how far that was tried; empty when the feed does not say
 
-        KitVersion(String version, String downloadUrl, String sha256, long sizeBytes, String minAppVersion, boolean usable, String date, List<KitNotes.Note> notes, Map<String, KitStage> stages) {
+        public final Map<String, List<KitRun>> runs;   // and on which GPUs, for the same game versions
+
+        KitVersion(String version, String downloadUrl, String sha256, long sizeBytes, String minAppVersion, boolean usable, String date, List<KitNotes.Note> notes, Map<String, KitStage> stages, Map<String, List<KitRun>> runs) {
             this.version = version;
             this.downloadUrl = downloadUrl;
             this.sha256 = sha256;
@@ -110,12 +112,21 @@ public final class PnkFeedClient {
             this.date = date;
             this.notes = Collections.unmodifiableList(notes);
             this.stages = Collections.unmodifiableMap(stages);
+            this.runs = Collections.unmodifiableMap(runs);
         }
 
         /** How far the kit was tried with this version of the game, or with the newest one it builds when it is not known which the player has; null when the feed does not say */
-        public KitStage stage(String gameVersion) {
-            KitStage newest = null;
-            for (Map.Entry<String, KitStage> e : stages.entrySet()) { if (e.getKey().equals(gameVersion)) return e.getValue(); newest = e.getValue(); }
+        public KitStage stage(String gameVersion) { return of(stages, gameVersion); }
+
+        /** The same for this phone: what was seen on its GPU and driver, else on others; null when the feed does not say */
+        public KitRun.Says says(String gameVersion, KitRun.Phone me) {
+            KitStage all = stage(gameVersion);
+            return all == null ? null : KitRun.says(of(runs, gameVersion), all, me);
+        }
+
+        private static <T> T of(Map<String, T> m, String gameVersion) {
+            T newest = null;
+            for (Map.Entry<String, T> e : m.entrySet()) { if (e.getKey().equals(gameVersion)) return e.getValue(); newest = e.getValue(); }
             return newest;
         }
     }
@@ -616,11 +627,12 @@ public final class PnkFeedClient {
         return out;
     }
 
-    private static Map<String, KitStage> stagesOf(JSONArray builds) {
-        Map<String, KitStage> out = new java.util.TreeMap<>((x, y) -> { int c = PnkStore.compareVersions(x, y); return c != 0 ? c : x.compareTo(y); });   // (a kit may name them in any order)
+    /** What the feed says of each game version a kit builds, oldest first (a kit may name them in any order) */
+    private static <T> Map<String, T> perBuild(JSONArray builds, java.util.function.Function<JSONObject, T> says) {
+        Map<String, T> out = new java.util.TreeMap<>((x, y) -> { int c = PnkStore.compareVersions(x, y); return c != 0 ? c : x.compareTo(y); });
         for (int i = 0; builds != null && i < builds.length(); i++) {
             JSONObject b = builds.optJSONObject(i);
-            if (b != null) out.put(b.optString("version", ""), KitStage.of(b.optString("status", "")));
+            if (b != null) out.put(b.optString("version", ""), says.apply(b));
         }
         return out;
     }
@@ -649,7 +661,8 @@ public final class PnkFeedClient {
             }
             out.add(new KitVersion(version, v.optString("download_url", ""), v.optString("sha256", "").toLowerCase(Locale.ROOT),
                     Math.max(0L, v.optLong("size", 0L)), optNullable(v, "min_app_version"), v.optBoolean("usable", false),
-                    c == null ? "" : c.optString("date", ""), notes, stagesOf(v.optJSONArray("builds"))));
+                    c == null ? "" : c.optString("date", ""), notes, perBuild(v.optJSONArray("builds"), b -> KitStage.of(b.optString("status", ""))),
+                    perBuild(v.optJSONArray("builds"), b -> KitRun.of(b.optJSONArray("gpus")))));
         }
         return out;
     }

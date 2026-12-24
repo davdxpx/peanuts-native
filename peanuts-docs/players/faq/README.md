@@ -94,6 +94,8 @@ When something goes wrong, start at [Troubleshooting](../troubleshooting/README.
 - [What does Prepare again do?](building.md#what-does-prepare-again-do)
 - [Does building a game use the internet?](building.md#does-building-a-game-use-the-internet)
 - [What can I set in Settings › App › Build kits?](building.md#what-can-i-set-in-settings--app--build-kits)
+- [What do Tested, Played, Experimental and Untested mean?](building.md#what-do-tested-played-experimental-and-untested-mean)
+- [How do I report how a game runs?](building.md#how-do-i-report-how-a-game-runs)
 - [A new kit made a game worse. Can I go back?](building.md#a-new-kit-made-a-game-worse-can-i-go-back)
 - [Can I build without internet?](building.md#can-i-build-without-internet)
 - [A cover says "A fix is ready". What is it?](building.md#a-cover-says-a-fix-is-ready-what-is-it)

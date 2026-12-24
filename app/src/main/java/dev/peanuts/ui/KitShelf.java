@@ -48,7 +48,7 @@ final class KitShelf {
         String app;             // the app version it needs, in the release's words, null when nothing says it
         long size;              // of the one offered
         boolean here;           // the one offered is downloaded already
-        dev.peanuts.build.KitStage stage;   // how far the kit in use, or else the one offered, was tried with the player's game version; null when nothing says it
+        dev.peanuts.build.KitRun.Says says;   // how far the kit in use, or else the one offered, was tried with the player's game version, seen from this phone; null when nothing says it
         PnkFeedClient.FeedEntry entry;      // a kit's
         CompanionPort.Item catalog;         // a companion's newest release
         File root;                          // where the game's companion goes, null without a built game
@@ -117,7 +117,7 @@ final class KitShelf {
         if (k == null || k.tierLevel < 2) for (PnkFeedClient.KitVersion x : e.versions) if (x.version.equals(i.have)) use = x;
         if (use != null && !i.waits() && !i.updates()) i.app = use.minAppVersion;   // the one in use says its own
         PnkFeedClient.KitVersion says = use != null ? use : i.have == null ? v : null;
-        if (says != null) i.stage = says.stage(t == null ? null : t.supportedBuilds.get(t.version()));
+        if (says != null) i.says = says.says(t == null ? null : t.supportedBuilds.get(t.version()), KitPhone.of(c, titleId));
         return i;
     }
 

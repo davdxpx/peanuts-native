@@ -8,10 +8,11 @@
 pub mod feed;
 pub mod kit;
 pub mod ops;
+pub mod reports;
 
 pub use feed::{
     AppSupport, ChangeLine, FIXES_KIT_ID, FeedAction, FeedActionKind, FeedEvaluationReport, FeedVerificationResult,
-    InstalledKitState, KitBuild, KitChanges, KitVersion, OlderKit, PnkFeedEntry, PnkFeedManifest, SkippedKit,
+    InstalledKitState, KitBuild, KitChanges, KitGpu, KitVersion, OlderKit, PnkFeedEntry, PnkFeedManifest, SkippedKit,
     compare_versions, evaluate_feed, filter_and_diff_feed, filter_and_diff_feed_for_app, verify_and_evaluate_feed,
     verify_and_filter_feed, verify_and_filter_feed_for_app, verify_and_filter_feed_json, verify_feed_signature,
 };
@@ -24,3 +25,6 @@ pub use ops::{
 pub use pnk_format;
 pub use pnk_patchops;
 pub use pnk_profile;
+pub use reports::{
+    DRIVER_KINDS, GPU_GROUPS, GpuName, VERIFIED_MINUTES, driver_kind, driver_kind_of_id, gpu_name, report_status,
+};

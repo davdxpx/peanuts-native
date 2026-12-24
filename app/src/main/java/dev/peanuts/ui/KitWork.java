@@ -166,7 +166,7 @@ public final class KitWork {
     static void place(Context app) {
         dev.peanuts.build.Kits.Tally t = dev.peanuts.build.KitsAhead.run();
         if (t == null || t.end == dev.peanuts.build.Kits.Tally.End.STOPPED) return;
-        for (KitShelf.Item i : KitShelf.kits(app)) if (i.mine && i.here && i.state == KitShelf.State.GET && (i.stage == null || !i.stage.asks())) kit(app, i.titleId, i.entry.newest(), null);
+        for (KitShelf.Item i : KitShelf.kits(app)) if (i.mine && i.here && i.state == KitShelf.State.GET && (i.says == null || !i.says.asks())) kit(app, i.titleId, i.entry.newest(), null);
     }
 
     /** Keeps a version that waits for the next app on this device */

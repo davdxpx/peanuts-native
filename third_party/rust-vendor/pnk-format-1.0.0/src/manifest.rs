@@ -363,13 +363,16 @@ pub struct GameSpec {
 
 /// How far a specific game build was played with this kit, in `[builds."<ver>"]`:
 /// built from this `.pnk` and played for a while, played, started, not run on Android as far as anyone knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BuildStatus {
     Verified,
     Supported,
     Experimental,
+    #[default]
     Untested,
+    /// Known not to run. Only test reports say so.
+    Broken,
 }
 
 impl BuildStatus {
@@ -379,6 +382,7 @@ impl BuildStatus {
             "supported" => Self::Supported,
             "experimental" => Self::Experimental,
             "untested" => Self::Untested,
+            "broken" => Self::Broken,
             _ => return None,
         })
     }
@@ -389,6 +393,7 @@ impl BuildStatus {
             Self::Supported => "supported",
             Self::Experimental => "experimental",
             Self::Untested => "untested",
+            Self::Broken => "broken",
         }
     }
 }
@@ -939,6 +944,12 @@ pub struct DeviceReport {
     pub screen_shape: Option<String>,
     pub tested_on: Option<String>,
     pub notes: Option<String>,
+    /// Minutes of play after the first scene.
+    pub minutes: Option<f64>,
+    /// Where the log of the run is.
+    pub log: Option<String>,
+    /// The GitHub login of who played it.
+    pub by: Option<String>,
 }
 
 /// Known issue severity (`[[known_issues]].severity`).
@@ -1046,37 +1057,8 @@ pub fn unknown_words(kit_toml: &[u8], compat_toml: Option<&[u8]>) -> Vec<String>
     out
 }
 
-/// Parses and validates `compat.toml` (`pnk-compat/1`).
-pub fn parse_compat_report(bytes: &[u8]) -> Result<CompatReport, PnkError> {
-    let doc = parse_strict_toml(bytes, "pnk-compat/1", "compat.toml")?;
-    let ov = req_table(&doc, "overall", "compat")?;
-    let status_s = req_str(ov, "status", "overall")?;
-    let status = CompatStatus::parse(status_s).unwrap_or(CompatStatus::Unknown);
-    let conf_s = req_str(ov, "confidence", "overall")?;
-    let confidence = CompatConfidence::parse(conf_s).unwrap_or(CompatConfidence::Unknown);
-    let overall = OverallCompat {
-        status,
-        confidence,
-        tested_versions: opt_str_list(ov, "tested_versions", "overall")?,
-        recommended_version: opt_str(ov, "recommended_version", "overall")?.map(str::to_string),
-        summary: opt_str(ov, "summary", "overall")?.map(str::to_string),
-    };
-
-    let features = match opt_table(&doc, "features", "compat")? {
-        None => CompatFeatures::default(),
-        Some(ft) => {
-            let word = |key| opt_str(ft, key, "features").map(|v| v.map(str::to_string));
-            CompatFeatures {
-                native_screen_fill: word("native_screen_fill")?,
-                fps_60: word("fps_60")?,
-                audio: word("audio")?,
-                saves: word("saves")?,
-                dual_screen_companion: word("dual_screen_companion")?,
-                online_local: word("online_local")?,
-            }
-        }
-    };
-
+/// The rows of `[[device_reports]]`, of `compat.toml` and `tests.toml`.
+fn device_reports(doc: &Table) -> Result<Vec<DeviceReport>, PnkError> {
     let mut device_reports = Vec::new();
     if let Some(arr) = doc.get("device_reports") {
         let items = arr
@@ -1110,9 +1092,53 @@ pub fn parse_compat_report(bytes: &[u8]) -> Result<CompatReport, PnkError> {
                 screen_shape: opt_str(t, "screen_shape", "device_reports")?.map(str::to_string),
                 tested_on: opt_str(t, "tested_on", "device_reports")?.map(str::to_string),
                 notes: opt_str(t, "notes", "device_reports")?.map(str::to_string),
+                minutes: opt_nonneg_f64(t, "minutes", "device_reports")?,
+                log: opt_str(t, "log", "device_reports")?.map(str::to_string),
+                by: opt_str(t, "by", "device_reports")?.map(str::to_string),
             });
         }
     }
+    Ok(device_reports)
+}
+
+/// Parses the test reports of a kit (`tests.toml`, `pnk-tests/1`): `[[device_reports]]` as in `compat.toml`, and nothing else.
+/// The file stays beside the kit in its catalog and is no part of the archive.
+pub fn parse_test_reports(bytes: &[u8]) -> Result<Vec<DeviceReport>, PnkError> {
+    device_reports(&parse_strict_toml(bytes, "pnk-tests/1", "tests.toml")?)
+}
+
+/// Parses and validates `compat.toml` (`pnk-compat/1`).
+pub fn parse_compat_report(bytes: &[u8]) -> Result<CompatReport, PnkError> {
+    let doc = parse_strict_toml(bytes, "pnk-compat/1", "compat.toml")?;
+    let ov = req_table(&doc, "overall", "compat")?;
+    let status_s = req_str(ov, "status", "overall")?;
+    let status = CompatStatus::parse(status_s).unwrap_or(CompatStatus::Unknown);
+    let conf_s = req_str(ov, "confidence", "overall")?;
+    let confidence = CompatConfidence::parse(conf_s).unwrap_or(CompatConfidence::Unknown);
+    let overall = OverallCompat {
+        status,
+        confidence,
+        tested_versions: opt_str_list(ov, "tested_versions", "overall")?,
+        recommended_version: opt_str(ov, "recommended_version", "overall")?.map(str::to_string),
+        summary: opt_str(ov, "summary", "overall")?.map(str::to_string),
+    };
+
+    let features = match opt_table(&doc, "features", "compat")? {
+        None => CompatFeatures::default(),
+        Some(ft) => {
+            let word = |key| opt_str(ft, key, "features").map(|v| v.map(str::to_string));
+            CompatFeatures {
+                native_screen_fill: word("native_screen_fill")?,
+                fps_60: word("fps_60")?,
+                audio: word("audio")?,
+                saves: word("saves")?,
+                dual_screen_companion: word("dual_screen_companion")?,
+                online_local: word("online_local")?,
+            }
+        }
+    };
+
+    let device_reports = device_reports(&doc)?;
 
     let mut known_issues = Vec::new();
     if let Some(arr) = doc.get("known_issues") {

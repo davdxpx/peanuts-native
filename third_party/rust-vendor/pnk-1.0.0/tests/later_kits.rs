@@ -96,7 +96,12 @@ fn what_cannot_be_ignored_names_the_newer_app() {
     let toml = kit_toml(PLAIN).replace(abi, needs).replace("[modules]\n", &audio);
     let e = load(&zip(&toml, PLAIN), &TrustPolicy::default()).unwrap_err();
     assert_eq!(e.code, NEEDS_NEWER_APP);
-    assert!(e.message.contains("0.4.0") && e.message.contains("kit.audio"), "{e}");
+    // Peanuts Native reads the version out of this sentence: it stays as it is within 1.x.
+    assert!(
+        e.message
+            .starts_with("the kit needs a newer app, 0.4.0 or later (kit.audio)"),
+        "{e}"
+    );
 
     let shaders = "shaders = \"stack:a,b\"";
     assert_eq!(read(PLAIN, "shaders = \"base\"", shaders), "schema:builds.shaders");

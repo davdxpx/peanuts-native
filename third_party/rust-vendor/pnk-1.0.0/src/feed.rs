@@ -156,6 +156,29 @@ pub struct KitBuild {
     /// In a feed, a status this library does not know counts as untested.
     #[serde(with = "build_status")]
     pub status: BuildStatus,
+    /// The same by GPU and driver, as far as anyone tried.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gpus: Vec<KitGpu>,
+}
+
+/// How far one game version was played on one GPU with one kind of driver.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct KitGpu {
+    /// The model as [`crate::gpu_name`] writes it.
+    pub gpu: String,
+    /// One of [`crate::GPU_GROUPS`], or a later one.
+    pub group: String,
+    /// One of [`crate::DRIVER_KINDS`], or a later one.
+    pub driver: String,
+    #[serde(with = "build_status")]
+    pub status: BuildStatus,
+    /// The day and the app of the run that decides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tested_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
 }
 
 impl KitBuild {
@@ -163,6 +186,7 @@ impl KitBuild {
         Self {
             version: version.into(),
             status,
+            gpus: Vec::new(),
         }
     }
 
@@ -171,10 +195,7 @@ impl KitBuild {
         m.build_order
             .iter()
             .filter_map(|v| m.builds.get(v))
-            .map(|b| Self {
-                version: b.version.clone(),
-                status: b.status,
-            })
+            .map(|b| Self::new(b.version.clone(), b.status))
             .collect()
     }
 }
@@ -1301,10 +1322,7 @@ mod tests {
         // The order is the feed's, and a status from a later library does not cost the player the kit.
         let list = r#"[{"version":"1.4.1","status":"verified"},{"version":"1.3.0","status":"gold"}]"#;
         m.kits[0].builds = serde_json::from_str(list).unwrap();
-        let build = |version: &str, status| KitBuild {
-            version: version.into(),
-            status,
-        };
+        let build = |version: &str, status| KitBuild::new(version, status);
         let e = &evaluate_feed(&m, &[], &app).unwrap().entries[0];
         assert_eq!(e.kit_version, "1.1.0");
         assert_eq!(e.builds, Some(vec![build("1.4.1", BuildStatus::Experimental)]));
@@ -1318,6 +1336,21 @@ mod tests {
         let json = serde_json::to_value(e).unwrap();
         assert_eq!(json["builds"][0]["status"], "experimental");
         assert_eq!(json["versions"][0]["builds"][0]["version"], "1.4.1");
+
+        // By GPU and driver, with a group and a driver from later kept as they are.
+        let list = r#"[{"version":"1.4.1","status":"supported","gpus":[
+            {"gpu":"Adreno 740","group":"adreno-7xx","driver":"qualcomm","status":"broken","tested_on":"2026-12-24"},
+            {"gpu":"Adreno 960","group":"adreno-9xx","driver":"new","status":"gold","later":1}]}]"#;
+        m.kits[0].older[0].builds = serde_json::from_str(list).unwrap();
+        let e = &evaluate_feed(&m, &[], &app).unwrap().entries[0];
+        let gpus = &e.builds.as_ref().unwrap()[0].gpus;
+        assert_eq!(
+            (gpus[0].status, gpus[1].status),
+            (BuildStatus::Broken, BuildStatus::Untested)
+        );
+        assert_eq!((gpus[1].group.as_str(), gpus[1].driver.as_str()), ("adreno-9xx", "new"));
+        let json = serde_json::to_value(e).unwrap();
+        assert_eq!(json["versions"][1]["builds"][0]["gpus"][0]["tested_on"], "2026-12-24");
 
         // A feed from before the field says nothing, and neither does the answer.
         let before = kit_with(None, serde_json::json!([]));

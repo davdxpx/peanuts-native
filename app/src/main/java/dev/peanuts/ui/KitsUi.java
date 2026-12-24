@@ -485,7 +485,7 @@ final class KitsUi {
             return;
         }
         KitShelf.Item i = new KitShelf.Item(false, entry.titleId, entry.name, true);
-        KitAsk.get(a, i, entry.installed ? null : v.stage(null), v.version, () -> fetch(a, entry, v, afterInstalled));
+        KitAsk.get(a, i, entry.installed ? null : v.says(null, KitPhone.of(a, entry.titleId)), v.version, () -> fetch(a, entry, v, afterInstalled));
     }
 
     private static void fetch(Activity a, PnkFeedClient.FeedEntry entry, PnkFeedClient.KitVersion v, Runnable afterInstalled) {

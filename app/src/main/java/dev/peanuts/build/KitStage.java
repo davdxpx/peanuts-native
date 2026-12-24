@@ -8,7 +8,8 @@ public enum KitStage {
     VERIFIED("Tested", "The game was built from this kit and played on Android."),
     SUPPORTED("Played", "The game was played on Android, but only for a short time or before it had this kit."),
     EXPERIMENTAL("Experimental", "The game starts on Android. Nobody has played further than that yet."),
-    UNTESTED("Untested", "Nobody has told us of a run on Android yet.");
+    UNTESTED("Untested", "Nobody has told us of a run on Android yet."),
+    BROKEN("Does not run", "The game was tried there and does not run yet.");   // only of one GPU and driver (KitRun), never of a whole kit
 
     /** The word a player reads, and what it means */
     public final String word, words;

@@ -83,10 +83,12 @@ final class KitAsk {
     static final String UNSIGNED = "It can change the settings and shader lists of this game. It cannot change the game's code, the app refuses that without a signature.";
 
     /** A kit that was hardly tried says so before it is put in place; go runs at once for any other */
-    static void get(Activity a, KitShelf.Item i, dev.peanuts.build.KitStage stage, String version, Runnable go) {
-        if (i.companion || stage == null || !stage.asks()) { go.run(); return; }
-        new KitAsk(a, "kit", stage == dev.peanuts.build.KitStage.UNTESTED ? "This kit is untested" : "This kit is experimental", i.name + ", build kit " + version)
-                .say(stage.words)
+    static void get(Activity a, KitShelf.Item i, dev.peanuts.build.KitRun.Says says, String version, Runnable go) {
+        if (i.companion || says == null || !says.asks()) { go.run(); return; }
+        dev.peanuts.build.KitStage stage = says.stage;
+        boolean broken = stage == dev.peanuts.build.KitStage.BROKEN;
+        new KitAsk(a, "kit", broken ? "This game does not run here yet" : stage == dev.peanuts.build.KitStage.UNTESTED ? "This kit is untested" : "This kit is experimental", i.name + ", build kit " + version)
+                .say(broken ? "It was tried on " + says.run.where() + ", like yours, and did not run." + (says.instead == null ? "" : " It runs with " + dev.peanuts.build.KitRun.driverWord(says.instead.driver) + ": choose that driver for the game first.") : stage.words)
                 .card(false, "What can happen", "The game may not build, not start or look wrong. You can remove the kit again at any time.")
                 .show("Not now", null, null, null, "Get it anyway", go);
     }

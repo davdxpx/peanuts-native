@@ -33,7 +33,7 @@ pub use manifest::{
     AbiSpec, BaselineCompatibility, BaselineWindow, BuildEntry, BuildStatus, Capabilities, CompatConfidence,
     CompatFeatures, CompatReport, CompatStatus, DeviceReport, EngineHold, GameEngine, GameSpec, IssueSeverity,
     KitManifest, KnownIssue, MAX_NEEDS, ModuleDigest, OverallCompat, ShaderResolutionMode, UpdateImpact, check_needs,
-    is_feature_name, parse_compat_report, parse_kit_manifest, unknown_words,
+    is_feature_name, parse_compat_report, parse_kit_manifest, parse_test_reports, unknown_words,
 };
 pub use trust::{
     CapabilityDecision, CapabilityGateState, KitVerification, SignatureState, TrustPolicy, TrustTier,

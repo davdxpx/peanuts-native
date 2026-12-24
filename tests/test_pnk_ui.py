@@ -90,10 +90,10 @@ class SettingsAndFeedUi(unittest.TestCase):
             self.assertNotIn('GameSheet.titleOf(', read_ui(f), f)
 
     def test_a_hardly_tried_kit_asks_wherever_it_is_taken(self):
-        self.assertIn('KitAsk.get(a, i, i.stage, i.next, () -> start(a, i, null))', read_ui('KitRow.java'))
-        self.assertIn('KitAsk.get(a, i, entry.installed ? null : v.stage(null), v.version', read_ui('KitsUi.java'))
+        self.assertIn('KitAsk.get(a, i, i.says, i.next, () -> start(a, i, null))', read_ui('KitRow.java'))
+        self.assertIn('KitAsk.get(a, i, entry.installed ? null : v.says(null, KitPhone.of(a, entry.titleId)), v.version', read_ui('KitsUi.java'))
         self.assertIn('i.have == null ? () -> KitAsk.get(', read_ui('KitVersions.java'))
-        self.assertIn('(i.stage == null || !i.stage.asks())) kit(', read_ui('KitWork.java'))   # a download for all games does not put it in place
+        self.assertIn('(i.says == null || !i.says.asks())) kit(', read_ui('KitWork.java'))   # a download for all games does not put it in place
 
     def test_every_file_question_has_a_way_on(self):
         """A file that cannot be used is no dead end: another file, the app's update, peanuts-kits, or the wait for the running game"""

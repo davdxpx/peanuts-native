@@ -15,6 +15,7 @@ import java.util.List;
 
 import dev.peanuts.app.R;
 import dev.peanuts.build.KitNotes;
+import dev.peanuts.build.KitRun;
 import dev.peanuts.build.KitStage;
 import dev.peanuts.build.Kits;
 import dev.peanuts.build.PnkFeedClient;
@@ -32,6 +33,7 @@ final class KitVersions {
         int ink = R.color.pn_leaf;
         List<KitNotes.Note> notes = new ArrayList<>();
         java.util.Map<String, KitStage> stages = java.util.Collections.emptyMap();   // the game versions it builds, and how far each was tried
+        java.util.Map<String, List<KitRun>> runs = java.util.Collections.emptyMap();   // and on which GPUs
         String text;   // a companion's notes, as they are written
         Runnable run;
     }
@@ -110,6 +112,7 @@ final class KitVersions {
             e.app = v.minAppVersion;
             e.usable = v.usable;
             e.stages = v.stages;
+            e.runs = v.runs;
             e.notes = !v.notes.isEmpty() || !own.containsKey(v.version) ? v.notes : own.get(v.version).notes;
             boolean use = !file && v.version.equals(i.have), up = file || i.have == null || PnkStore.compareVersions(v.version, i.have) > 0;
             if (use) e.state = "In use";
@@ -122,7 +125,7 @@ final class KitVersions {
                 if (up) { e.state = "New"; e.ink = R.color.pn_accent; e.primary = true; }
                 e.action = i.have == null ? "Get " + v.version : file ? "Switch to the signed " + v.version : up ? "Update to " + v.version : "Go back to " + v.version;
                 Runnable go = () -> KitWork.kit(a, i.titleId, v, null);
-                e.run = i.have == null ? () -> KitAsk.get(a, i, i.stage == null ? null : v == i.entry.newest() ? i.stage : v.stage(null), v.version, go) : go;
+                e.run = i.have == null ? () -> KitAsk.get(a, i, i.says == null ? null : v == i.entry.newest() ? i.says : v.says(null, KitPhone.of(a, i.titleId)), v.version, go) : go;
             }
             out.add(e);
         }
@@ -247,6 +250,7 @@ final class KitVersions {
             PUi.add(c, PUi.text(a, s.word + " with game version " + String.join(", ", with), 13, KitRow.ink(s), 600), 6);
             PUi.add(c, PUi.small(a, s.words), 1);
         }
+        if (e.runs.values().stream().anyMatch(r -> !r.isEmpty())) gpus(c, e);
         if (!e.notes.isEmpty()) {
             LinearLayout n = KitsUi.version(a, null, null, e.notes, false);
             n.setBackground(null);
@@ -277,9 +281,30 @@ final class KitVersions {
         return c;
     }
 
+    /** Where the newest game version was tried: a line for each GPU family, the player's own first said by name, and the ones nobody tried */
+    private void gpus(LinearLayout c, Entry e) {
+        String game = null;
+        List<KitRun> runs = null;
+        for (java.util.Map.Entry<String, List<KitRun>> r : e.runs.entrySet()) if (!r.getValue().isEmpty()) { game = r.getKey(); runs = r.getValue(); }
+        PUi.add(c, PUi.text(a, "Where " + game + " was tried", 13, R.color.pn_text, 700), 10);
+        for (int k = 0; k < runs.size(); ) {
+            KitRun first = runs.get(k);
+            List<String> on = new ArrayList<>();
+            for (; k < runs.size() && runs.get(k).family().equals(first.family()); k++) on.add(runs.get(k).where() + (runs.get(k).stage == first.stage ? "" : ": " + runs.get(k).stage.word.toLowerCase(java.util.Locale.ROOT)));
+            LinearLayout r = PUi.row(a);
+            r.addView(PUi.text(a, first.family(), 13, R.color.pn_text, 600), PUi.weight());
+            r.addView(PUi.text(a, first.stage.word, 13, KitRow.ink(first.stage), 600));
+            PUi.add(c, r, 6);
+            PUi.add(c, PUi.small(a, String.join(", ", on)), 1);
+        }
+        List<String> none = KitRun.missing(runs);
+        if (!none.isEmpty()) PUi.add(c, PUi.small(a, "Not tried yet: " + String.join(", ", none)), 6);
+    }
+
     private static String tried(Entry e) {
         StringBuilder b = new StringBuilder();
         for (java.util.Map.Entry<String, KitStage> s : e.stages.entrySet()) b.append(". ").append(s.getValue().word).append(" with game version ").append(s.getKey());
+        for (java.util.Map.Entry<String, List<KitRun>> g : e.runs.entrySet()) for (KitRun r : g.getValue()) b.append(". ").append(r.where()).append(": ").append(r.stage.word);
         return b.toString();
     }
 

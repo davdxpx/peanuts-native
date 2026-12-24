@@ -266,10 +266,25 @@ They say how far a kit was tried on Android with your version of the game:
 | **Played** | The game was played on Android, but only for a short time or before it had this kit |
 | **Experimental** | The game starts, and nobody has played further than that yet |
 | **Untested** | Nobody has told us of a run on Android yet |
+| **Does not run** | The game was tried on that GPU with that driver, and it does not run yet |
 
-An experimental or untested kit can still work. The app asks before it takes one, and **Download** does not put it in place by itself. Tap the game
-to see the word for each game version. If you played such a game, tell us how it went on
-[peanuts-kits](https://github.com/davdxpx/peanuts-kits/issues/new/choose), so the kit can move up.
+A game can run on one GPU and not on another, and the driver matters too. So the row says what is known for your device first:
+
+- **Tested on your GPU**: the same GPU and the same kind of driver as yours.
+- **Tested on Adreno 7xx**: a GPU of that family. If yours is of another one, nobody has told us of a run on it yet.
+- **Needs Turnip**: it does not run with the driver you use, and it does with that one. You can choose it in the game's settings.
+
+Tap the game to see every GPU it was tried on, and the ones that are missing.
+
+An experimental or untested kit can still work. The app asks before it takes one, and **Download** does not put it in place by itself.
+
+### How do I report how a game runs?
+
+Play the game, for at least 10 minutes if you can. Then open its page, **Help**, **Report how it runs…** and pick the answer that fits. The app writes a
+short report with your device, GPU, driver, the versions and how long you played. **Open the form** puts it into the form of
+[peanuts-kits](https://github.com/davdxpx/peanuts-kits/issues/new/choose), where you can add the log and what you saw. The app sends nothing by itself.
+
+One report helps everyone with the same GPU, and most games have none yet for Mali, Xclipse and PowerVR.
 
 ### A new kit made a game worse. Can I go back?
 

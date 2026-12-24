@@ -29,6 +29,12 @@ public final class PnkNative {
     /** The library's version (the workspace's, crates/Cargo.toml) */
     public static native String nativeVersion();
 
+    /**
+     * A GPU's name as Android gives it and its driver, a VkDriverId (0: not known) and a text that names it, sorted as the kits' test reports are:
+     * {"ok":true,"gpu":"Adreno 740","group":"adreno-7xx","driver":"turnip"}
+     */
+    public static native String nativeGpu(String name, int driverId, String driver);
+
     /** The library's version; throws as load() does */
     public static String version() {
         load();
@@ -65,6 +71,10 @@ public final class PnkNative {
             String sigHex,
             String pubkeyHex,
             String installedJson);
+
+    public static String gpu(String name, int driverId, String driver) {
+        try { load(); return nativeGpu(name, driverId, driver); } catch (UnsatisfiedLinkError e) { return unavailable(e); }
+    }
 
     public static String probeKit(String pnkPath) {
         try { load(); return nativeProbeKit(pnkPath); } catch (UnsatisfiedLinkError e) { return unavailable(e); }

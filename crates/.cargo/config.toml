@@ -3,9 +3,9 @@
 replace-with = "vendored-sources"
 
 # pnk-crates, a git dependency (crates/Cargo.toml), from the same folder
-[source."git+https://github.com/davdxpx/pnk-crates?rev=d030bc9d3dfb17399285958ab77e1a1d080e6739"]
+[source."git+https://github.com/davdxpx/pnk-crates?rev=15aeaad152347f2f55da502c3ab92b5482deb6f5"]
 git = "https://github.com/davdxpx/pnk-crates"
-rev = "d030bc9d3dfb17399285958ab77e1a1d080e6739"
+rev = "15aeaad152347f2f55da502c3ab92b5482deb6f5"
 replace-with = "vendored-sources"
 
 [source.vendored-sources]
