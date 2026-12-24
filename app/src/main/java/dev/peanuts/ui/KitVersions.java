@@ -48,7 +48,7 @@ final class KitVersions {
     private KitVersions(Activity a, KitShelf.Item i, Runnable again) {
         this.a = a;
         this.again = again;
-        pad = !a.getWindow().getDecorView().isInTouchMode();
+        pad = Feel.pad(a);
         item = i;
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -61,7 +61,6 @@ final class KitVersions {
         wait.setIndeterminate(true);
         list.addView(wait);
         dialog.show();
-        dev.peanuts.app.PadFocus.watch(dialog.getWindow());
         KitWork.listen(onListen);
         load(true);
     }

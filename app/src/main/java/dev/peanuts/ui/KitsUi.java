@@ -1119,6 +1119,7 @@ final class KitsUi {
         android.app.AlertDialog d = PUi.sheet(a, "Downloading build kits", box).setPositiveButton("Hide", null).setNegativeButton("Stop", null).show();
         shown = d;
         android.widget.Button yes = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE), no = d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
+        yes.setFocusedByDefault(true);   // Hide, not Stop
         Runnable[] fill = new Runnable[1];
         fill[0] = () -> {
             Kits.Tally t = KitsAhead.run();

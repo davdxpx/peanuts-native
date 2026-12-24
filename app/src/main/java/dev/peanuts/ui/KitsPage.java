@@ -347,7 +347,7 @@ public final class KitsPage extends Activity {
             if (companions) { if (PeanutsPrefs.companionsAuto(this)) KitsAhead.start(this, false); }
             else if (PnkFeedClient.feedAllowed(this) && !PeanutsPrefs.kitsAhead(this).equals("build")) KitsUi.download(this, this::load);
         }).show();
-        d.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setFocusedByDefault(true);
     }
 
     private void mode(String m) {
