@@ -1623,6 +1623,13 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** the host's frame limiter waits in the NVN present (`nvnQueuePresentTexture`), which a guest Vulkan game never calls.
 - **Fix:** the guest's `vkQueuePresentKHR` calls `dm_fps_lock_tick` before it holds the window, so `fps_limit`, `DM_FPS_LIMIT` and the in-game panel's cap apply as for an NVN game. A `guest frame times` line every 30 s gives p50 / p95 / max for the last 30 s and the whole run.
 
+### Vulkan 1.0 instances on Android 17 with Mesa / Turnip (guest Vulkan)
+
+- **Symptom:** immediate `CRASH sig=11 addr=0 pc=0` (`lr=libvulkan.so (deleted)+0x33570`, `x8=0`) right after `guest vkGetDeviceQueue`, before swapchain creation, on Android 17 (SDK 37) with Turnip (`Turnip_Gen8_V39`, `Mesa 27.0.0-devel`, Adreno 830); `x1` holds `VkPhysicalDeviceImageFormatInfo2` (`VK_FORMAT_R8G8B8_UNORM`) and `x25..x27` hold `VK_EXT_rgba10x6_formats`.
+- **Cause:** `vka_guest.c` forwarded the Switch game's Vulkan 1.0 `VkApplicationInfo::apiVersion` (or `NULL`) unchanged to `vkCreateInstance`. Per the Vulkan spec, Mesa/Turnip returns `NULL` from `vkGetInstanceProcAddr` for core 1.1 commands (`vkGetPhysicalDeviceImageFormatProperties2`) on a 1.0 instance, and the guest did not enable `VK_KHR_get_physical_device_properties2`. Android 17's `libvulkan.so` calls `driver::GetPhysicalDeviceImageFormatProperties2` from `vkGetPhysicalDeviceSurfaceFormatsKHR` and falls through to `driver.GetPhysicalDeviceImageFormatProperties2KHR` without a null check (Android Issue `#558150893`).
+- **Fix:** `create()` in `engine/gfx/vk_android/vka_guest.c` queries `vkEnumerateInstanceVersion` and uses `guest_instance_app_info()` (`vka_guest_ext.h`) to floor `pApplicationInfo->apiVersion` to `VK_API_VERSION_1_1` whenever the Android loader supports `1.1+` and the guest asked for `< 1.1` (or `NULL`). Tested on host C/Python unit tests (`packer/tests/test_android_guest_vk.py`); phone run on Android 17 pending.
+- **Found on:** [Kingdom Hearts Final Mix](../../games/010090C022978001/README.md) (`010090C022978001`, Samsung Galaxy S25 Ultra `SM-S938B`, Adreno 830, Android 17 / SDK 37, `Turnip_Gen8_V39`).
+
 ## OpenGL layer
 
 Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.4.0) and Balatro (LÖVE 11.4, "love-nx", with SDL and LuaJIT) render with **NVIDIA's desktop OpenGL 4.5 core profile through EGL**, not NVN. The host implements GL itself on Metal (`engine/gfx/gl/hle_gl.m`), as it does Vulkan for Hades; NVIDIA's GL driver (`subsdk0`) is not loaded. Balatro's graphics module is LÖVE's own OpenGL backend, so its choices follow what the context reports.
