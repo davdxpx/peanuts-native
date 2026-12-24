@@ -82,6 +82,15 @@ final class KitAsk {
 
     static final String UNSIGNED = "It can change the settings and shader lists of this game. It cannot change the game's code, the app refuses that without a signature.";
 
+    /** A kit that was hardly tried says so before it is put in place; go runs at once for any other */
+    static void get(Activity a, KitShelf.Item i, dev.peanuts.build.KitStage stage, String version, Runnable go) {
+        if (i.companion || stage == null || !stage.asks()) { go.run(); return; }
+        new KitAsk(a, "kit", stage == dev.peanuts.build.KitStage.UNTESTED ? "This kit is untested" : "This kit is experimental", i.name + ", build kit " + version)
+                .say(stage.words)
+                .card(false, "What can happen", "The game may not build, not start or look wrong. You can remove the kit again at any time.")
+                .show("Not now", null, null, null, "Get it anyway", go);
+    }
+
     // ---- A file's kit or companion, and the project's own is there now ----
 
     static void signed(Activity a, KitShelf.Item i, Runnable again) {

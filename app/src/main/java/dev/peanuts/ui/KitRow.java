@@ -23,7 +23,7 @@ final class KitRow extends LinearLayout {
     private final Activity a;
     private final Runnable again, onListen = this::step;
     private final boolean wide;
-    private final TextView line, facts, app, version;
+    private final TextView line, facts, stage, app, version;
     private final ProgressBar bar;
     private Button go;   // made again with its kind when the state changes
     private final ProgressBar spin;
@@ -60,9 +60,10 @@ final class KitRow extends LinearLayout {
         bar.setVisibility(GONE);
         PUi.add(col, bar, 5);
         open.addView(col, PUi.weight());
+        stage = PUi.chip(a, "");
         app = PUi.chip(a, "");
         version = PUi.chip(a, "");
-        for (TextView t : new TextView[] {app, version}) {
+        for (TextView t : new TextView[] {stage, app, version}) {
             t.setSingleLine(true);
             LayoutParams lp = PUi.wrap();
             lp.setMarginStart(PUi.dp(a, 8));
@@ -141,6 +142,7 @@ final class KitRow extends LinearLayout {
         bar.setVisibility(s.waiting ? GONE : VISIBLE);
         bar.setProgress(s.permille());
         spin.setVisibility(s.checking ? VISIBLE : GONE);
+        stage.setVisibility(GONE);
         app.setVisibility(GONE);
         if (go.isFocused()) open.requestFocus();   // a controller stays on the row while its button is away
         go.setVisibility(GONE);
@@ -154,17 +156,26 @@ final class KitRow extends LinearLayout {
         bar.setVisibility(GONE);
         spin.setVisibility(GONE);
         String needs = i.app == null || i.app.isEmpty() ? null : "App " + i.app + " or newer", has = i.have != null ? KitShelf.number(i.have) : i.next;
+        String tried = i.stage == null ? null : i.stage.word;
+        stage.setText(tried == null ? "" : tried);
+        stage.setTextColor(PUi.col(a, ink(i.stage)));
+        stage.setVisibility(wide && tried != null ? VISIBLE : GONE);
         app.setText(needs == null ? "" : needs);
         app.setTextColor(PUi.col(a, i.waits() ? R.color.pn_accent : R.color.pn_text_2));
         app.setVisibility(wide && needs != null ? VISIBLE : GONE);
         version.setText(has == null ? "" : has);
         version.setVisibility(wide && has != null ? VISIBLE : GONE);
-        facts.setText(has == null ? "" : needs == null ? "Version " + has : "Version " + has + ", " + needs.toLowerCase(java.util.Locale.ROOT));
+        facts.setText(has == null ? "" : (tried == null ? "Version " : tried + ", version ") + has + (needs == null ? "" : ", " + needs.toLowerCase(java.util.Locale.ROOT)));
         facts.setVisibility(!wide && has != null ? VISIBLE : GONE);
         open.setFocusable(i.state != KitShelf.State.NONE);
         open.setClickable(i.state != KitShelf.State.NONE);
-        open.setContentDescription(i.name + ". " + line.getText() + (has == null ? "" : ". Version " + has));
+        open.setContentDescription(i.name + ". " + line.getText() + (has == null ? "" : ". Version " + has) + (tried == null ? "" : ". " + tried));
         button(i);
+    }
+
+    /** Green for a kit that was tested, yellow for one that was hardly tried */
+    static int ink(dev.peanuts.build.KitStage s) {
+        return s == dev.peanuts.build.KitStage.VERIFIED ? R.color.pn_leaf : s != null && s.asks() ? R.color.pn_accent : R.color.pn_text_2;
     }
 
     private static boolean needsNet(KitShelf.Item i) { return !i.here && (i.state == KitShelf.State.UPDATE || i.state == KitShelf.State.SIGNED || i.state == KitShelf.State.GET); }
@@ -176,7 +187,7 @@ final class KitRow extends LinearLayout {
             if (i.removable()) { word = "Remove"; r = () -> KitAsk.remove(a, i, again); }
         } else if (i.state != null && (!offline || !needsNet(i))) switch (i.state) {
             case UPDATE: word = "Update"; r = () -> start(a, i, null); break;
-            case GET: word = i.companion ? "Install" : i.here ? "Use" : "Get"; r = () -> start(a, i, null); break;
+            case GET: word = i.companion ? "Install" : i.here ? "Use" : "Get"; r = () -> KitAsk.get(a, i, i.stage, i.next, () -> start(a, i, null)); break;
             case SIGNED: word = "Switch"; r = () -> KitAsk.signed(a, i, again); break;
             case BUILD: if (a instanceof KitsPage) { word = "Build"; r = () -> ((KitsPage) a).build(i.titleId); } break;
             case APP: word = "Update app"; r = () -> UpdatePage.open(a); break;

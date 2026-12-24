@@ -18,6 +18,7 @@ PNK_STORE_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkStore.java"
 PNK_FEED_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkFeed.java"
 PNK_TRUST_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkTrust.java"
 PNK_FEED_CLIENT_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkFeedClient.java"
+KIT_STAGE_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitStage.java"
 KIT_NOTES_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitNotes.java"
 PNK_MIGRATION_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkMigration.java"
 
@@ -385,7 +386,7 @@ public final class PnkFeedClientJvmTest {
         // The library picked an older version for this app: it is offered as any other, whatever its min_app_version says, and the newest is only named.
         String evalOlder = evalOk.replace("\"action\":\"update\",\"installed_version\":\"1.1.0\",\"size\":4321}",
                 "\"action\":\"update\",\"size\":4321,\"versions\":[{\"kit_version\":\"1.3.0\",\"min_app_version\":\"0.2.4\",\"usable\":false,\"missing\":[\"kit.next\"],\"size\":7},"
-                + "{\"kit_version\":\"1.2.0\",\"usable\":true},{\"kit_version\":\"1.1.0\",\"usable\":true}],"
+                + "{\"kit_version\":\"1.2.0\",\"usable\":true,\"builds\":[{\"version\":\"1.0\",\"status\":\"untested\"},{\"version\":\"1.1\",\"status\":\"verified\"},{\"version\":\"1.2\",\"status\":\"a later word\"}]},{\"kit_version\":\"1.1.0\",\"usable\":true}],"
                 + "\"changes\":[{\"version\":\"1.3.0\",\"date\":\"2026-12-24\",\"lines\":[{\"kind\":\"new\",\"text\":\"C\"}]},"
                 + "{\"version\":\"1.2.0\",\"date\":\"2026-12-23\",\"lines\":[{\"kind\":\"fixed\",\"text\":\"A\"},{\"kind\":\"changed\",\"text\":\"B\",\"authors\":[\"someone\"]}]}]}")
                 .replace("\"min_app_version\":\"0.2.3\"", "\"min_app_version\":\"9.9.9\"");
@@ -396,6 +397,11 @@ public final class PnkFeedClientJvmTest {
         check(older.versions.size() == 3 && older.versions.get(0).sizeBytes == 7L && "C".equals(older.versions.get(0).notes.get(0).text)
                 && older.versions.get(1).notes.size() == 2 && older.versions.get(1).notes.get(1).authors.equals(Collections.singletonList("someone"))
                 && older.versions.get(2).notes.isEmpty(), "each version with what it changed, newest first");
+        // How far each game version was tried: the player's own, else the newest; a word of a later kit promises nothing; a feed that does not say it says nothing
+        PnkFeedClient.KitVersion tried = older.versions.get(1);
+        check(tried.stage("1.1") == KitStage.VERIFIED && tried.stage("1.0") == KitStage.UNTESTED && tried.stage(null) == KitStage.UNTESTED && tried.stage("9") == KitStage.UNTESTED
+                && older.versions.get(2).stage("1.1") == null, "the stage of a kit version");
+        check(KitStage.EXPERIMENTAL.asks() && KitStage.UNTESTED.asks() && !KitStage.SUPPORTED.asks() && !KitStage.VERIFIED.asks(), "only a kit that was hardly tried asks");
         // The player went back from 1.2.0: it is not offered again, and a newer one would be
         PnkFeedClient.FeedEntry back = PnkFeedClient.parseSnapshot(feedJson, evalOk, Arrays.asList(instAlpha), Collections.singletonMap(tidOk, "1.2.0"), Collections.emptyMap(), 1L, null).entries.get(0);
         check(!back.hasUpdate && back.compatible && back.impact == PnkFeedClient.UpdateImpact.NONE, "a version the player went back from is not offered again");
@@ -976,6 +982,7 @@ class PnkFeedClientTests(unittest.TestCase):
                 PNK_FEED_CLIENT_JAVA,
                 PNK_MIGRATION_JAVA,
                 KIT_NOTES_JAVA,
+                KIT_STAGE_JAVA,
                 test_file,
             ]
             javac_res = subprocess.run(

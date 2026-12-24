@@ -15,6 +15,7 @@ import java.util.List;
 
 import dev.peanuts.app.R;
 import dev.peanuts.build.KitNotes;
+import dev.peanuts.build.KitStage;
 import dev.peanuts.build.Kits;
 import dev.peanuts.build.PnkFeedClient;
 import dev.peanuts.build.PnkStore;
@@ -30,6 +31,7 @@ final class KitVersions {
         boolean usable = true, primary;
         int ink = R.color.pn_leaf;
         List<KitNotes.Note> notes = new ArrayList<>();
+        java.util.Map<String, KitStage> stages = java.util.Collections.emptyMap();   // the game versions it builds, and how far each was tried
         String text;   // a companion's notes, as they are written
         Runnable run;
     }
@@ -107,6 +109,7 @@ final class KitVersions {
             e.date = v.date;
             e.app = v.minAppVersion;
             e.usable = v.usable;
+            e.stages = v.stages;
             e.notes = !v.notes.isEmpty() || !own.containsKey(v.version) ? v.notes : own.get(v.version).notes;
             boolean use = !file && v.version.equals(i.have), up = file || i.have == null || PnkStore.compareVersions(v.version, i.have) > 0;
             if (use) e.state = "In use";
@@ -118,7 +121,8 @@ final class KitVersions {
             } else {
                 if (up) { e.state = "New"; e.ink = R.color.pn_accent; e.primary = true; }
                 e.action = i.have == null ? "Get " + v.version : file ? "Switch to the signed " + v.version : up ? "Update to " + v.version : "Go back to " + v.version;
-                e.run = () -> KitWork.kit(a, i.titleId, v, null);
+                Runnable go = () -> KitWork.kit(a, i.titleId, v, null);
+                e.run = i.have == null ? () -> KitAsk.get(a, i, i.stage == null ? null : v == i.entry.newest() ? i.stage : v.stage(null), v.version, go) : go;
             }
             out.add(e);
         }
@@ -236,6 +240,13 @@ final class KitVersions {
             r.addView(t);
             PUi.add(c, r, 6);
         }
+        for (KitStage s : KitStage.values()) {
+            List<String> with = new ArrayList<>();
+            for (java.util.Map.Entry<String, KitStage> b : e.stages.entrySet()) if (b.getValue() == s) with.add(b.getKey());
+            if (with.isEmpty()) continue;
+            PUi.add(c, PUi.text(a, s.word + " with game version " + String.join(", ", with), 13, KitRow.ink(s), 600), 6);
+            PUi.add(c, PUi.small(a, s.words), 1);
+        }
         if (!e.notes.isEmpty()) {
             LinearLayout n = KitsUi.version(a, null, null, e.notes, false);
             n.setBackground(null);
@@ -261,9 +272,15 @@ final class KitVersions {
             c.setOnClickListener(Haptics.on(Haptics.Word.CLICK, v -> { if (KitWork.of(item.key()) == null || !KitWork.of(item.key()).runs()) e.run.run(); }));
         }
         c.setContentDescription(KitShelf.number(e.version) + (day == null ? "" : ", " + day) + (e.state.isEmpty() ? "" : ". " + e.state) + (e.app == null || e.app.isEmpty() ? "" : ". App " + e.app + " or newer")
-                + said(e) + (e.action == null ? "" : ". " + e.action));
+                + tried(e) + said(e) + (e.action == null ? "" : ". " + e.action));
         bars.add(new View[] {c, bar, words, act, state});
         return c;
+    }
+
+    private static String tried(Entry e) {
+        StringBuilder b = new StringBuilder();
+        for (java.util.Map.Entry<String, KitStage> s : e.stages.entrySet()) b.append(". ").append(s.getValue().word).append(" with game version ").append(s.getKey());
+        return b.toString();
     }
 
     private static String said(Entry e) {

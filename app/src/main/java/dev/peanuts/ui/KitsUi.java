@@ -505,6 +505,11 @@ final class KitsUi {
             KitAsk.signed(a, i, afterInstalled);
             return;
         }
+        KitShelf.Item i = new KitShelf.Item(false, entry.titleId, entry.name, true);
+        KitAsk.get(a, i, entry.installed ? null : v.stage(null), v.version, () -> fetch(a, entry, v, afterInstalled));
+    }
+
+    private static void fetch(Activity a, PnkFeedClient.FeedEntry entry, PnkFeedClient.KitVersion v, Runnable afterInstalled) {
         String key = "k:" + entry.titleId;
         Sheet.Body box = new Sheet.Body(a);
         box.group(PUi.small(a, entry.name + ", build kit " + v.version));

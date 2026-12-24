@@ -256,6 +256,21 @@ Tap a game for its versions: what each one changed, the app it needs, and a butt
 daily download alone changes no game: a kit it brought says "Downloaded, not in use yet", and an update waits until you
 take it. A built game uses its new kit once you build it again.
 
+### What do Tested, Played, Experimental and Untested mean?
+
+They say how far a kit was tried on Android with your version of the game:
+
+| Word | What it means |
+|---|---|
+| **Tested** | The game was built from this kit and played on Android |
+| **Played** | The game was played on Android, but only for a short time or before it had this kit |
+| **Experimental** | The game starts, and nobody has played further than that yet |
+| **Untested** | Nobody has told us of a run on Android yet |
+
+An experimental or untested kit can still work. The app asks before it takes one, and **Download** does not put it in place by itself. Tap the game
+to see the word for each game version. If you played such a game, tell us how it went on
+[peanuts-kits](https://github.com/davdxpx/peanuts-kits/issues/new/choose), so the kit can move up.
+
 ### A new kit made a game worse. Can I go back?
 
 Yes. Tap the game on Settings › App › **Build kits**, or **Build kit** on the game's page, then the earlier version:

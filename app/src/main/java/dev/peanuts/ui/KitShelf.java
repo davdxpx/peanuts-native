@@ -48,6 +48,7 @@ final class KitShelf {
         String app;             // the app version it needs, in the release's words, null when nothing says it
         long size;              // of the one offered
         boolean here;           // the one offered is downloaded already
+        dev.peanuts.build.KitStage stage;   // how far the kit in use, or else the one offered, was tried with the player's game version; null when nothing says it
         PnkFeedClient.FeedEntry entry;      // a kit's
         CompanionPort.Item catalog;         // a companion's newest release
         File root;                          // where the game's companion goes, null without a built game
@@ -112,7 +113,11 @@ final class KitShelf {
         if (e == null) return i;
         PnkFeedClient.KitVersion v = i.waits() ? e.waiting() : e.newest();
         if (v != null) { i.next = v.version; i.size = v.sizeBytes; i.app = v.minAppVersion; i.here = PnkFeedClient.isAhead(c, titleId, v); }
-        if (!i.waits() && !i.updates()) for (PnkFeedClient.KitVersion x : e.versions) if (x.version.equals(i.have)) i.app = x.minAppVersion;   // the one in use says its own
+        PnkFeedClient.KitVersion use = null;
+        if (k == null || k.tierLevel < 2) for (PnkFeedClient.KitVersion x : e.versions) if (x.version.equals(i.have)) use = x;
+        if (use != null && !i.waits() && !i.updates()) i.app = use.minAppVersion;   // the one in use says its own
+        PnkFeedClient.KitVersion says = use != null ? use : i.have == null ? v : null;
+        if (says != null) i.stage = says.stage(t == null ? null : t.supportedBuilds.get(t.version()));
         return i;
     }
 
