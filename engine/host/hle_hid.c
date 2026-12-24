@@ -627,9 +627,16 @@ HLE_FORCE("_ZN2nn3hid14DisconnectNpadERKj", "disconnect a controller: the front 
         if (!atomic_exchange(&said, 1)) LOG("hid: the game disconnects npad %#x, the console's own controls: they stay connected, as on a console (said once)", *id);
         return;
     }
-    LOG("hid: the game disconnects npad %#x (player %d)", id ? *id : 0, p + 1);
+    // An npad with no controller has nothing to let go, and its style does not change. A game may ask that of every npad each frame, and an event for each call
+    // sent it back to look at its controllers every time
+    if (!id || !style_of(*id)) {
+        static _Atomic uint32_t said_empty; uint32_t bit = id ? id_bit(*id) : 0;
+        if (!(atomic_fetch_or(&said_empty, bit) & bit) && bit) LOG("hid: the game disconnects npad %#x, which has no controller: nothing to do (said once)", *id);
+        return;
+    }
+    LOG("hid: the game disconnects npad %#x (player %d)", *id, p + 1);
     void (*fn)(int, int, int) = atomic_load(&g_assign_fn);
-    if (p >= 0 && fn) { fn(DM_PAD_DISCONNECT, p, 0); style_changed(id ? *id : 0); }
+    if (p >= 0 && fn) { fn(DM_PAD_DISCONNECT, p, 0); style_changed(*id); }
 }
 static uint32_t g_hold_type;
 HLE_FORCE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", "Joy-Con hold orientation; the host only records it", void, h_hid_HoldType, int t) { g_hold_type = (uint32_t)t; }
