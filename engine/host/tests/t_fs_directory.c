@@ -106,6 +106,9 @@ int main(void) {
     CHECK(!h_fs_IsMounted("scratch"), "Unmount releases the scratch disk name");
     CHECK(h_fs_MountRamDisk("scratch", NULL, 0) == RES_OK, "remount the same scratch disk name");
     CHECK(h_fs_GetEntryType(&kind, "scratch:/marker") != RES_OK, "the remounted disk is empty");
+    CHECK(h_fs_CreateDirectory("scratch:/dir") == RES_OK && h_fs_CreateFile("scratch:/dir/entry", 1) == RES_OK, "a directory with one file");
+    CHECK(h_fs_DeleteDir("scratch:/dir") == RES_DIR_NOT_EMPTY, "DeleteDirectory of a directory with entries answers DirectoryNotEmpty");
+    CHECK(h_fs_DeleteFile("scratch:/dir/entry") == RES_OK && h_fs_DeleteDir("scratch:/dir") == RES_OK, "and deletes it once it is empty");
     h_fs_Unmount("scratch");
     CHECK(!rmdir(ramdisks), "Unmount removes the scratch disk and the game's temporary storage holds none");
     unsetenv("DM_TEMP");

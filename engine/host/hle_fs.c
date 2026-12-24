@@ -24,6 +24,7 @@
 
 #define RES_PATH_NOT_FOUND 0x202u      // fs module 2, description 1
 #define RES_PATH_EXISTS    0x402u      // fs module 2, description 2
+#define RES_DIR_NOT_EMPTY  0x1002u     // fs module 2, description 8 (ResultDirectoryNotEmpty)
 #define RES_MOUNT_NAME_EXISTS 0x7802u  // fs module 2, description 60 (ResultMountNameAlreadyExists)
 #define RES_TARGET_NOT_FOUND 0x7D402u   // fs module 2, description 1002
 #define RES_INVALID_MOUNT_NAME 0x2F6202u   // fs module 2, description 6065 (ResultInvalidMountName)
@@ -1814,7 +1815,9 @@ HLE_FORCE("_ZN2nn2fs26DisableGlobalFileDataCacheEv", "fsp-srv global read cache;
 // SDK 11 (Metroid Dread): delete an empty directory
 HLE_FORCE("_ZN2nn2fs15DeleteDirectoryEPKc", "fsp-srv → rmdir(2) (the directory must be empty)", Result, h_fs_DeleteDir, const char *path) { dm_thread_service_request();
     if (is_save_path(path)) dm_thread_save_request();   // #299
-    HP_EX(path, 2); RW(); return rmdir(hp) ? err_res("rmdir", hp) : RES_OK;
+    HP_EX(path, 2); RW();
+    if (!rmdir(hp)) return RES_OK;
+    return errno == ENOTEMPTY || errno == EEXIST ? RES_DIR_NOT_EMPTY : err_res("rmdir", hp);   // POSIX allows either for a directory with entries
 }
 static Result rename_entry(const char *from, const char *to) {
     HP_EX(from, 2); RW(); char hp2[1024];
