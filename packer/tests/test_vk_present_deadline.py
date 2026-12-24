@@ -79,6 +79,7 @@ static vkpanel g_panel;
 static vkgrid g_grid;
 static _Atomic uint32_t g_grid_timed, g_grid_late, g_grid_presents;
 static _Atomic uint64_t g_presentation_deadline; // PEANUTS: current display metadata
+_Atomic uint64_t dm_present_ns;   // hle_thread.c: DM_HITCH_DUMP's clock
 static uint64_t test_now, queue_delay, wait_delay, deadline;
 static int submit_error, hung, submitted, presented, unlocked;
 int nxhost_fps_limit_get(void);
@@ -113,7 +114,7 @@ static void reset(void) {
     g_panel.period = g_refresh_ns; g_panel.last = anchor;
     g_grid.last = anchor; g_last_desired = 0;
     g_grid_timed = g_grid_late = g_grid_presents = 0;
-    test_now = anchor + 2000000; queue_delay = wait_delay = deadline = 0;
+    test_now = anchor + 2000000; queue_delay = wait_delay = deadline = 0; dm_present_ns = 0;
     submit_error = hung = submitted = presented = unlocked = 0;
 }
 int main(void) {
@@ -130,12 +131,13 @@ int main(void) {
     }
     reset(); exercise();
     assert(g_grid_late == 0 && deadline == 1000000000 + 4 * g_refresh_ns - g_refresh_ns / 2);
+    assert(dm_present_ns == test_now);   // the hitch dump counts from this present
     // PEANUTS: the API timestamp is still future, but Android's 11.333 ms queue deadline has elapsed for the old target.
     reset(); g_presentation_deadline = 11333333; test_now = 1000000000 + 27000000; exercise();
     assert(g_grid_late == 1 && g_grid.last >= test_now + g_presentation_deadline);
     g_presentation_deadline = 0;
     reset(); submit_error = -1; exercise();
-    assert(submitted == 1 && !presented && unlocked == 1 && !g_grid_presents);
+    assert(submitted == 1 && !presented && unlocked == 1 && !g_grid_presents && !dm_present_ns);
     reset(); hung = 1; exercise();
     assert(!submitted && !presented && unlocked == 1 && !g_grid_presents);
     return 0;
