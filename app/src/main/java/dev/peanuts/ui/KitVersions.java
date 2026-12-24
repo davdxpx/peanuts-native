@@ -41,12 +41,14 @@ final class KitVersions {
     private KitShelf.Item item;
     private AlertDialog dialog;
     private boolean worked;
+    private final boolean pad;   // opened with a controller
 
     static void open(Activity a, KitShelf.Item i, Runnable again) { new KitVersions(a, i, again); }
 
     private KitVersions(Activity a, KitShelf.Item i, Runnable again) {
         this.a = a;
         this.again = again;
+        pad = !a.getWindow().getDecorView().isInTouchMode();
         item = i;
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -201,7 +203,8 @@ final class KitVersions {
             if (first == null && e.primary) first = v;
         }
         View to = at >= 0 && at < list.getChildCount() ? list.getChildAt(at) : first != null ? first : list.getChildAt(0);
-        if (focus || at >= 0) to.requestFocus();
+        if (at >= 0) to.requestFocus();
+        else if (focus && pad) to.post(to::requestFocusFromTouch);   // Android opens a dialog's window in touch mode, where a plain requestFocus is refused
         steps();
     }
 
