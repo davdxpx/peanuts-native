@@ -309,11 +309,14 @@ public final class PnkStore {
     }
 
     /** The kit a pack was built with ("none": no kit, also a pack from before this record) */
-    public static String builtWith(File pack) {
+    public static String builtWith(File pack) { return recorded(pack, "kit"); }
+
+    /** A row of the pack's record (BUILT_WITH): "none" without one, "unknown" when it cannot be read */
+    private static String recorded(File pack, String key) {
         File f = pack == null ? null : new File(pack, BUILT_WITH);
         if (f == null || !f.isFile()) return "none";
         try {
-            for (String l : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) if (l.startsWith("kit\t")) return l.substring(4).trim();
+            for (String l : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) if (l.startsWith(key + "\t")) return l.substring(key.length() + 1).trim();
         } catch (IOException e) { return "unknown"; }
         return "none";
     }
@@ -370,9 +373,20 @@ public final class PnkStore {
         moveReplacing(tmp, f);
     }
 
-    /** Whether the game's pack was built with another .pnk kit than the one installed now (or with one, and none is installed now, or the other way round) */
+    /**
+     * Whether the game's pack was built with another .pnk kit than the one installed now (or with one, and none is installed now, or the other way round).
+     * A pack made on a PC (its record has the row "made", "pc") brings its kit's work with it: the device needs no kit, or may still have an older one
+     */
     public static boolean changedSince(File pnkRoot, String titleId, File pack) {
-        return pack != null && isValidTitleId(titleId) && !builtWith(pack).equals(identity(pnkRoot, titleId));
+        if (pack == null || !isValidTitleId(titleId)) return false;
+        String was = builtWith(pack), now = identity(pnkRoot, titleId);
+        return !was.equals(now) && !("pc".equals(recorded(pack, "made")) && currentFromPc(was, now));
+    }
+
+    /** Whether a PC's build with the kit `was` is current on a device whose kit is `now` (both identity): the device has none, or an older version of the same kit */
+    private static boolean currentFromPc(String was, String now) {
+        String[] w = was.split(" "), n = now.split(" ");
+        return w.length == 3 && ("none".equals(now) || n.length == 3 && w[0].equals(n[0]) && compareVersions(w[1], n[1]) > 0);
     }
 
     private static InstalledKit writeMeta(

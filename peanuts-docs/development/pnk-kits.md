@@ -80,6 +80,10 @@ The pack records the kit it was built with (`pnk.tsv`: its id, version and conte
 game need a build (`Kits.fix`), and a build of a game with no kit any more puts the APK's folder back (`PnkStore.unplace`) and drops a
 `profile.bin` the kit's build wrote.
 
+A pack made on a PC adds the row `made`, `pc`. The PC cannot see which kits a device has, so such a pack needs a build only when the device has a
+newer version of its kit, other content of the same version, or another kit. With no kit or an older version there it is current
+(`PnkStore.changedSince`).
+
 ## Trust
 
 The app bundles no key: its calls use an empty trust policy (`TrustPolicy::default()` in `crates/android-pack-jni/src/lib.rs`). So every

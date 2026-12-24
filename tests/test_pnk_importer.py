@@ -896,6 +896,28 @@ public final class PnkImporterJvmTest {
         PnkStore.recordBuilt(packB, "none");
         check(!new File(packB, PnkStore.BUILT_WITH).exists() && !PnkStore.changedSince(pnkRoot, idB, packB), "built without a kit: no record, current");
 
+        // A pack made on a PC says so in its record: a device without the kit, or with an older one, has nothing to build again
+        File packPc = workDir.resolve("pack_pc").toFile();
+        String idPc = "0100DDDD0000D000", sha = "ab".repeat(32);
+        Files.createDirectories(packPc.toPath());
+        Path recordPc = new File(packPc, PnkStore.BUILT_WITH).toPath();
+        Files.writeString(recordPc, "kit\tpeanuts/d 1.0.9 " + sha + "\n", StandardCharsets.UTF_8);
+        check(PnkStore.changedSince(pnkRoot, idPc, packPc), "built on the device, and its kit is gone: needs a build");
+        Files.writeString(recordPc, "kit\tpeanuts/d 1.0.9 " + sha + "\nmade\tpc\n", StandardCharsets.UTF_8);
+        check(PnkStore.builtWith(packPc).equals("peanuts/d 1.0.9 " + sha) && !PnkStore.changedSince(pnkRoot, idPc, packPc), "built on a PC, no kit here: current");
+        File metaPc = new File(PnkStore.kitDir(pnkRoot, idPc), ".installed.json");
+        Files.createDirectories(metaPc.getParentFile().toPath());
+        String[][] here = {{"peanuts/d", "1.0.9", sha, "", "the same kit"}, {"peanuts/d", "1.0.8", sha, "", "an older kit"}, {"peanuts/d", "1.0.10", sha, "x", "a newer kit"},
+                {"peanuts/d", "1.0.9", "cd".repeat(32), "x", "other content of the same version"}, {"other/d", "1.0.8", sha, "x", "another kit"}};
+        for (String[] k : here) {
+            Files.writeString(metaPc.toPath(), "{\"title_id\":\"" + idPc + "\",\"id\":\"" + k[0] + "\",\"version\":\"" + k[1] + "\",\"tier\":\"official\",\"content_sha256\":\"" + k[2] + "\"}", StandardCharsets.UTF_8);
+            check(PnkStore.identity(pnkRoot, idPc).equals(k[0] + " " + k[1] + " " + k[2]), "read: " + PnkStore.identity(pnkRoot, idPc));
+            check(PnkStore.changedSince(pnkRoot, idPc, packPc) == !k[3].isEmpty(), "built on a PC, and the device has " + k[4]);
+        }
+        Files.writeString(recordPc, "kit\tpending none\nmade\tpc\n", StandardCharsets.UTF_8);
+        PnkStore.deleteQuietly(PnkStore.kitDir(pnkRoot, idPc));
+        check(PnkStore.changedSince(pnkRoot, idPc, packPc), "a record that names no kit is never current");
+
         // install: a run that stopped between its two renames left only <id>.old: it is the installed kit again, and an install that fails keeps it
         File oldB = new File(pnkRoot, idB + ".old");
         Files.createDirectories(oldB.toPath());
