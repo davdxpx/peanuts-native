@@ -1534,7 +1534,7 @@ const GOLDEN_FILES: [&str; 4] = [
     "repeated.json",
 ];
 
-#[cfg(windows)]
+// portability: allow golden-os-text file=crates/conformance/tests/golden/rejudge.json normalize_windows_golden_text rewrites the Windows NotFound wording to the canonical Linux line
 fn normalize_windows_golden_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
@@ -1591,6 +1591,28 @@ fn normalize(text: &str, repo: &Path, temp: &TempDir) -> String {
     {
         text
     }
+}
+
+#[test]
+fn windows_golden_normalizer_maps_paths_and_not_found() {
+    let missing = std::io::Error::from_raw_os_error(2);
+    assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+    let live = format!(
+        "testlab: cannot read report <tmp>\\does-not-exist.json: {}\n",
+        missing
+    );
+    assert_eq!(
+        normalize_windows_golden_text(&live),
+        "testlab: cannot read report <tmp>/does-not-exist.json: No such file or directory (os error 2)\n"
+    );
+
+    let windows = "testlab: cannot read report <tmp>\\does-not-exist.json: The system cannot find the file specified. (os error 2)\n\
+                   testlab: report <repo>\\tests\\conformance\\missing.json\n";
+    assert_eq!(
+        normalize_windows_golden_text(windows),
+        "testlab: cannot read report <tmp>/does-not-exist.json: No such file or directory (os error 2)\n\
+         testlab: report <repo>/tests/conformance/missing.json\n"
+    );
 }
 
 #[derive(Debug, Serialize, Deserialize)]
