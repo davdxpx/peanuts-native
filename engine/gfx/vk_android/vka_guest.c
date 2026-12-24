@@ -132,6 +132,10 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
     if (!enumerate_instance_version || enumerate_instance_version(&loader_api) != VK_SUCCESS) loader_api = VK_API_VERSION_1_0;
     ci.pApplicationInfo = guest_instance_app_info(in->pApplicationInfo, loader_api, &app);
     VkResult r = create_instance(&ci, NULL, instance);
+    if (r != VK_SUCCESS && ci.pApplicationInfo == &app) {   // a driver that refuses the raised version: as the game asked
+        ci.pApplicationInfo = in->pApplicationInfo;
+        r = create_instance(&ci, NULL, instance);
+    }
     FP_OUT;
     if (names != local) free(names);
     uint32_t gapi = in->pApplicationInfo ? in->pApplicationInfo->apiVersion : 0;
