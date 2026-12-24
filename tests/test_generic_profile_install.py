@@ -37,8 +37,11 @@ public class Context {
     public File getCacheDir() { return new File("private/cache"); }
     public Context getAssets() { return this; }
     public Context getApplicationContext() { return this; }
+    public String kitOnly = "";   // a game the APK has no files of
+    public String[] list(String dir) { return dir.equals("profiles") ? new String[] {"title.seed", "title.profile.bin"} : new String[0]; }
     public InputStream open(String path) throws IOException {
         opens++;
+        if (path.equals("profiles/" + kitOnly + ".profile.bin")) throw new FileNotFoundException(path);
         if (path.equals("pack/tools.zip")) {
             if (tools == null) throw new FileNotFoundException(path);
             return new ByteArrayInputStream(tools);
@@ -57,6 +60,7 @@ public class Context {
         return new AssetFileDescriptor(apk, before.length, tools.length);
     }
 }''',
+            'dev/peanuts/build/ModdedBuild.java': 'package dev.peanuts.build; class ModdedBuild { static boolean isVariantPack(java.io.File f) { return f.getName().startsWith("variant"); } }',
             'android/content/res/AssetFileDescriptor.java': '''package android.content.res;
 import java.io.*;
 public class AssetFileDescriptor implements Closeable {
@@ -138,12 +142,35 @@ public class Check {
 
         Path pack = Files.createDirectory(Path.of("mod"));
         Path override = pack.resolve("profile.bin");
-        Files.write(override, new byte[]{4});
+        c.profile = new byte[] {'P', 'N', 'R', 'P', 1, 0, 0, 0, 3};
+        byte[] four = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 4}, five = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 5}, older = {'P', 'N', 'R', 'P', 0, 0, 0, 0, 6};
+        Files.write(override, four);
         Path mod = file(GenericProfile.envLines(c, "title", pack.toFile()).get(0));
-        assert Files.readAllBytes(mod)[0] == 4 && !mod.equals(file(updated.get(0)));
-        Files.write(override, new byte[]{5});
+        assert Files.readAllBytes(mod)[8] == 4 && !mod.equals(file(updated.get(0)));
+        Files.write(override, five);
         GenericProfile.envLines(c, "title", pack.toFile());
-        assert Files.readAllBytes(mod)[0] == 5;
+        assert Files.readAllBytes(mod)[8] == 5 && GenericProfile.outdated(c, "title", pack.toFile()) == null;
+        // one of another app version, which the host refuses: a build with mods says what to do, and the build that makes it new does not read it
+        c.pm.lastUpdateTime++;
+        Files.write(override, older);
+        assert GenericProfile.outdated(c, "title", pack.toFile()).contains("again with its mods");
+        assert Files.readAllBytes(file(GenericProfile.envLines(c, "title", pack.toFile()).get(0)))[8] == 3;
+        // ... a game the app knows, built with a .pnk kit, plays with the app's profile; one that only a kit knows says what to do
+        Files.write(pack.resolve(dev.peanuts.build.PnkStore.BUILT_WITH), "kit\\tid 1.0.1 sha\\n".getBytes());
+        assert GenericProfile.outdated(c, "title", pack.toFile()) == null;
+        c.kitOnly = "kitgame";
+        assert GenericProfile.outdated(c, "kitgame", pack.toFile()).contains("Build the game again to play");
+        // ... the variant's folder says that mods made it, also where a kit is installed: the app's own profile lacks their modules
+        Path variant = Files.createDirectory(Path.of("variant"));
+        Files.write(variant.resolve("profile.bin"), older);
+        Files.write(variant.resolve(dev.peanuts.build.PnkStore.BUILT_WITH), "kit\\tid 1.0.1 sha\\n".getBytes());
+        assert GenericProfile.outdated(c, "title", variant.toFile()).contains("again with its mods");
+        assert Arrays.equals(Files.readAllBytes(override), older);   // the pack's file stays as it is
+        Files.write(override, new byte[] {'P', 'N'});   // a cut one
+        assert GenericProfile.outdated(c, "kitgame", pack.toFile()) != null;
+        c.pm.lastUpdateTime++;
+        Files.write(override, five);
+        assert GenericProfile.outdated(c, "kitgame", pack.toFile()) == null && GenericProfile.outdated(c, "title", Path.of("none").toFile()) == null;
         // a pack a remote APK built keeps its build kit's play files (<pack>/kit/)
         Path built = Files.createDirectories(Path.of("built/kit"));
         byte[] own = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 10}, kept = {'P', 'N', 'R', 'P', 1, 0, 0, 0, 20}, later = {'P', 'N', 'R', 'P', 2, 0, 0, 0, 30};
@@ -166,8 +193,8 @@ public class Check {
         Files.write(built.resolve("profile.bin"), new byte[]{'P', 'N'});   // a cut one
         assert Arrays.equals(Files.readAllBytes(file(GenericProfile.envLines(c, "title", built.getParent().toFile()).get(0))), later);
         // a mod's own profile.bin still comes first
-        Files.write(built.getParent().resolve("profile.bin"), new byte[]{9});
-        assert Files.readAllBytes(file(GenericProfile.envLines(c, "title", built.getParent().toFile()).get(0)))[0] == 9;
+        Files.write(built.getParent().resolve("profile.bin"), new byte[]{'P', 'N', 'R', 'P', 2, 0, 0, 0, 9});
+        assert Files.readAllBytes(file(GenericProfile.envLines(c, "title", built.getParent().toFile()).get(0)))[8] == 9;
         // a pack a bundled APK built, in a remote one without its kit and without network: the APK's own profile, and the list the bundled APK made
         Path before = Files.createDirectories(Path.of("before"));
         List<String> moved = GenericProfile.envLines(c, "title", before.toFile());
