@@ -86,7 +86,9 @@ impl Tex {
         static LAG: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
             let set = std::env::var("PN_RETIRE_LAG").ok();
             let lag = set.and_then(|v| v.parse().ok()).unwrap_or(0).min(64);
-            rt_pso::compile_guard::say(&format!("[vk] retire lag: {lag} submissions"));
+            if lag > 0 {
+                rt_pso::compile_guard::say(&format!("[vk] retire lag: {lag} submissions"));
+            }
             lag
         });
         *LAG
