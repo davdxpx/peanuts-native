@@ -19,6 +19,7 @@ mod formats;
 mod images;
 mod lifetime;
 mod limit;
+mod lost;
 mod pool;
 mod read;
 mod registry;

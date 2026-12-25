@@ -9,6 +9,7 @@
 //!
 //! The caller of everything here holds the cache's lock.
 
+use super::lost;
 use super::pool::image_lost;
 use super::upload::tracked;
 use super::{Tex, tex};
@@ -143,6 +144,7 @@ impl Tex {
             if image.refs != 0 {
                 return;
             }
+            lost::ends(self, image, image.serial, lost::End::Other, true);
             // SAFETY: its last reference went.
             unsafe { (*c).forget(im) };
             image_lost(im);
@@ -306,6 +308,7 @@ pub unsafe extern "C" fn pn_vkb_tex_linger_prune() {
 pub unsafe extern "C" fn pn_vkb_tex_linger_take(im: *mut PnTexImg) {
     // SAFETY: the caller's contract.
     unsafe { (*cache()).linger_take(im) };
+    lost::taken(im);
 }
 
 /// The pool `pool` was finalized: its images go. One that is held stays, for its holder has the pointer: an image of a
@@ -330,6 +333,7 @@ pub unsafe extern "C" fn pn_vkb_tex_drop_pool(pool: *const c_void) {
             }
             bytes += (*im).m.size;
             n += 1;
+            lost::ends(t, &*im, (*im).serial, lost::End::PoolFinalize, false);
             t.give_up(c, im);
         }
         // also when every image is held: the recording memo does not ask whether a registration's pool is there
@@ -388,6 +392,7 @@ pub unsafe extern "C" fn pn_vkb_tex_end(
         let Some(image) = im.as_ref() else {
             return true;
         };
+        lost::ends(t, image, serial, lost::End::Finalize, false);
         let frame = t.frame();
         let zeros = image.mode == rt_texture::content::PnTexContent::Zero as u8;
         let [linger, stored, fresh, lingers, zeros] =

@@ -178,6 +178,19 @@ unsafe fn image_of(serial: u64) -> (bool, *mut PnTexImg) {
     }
 }
 
+/// The first texture IDs that name the texture `serial`, and its storage and its size.
+///
+/// # Safety
+/// The caller holds the cache's lock.
+pub(super) unsafe fn named(serial: u64) -> Option<(Vec<c_int>, u64, u64)> {
+    // SAFETY: the caller's contract.
+    let all = unsafe { registry() }.registered();
+    let mut of = all.filter(|(_, r)| r.t.serial == serial).peekable();
+    let t = &of.peek()?.1.t;
+    let (mem, size) = (t.mem.addr() as u64, t.L.size);
+    Some((of.take(4).map(|(id, _)| id).collect(), mem, size))
+}
+
 /// `id` stands for the texture `t` from now on, seen as `v` (null: as it is), registered as an image or not; `pgen`: which
 /// `Initialize` of its pool this follows. `t` null: `id` stands for nothing, as the console has it (Mario Kart 8 Deluxe
 /// registers null into its texture pool at the title screen). false: there is no memory for it.

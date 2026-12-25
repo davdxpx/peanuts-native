@@ -101,6 +101,15 @@ pub unsafe extern "C" fn pn_vkb_tex_first_use(
     if r.zero_log > 0 && notes.readable && first.content == PnTexContent::Zero {
         say_zero_over_data(u, r.zero_log, &asked);
     }
+    if (u.sampled || u.copied_from)
+        && !u.compressed
+        && notes.readable
+        && u.has_storage
+        && !u.pool_gone
+    {
+        // SAFETY: the counters' lock is the cache's.
+        unsafe { super::lost::first_use(u, !asked.has_data()) };
+    }
     first
 }
 
