@@ -697,6 +697,9 @@ static int init_once(void) {
     desc_lock_install(pdr.driverName);   // DM_VK_DESC_LOCK, before the encoder takes the push entry
     if (pn_vkb_fill_split_install((void *)&vk.vkCmdFillBuffer, (void *)vk.vkCmdUpdateBuffer, DEV_CFG(dev.fill_split, -1), vka_hal_defaults()->fill_split))
         VLOG("buffer fills: none shorter than 64 KiB begins at a multiple of 64 KiB, which Qualcomm's driver drops (DM_VK_FILL_SPLIT=0: as they come)");   // before the encoder takes the entry
+#define P(f) (void **)&vk.f
+    pn_vkb_format_watch_install((void **const[]){P(vkCreateImage), P(vkCreateImageView), P(vkCreateRenderPass), P(vkCreateGraphicsPipelines), P(vkBeginCommandBuffer), P(vkCmdBeginRendering), P(vkCmdBeginRenderPass), P(vkCmdBindPipeline), P(vkCmdDraw), P(vkCmdDrawIndexed), P(vkCmdDrawIndirect), P(vkCmdDrawIndexedIndirect)});   // measuring only; under the encoder
+#undef P
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;

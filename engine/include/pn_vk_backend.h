@@ -5823,6 +5823,16 @@ uint32_t pn_vkb_texture_copy(const void *c,
                              uint32_t scale);
 
 /**
+ * Puts the wrappers into the replay's function table: `places` are those of `vkCreateImage`, `vkCreateImageView`,
+ * `vkCreateRenderPass`, `vkCreateGraphicsPipelines`, `vkBeginCommandBuffer`, `vkCmdBeginRendering`, `vkCmdBeginRenderPass`,
+ * `vkCmdBindPipeline`, `vkCmdDraw`, `vkCmdDrawIndexed`, `vkCmdDrawIndirect` and `vkCmdDrawIndexedIndirect`.
+ *
+ * # Safety
+ * `places` points to twelve of them, before anything else reads the table.
+ */
+void pn_vkb_format_watch_install(void **const *places);
+
+/**
  * Copies the textures `targets` name into the queue's own and has it name those. No pass over them is open.
  *
  * # Safety
