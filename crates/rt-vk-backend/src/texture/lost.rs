@@ -14,7 +14,7 @@ use super::{Tex, tex};
 use crate::diag::cfmt::Hex;
 use rt_texture::content::PnTexFirstUse;
 use rt_texture::image::PnTexImg;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt::Write;
 use std::sync::Mutex;
 
@@ -40,6 +40,7 @@ struct Ended {
     image: usize,
     serial: u64,
     storage: [u64; 2],
+    bytes: u64,
     shape: Shape,
     why: End,
     /// The frames of its end, of its going and of the GPU's last write.
@@ -64,11 +65,14 @@ impl std::fmt::Display for Shape {
 
 struct Lost {
     ended: VecDeque<Ended>,
+    /// The frame of the next census.
+    due: u64,
     lines: u32,
 }
 
 static LOST: Mutex<Lost> = Mutex::new(Lost {
     ended: VecDeque::new(),
+    due: 0,
     lines: 0,
 });
 
@@ -130,6 +134,7 @@ pub(super) fn ends(t: &Tex, im: &PnTexImg, serial: u64, why: End, goes: bool) {
         image: std::ptr::from_ref(im).addr(),
         serial,
         storage: [im.mem.addr() as u64, im.L.size],
+        bytes: im.bytes,
         shape: shape(im),
         why,
         end: t.frame(),
@@ -141,6 +146,52 @@ pub(super) fn ends(t: &Tex, im: &PnTexImg, serial: u64, why: End, goes: bool) {
 
 pub(super) fn taken(im: *const PnTexImg) {
     lost().taken(im.addr());
+}
+
+/// Every 600 frames: what it would take to keep the drawn images that went although a texture ID of a live pool names them,
+/// and how much of that no newer drawn image lies over.
+pub(super) unsafe fn census(t: &Tex) {
+    let frame = t.frame();
+    let mut l = lost();
+    if frame < l.due {
+        return;
+    }
+    l.due = frame + 600;
+    // SAFETY: the caller holds the cache's lock, here and below.
+    let named = unsafe { t.named_serials() };
+    let mut seen = HashSet::new();
+    let newest = l.ended.iter().rev();
+    let kept: Vec<&Ended> = newest
+        .filter(|e| e.gone != 0 && named.contains(&e.serial) && seen.insert(e.serial))
+        .collect();
+    // SAFETY: as above: live images are valid.
+    let live: Vec<&PnTexImg> = unsafe { (*cache()).live().iter().map(|&im| &*im).collect() };
+    let covered = |e: &Ended| {
+        live.iter().any(|im| {
+            im.gpu_owned != 0
+                && im.wr_last > e.drawn
+                && meet([im.mem.addr() as u64, im.L.size], e.storage)
+        })
+    };
+    let line = [End::Finalize, End::Other].map(|why| {
+        let all = || kept.iter().filter(|e| e.why == why);
+        let free = || all().filter(|e| !covered(e));
+        let mib = |bytes: u64| bytes as f64 / 1_048_576.0;
+        format!(
+            "{why:?} {} ({:.1} MiB), without a newer one over them {} ({:.1} MiB)",
+            all().count(),
+            mib(all().map(|e| e.bytes).sum()),
+            free().count(),
+            mib(free().map(|e| e.bytes).sum())
+        )
+    });
+    t.log(format!(
+        "lost image census: frame {frame}: drawn images that went and that a live texture ID names: {}; {}; {} live images, {:.0} MiB",
+        line[0],
+        line[1],
+        live.len(),
+        live.iter().map(|im| im.bytes).sum::<u64>() as f64 / 1_048_576.0
+    ));
 }
 
 /// The texture `u` is sampled or copied from for the first time, and has no image. `empty`: its storage is all zero.
@@ -213,6 +264,7 @@ mod tests {
             image,
             serial,
             storage: [start, 0x100],
+            bytes: 1,
             shape: Shape([1; 4], 1),
             why: End::Finalize,
             end,
@@ -225,6 +277,7 @@ mod tests {
     fn an_image_that_lingers_goes_later_under_its_texture() {
         let mut l = Lost {
             ended: VecDeque::new(),
+            due: 0,
             lines: 0,
         };
         l.note(ended(7, 1, 0x1000, 10), false);

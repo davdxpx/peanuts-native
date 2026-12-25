@@ -127,6 +127,15 @@ impl Tex {
             .count()
     }
 
+    /// The textures that an ID of a live pool names.
+    pub(super) unsafe fn named_serials(&self) -> std::collections::HashSet<u64> {
+        // SAFETY: the caller's contract.
+        let all = unsafe { registry() }.registered();
+        all.filter(|(_, r)| !self.pool_went(r))
+            .map(|(_, r)| r.t.serial)
+            .collect()
+    }
+
     fn viewed_in(&self, id: c_int) -> Option<PnFormatPlan> {
         self.asked(id, |r| {
             (r.t.serial != 0).then(|| self.format(r.format())).flatten()

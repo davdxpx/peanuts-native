@@ -3,6 +3,7 @@
 // A texture whose drawn image went with nvnTextureFinalize and that a texture ID still reads is named in the log. A device
 // that makes nothing.
 use rt_config::PnLiveControls;
+use rt_gpu_hal::live::PnMemorySample;
 use rt_ir::objects::PnNvnTexture;
 use rt_texture::content::{PnTexFirstRules, PnTexFirstUse};
 use rt_texture::image::PnTexImg;
@@ -37,6 +38,15 @@ unsafe extern "C" fn frame() -> u64 {
     FRAME.load(Relaxed)
 }
 
+unsafe extern "C" fn memory(_: bool) -> PnMemorySample {
+    PnMemorySample {
+        total: 8 << 30,
+        available: 4 << 30,
+        some: -1.0,
+        full: -1.0,
+    }
+}
+
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 unsafe extern "C" fn log(line: *const c_char) {
@@ -54,7 +64,7 @@ fn a_texture_read_after_its_drawn_image_went_is_named() {
     let mut host: PnVkbTexHost = all_nothing();
     static SEGMENTS: AtomicU64 = AtomicU64::new(0);
     host.segments = SEGMENTS.as_ptr().cast();
-    (host.frame, host.log) = (frame, log);
+    (host.frame, host.log, host.limit.memory) = (frame, log, memory);
     // SAFETY: numbers, flags and null pointers.
     let mut dev: PnVkbTexDevice = unsafe { std::mem::zeroed() };
     let live: &PnLiveControls = Box::leak(Box::default());
@@ -66,7 +76,7 @@ fn a_texture_read_after_its_drawn_image_went_is_named() {
     let (mut t, im): (PnNvnTexture, &mut PnTexImg) =
         unsafe { (std::mem::zeroed(), Box::leak(Box::new(std::mem::zeroed()))) };
     (t.serial, t.mem, t.L.size) = (5, std::ptr::without_provenance_mut(0x4000), 0x1000);
-    (im.serial, im.mem, im.L.size) = (5, t.mem, 0x1000);
+    (im.serial, im.mem, im.L.size, im.bytes) = (5, t.mem, 0x1000, 2 << 20);
     (im.refs, im.inited, im.gpu_owned, im.last_frame, im.wr_last) = (1, 1, 1, 7, 6);
     let of = PnVkbTexStorage {
         has_data: no,
@@ -99,6 +109,7 @@ fn a_texture_read_after_its_drawn_image_went_is_named() {
         assert!(pn_vkb_reg_set(300, &t, null(), false, 0));
         assert!(pn_tex_live_add(&raw mut pn_vkb_tex_cache.live, im, im.mem));
         assert!(pn_tex_map_put(&raw mut pn_vkb_tex_cache.images, 5, im));
+        pn_vkb_tex_cache.bytes += im.bytes;
         FRAME.store(10, Relaxed);
         assert!(pn_vkb_tex_end(5, 0, true, true, true));
         FRAME.store(20, Relaxed);
@@ -111,4 +122,16 @@ fn a_texture_read_after_its_drawn_image_went_is_named() {
     assert!(line.contains("texture IDs [300] serial 5 800x900"));
     assert!(line.contains("its drawn image ended (Finalize in frame 10, "));
     assert!(line.contains("drawn 6)"));
+    drop(lines);
+    FRAME.store(700, Relaxed);
+    // SAFETY: the only thread.
+    unsafe { pn_vkb_tex_prune(false) };
+    let lines = LINES.lock().unwrap();
+    let census = lines.iter().rfind(|l| l.starts_with("lost image census"));
+    println!("{census:?}");
+    assert!(
+        census
+            .unwrap()
+            .contains(": Finalize 1 (2.0 MiB), without a newer one over them 1 (2.0 MiB); Other 0")
+    );
 }
