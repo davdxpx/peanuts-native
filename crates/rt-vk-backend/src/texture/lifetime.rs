@@ -80,9 +80,27 @@ impl Tex {
         unsafe { (self.host.retire_fence)().max((self.host.images.fence_last)()) }
     }
 
+    /// Measuring only, `PN_RETIRE_LAG=<n>`: an image that is let go of, its views and its memory stay for `n` more
+    /// submissions than the one that may still use it.
+    fn lag() -> u64 {
+        static LAG: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
+            let set = std::env::var("PN_RETIRE_LAG").ok();
+            let lag = set.and_then(|v| v.parse().ok()).unwrap_or(0).min(64);
+            rt_pso::compile_guard::say(&format!("[vk] retire lag: {lag} submissions"));
+            lag
+        });
+        *LAG
+    }
+
     unsafe fn destroy_after(&self, fence: u64, im: *mut PnTexImg) {
         // SAFETY: the callback takes the image, which nothing else will destroy.
-        unsafe { (self.host.after)(fence, Some(pn_vkb_tex_image_destroy), im.cast()) }
+        unsafe {
+            (self.host.after)(
+                fence + Self::lag(),
+                Some(pn_vkb_tex_image_destroy),
+                im.cast(),
+            )
+        }
     }
 
     unsafe fn destroy(&self, im: *mut PnTexImg) {
