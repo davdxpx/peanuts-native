@@ -33,8 +33,7 @@ public final class Rail {
     private final View block;
     private final TextView title;
     private final LinearLayout head, foot;
-    private final TextView help;   // the foot's line: what the row with the focus does
-    private View hints;            // the foot's buttons, while a controller is attached
+    private View hints;            // the foot's buttons, while a controller drives the menu
     private final View content;   // the tab's rows beside the rail (the panel's scroll)
     private View action;   // the shown tab's own action at the right of the header (the Cheats tab's All off)
     private final List<View> items = new ArrayList<>();
@@ -151,34 +150,13 @@ public final class Rail {
             gameFoot.setVisibility(View.GONE);
             col.addView(gameFoot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else { gameRows = null; gameFoot = null; }
-        // The foot: what the focused row does, and at its right the controller's buttons (dev.peanuts.ingame.Pop.hints)
-        foot = new LinearLayout(c) {
-            // The buttons stand beside the line where it keeps the room for its words, else under it (a handheld's narrow menu)
-            @Override protected void onMeasure(int w, int h) {
-                int least = 0;
-                if (hints != null) {
-                    hints.measure(0, 0);
-                    int room = MeasureSpec.getSize(w) - getPaddingLeft() - getPaddingRight();
-                    boolean under = room - hints.getMeasuredWidth() - Look.dp(c, 12) < Look.dp(c, 230);
-                    if (under != (getOrientation() == VERTICAL)) stack(under);
-                    if (under) least = help.getLineHeight() * 2 + hints.getMeasuredHeight() + Look.dp(c, 6) + getPaddingTop() + getPaddingBottom();   // under a finger the buttons go, their room stays
-                }
-                if (least != getMinimumHeight()) setMinimumHeight(least);
-                super.onMeasure(w, h);
-            }
-        };
+        // The foot: the controller's buttons (dev.peanuts.ingame.Pop.hints), shown only while a controller drives the menu
+        foot = new LinearLayout(c);
         foot.setOrientation(LinearLayout.HORIZONTAL);
-        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         foot.setBackgroundColor(FOOT);
-        foot.setPadding(Look.dp(c, 16), Look.dp(c, 5), Look.dp(c, 14), Look.dp(c, 5));
-        help = new TextView(c);
-        help.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        help.setTextColor(0xFFD0D3D8);
-        help.setLineSpacing(0, 1.1f);
-        help.setLines(2);   // one height, whatever the line's length
-        help.setGravity(Gravity.CENTER_VERTICAL);
-        help.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        foot.addView(help, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        foot.setPadding(Look.dp(c, 16), Look.dp(c, 8), Look.dp(c, 14), Look.dp(c, 8));
+        foot.setVisibility(View.GONE);
         col.addView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
@@ -197,40 +175,28 @@ public final class Rail {
 
     private static final int FOOT = 0xFF1A1B1E;
 
-    private void stack(boolean under) {
-        foot.setOrientation(under ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        help.setLayoutParams(new LinearLayout.LayoutParams(under ? ViewGroup.LayoutParams.MATCH_PARENT : 0, ViewGroup.LayoutParams.WRAP_CONTENT, under ? 0 : 1));
-        if (hints == null) return;
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (under) { l.gravity = Gravity.END; l.topMargin = Look.dp(c, 4); } else l.leftMargin = Look.dp(c, 12);
-        hints.setLayoutParams(l);
-    }
+    /** The foot's line is disabled for now so the menu keeps the full height for its rows */
+    public void help(String line) {}
 
-    /** The foot's line */
-    public void help(String line) {
-        help.setText(line == null ? "" : line);
-        buttons();
-    }
-
-    /** The foot's buttons show while a controller is in use, not under a finger. The foot itself keeps its place and height; only Game, whose rows have no line, has none without them */
+    /** The foot's buttons show only while a controller drives the menu, never under a finger or without a controller */
     public void buttons() {
         boolean pad = Pop.padAttached();
-        if (pad != (hints != null)) {
-            if (hints != null) { foot.removeView(hints); hints = null; stack(false); }
-            else {
-                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                l.leftMargin = Look.dp(c, 12);
-                foot.addView(hints = Pop.hints(c), l);
-                stack(foot.getOrientation() == LinearLayout.VERTICAL);
-            }
-        }
         boolean used = pad && !touch.getAsBoolean();
-        if (hints != null) hints.setVisibility(used ? View.VISIBLE : View.GONE);
-        foot.setVisibility(onGame && !used ? View.GONE : View.VISIBLE);
+        if (used) {
+            if (hints == null) {
+                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                foot.addView(hints = Pop.hints(c), l);
+            }
+            hints.setVisibility(View.VISIBLE);
+            foot.setVisibility(View.VISIBLE);
+        } else {
+            if (hints != null) { foot.removeView(hints); hints = null; }
+            foot.setVisibility(View.GONE);
+        }
     }
 
     /** The menu opens: the buttons are read again (another controller, another mapping) */
-    public void opened() { if (hints != null) { foot.removeView(hints); hints = null; } help(""); }
+    public void opened() { if (hints != null) { foot.removeView(hints); hints = null; } buttons(); }
 
     /** The first row in sight beside the rail (Game's on Game): where Right from the rail goes */
     public View firstRow() { return onGame && gameRows != null ? firstGameRow() : firstIn(content); }

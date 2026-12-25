@@ -461,9 +461,11 @@ public final class InGamePanel {
             if (down) taken.add(k); else if (up) taken.remove(k);
             // The bottom screen's window never has the keys' focus, so it does not hear that a key left touch mode: it leaves it here, or the focus would
             // move without its frame (SidePanel.focusMoved draws none in touch mode)
+            boolean wasKeys = bottomKeys;
             if (down && o == bottomPanel) bottomKeys = true;   // keys drive it now: SidePanel takes it as out of touch mode (keyDriven)
             if (down && o.isInTouchMode()) { View f = o.findFocus(); if (f != null) f.requestFocusFromTouch(); }
             Rail r = rails.get(o);
+            if (down && o == bottomPanel && !wasKeys && r != null) r.buttons();
             if ((k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) && r != null) { if (down && e.getRepeatCount() == 0) r.step(k == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : 1); return true; }
             o.padKey(e);
             return true;
