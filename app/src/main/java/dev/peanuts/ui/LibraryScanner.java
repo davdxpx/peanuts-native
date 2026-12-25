@@ -96,6 +96,8 @@ final class LibraryScanner {
         /** The original base dumps (NSP/XCI) of a game whose base is a .nup made from them: the game no longer needs them to play or rebuild, only to take a
          *  later update (an update's patch reads the base NCA's raw bytes, which the .nup does not keep). Settings › Library › Free up space offers them */
         final List<Source> originals = new ArrayList<>();
+        /** The underlying base NSP/XCI version of a direct folder (kept apart from originals so Free up space never offers direct mode's files for deletion); -1 when unknown */
+        long directBaseVersion = -1;
         Status status = Status.BUILD;
         VersionState versionState = VersionState.UNKNOWN;
         /** The profile's builds (game.tsv build rows, via Profile.buildMap/display): version → display ("1.0.1"), null when game.tsv names none. Empty: no
@@ -214,6 +216,16 @@ final class LibraryScanner {
             Title t = titles.get(s.appId);
             if (t != null && t.base != null && t.base.isNup() && !t.base.plainNsp && t.base.titleId.equals(s.titleId)) t.originals.add(s);
         }
+        for (Title t : titles.values()) {   // a direct folder's own version includes its merged update; record its base NSP/XCI version separately (never in originals)
+            if (t.base == null || !t.base.isDirect()) continue;
+            File baseFile;
+            try { baseFile = dev.peanuts.build.NspDirect.read(t.base.file).base; } catch (IOException | RuntimeException e) { continue; }
+            if (baseFile == null) continue;
+            for (Source s : sources) {
+                if (s.kind != BASE || !s.needsImport() || !s.file.isFile()) continue;
+                if (t.base.titleId.equals(s.titleId) && samePath(s.file.getPath(), baseFile.getPath())) { t.directBaseVersion = s.version; break; }
+            }
+        }
         for (Source s : sources) {
             if (s.kind == BASE) continue;
             Title t = titles.get(s.appId);
@@ -302,9 +314,10 @@ final class LibraryScanner {
         return dev.peanuts.build.FileChoice.ANY;
     }
 
-    /** The version a build without an update makes: the base's. A .nup whose update carries the whole game has no base of its own: the file it was made from has */
+    /** The version a build without an update makes: the base's. A .nup whose update carries the whole game has no base of its own: the file it was made from has; a direct folder uses its base NSP/XCI's version instead of its merged update's */
     static long baseVersion(Title t) {
         if (t.base == null) return 0;
+        if (t.base.isDirect() && t.directBaseVersion >= 0) return t.directBaseVersion;
         for (Source s : t.originals) if (t.base.isNup()) return s.version;
         return t.base.version;
     }

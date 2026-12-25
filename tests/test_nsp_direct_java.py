@@ -465,5 +465,14 @@ class NspDirectWiring(unittest.TestCase):
             self.assertNotIn('gameDir.isDirectory() ? gameDir : gameDir.getParentFile()', text, f.name)
 
 
+    def test_direct_base_version(self):
+        scanner = self.read(MAIN / 'dev/peanuts/ui/LibraryScanner.java')
+        self.assertIn('long directBaseVersion = -1;', scanner)
+        self.assertIn('if (t.base.isDirect() && t.directBaseVersion >= 0) return t.directBaseVersion;', scanner)
+        self.assertIn('t.base.titleId.equals(s.titleId) && samePath(s.file.getPath(), baseFile.getPath())', scanner)
+        self.assertIn('t.base.isNup() && !t.base.plainNsp && t.base.titleId.equals(s.titleId)) t.originals.add(s);',
+                      scanner, 'direct files must never enter originals (Free up space deletes originals)')
+
+
 if __name__ == '__main__':
     unittest.main()
