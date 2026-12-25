@@ -332,12 +332,9 @@ class Layout(unittest.TestCase):
             self.assertIn(REPO / new, targets, f'{old} must link {new}')
             self.assertTrue((REPO / new).is_file(), new)
 
-    def test_the_apps_faq_link_opens_a_page_here(self):   # MainActivity.WIKI_URL, the Questions and answers row and button, on main
+    def test_the_apps_faq_link_opens_the_site(self):   # MainActivity.WIKI_URL, the Questions and answers row and button
         src = (REPO / 'app/src/main/java/dev/peanuts/app/MainActivity.java').read_text(encoding='utf-8')
-        m = re.search(r'WIKI_URL = "https://github\.com/igawa6/peanuts-native/(?:blob|tree)/main/([^"]+)"', src)
-        assert m is not None, 'MainActivity.WIKI_URL is not a link to this repository on main'
-        url = m.group(1)
-        self.assertTrue((REPO / url).is_file() or (REPO / url / 'README.md').is_file(), f'MainActivity.WIKI_URL names {url}, which is not here')
+        self.assertIn('WIKI_URL = "https://peanuts-native.dev/faq";', src)
 
 
 class Length(unittest.TestCase):

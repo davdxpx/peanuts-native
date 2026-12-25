@@ -85,6 +85,7 @@ class Library(unittest.TestCase):
         main = (REPO / 'app/src/main/java/dev/peanuts/app/MainActivity.java').read_text(encoding='utf-8')
         self.assertIn('LinearLayout trailing = dev.peanuts.ui.Library.headerTools(this);', main, 'the hook in buildHome')
         self.assertIn('headerButtons(trailing);', main, 'FAQ, Settings and the user playing now in the same bar')
+        self.assertIn('WIKI_URL = "https://peanuts-native.dev/faq";', main, 'FAQ opens the project\'s site')
 
     def test_one_bar(self):
         """Home's buttons at the top right are one bar (HomeBar), not a row of squares in wide cells: a button with nothing to do leaves no gap, and each
