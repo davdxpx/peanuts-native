@@ -1601,6 +1601,10 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) pso_order;
     /**
+     * `DM_VK_PSO_INPUTS`: programs the game set are also compiled in the background for the vertex inputs its draws feed as integers (default `true`).
+     */
+    PN_ATOMIC(bool) pso_inputs;
+    /**
      * `DM_VK_SKIP_NDVE`: skip NDVE compute shaders (default `true`).
      */
     PN_ATOMIC(bool) skip_ndve;

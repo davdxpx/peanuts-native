@@ -71,6 +71,7 @@ pub mod vertex_layer;
 pub mod vin_retype;
 mod words;
 pub mod zonly;
+pub mod vertex_habit;
 
 pub use addr64::lower_addr64;
 pub use clip_dist::{

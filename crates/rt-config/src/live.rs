@@ -433,6 +433,8 @@ pub struct PnLiveControls {
     pub cs_async_retype: AtomicBool,
     /// `DM_VK_PSO_ORDER`: the missing pipeline most draws are skipped for, for its time, is made first (default `true`), else the one that takes least.
     pub pso_order: AtomicBool,
+    /// `DM_VK_PSO_INPUTS`: programs the game set are also compiled in the background for the vertex inputs its draws feed as integers (default `true`).
+    pub pso_inputs: AtomicBool,
     /// `DM_VK_SKIP_NDVE`: skip NDVE compute shaders (default `true`).
     pub skip_ndve: AtomicBool,
     /// `DM_VK_TBUF_STATIC`: detect static read-only texel buffers for in-place views (default `true`).
@@ -806,6 +808,7 @@ impl PnLiveControls {
             cs_async: AtomicBool::new(true),
             cs_async_retype: AtomicBool::new(true),
             pso_order: AtomicBool::new(true),
+            pso_inputs: AtomicBool::new(true),
             skip_ndve: AtomicBool::new(true),
             tbuf_static: AtomicBool::new(true),
             prof: AtomicBool::new(false),
@@ -1232,6 +1235,9 @@ impl PnLiveControls {
             }
             "DM_VK_CS_ASYNC_RETYPE" => {
                 self.cs_async_retype.store(v.and_then(parse_c_bool).unwrap_or(true), Ordering::Release);
+            }
+            "DM_VK_PSO_INPUTS" => {
+                self.pso_inputs.store(v.and_then(parse_c_bool).unwrap_or(true), Ordering::Release);
             }
             "DM_VK_PSO_ORDER" => {
                 self.pso_order.store(v.and_then(parse_c_bool).unwrap_or(true), Ordering::Release);
@@ -2009,6 +2015,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_PSO_FIRST_ATLAS",
     "DM_VK_CS_ASYNC",
     "DM_VK_CS_ASYNC_RETYPE",
+    "DM_VK_PSO_INPUTS",
     "DM_VK_PSO_ORDER",
     "DM_VK_SKIP_NDVE",
     "DM_VK_PUSH_DESC",

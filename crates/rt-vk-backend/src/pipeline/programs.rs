@@ -42,6 +42,8 @@ use rt_pso::prewarm::record::Key;
 use rt_pso::programs::{Learned, Profile, Program, STAGES, Stamp};
 use rt_pso::pso_cache::prewarm_prefetch_mode_for_ram;
 use rt_pso::shard_idx;
+use rt_pso::vertex_habit::VertexHabit;
+use std::collections::HashSet;
 use std::ffi::{CStr, c_char};
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering::*};
@@ -119,7 +121,24 @@ pub struct Programs {
     busy: AtomicBool,
     idle: Mutex<Idle>,
     counts: Counts,
+    fed: Mutex<Fed>,
+    /// What is known of the game's vertex inputs has changed.
+    fed_moved: AtomicBool,
 }
+
+/// The programs the game set, and how its draws feed the vertex shaders ([`VertexHabit`]).
+#[derive(Default)]
+struct Fed {
+    habit: VertexHabit,
+    set: Vec<Program>,
+    known: HashSet<u64>,
+    /// As many of them were looked through with what is known now, and as many were added for it.
+    walked: usize,
+    added: usize,
+}
+
+/// So many programs are added at most.
+const FED_MOST: usize = 4096;
 
 #[derive(Default)]
 struct Saves {
@@ -341,6 +360,8 @@ impl Programs {
             busy: AtomicBool::new(false),
             idle: Mutex::default(),
             counts: Counts::default(),
+            fed: Mutex::default(),
+            fed_moved: AtomicBool::new(false),
         }
     }
 
@@ -561,13 +582,69 @@ impl Programs {
         prewarm_prefetch_mode_for_ram(set, self.c.prefetch_set, self.c.total_mb)
     }
 
+    /// The programs the game set, `waiting` the latest, with the vertex inputs its draws are known to feed otherwise than the
+    /// shaders declare: such a draw finds none of the parts made for the usual state. `moved`: more is known than before.
+    fn as_fed(&self, waiting: &[Program], moved: bool) -> Vec<Program> {
+        let (some, from) = {
+            let mut f = self.fed.lock().unwrap_or_else(PoisonError::into_inner);
+            for p in waiting.iter().filter(|p| p.is_usual()) {
+                if f.known.insert(p.hash()) {
+                    f.set.push(*p);
+                }
+            }
+            if f.habit.of(u32::MAX) == (0, 0) || f.added >= FED_MOST {
+                return Vec::new();
+            }
+            let from = if moved { 0 } else { f.walked };
+            f.walked = f.set.len();
+            (f.set[from..].to_vec(), from)
+        };
+        // (the shaders are looked up without the lock: a draw may be at it)
+        let reads: Vec<u32> = some
+            .iter()
+            .map(|p| {
+                self.shaders(p)
+                    .map_or(0, |s| s[VERTEX].map_or(0, |v| v.entry().vin_mask))
+            })
+            .collect();
+        let mut f = self.fed.lock().unwrap_or_else(PoisonError::into_inner);
+        let left = FED_MOST - f.added.min(FED_MOST);
+        let learned = self.learned();
+        let as_fed: Vec<Program> = some
+            .iter()
+            .zip(reads)
+            .filter_map(|(p, reads)| {
+                let (vin_u, vin_s) = f.habit.of(reads);
+                let p = Program { vin_u, vin_s, ..*p };
+                (vin_u | vin_s != 0 && !learned.knows(&p)).then_some(p)
+            })
+            .take(left)
+            .collect();
+        drop(learned);
+        if !as_fed.is_empty() {
+            let first = f.added == 0;
+            f.added += as_fed.len();
+            let (vin_u, vin_s) = f.habit.of(u32::MAX);
+            if first || from == 0 {
+                log(&format!(
+                    "shader parts: the game feeds vertex inputs {vin_u:x}/{vin_s:x} as integers its shaders read as floats: {} programs it set are compiled for that too (DM_VK_PSO_INPUTS=0: not)",
+                    as_fed.len()
+                ));
+            }
+        }
+        as_fed
+    }
+
     /// Learns the programs that wait: all at once, so the file never lacks one when the run ends early.
     fn learn(&self) {
-        let waiting = std::mem::take(&mut *QUEUE.lock());
-        if waiting.is_empty() {
+        let mut waiting = std::mem::take(&mut *QUEUE.lock());
+        let moved = self.fed_moved.swap(false, SeqCst);
+        if waiting.is_empty() && !moved {
             return;
         }
         self.follow_depth_mode();
+        let fed = self.as_fed(&waiting, moved);
+        waiting.extend(fed);
         let mut learned = self.learned();
         let new = waiting.into_iter().filter(|p| learned.add(*p)).count();
         self.counts.new.fetch_add(new as u64, Relaxed);
@@ -593,7 +670,9 @@ impl Programs {
         let mut waiting = QUEUE.lock();
         while waiting.is_empty() {
             let n = self.learned_count();
-            if self.mode(host) != 0 && self.learned_done.load(SeqCst) < n {
+            if self.mode(host) != 0 && self.learned_done.load(SeqCst) < n
+                || self.fed_moved.load(SeqCst)
+            {
                 break;
             }
             waiting = QUEUE
@@ -842,6 +921,23 @@ fn background(ready: unsafe extern "C" fn() -> bool) {
 
 unsafe extern "C" fn open_already() -> bool {
     true
+}
+
+/// A pipeline is new: how its draw feeds the vertex shader.
+pub fn fed(host: &Host, shaders: &Shaders, key: &Key) {
+    let on = host.live().is_none_or(|l| l.pso_inputs.load(Relaxed));
+    let (Some(programs), Some(v), true) = (programs(), shaders[VERTEX], on) else {
+        return;
+    };
+    let (k, reads) = (&key.state, v.entry().vin_mask);
+    let mut f = programs.fed.lock().unwrap_or_else(PoisonError::into_inner);
+    if f.habit.drawn(v.key(), reads, k.vin_u, k.vin_s) {
+        drop(f);
+        programs.fed_moved.store(true, SeqCst);
+        // (with the queue's lock, or the thread may look between its question and its sleep)
+        drop(QUEUE.lock());
+        QUEUE.moved.notify_one();
+    }
 }
 
 /// A draw found a shader part missing in the caches. Its program goes into the learned list with the state its parts are

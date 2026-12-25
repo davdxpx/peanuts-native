@@ -133,6 +133,17 @@ impl Program {
         Self { count, ..p }
     }
 
+    /// Whether it is a program as the game set it, without a draw's state.
+    pub fn is_usual(&self) -> bool {
+        *self
+            == Self {
+                stages: self.stages,
+                count: self.count,
+                samples: 1,
+                ..Self::default()
+            }
+    }
+
     /// What it is known by: free of the stages' order, and of the state when that is the usual one.
     pub fn hash(&self) -> u64 {
         const STATE: usize = 8 * STAGES + 1;

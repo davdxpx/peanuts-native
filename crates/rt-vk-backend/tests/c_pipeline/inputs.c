@@ -251,7 +251,7 @@ static void linking(uint32_t at) {
     deadly = at % 4 == 1 || careful; refuses_pre = at % 5 == 2 ? 1 + (int)below(2) : 0;
     if (at >= 510) { timed = 1; deadly = at % 2 ? 2 : 0; }
 #ifdef NEW
-    live.pso_order = false;   // (as the old C did)
+    live.pso_order = live.pso_inputs = false;   // (as the old C did)
     cfg.pso.pso_careful = careful || !deadly;   // (where the driver ends no process the switch is on and changes nothing)
 #endif
     pn_compile_lock_install(below(2), (void **)&vk.vkCreateGraphicsPipelines, (void **)&vk.vkCreateComputePipelines, (void **)&vk.vkCreatePipelineCache, (void **)&vk.vkGetPipelineCacheData,
@@ -328,6 +328,7 @@ static void between(uint32_t at, int run, const char *dir) {   // what the next 
     default: break;
     }
 }
+static int figures;   // with FIGURES (generate.py --figures): the draws feed the first vertex input integers; 1 with DM_VK_PSO_INPUTS off, 2 on
 static void preparing(uint32_t at) {
     static const uint32_t rams[] = {5000, 7900, 11000, 16384, 16384, 24000}, mb[] = {8192, 8192, 5000, 3000, 1500, 0};
     timed = yields = naps = 1;
@@ -352,6 +353,7 @@ static void preparing(uint32_t at) {
         cfg.pso.pso_prep = 2; cfg.pso.pso_parts_delta = true; cfg.pso.pso_prep_depth0 = 0; total_mb = 16384; avail_mb = 8192;
 #ifdef NEW
         cfg.shader.vs_layer = layers; cfg.pso.gs_fixed_topology = layers == 2;
+        if (figures) { live.pso_inputs = figures == 2; live.pso_prefetch_mode = 2; cfg.pso.pso_prep = 2; }
         if (unkept) { naps = 0; cfg.pso.pso_prep = 1; cfg.pso.pso_prep_threads = 2; defaults.parts_unsure = true; }
 #endif
     }
@@ -443,6 +445,7 @@ static void draws(uint32_t at, const char *dir, int asked_) {
         watched();
     }
     in_play = 1;
+    if (figures) for (int i = 0; i < nprogs; i++) vka_pso_prefetch(progs[i].md, progs[i].n);   // (as a game does while it loads)
     struct { vka_shader *sh[VKA_NSTAGE]; vka_gkey k; } drawn[32];
     int n = 0;
     for (int i = 0; i < asked_; i++) {
@@ -483,7 +486,7 @@ static void draws(uint32_t at, const char *dir, int asked_) {
                 k.topo = getenv("LINES") ? 1 + k.topo % 2 : 3 + k.topo % 3;
                 k.samples = 1; k.gl_depth = 1; k.patch_cp = 0;
                 k.fs_variant = k.alpha_func = k.a2c = k.depth_clamp = k.poly_mode = 0;
-                k.vin_u = k.vin_s = 0; memset(k.tex_u, 0, sizeof k.tex_u); memset(k.tex_s, 0, sizeof k.tex_s);
+                k.vin_u = figures && sh[0] && sh[0]->e ? sh[0]->e->vin_mask & (0u - sh[0]->e->vin_mask) : 0; k.vin_s = 0; memset(k.tex_u, 0, sizeof k.tex_u); memset(k.tex_s, 0, sizeof k.tex_s);
             }
             memcpy(drawn[n % 32].sh, sh, sizeof sh); drawn[n++ % 32].k = k;
         }
@@ -501,7 +504,7 @@ static void draws(uint32_t at, const char *dir, int asked_) {
             VkPipeline now = vka_gfx_pipeline_now(sh, whys[below(3)], 3, 64, 64);
             said("not skipped: %llu, pending %d", (unsigned long long)(uintptr_t)now, vka_pso_last_pending());
         }
-        if (at >= 330 && one_in(4)) run_threads();
+        if (at >= 330 && (one_in(4) || figures)) run_threads();
         if (i == 40) vka_pso_save(1);
     }
 #ifdef NEW
@@ -587,6 +590,7 @@ int main(int argc, char **argv) {
     str_lib = argv[1];
     snprintf(g_profile.id, sizeof g_profile.id, "%s", "HARNESS");
     trace = getenv("TRACE") != NULL; unbound = getenv("UNBOUND") != NULL; careful = getenv("CAREFUL") ? atoi(getenv("CAREFUL")) : 0; hanging = getenv("HANGS") != NULL; unknown = getenv("UNKNOWN") != NULL; layers = getenv("LAYERS") ? atoi(getenv("LAYERS")) : -1;
+    if (getenv("FIGURES")) { figures = atoi(getenv("FIGURES")); layers = 0; }
     if (getenv("UNKEPT")) { unkept = atoi(getenv("UNKEPT")); layers = 0; }
     for (uint32_t at = (uint32_t)atoi(argv[4]); at < (uint32_t)atoi(argv[5]); at++) {
         char dir[64];

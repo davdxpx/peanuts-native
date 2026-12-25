@@ -10,6 +10,7 @@ Built and run as rt-pso/tests/c_shader/generate.py says, with the same options, 
   generate.py --unknown LIB   exit 1 if parts in the shards core-0.1.6 left, which wrote no index of them, are compiled again
   generate.py --layers LIB    exit 1 if prepared parts are missed because a geometry shader of ours selects a vertex shader's layer
   generate.py --unkept LIB    exit 1 if the preparing step does not end early, unseen and for good where the driver keeps no part, or does where it keeps them
+  generate.py --figures LIB   exit 1 if programs whose draws feed a vertex input integers miss their parts as often with DM_VK_PSO_INPUTS as without
   generate.py --careful LIB   exit 1 if a game whose driver ends it in some pipelines does not come to run with careful ones in their place"""
 import os
 import re
@@ -124,6 +125,20 @@ def layers(lib: Path) -> int:
     return 0 if ok else 1
 
 
+def figures(lib: Path) -> int:
+    """Today's C and Rust with draws that all feed their first vertex input integers, which nothing prepares: 1 if the parts are missed as often in the first start when the
+    programs the game set are compiled for that as soon as it is known"""
+    missed = []
+    for way in ('1', '2'):
+        os.environ['FIGURES'] = way
+        with tempfile.TemporaryDirectory() as t:
+            runs = [r.split() for r in run(ROOT, lib, Path(t), None, True, sources=pipelines, configurations=750, first=690).splitlines()]
+        missed.append(sum(int(r[3].rstrip(',')) for r in runs if r[1] == 'ended') if len(runs) == 120 and all(r[1] == 'ended' for r in runs) else -1)
+    ok = -1 not in missed and missed[1] < missed[0]
+    print(f'parts missed: {missed[0]}, {missed[1]} when the inputs are learned: ' + ('ok' if ok else 'bad'))
+    return 0 if ok else 1
+
+
 def unkept(lib: Path) -> int:
     """Today's C and Rust with a driver that is asked whether it keeps its parts (parts_unsure): 1 if a step of enough programs goes on, is shown or comes again where it
     keeps none, or if one stops where it keeps them. The third start has another shader library with the same shaders: there the parts are found, not made"""
@@ -175,6 +190,8 @@ if __name__ == '__main__':
         raise SystemExit(unknown(Path(sys.argv[2])))
     if sys.argv[1:2] == ['--layers']:
         raise SystemExit(layers(Path(sys.argv[2])))
+    if sys.argv[1:2] == ['--figures']:
+        raise SystemExit(figures(Path(sys.argv[2])))
     if sys.argv[1:2] == ['--unkept']:
         raise SystemExit(unkept(Path(sys.argv[2])))
     if sys.argv[1:2] == ['--at-once']:

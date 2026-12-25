@@ -171,6 +171,7 @@ fn draw(
     };
     let since = host.now();
     let d = d();
+    programs::fed(host, &d.shaders, &d.key);
     if !later {
         let ask = if ahead.is_some() {
             Ask::Prewarm
