@@ -1650,7 +1650,7 @@ pub unsafe extern "C" fn pn_vkb_upscale_run(
 /// `VK_IMAGE_USAGE_TRANSFER_DST_BIT`.
 const USAGE_TRANSFER_DST: u32 = 0x0000_0002;
 /// `VK_IMAGE_USAGE_STORAGE_BIT`.
-const USAGE_STORAGE: u32 = 0x0000_0020;
+const USAGE_STORAGE: u32 = 0x0000_0008;
 /// `VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT`.
 const FEAT_STORAGE_IMAGE_ATOMIC: u32 = 0x0000_0004;
 
@@ -3378,6 +3378,7 @@ mod tests {
         );
 
         // Non-direct without TRANSFER_DST fails NO_TRANSFER_DST.
+        assert_eq!(USAGE_STORAGE, 0x0000_0008);
         let mut no_td = inp;
         no_td.dst_x = 8;
         no_td.dst_w = 1928;

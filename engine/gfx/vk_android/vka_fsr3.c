@@ -27,7 +27,7 @@
 
 _Static_assert(sizeof(PnVkbFsr3Consts) == 148, "cbFSR3Upscaler");
 _Static_assert(sizeof(PnVkbFsr3Spd) == 24, "cbSPD");
-_Static_assert(VK_IMAGE_USAGE_TRANSFER_DST_BIT == 0x2u && VK_IMAGE_USAGE_STORAGE_BIT == 0x20u, "image usage flags");
+_Static_assert(VK_IMAGE_USAGE_TRANSFER_DST_BIT == 0x2u && VK_IMAGE_USAGE_STORAGE_BIT == 0x8u, "image usage flags");
 _Static_assert(VK_IMAGE_ASPECT_COLOR_BIT == 0x1u && VK_IMAGE_ASPECT_DEPTH_BIT == 0x2u, "image aspect flags");
 _Static_assert(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT == 0x1u && VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT == 0x2u && VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT == 0x4u, "format feature bits");
 _Static_assert(VK_FORMAT_FEATURE_BLIT_SRC_BIT == 0x400u && VK_FORMAT_FEATURE_BLIT_DST_BIT == 0x800u && VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT == 0x1000u, "blit feature bits");
