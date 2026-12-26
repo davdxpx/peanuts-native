@@ -90,6 +90,30 @@ static void t_pad(void) {
         CHECK(nxin_pad_axes(&q, ax + 2, v2, 2) && q.rx == 0.3f && q.ry == 0.4f, "RX / RY alone: %f %f", q.rx, q.ry);
         int bad[1] = {40}; CHECK(!nxin_pad_axes(&q, bad, v, 1), "no used axis");
     }
+    {   // a pad with no key layout (Generic.kl): the triggers on Z / RZ rest at -1, the right stick is RX / RY
+        nxin_pad q = {0}; int ax[4] = {AA_Z, AA_RZ, AA_RX, AA_RY}; float rest[4] = {-1, -1, 0, 0};
+        uint64_t b; int32_t lx, ly, rx, ry;
+        CHECK(nxin_pad_axes(&q, ax, rest, 4) && q.z_kind == NXIN_Z_TRIGGERS && q.rx == 0 && q.ry == 0 && q.lt == 0 && q.rt == 0, "two released triggers: kind %d stick %f %f triggers %f %f", q.z_kind, q.rx, q.ry, q.lt, q.rt);
+        nxin_pad_out(&q, 0.1f, &b, &lx, &ly, &rx, &ry);
+        CHECK(!b && !rx && !ry, "released triggers press nothing and leave the right stick: %llx %d %d", (unsigned long long)b, rx, ry);
+        float lt[4] = {1, -1, 0.5f, -0.25f};
+        nxin_pad_axes(&q, ax, lt, 4); nxin_pad_out(&q, 0.1f, &b, &lx, &ly, &rx, &ry);
+        CHECK(b == DM_BTN_ZL && q.rx == 0.5f && q.ry == -0.25f, "Z pressed is ZL, RX / RY the stick: %llx %f %f", (unsigned long long)b, q.rx, q.ry);
+        float rt[4] = {-1, 1, 0, 0};
+        nxin_pad_axes(&q, ax, rt, 4); nxin_pad_out(&q, 0.1f, &b, &lx, &ly, &rx, &ry);
+        CHECK(b == DM_BTN_ZR, "RZ pressed is ZR: %llx", (unsigned long long)b);
+        // its state cleared while a trigger is held: not known until both are released, then triggers again
+        nxin_pad r = {0}; float held[4] = {0.8f, -1, 0, 0};
+        nxin_pad_axes(&r, ax, held, 4); CHECK(r.z_kind == 0, "one trigger held: not decided (%d)", r.z_kind);
+        nxin_pad_axes(&r, ax, rest, 4); CHECK(r.z_kind == NXIN_Z_TRIGGERS && r.rx == 0 && r.ry == 0, "decided when both are released (%d)", r.z_kind);
+        // a right stick on Z / RZ rests at the centre: kept, also when it later reaches its corner
+        nxin_pad s = {0}; float centre[4] = {0.02f, -0.01f, -1, -1}, corner[4] = {-1, -1, -1, -1};
+        nxin_pad_axes(&s, ax, centre, 4); nxin_pad_axes(&s, ax, corner, 4);
+        CHECK(s.z_kind == NXIN_Z_STICK && s.rx == -1 && s.ry == -1 && s.lt == 0, "a stick in its corner stays a stick: kind %d %f %f", s.z_kind, s.rx, s.ry);
+        // a pad with trigger axes of its own never has Z / RZ as triggers
+        nxin_pad t = {0}; int ax6[6] = {AA_Z, AA_RZ, AA_RX, AA_RY, AA_LTRIGGER, AA_RTRIGGER}; float v6[6] = {-1, -1, 0, 0, 0, 0};
+        nxin_pad_axes(&t, ax6, v6, 6); CHECK(t.z_kind == 0 && t.rx == -1 && t.ry == -1, "trigger axes present: Z / RZ are the stick (%d)", t.z_kind);
+    }
     CHECK(nxin_pad_axis(&p, AA_X, 0.0f / 0.0f) && p.lx == 0, "NaN reads 0");
 }
 static int ctl(const nxin_touch *t, uint64_t b) { for (int i = 0; i < t->n; i++) if (t->c[i].kind == NXT_BUTTON && t->c[i].buttons == b) return i; return -1; }

@@ -117,7 +117,7 @@ class Source(unittest.TestCase):
 class Jvm(unittest.TestCase):
     def test_plain_parts(self):
         with tempfile.TemporaryDirectory() as d:
-            files = [CTL / 'PadKind.java', CTL / 'PadSetup.java', CTL / 'SetupSteps.java', APP / 'jvmtest/java/dev/peanuts/controllers/ControllerPageJvmTest.java']
+            files = [CTL / 'PadKind.java', CTL / 'PadSetup.java', CTL / 'SetupSteps.java', CTL / 'ZAxes.java', APP / 'jvmtest/java/dev/peanuts/controllers/ControllerPageJvmTest.java']
             c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d] + [str(f) for f in files], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
             r = subprocess.run(['java', '-cp', d, 'dev.peanuts.controllers.ControllerPageJvmTest'], capture_output=True, text=True)

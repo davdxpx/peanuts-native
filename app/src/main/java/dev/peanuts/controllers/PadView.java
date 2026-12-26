@@ -121,14 +121,25 @@ public final class PadView extends View {
         return true;
     }
 
+    /** Whether this event's device has its triggers on Z / RZ (ZAxes): it has Z, RZ, RX and RY, no trigger axis, and Z / RZ rest at -1 */
+    public static boolean zTriggers(MotionEvent e) {
+        android.view.InputDevice d = e.getDevice();
+        if (d == null) return false;
+        boolean pair = true;
+        for (int a : new int[] {MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RX, MotionEvent.AXIS_RY}) pair &= d.getMotionRange(a) != null;
+        for (int a : new int[] {MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS, MotionEvent.AXIS_BRAKE}) pair &= d.getMotionRange(a) == null;
+        return ZAxes.triggers(e.getDeviceId(), pair, e.getAxisValue(MotionEvent.AXIS_Z), e.getAxisValue(MotionEvent.AXIS_RZ));
+    }
+
     /** A stick, trigger or hat event of the shown controller */
     public void motion(MotionEvent e) {
         android.view.InputDevice dev = e.getDevice();
         boolean z = dev != null && dev.getMotionRange(MotionEvent.AXIS_Z) != null;
+        boolean zt = zTriggers(e);   // a pad with no key layout: its triggers on Z / RZ, its right stick on RX / RY (ZAxes)
         boolean changed = set(0, e.getAxisValue(MotionEvent.AXIS_X)) | set(1, e.getAxisValue(MotionEvent.AXIS_Y))
-                | set(2, e.getAxisValue(z ? MotionEvent.AXIS_Z : MotionEvent.AXIS_RX)) | set(3, e.getAxisValue(z ? MotionEvent.AXIS_RZ : MotionEvent.AXIS_RY))
-                | set(4, Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)))
-                | set(5, Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)));
+                | set(2, e.getAxisValue(z && !zt ? MotionEvent.AXIS_Z : MotionEvent.AXIS_RX)) | set(3, e.getAxisValue(z && !zt ? MotionEvent.AXIS_RZ : MotionEvent.AXIS_RY))
+                | set(4, zt ? ZAxes.pressed(e.getAxisValue(MotionEvent.AXIS_Z)) : Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)))
+                | set(5, zt ? ZAxes.pressed(e.getAxisValue(MotionEvent.AXIS_RZ)) : Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)));
         float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
         if (dev != null && dev.getMotionRange(MotionEvent.AXIS_HAT_X) != null)   // a D-pad sent as keys stays lit while a stick moves
             changed |= hat(12, hx < -0.5f) | hat(13, hx > 0.5f) | hat(10, hy < -0.5f) | hat(11, hy > 0.5f);

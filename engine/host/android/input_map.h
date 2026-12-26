@@ -41,12 +41,18 @@ typedef struct {
     float lx, ly, rx, ry;          // sticks as Android reports them (-1..1, y down)
     float hat_x, hat_y, lt, rt;    // D-pad hat (-1, 0, 1) and the triggers (0..1)
     int lt_on, rt_on;              // the triggers as ZL / ZR, with hysteresis
+    int z_kind;                    // what Z / RZ are on a pad that also has RX / RY and no trigger axis: 0 not known yet, NXIN_Z_STICK, NXIN_Z_TRIGGERS (nxin_pad_axes)
 } nxin_pad;
+enum { NXIN_Z_STICK = 1, NXIN_Z_TRIGGERS = 2 };
 int nxin_pad_key(nxin_pad *p, int keycode, int down, int labelled);   // 1 when the key is a pad button or a mapped source (the launcher then consumes the event)
 uint64_t nxin_pad_button(const nxin_pad *p, int keycode, int labelled);   // the Switch button a key presses on this pad (its map first), 0 for none
 int nxin_pad_axis(nxin_pad *p, int axis, float v);                     // 1 when the axis is used
 // One MotionEvent's axes (only those the device has: InputDevice.getMotionRange). A device that has Z / RZ has its right stick there (Android's key layouts put it there,
-// with the triggers on LTRIGGER / RTRIGGER), and its RX / RY are left out, so a pad that also reports RX / RY as idle or as triggers does not pull the stick back. Returns 1 when any is used
+// with the triggers on LTRIGGER / RTRIGGER), and its RX / RY are left out, so a pad that also reports RX / RY as idle or as triggers does not pull the stick back.
+// The other way round is a pad Android has no key layout for (the kernel's "Generic X-Box pad"): Generic.kl leaves its triggers on Z / RZ and its right stick on
+// RX / RY, with no trigger axis. Android centres Z / RZ, so such a trigger rests at -1 and reaches 1 fully pressed. Which it is shows in where the axes rest
+// (p->z_kind, kept until the pad's state is cleared): Z and RZ both at -1 are two released triggers, both near 0 a resting stick; until one of the two is seen
+// they are the stick, as before. As triggers they go to lt / rt as 0..1 and RX / RY are the right stick. Returns 1 when any is used
 int nxin_pad_axes(nxin_pad *p, const int *axes, const float *values, int n);
 
 // Buttons and sticks for dm_pad_set_player: stick y up, ±DM_STICK_MAX, a radial dead zone (0..0.9) rescaled to the full range, and optional anti-deadzone (0..0.9)

@@ -89,8 +89,28 @@ int nxin_pad_axis(nxin_pad *p, int axis, float v) {
     }
 }
 int nxin_pad_axes(nxin_pad *p, const int *axes, const float *v, int n) {
-    int z = 0, used = 0;
-    for (int i = 0; i < n; i++) z |= axes[i] == AA_Z || axes[i] == AA_RZ;
+    int z = 0, used = 0, zi = -1, rzi = -1, rxy = 0, trig = 0;
+    for (int i = 0; i < n; i++) {
+        z |= axes[i] == AA_Z || axes[i] == AA_RZ;
+        if (axes[i] == AA_Z) zi = i; else if (axes[i] == AA_RZ) rzi = i;
+        else if (axes[i] == AA_RX) rxy |= 1; else if (axes[i] == AA_RY) rxy |= 2;
+        else if (axes[i] == AA_LTRIGGER || axes[i] == AA_RTRIGGER || axes[i] == AA_GAS || axes[i] == AA_BRAKE) trig = 1;
+    }
+    // Z / RZ beside RX / RY and no trigger axis: the triggers or the right stick, by where they rest (input_map.h)
+    int kind = NXIN_Z_STICK;
+    if (zi >= 0 && rzi >= 0 && rxy == 3 && !trig) {
+        float a = clamp1(v[zi]), b = clamp1(v[rzi]);
+        if (!p->z_kind) p->z_kind = a <= -0.9f && b <= -0.9f ? NXIN_Z_TRIGGERS : fabsf(a) < 0.5f && fabsf(b) < 0.5f ? NXIN_Z_STICK : 0;
+        if (p->z_kind) kind = p->z_kind;
+    }
+    if (kind == NXIN_Z_TRIGGERS) {
+        for (int i = 0; i < n; i++) {
+            if (axes[i] == AA_Z) { p->lt = (clamp1(v[i]) + 1) / 2; used = 1; }
+            else if (axes[i] == AA_RZ) { p->rt = (clamp1(v[i]) + 1) / 2; used = 1; }
+            else used |= nxin_pad_axis(p, axes[i], v[i]);   // RX / RY: the right stick
+        }
+        return used;
+    }
     for (int i = 0; i < n; i++) if (!(z && (axes[i] == AA_RX || axes[i] == AA_RY))) used |= nxin_pad_axis(p, axes[i], v[i]);
     return used;
 }

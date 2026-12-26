@@ -116,6 +116,17 @@ public final class ControllerPageJvmTest {
         eq(x.groupName(2), "LB, RB, LT, RT", "Xbox's words");
         x.thor = true; eq(x.prompt(), "Press LB, the left shoulder button", "the Thor's names only on its own Nintendo layout"); x.thor = false;
         eq(x.map(true).startsWith("BUTTON_Y=Y,BUTTON_B=B,BUTTON_A=A,BUTTON_X=X"), true, "by label");
+        // A pad with no key layout: Z / RZ resting at -1 are its triggers; a stick rests near the centre and stays a stick in its corner; one trigger held decides nothing
+        eq(ZAxes.decide(ZAxes.UNKNOWN, -1f, -1f), ZAxes.TRIGGERS, "two released triggers");
+        eq(ZAxes.decide(ZAxes.UNKNOWN, 0.02f, -0.01f), ZAxes.STICK, "a resting stick");
+        eq(ZAxes.decide(ZAxes.UNKNOWN, 0.8f, -1f), ZAxes.UNKNOWN, "one trigger held");
+        eq(ZAxes.decide(ZAxes.STICK, -1f, -1f), ZAxes.STICK, "a stick in its corner");
+        eq(ZAxes.triggers(7, true, 0.8f, -1f), false, "not decided: the stick, as before");
+        eq(ZAxes.triggers(7, true, -1f, -1f), true, "decided when both are released");
+        eq(ZAxes.triggers(7, true, 1f, 1f), true, "kept");
+        eq(ZAxes.triggers(8, false, -1f, -1f), false, "a pad with trigger axes, or without RX / RY");
+        ZAxes.forget(7); eq(ZAxes.triggers(7, true, 0f, 0f), false, "forgotten: decided again");
+        eq(ZAxes.pressed(-1f), 0f, "released"); eq(ZAxes.pressed(1f), 1f, "pressed"); eq(ZAxes.pressed(0f), 0.5f, "half");
         System.out.println("ok");
     }
 }
