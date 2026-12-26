@@ -40,6 +40,17 @@ With `PN_RG_RULE_L2_CLEAR` enabled (`DM_VK_RG_RULES` bit 1), a clear covering th
 
 The [replay tests](../../../../crates/rt-rendergraph/tests/l2_l8_rules.rs) cover larger attachments and partial clears. The [validation ledger](../validation/runtime-parts.md) records earlier device comparisons.
 
+## Pass graph L6 overwrite discard
+
+`PN_RG_RULE_L6_OVERWRITE` (bit 5) is opt-in. A precise occlusion query counts passing samples, so the planner must rule out overlapping primitives before an exact count can establish coverage.
+
+| Stage | Source | Decision |
+|---|---|---|
+| Candidate | [plan.rs](../../../../crates/rt-rendergraph/src/plan.rs) | `L6Mark` identifies first-draw colour slots and the pass and draw signatures. |
+| Proof | [overwrite.rs](../../../../crates/rt-rendergraph/src/overwrite.rs) | Eight consecutive exact measurements qualify a signature. A mismatch rules it out for the session. The table tracks up to 4096 signatures. |
+| Replay | [pn_rg_pass_ops](../../../../crates/rt-rendergraph/src/abi.rs) and [vka_rg_pass_ops](../../../../engine/gfx/vk_android/vka_rg_facts.c) | Only proved slots with a load operation can switch to `DONT_CARE`. The 64th frame after proof uses a load for rechecking. |
+| Completion | [L6State](../../../../crates/rt-rendergraph/src/overwrite.rs) | Match the query slot and generation. An unavailable result breaks a learning streak. Multiple outstanding queries for one signature count its first refusal once. |
+
 ## Conventions for feature docs
 
 - **Proven vs unproven claims:** Cite real measured numbers verbatim when verified on hardware, and use `"should"` for any fix that has not yet been re-run on affected silicon.
