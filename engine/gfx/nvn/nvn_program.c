@@ -71,7 +71,7 @@ typedef PnNvnProgramBuilder prog_builder_t;
 static bool prog_builder_set_cb(PnNvnProgram *p, int n, const PnNvnShaderData *sd) { return h_nvnProgramSetShaders((NVNprogram *)p, n, (const NVNshaderData *)sd); }
 NVN_NOPROTO(nvnProgramBuilderSetDefaults, void, void *b) { pn_nvn_prog_builder_defaults((prog_builder_t *)b); }
 NVN_NOPROTO(nvnProgramBuilderSetDevice, void, void *b, NVNdevice *d) { pn_nvn_prog_builder_set_device((prog_builder_t *)b, d); }
-NVN_NOPROTO(nvnProgramBuilderSetShaders, void, void *b, int n, const NVNshaderData *sd) { pn_nvn_prog_builder_set_shaders((prog_builder_t *)b, n, sd); }
+NVN_NOPROTO(nvnProgramBuilderSetShaders, void, void *b, int n, const NVNshaderData *sd) { pn_nvn_prog_builder_set_shaders((prog_builder_t *)b, n, (const PnNvnShaderData *)sd); }
 NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const void *b) {
     const prog_builder_t *o = (const prog_builder_t *)b;
     return pn_nvn_prog_builder_init((prog_t *)p, o, prog_builder_set_cb);
