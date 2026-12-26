@@ -11,9 +11,10 @@ use rt_texture::write_texels::PnTexStored;
 use rt_texture::writeback::{PnTexWbRows, plan_rows, store_rows};
 use rt_texture::{
     PnB2tMirrorIn, PnB2tSkipReason, PnLinearWbRun, PnMirrorMipIn, PnTexWbQueue, PnTiledWbGroupPlan,
-    PnTiledWbKindIn, PnTiledWbLevelIn, PnTiledWbLevelPlan, PnTiledWbPlanIn, img_wb_kind,
-    linear_wb_split, mirror_mip_ok, plan_b2t_mirror, plan_tiled_wb, pn_tex_img_wb_kind,
-    pn_tex_wb_queue_drain, pn_tex_wb_queue_push, tiled_wb_kind,
+    PnTiledWbInvalid, PnTiledWbKindIn, PnTiledWbLevelIn, PnTiledWbLevelPlan, PnTiledWbPlanIn,
+    img_wb_kind, linear_wb_split, mirror_mip_ok, plan_b2t_mirror, plan_tiled_wb,
+    pn_tex_img_wb_kind, pn_tex_wb_queue_drain, pn_tex_wb_queue_push, tiled_wb_invalid_reason,
+    tiled_wb_kind,
 };
 
 #[test]
@@ -398,6 +399,95 @@ fn tiled_wb_plan_rejection_mask() {
     let mut one_gp = [PnTiledWbGroupPlan::default(); 1];
     let gcap_out = plan_tiled_wb(&cfg, &two_bufs, &mut out_lv, &mut one_gp);
     assert!(!gcap_out.valid);
+    assert_eq!(
+        tiled_wb_invalid_reason(&cfg, &two_bufs, out_lv.len()),
+        PnTiledWbInvalid::Groups
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(&cfg, &big_stage, out_lv.len()),
+        PnTiledWbInvalid::Stage
+    );
+    let base_ok = valid_lv(0, 16, 1, 0, 1, 0);
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &cfg,
+            &[PnTiledWbLevelIn {
+                geom_ok: false,
+                ..base_ok
+            }],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Geom
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(&cfg, &[PnTiledWbLevelIn { td: 1, ..base_ok }], out_lv.len()),
+        PnTiledWbInvalid::Td
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &cfg,
+            &[PnTiledWbLevelIn {
+                slices: 2,
+                ..base_ok
+            }],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Slices
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &cfg,
+            &[PnTiledWbLevelIn { bpb: 8, ..base_ok }],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Bpb
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &cfg,
+            &[PnTiledWbLevelIn { base: 2, ..base_ok }],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Align
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &cfg,
+            &[PnTiledWbLevelIn { gobs: 0, ..base_ok }],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Gobs
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &cfg,
+            &[PnTiledWbLevelIn {
+                bytes: 2048,
+                ..base_ok
+            }],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Range
+    );
+    assert_eq!(
+        tiled_wb_invalid_reason(
+            &PnTiledWbPlanIn { max_wg_x: 0, ..cfg },
+            &[base_ok],
+            out_lv.len()
+        ),
+        PnTiledWbInvalid::Wg
+    );
+    let miss_only = [PnTiledWbLevelIn {
+        addr_ok: false,
+        ..base_ok
+    }];
+    let m_out = plan_tiled_wb(&cfg, &miss_only, &mut out_lv, &mut out_gp);
+    assert!(!m_out.valid);
+    assert_eq!(m_out.miss_mask, 1);
+    assert_eq!(
+        tiled_wb_invalid_reason(&cfg, &miss_only, out_lv.len()),
+        PnTiledWbInvalid::Miss
+    );
 }
 
 #[test]

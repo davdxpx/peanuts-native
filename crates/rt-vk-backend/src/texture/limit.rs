@@ -26,7 +26,8 @@ use rt_texture::pn_tex_own_get;
 use rt_texture::serial_map::pn_tex_map_get;
 use rt_texture::texlimit::*;
 use rt_texture::writeback::{
-    PnTiledWbGroupPlan, PnTiledWbLevelIn, PnTiledWbLevelPlan, PnTiledWbPlanIn, plan_tiled_wb,
+    PnTiledWbGroupPlan, PnTiledWbInvalid, PnTiledWbLevelIn, PnTiledWbLevelPlan, PnTiledWbPlanIn,
+    plan_tiled_wb, tiled_wb_invalid_reason,
 };
 use std::ffi::{c_char, c_int};
 use std::sync::atomic::{
@@ -153,7 +154,7 @@ enum IdleWbDecision {
 enum IdleWbCoverFail {
     NotReady,
     Shape,
-    Invalid,
+    Invalid(PnTiledWbInvalid),
     Miss,
     Count,
 }
@@ -163,11 +164,45 @@ impl IdleWbCoverFail {
         match self {
             Self::NotReady => "cover_ready",
             Self::Shape => "cover_shape",
-            Self::Invalid => "cover_invalid",
+            Self::Invalid(why) => match why {
+                PnTiledWbInvalid::Geom => "cover_inv_geom",
+                PnTiledWbInvalid::Td | PnTiledWbInvalid::Slices | PnTiledWbInvalid::Bpb => {
+                    "cover_inv_bpb"
+                }
+                PnTiledWbInvalid::Range => "cover_inv_range",
+                PnTiledWbInvalid::Wg => "cover_inv_wg",
+                PnTiledWbInvalid::Stage => "cover_inv_stage",
+                PnTiledWbInvalid::Miss => "cover_miss",
+                PnTiledWbInvalid::None
+                | PnTiledWbInvalid::Align
+                | PnTiledWbInvalid::Gobs
+                | PnTiledWbInvalid::Groups
+                | PnTiledWbInvalid::Other => "cover_inv_other",
+            },
             Self::Miss => "cover_miss",
             Self::Count => "cover_count",
         }
     }
+}
+
+/// Pure classifier mapping a [`plan_tiled_wb`] result for `n_lv` asked levels to an
+/// [`IdleWbCoverFail`]. Checks `miss_mask` before `!valid` so images whose every level
+/// missed placement (`count == 0`, `valid == false`) report `Miss` instead of `Invalid`.
+fn classify_tiled_wb_plan_out(
+    plan: &rt_texture::writeback::PnTiledWbPlanOut,
+    n_lv: usize,
+    invalid_why: impl FnOnce() -> PnTiledWbInvalid,
+) -> Result<(), IdleWbCoverFail> {
+    if plan.miss_mask != 0 {
+        return Err(IdleWbCoverFail::Miss);
+    }
+    if !plan.valid {
+        return Err(IdleWbCoverFail::Invalid(invalid_why()));
+    }
+    if plan.n_levels as usize != n_lv {
+        return Err(IdleWbCoverFail::Count);
+    }
+    Ok(())
 }
 
 /// Zero-allocation per-sweep skip-reason tally for resting GPU-written images.
@@ -196,6 +231,12 @@ struct IdleWbSkips {
     cover_invalid: u32,
     cover_miss: u32,
     cover_count: u32,
+    inv_geom: u32,
+    inv_bpb: u32,
+    inv_range: u32,
+    inv_wg: u32,
+    inv_stage: u32,
+    inv_other: u32,
     wb_due: u32,
     top_serial: u64,
     top_bytes: u64,
@@ -209,7 +250,24 @@ impl IdleWbSkips {
         match fail {
             IdleWbCoverFail::NotReady => self.cover_ready += 1,
             IdleWbCoverFail::Shape => self.cover_shape += 1,
-            IdleWbCoverFail::Invalid => self.cover_invalid += 1,
+            IdleWbCoverFail::Invalid(why) => {
+                self.cover_invalid += 1;
+                match why {
+                    PnTiledWbInvalid::Geom => self.inv_geom += 1,
+                    PnTiledWbInvalid::Td | PnTiledWbInvalid::Slices | PnTiledWbInvalid::Bpb => {
+                        self.inv_bpb += 1
+                    }
+                    PnTiledWbInvalid::Range => self.inv_range += 1,
+                    PnTiledWbInvalid::Wg => self.inv_wg += 1,
+                    PnTiledWbInvalid::Stage => self.inv_stage += 1,
+                    PnTiledWbInvalid::None
+                    | PnTiledWbInvalid::Align
+                    | PnTiledWbInvalid::Gobs
+                    | PnTiledWbInvalid::Miss
+                    | PnTiledWbInvalid::Groups
+                    | PnTiledWbInvalid::Other => self.inv_other += 1,
+                }
+            }
             IdleWbCoverFail::Miss => self.cover_miss += 1,
             IdleWbCoverFail::Count => self.cover_count += 1,
         }
@@ -252,8 +310,21 @@ impl IdleWbSkips {
         } else {
             String::new()
         };
+        let inv_detail = if self.cover_invalid != 0 {
+            format!(
+                " inv(g={},b={},r={},w={},t={},o={})",
+                self.inv_geom,
+                self.inv_bpb,
+                self.inv_range,
+                self.inv_wg,
+                self.inv_stage,
+                self.inv_other,
+            )
+        } else {
+            String::new()
+        };
         format!(
-            "ctl: idle write-back skips (frame {}): not_idle={} waits={} holds={} busy={} rsc={} fam={} z={} tf={} base={} special={} already={} cap={} lin_pool={} kind_lv={} pflags={} kind={} cover={}{cover_detail} wb_due={}{top}",
+            "ctl: idle write-back skips (frame {}): not_idle={} waits={} holds={} busy={} rsc={} fam={} z={} tf={} base={} special={} already={} cap={} lin_pool={} kind_lv={} pflags={} kind={} cover={}{cover_detail}{inv_detail} wb_due={}{top}",
             self.frame,
             self.not_idle,
             self.waits,
@@ -311,6 +382,12 @@ static IDLE_WB: Mutex<IdleWbState> = Mutex::new(IdleWbState {
         cover_invalid: 0,
         cover_miss: 0,
         cover_count: 0,
+        inv_geom: 0,
+        inv_bpb: 0,
+        inv_range: 0,
+        inv_wg: 0,
+        inv_stage: 0,
+        inv_other: 0,
         wb_due: 0,
         top_serial: 0,
         top_bytes: 0,
@@ -981,14 +1058,37 @@ impl Tex {
                 *slot = self.level_back((&im.d, &im.L), mem, [lv as u32, layer], im.f.bpb.into());
             }
             let plan = plan_tiled_wb(&limits, &asked[..n_lv], &mut plans, &mut groups);
-            if !plan.valid {
-                return Err(IdleWbCoverFail::Invalid);
-            }
-            if plan.miss_mask != 0 {
-                return Err(IdleWbCoverFail::Miss);
-            }
-            if plan.n_levels as usize != n_lv {
-                return Err(IdleWbCoverFail::Count);
+            if let Err(fail) = classify_tiled_wb_plan_out(&plan, n_lv, || {
+                tiled_wb_invalid_reason(&limits, &asked[..n_lv], plans.len())
+            }) {
+                if let IdleWbCoverFail::Invalid(why) = fail {
+                    static INV_LOG: AtomicU32 = AtomicU32::new(0);
+                    if some(&INV_LOG, 8) {
+                        let lv0 = asked[0];
+                        self.log(format!(
+                            "idle wb cover invalid ({}): serial {} {}x{} layers={} lv={} layer={} fmt={} im_bpb={} lv_bpb={} td={} slices={} base={} bytes={} storage={} gobs={} sb_range={} max_wg_x={}",
+                            why.as_str(),
+                            im.serial,
+                            im.w,
+                            im.h,
+                            n_layers,
+                            n_lv,
+                            layer,
+                            Hex(u64::from(im.d.format as u32)),
+                            limits.im_bpb,
+                            lv0.bpb,
+                            lv0.td,
+                            lv0.slices,
+                            lv0.base,
+                            lv0.bytes,
+                            limits.storage_size,
+                            lv0.gobs,
+                            limits.sb_range,
+                            limits.max_wg_x,
+                        ));
+                    }
+                }
+                return Err(fail);
             }
         }
         Ok(())
@@ -2101,11 +2201,31 @@ mod tests {
         assert!(line.contains("pflags=2"), "{line}");
         assert!(line.contains("(top: serial 188 reason=fam)"), "{line}");
         skips.note_cover_fail(IdleWbCoverFail::Miss);
-        skips.note_cover_fail(IdleWbCoverFail::Invalid);
+        skips.note_cover_fail(IdleWbCoverFail::Invalid(PnTiledWbInvalid::Range));
         let with_cover = skips.format_line();
         assert!(
-            with_cover.contains("cover=2(r=0,s=0,i=1,m=1,c=0)"),
+            with_cover.contains("cover=2(r=0,s=0,i=1,m=1,c=0) inv(g=0,b=0,r=1,w=0,t=0,o=0)"),
             "{with_cover}"
+        );
+        let all_miss = rt_texture::writeback::PnTiledWbPlanOut {
+            miss_mask: 1,
+            valid: false,
+            n_levels: 0,
+            ..Default::default()
+        };
+        assert_eq!(
+            classify_tiled_wb_plan_out(&all_miss, 1, || PnTiledWbInvalid::Range),
+            Err(IdleWbCoverFail::Miss)
+        );
+        let wg_fail = rt_texture::writeback::PnTiledWbPlanOut {
+            miss_mask: 0,
+            valid: false,
+            n_levels: 0,
+            ..Default::default()
+        };
+        assert_eq!(
+            classify_tiled_wb_plan_out(&wg_fail, 1, || PnTiledWbInvalid::Wg),
+            Err(IdleWbCoverFail::Invalid(PnTiledWbInvalid::Wg))
         );
     }
 }

@@ -123,8 +123,9 @@ pub use texown::{
 };
 pub use writeback::{
     PN_TEX_VIEW_RO, PN_TEX_VIEW_STORAGE, PnB2tMirrorIn, PnB2tMirrorPlan, PnB2tSkipReason,
-    PnLinearWbRun, PnMirrorMipIn, PnTexWbQueue, PnTexWbRows, PnTiledWbGroupPlan, PnTiledWbKindIn,
-    PnTiledWbLevelIn, PnTiledWbLevelPlan, PnTiledWbPlanIn, PnTiledWbPlanOut, img_wb_kind,
-    linear_wb_split, mirror_mip_ok, plan_b2t_mirror, plan_tiled_wb, pn_tex_wbf_follows,
-    pn_tex_wbf_view_of_binding, pn_tex_wbf_view_writes, pn_tex_wbf_visit, tiled_wb_kind,
+    PnLinearWbRun, PnMirrorMipIn, PnTexWbQueue, PnTexWbRows, PnTiledWbGroupPlan, PnTiledWbInvalid,
+    PnTiledWbKindIn, PnTiledWbLevelIn, PnTiledWbLevelPlan, PnTiledWbPlanIn, PnTiledWbPlanOut,
+    img_wb_kind, linear_wb_split, mirror_mip_ok, plan_b2t_mirror, plan_tiled_wb,
+    pn_tex_wbf_follows, pn_tex_wbf_view_of_binding, pn_tex_wbf_view_writes, pn_tex_wbf_visit,
+    tiled_wb_invalid_reason, tiled_wb_kind,
 };

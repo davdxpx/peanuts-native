@@ -347,6 +347,125 @@ pub struct PnTiledWbPlanOut {
     pub valid: bool,
 }
 
+/// Exact reason a level or plan was rejected by [`plan_tiled_wb`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PnTiledWbInvalid {
+    None,
+    Geom,
+    Td,
+    Slices,
+    Bpb,
+    Align,
+    Gobs,
+    Range,
+    Wg,
+    Miss,
+    Stage,
+    Groups,
+    Other,
+}
+
+impl PnTiledWbInvalid {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Geom => "geom",
+            Self::Td => "td",
+            Self::Slices => "slices",
+            Self::Bpb => "bpb",
+            Self::Align => "align",
+            Self::Gobs => "gobs",
+            Self::Range => "range",
+            Self::Wg => "wg",
+            Self::Miss => "miss",
+            Self::Stage => "stage",
+            Self::Groups => "groups",
+            Self::Other => "other",
+        }
+    }
+}
+
+struct CheckedTiledLevel {
+    pitch: u32,
+    aligned_off: u64,
+    next_size: u64,
+    src_word_off: u32,
+    groups_x: u32,
+}
+
+fn check_tiled_wb_level(
+    cfg: &PnTiledWbPlanIn,
+    lvl: &PnTiledWbLevelIn,
+    size: u64,
+    count: usize,
+    out_levels_len: usize,
+) -> Result<CheckedTiledLevel, PnTiledWbInvalid> {
+    if lvl.lv >= 32 || count >= out_levels_len {
+        return Err(PnTiledWbInvalid::Other);
+    }
+    if !lvl.geom_ok {
+        return Err(PnTiledWbInvalid::Geom);
+    }
+    if lvl.td != 0 {
+        return Err(PnTiledWbInvalid::Td);
+    }
+    if lvl.slices != 1 {
+        return Err(PnTiledWbInvalid::Slices);
+    }
+    if lvl.bpb != cfg.im_bpb || lvl.bpb == 0 {
+        return Err(PnTiledWbInvalid::Bpb);
+    }
+    if (lvl.base % 4) != 0 {
+        return Err(PnTiledWbInvalid::Align);
+    }
+    if lvl.gobs == 0 {
+        return Err(PnTiledWbInvalid::Gobs);
+    }
+    let Some(end) = lvl.base.checked_add(lvl.bytes) else {
+        return Err(PnTiledWbInvalid::Range);
+    };
+    let groups_x_u64 = (lvl.bytes / 4).saturating_add(63) / 64;
+    if end > cfg.storage_size {
+        return Err(PnTiledWbInvalid::Range);
+    }
+    if groups_x_u64 > u64::from(cfg.max_wg_x) {
+        return Err(PnTiledWbInvalid::Wg);
+    }
+    let align = cfg.sb_align.max(1);
+    let dst_aligned = (lvl.dst_off / align) * align;
+    let dst_span = (lvl.dst_off - dst_aligned).checked_add(lvl.bytes);
+    if !lvl.addr_ok
+        || lvl.dst_buf == 0
+        || (lvl.dst_off % 4) != 0
+        || dst_span.is_none_or(|s| s > cfg.sb_range)
+    {
+        return Err(PnTiledWbInvalid::Miss);
+    }
+    let Some(pitch) = lvl.row.checked_add(3).map(|v| v & !3u32) else {
+        return Err(PnTiledWbInvalid::Other);
+    };
+    let Some(aligned_off) = size.checked_add(15).map(|v| v & !15u64) else {
+        return Err(PnTiledWbInvalid::Stage);
+    };
+    let Some(copy_bytes) = u64::from(pitch).checked_mul(u64::from(lvl.rows)) else {
+        return Err(PnTiledWbInvalid::Stage);
+    };
+    let Some(next_size) = aligned_off.checked_add(copy_bytes) else {
+        return Err(PnTiledWbInvalid::Stage);
+    };
+    let src_word_off = aligned_off / 4;
+    if src_word_off > u64::from(u32::MAX) || (lvl.bytes / 4) > u64::from(u32::MAX) {
+        return Err(PnTiledWbInvalid::Other);
+    }
+    Ok(CheckedTiledLevel {
+        pitch,
+        aligned_off,
+        next_size,
+        src_word_off: src_word_off as u32,
+        groups_x: groups_x_u64 as u32,
+    })
+}
+
 /// Validates mip levels for block-linear compute write-back, computes staging layout and push
 /// constants, and groups consecutive levels sharing one buffer within `sb_range`.
 pub fn plan_tiled_wb(
@@ -364,57 +483,19 @@ pub fn plan_tiled_wb(
     let mut count: usize = 0;
 
     for lvl in levels_in {
-        if lvl.lv >= 32 || count >= out_levels.len() {
-            continue;
-        }
-        if !lvl.geom_ok
-            || lvl.td != 0
-            || lvl.slices != 1
-            || lvl.bpb != cfg.im_bpb
-            || lvl.bpb == 0
-            || (lvl.base % 4) != 0
-            || lvl.gobs == 0
-        {
-            continue;
-        }
-        let Some(end) = lvl.base.checked_add(lvl.bytes) else {
-            continue;
+        let checked = match check_tiled_wb_level(cfg, lvl, size, count, out_levels.len()) {
+            Ok(c) => c,
+            Err(PnTiledWbInvalid::Miss) => {
+                out.miss_mask |= 1u32 << lvl.lv;
+                continue;
+            }
+            Err(_) => continue,
         };
-        let groups_x_u64 = (lvl.bytes / 4).saturating_add(63) / 64;
-        if end > cfg.storage_size || groups_x_u64 > u64::from(cfg.max_wg_x) {
-            continue;
-        }
-        let dst_aligned = (lvl.dst_off / align) * align;
-        let dst_span = (lvl.dst_off - dst_aligned).checked_add(lvl.bytes);
-        if !lvl.addr_ok
-            || lvl.dst_buf == 0
-            || (lvl.dst_off % 4) != 0
-            || dst_span.is_none_or(|s| s > cfg.sb_range)
-        {
-            out.miss_mask |= 1u32 << lvl.lv;
-            continue;
-        }
-        let Some(pitch) = lvl.row.checked_add(3).map(|v| v & !3u32) else {
-            continue;
-        };
-        let Some(aligned_off) = size.checked_add(15).map(|v| v & !15u64) else {
-            continue;
-        };
-        let Some(copy_bytes) = u64::from(pitch).checked_mul(u64::from(lvl.rows)) else {
-            continue;
-        };
-        let Some(next_size) = aligned_off.checked_add(copy_bytes) else {
-            continue;
-        };
-        let src_word_off = aligned_off / 4;
-        if src_word_off > u64::from(u32::MAX) || (lvl.bytes / 4) > u64::from(u32::MAX) {
-            continue;
-        }
 
         out_levels[count] = PnTiledWbLevelPlan {
             lv: lvl.lv,
-            buf_offset: aligned_off,
-            buf_row_len: pitch / lvl.bpb,
+            buf_offset: checked.aligned_off,
+            buf_row_len: checked.pitch / lvl.bpb,
             img_w: lvl.row / lvl.bpb,
             img_h: lvl.rows,
             dst_buf: lvl.dst_buf,
@@ -422,20 +503,20 @@ pub fn plan_tiled_wb(
             base: lvl.base,
             bytes: lvl.bytes,
             push_g: [
-                src_word_off as u32,
+                checked.src_word_off,
                 0,
                 lvl.row,
-                pitch / 4,
+                checked.pitch / 4,
                 lvl.rows,
                 lvl.gobs,
                 lvl.th,
                 (lvl.bytes / 4) as u32,
                 cfg.is_switch2,
             ],
-            groups_x: groups_x_u64 as u32,
+            groups_x: checked.groups_x,
         };
         count += 1;
-        size = next_size;
+        size = checked.next_size;
     }
 
     if count == 0 || size > cfg.sb_range {
@@ -490,6 +571,43 @@ pub fn plan_tiled_wb(
     out.n_groups = ng as u32;
     out.valid = true;
     out
+}
+
+/// Returns the first failing condition explaining why [`plan_tiled_wb`] returned `!out.valid`.
+pub fn tiled_wb_invalid_reason(
+    cfg: &PnTiledWbPlanIn,
+    levels_in: &[PnTiledWbLevelIn],
+    out_levels_len: usize,
+) -> PnTiledWbInvalid {
+    let mut size: u64 = 0;
+    let mut count: usize = 0;
+    let mut first = PnTiledWbInvalid::None;
+
+    for lvl in levels_in {
+        match check_tiled_wb_level(cfg, lvl, size, count, out_levels_len) {
+            Ok(c) => {
+                count += 1;
+                size = c.next_size;
+            }
+            Err(why) => {
+                if first == PnTiledWbInvalid::None {
+                    first = why;
+                }
+            }
+        }
+    }
+
+    if count == 0 {
+        if first == PnTiledWbInvalid::None {
+            PnTiledWbInvalid::Other
+        } else {
+            first
+        }
+    } else if size > cfg.sb_range {
+        PnTiledWbInvalid::Stage
+    } else {
+        PnTiledWbInvalid::Groups
+    }
 }
 
 /// A level's rows in a buffer, on their way into its storage by the CPU ([`plan_rows`]).
