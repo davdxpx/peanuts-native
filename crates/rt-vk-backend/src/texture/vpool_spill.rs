@@ -62,6 +62,10 @@ pub(super) const VPOOL_SPILL_MAX_BYTES: u64 = 32 << 20;
 pub(super) const VPOOL_SPILL_ALIGN: u64 = 16;
 /// Frames between opt-in virtual-pool spill sweeps.
 const VPOOL_SPILL_SWEEP_FRAMES: u64 = 60;
+/// Frames to skip re-queueing a serial after a non-terminal cancellation (prevents churn/starvation).
+const VPOOL_SPILL_CANCEL_COOLDOWN_FRAMES: u64 = 600;
+/// Upper bound on cooldown map entries.
+const VPOOL_SPILL_MAX_COOLDOWN: usize = 512;
 /// Maximum images queued per sweep to bound per-frame command/staging overhead.
 const VPOOL_SPILL_CAP: usize = 4;
 /// Maximum concurrent in-flight/writing spill jobs.
@@ -842,6 +846,61 @@ struct SpilledEntry {
     file: Arc<SpillFile>,
 }
 
+/// Exact reason an in-flight or queued virtual-pool spill was cancelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpillCancelReason {
+    Reuse,
+    Inval,
+    Disabled,
+    Gone,
+    Held,
+    Overlap,
+    Other,
+}
+
+impl SpillCancelReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Reuse => "reuse",
+            Self::Inval => "inval",
+            Self::Disabled => "disabled",
+            Self::Gone => "gone",
+            Self::Held => "held",
+            Self::Overlap => "overlap",
+            Self::Other => "other",
+        }
+    }
+
+    fn needs_cooldown(self) -> bool {
+        matches!(self, Self::Reuse | Self::Held | Self::Overlap | Self::Other)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SpillCancelCounts {
+    reuse: u64,
+    inval: u64,
+    disabled: u64,
+    gone: u64,
+    held: u64,
+    overlap: u64,
+    other: u64,
+}
+
+impl SpillCancelCounts {
+    fn inc(&mut self, reason: SpillCancelReason, n: u64) {
+        match reason {
+            SpillCancelReason::Reuse => self.reuse += n,
+            SpillCancelReason::Inval => self.inval += n,
+            SpillCancelReason::Disabled => self.disabled += n,
+            SpillCancelReason::Gone => self.gone += n,
+            SpillCancelReason::Held => self.held += n,
+            SpillCancelReason::Overlap => self.overlap += n,
+            SpillCancelReason::Other => self.other += n,
+        }
+    }
+}
+
 #[derive(Default)]
 struct SpillState {
     next_sweep_frame: u64,
@@ -853,6 +912,7 @@ struct SpillState {
     ready_to_evict: Vec<ReadyToEvict>,
     to_free: Vec<SpillStaging>,
     entries: HashMap<VpoolSpillKey, SpilledEntry>,
+    cooldown: HashMap<u64, u64>,
     total_bytes: u64,
     spilled_n: u64,
     spilled_bytes: u64,
@@ -860,10 +920,49 @@ struct SpillState {
     restored_bytes: u64,
     invalidated_n: u64,
     cancelled_n: u64,
+    cancel_by: SpillCancelCounts,
     failed_n: u64,
 }
 
 impl SpillState {
+    fn note_cancel(&mut self, reason: SpillCancelReason) {
+        self.cancelled_n += 1;
+        self.cancel_by.inc(reason, 1);
+    }
+
+    fn note_cancel_n(&mut self, reason: SpillCancelReason, n: u64) {
+        self.cancelled_n += n;
+        self.cancel_by.inc(reason, n);
+    }
+
+    fn on_cooldown(&self, serial: u64, frame: u64) -> bool {
+        self.cooldown.get(&serial).is_some_and(|&until| {
+            frame < until && until.saturating_sub(frame) <= VPOOL_SPILL_CANCEL_COOLDOWN_FRAMES
+        })
+    }
+
+    fn note_cooldown(&mut self, serial: u64, frame: u64, reason: SpillCancelReason) {
+        if serial == 0 || !reason.needs_cooldown() {
+            return;
+        }
+        if self.cooldown.len() >= VPOOL_SPILL_MAX_COOLDOWN && !self.cooldown.contains_key(&serial) {
+            self.prune_cooldown(frame);
+            if self.cooldown.len() >= VPOOL_SPILL_MAX_COOLDOWN {
+                return;
+            }
+        }
+        self.cooldown.insert(
+            serial,
+            frame.saturating_add(VPOOL_SPILL_CANCEL_COOLDOWN_FRAMES),
+        );
+    }
+
+    fn prune_cooldown(&mut self, frame: u64) {
+        self.cooldown.retain(|_, &mut until| {
+            frame < until && until.saturating_sub(frame) <= VPOOL_SPILL_CANCEL_COOLDOWN_FRAMES
+        });
+    }
+
     fn sync_atomics(&self) {
         VPOOL_SPILL_NONEMPTY.store(!self.entries.is_empty(), Ordering::Release);
         VPOOL_SPILL_QUEUED.store(!self.queued.is_empty(), Ordering::Release);
@@ -930,6 +1029,7 @@ impl SpillState {
         if dropped != 0 {
             self.invalidated_n += dropped as u64;
         }
+        self.cooldown.remove(&serial);
         self.sync_atomics();
         dropped
     }
@@ -1139,7 +1239,7 @@ fn writer_loop(rx: mpsc::Receiver<WriteJob>) {
                 });
             }
             Ok(_) => {
-                state.cancelled_n += 1;
+                state.note_cancel(SpillCancelReason::Inval);
             }
             Err(_) => {
                 state.failed_n += 1;
@@ -1262,23 +1362,28 @@ unsafe fn image_still_spillable(
     storage_size: u64,
     frame: u64,
     done: u64,
-) -> Option<*mut PnTexImg> {
+) -> Result<*mut PnTexImg, SpillCancelReason> {
     // SAFETY: caller holds `g_tmu`.
     unsafe {
-        let ent =
-            rt_texture::serial_map::pn_tex_map_get(&raw mut (*c).images, key.serial).as_ref()?;
+        let Some(ent) =
+            rt_texture::serial_map::pn_tex_map_get(&raw mut (*c).images, key.serial).as_ref()
+        else {
+            return Err(SpillCancelReason::Gone);
+        };
         let at = ent.im;
         if at.is_null() || at.addr() != im_addr {
-            return None;
+            return Err(SpillCancelReason::Gone);
         }
         let im = &*at;
+        if im.last_frame != spilled_frame {
+            return Err(SpillCancelReason::Reuse);
+        }
         if im.img.addr() != img_handle
             || im.usage != usage
-            || im.last_frame != spilled_frame
             || im.L.size != storage_size
             || VpoolSpillKey::from_img(im) != key
         {
-            return None;
+            return Err(SpillCancelReason::Other);
         }
         let (mut pool_flags, mut sparse) = (0u32, 0);
         let live_gen = (t.host.images.pool_live)(im.pool, &mut pool_flags, &mut sparse);
@@ -1290,13 +1395,28 @@ unsafe fn image_still_spillable(
             pool_flags,
             sparse != 0,
         );
-        if vpool_spill_classify(&input).is_err() {
-            return None;
+        if let Err(skip) = vpool_spill_classify(&input) {
+            return Err(match skip {
+                VpoolSpillSkip::BusyOrHeld | VpoolSpillSkip::NotIdle => SpillCancelReason::Held,
+                VpoolSpillSkip::PoolDead => SpillCancelReason::Gone,
+                _ => SpillCancelReason::Other,
+            });
         }
         if has_overlapping_live(c, at, spilled_frame) || t.newer_over(c, at) {
-            return None;
+            return Err(SpillCancelReason::Overlap);
         }
-        Some(at)
+        Ok(at)
+    }
+}
+
+static CANCEL_LOG: AtomicU32 = AtomicU32::new(0);
+
+fn log_cancel(t: &Tex, phase: &str, serial: u64, reason: SpillCancelReason) {
+    if CANCEL_LOG.fetch_add(1, Ordering::Relaxed) < 8 {
+        t.log(format!(
+            "vpool spill cancelled ({phase}): serial {serial} reason={}",
+            reason.as_str()
+        ));
     }
 }
 
@@ -1332,11 +1452,11 @@ pub(super) unsafe fn record_queued(t: &Tex, c: *mut PnTexCache, cmd: Handle) {
     let mut recorded_any = false;
     let mut new_in_flight = Vec::new();
     let mut failed = 0u64;
-    let mut cancelled = 0u64;
+    let mut cancels: Vec<(u64, SpillCancelReason)> = Vec::new();
 
     for q in queued {
         // SAFETY: caller holds `g_tmu`.
-        let Some(at) = (unsafe {
+        let at = match unsafe {
             image_still_spillable(
                 t,
                 c,
@@ -1349,9 +1469,13 @@ pub(super) unsafe fn record_queued(t: &Tex, c: *mut PnTexCache, cmd: Handle) {
                 frame,
                 done,
             )
-        }) else {
-            cancelled += 1;
-            continue;
+        } {
+            Ok(at) => at,
+            Err(reason) => {
+                log_cancel(t, "record", q.key.serial, reason);
+                cancels.push((q.key.serial, reason));
+                continue;
+            }
         };
         let Ok(mut staging) =
             SpillStaging::alloc(t, q.plan.staging_size, BUFFER_TRANSFER_DST, true)
@@ -1412,7 +1536,10 @@ pub(super) unsafe fn record_queued(t: &Tex, c: *mut PnTexCache, cmd: Handle) {
     let mut state = lock(spill_state());
     state.in_flight.extend(new_in_flight);
     state.failed_n += failed;
-    state.cancelled_n += cancelled;
+    for (serial, reason) in cancels {
+        state.note_cancel(reason);
+        state.note_cooldown(serial, frame, reason);
+    }
     state.sync_atomics();
 }
 
@@ -1446,9 +1573,14 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
                 continue;
             };
             if inf.cancelled || !enabled {
+                let reason = if !enabled {
+                    SpillCancelReason::Disabled
+                } else {
+                    SpillCancelReason::Inval
+                };
                 staging.safe_to_free = true;
                 state.to_free.push(staging);
-                state.cancelled_n += 1;
+                state.note_cancel(reason);
                 continue;
             }
             retired_jobs.push((inf, staging));
@@ -1466,11 +1598,11 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
     if !retired_jobs.is_empty() {
         let mut back_in_flight = Vec::new();
         let mut free_now = Vec::new();
-        let mut cancelled = 0u64;
+        let mut cancels: Vec<(u64, SpillCancelReason)> = Vec::new();
         let mut failed = 0u64;
         for (mut inf, mut staging) in retired_jobs {
             // SAFETY: caller holds `g_tmu`.
-            let valid = unsafe {
+            if let Err(reason) = unsafe {
                 image_still_spillable(
                     t,
                     c,
@@ -1483,12 +1615,11 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
                     frame,
                     done,
                 )
-                .is_some()
-            };
-            if !valid {
+            } {
+                log_cancel(t, "retired", inf.key.serial, reason);
                 staging.safe_to_free = true;
                 free_now.push(staging);
-                cancelled += 1;
+                cancels.push((inf.key.serial, reason));
                 continue;
             }
             let Some(tx) = writer_tx() else {
@@ -1549,23 +1680,27 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
         for s in free_now {
             s.destroy_now(t);
         }
-        if !back_in_flight.is_empty() || cancelled != 0 || failed != 0 {
+        if !back_in_flight.is_empty() || !cancels.is_empty() || failed != 0 {
             let mut state = lock(spill_state());
             state.in_flight.extend(back_in_flight);
-            state.cancelled_n += cancelled;
+            for (serial, reason) in cancels {
+                state.note_cancel(reason);
+                state.note_cooldown(serial, frame, reason);
+            }
             state.failed_n += failed;
             state.sync_atomics();
         }
     }
 
     // Phase 3: commit completed unlinked-file writes by inserting entry and evicting via give_up.
+    let mut committed_any = false;
     for r in ready {
         if !enabled {
-            lock(spill_state()).cancelled_n += 1;
+            lock(spill_state()).note_cancel(SpillCancelReason::Disabled);
             continue;
         }
         // SAFETY: caller holds `g_tmu`.
-        let Some(at) = (unsafe {
+        let at = match unsafe {
             image_still_spillable(
                 t,
                 c,
@@ -1578,16 +1713,23 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
                 frame,
                 done,
             )
-        }) else {
-            lock(spill_state()).cancelled_n += 1;
-            continue;
+        } {
+            Ok(at) => at,
+            Err(reason) => {
+                log_cancel(t, "commit", r.key.serial, reason);
+                let mut state = lock(spill_state());
+                state.note_cancel(reason);
+                state.note_cooldown(r.key.serial, frame, reason);
+                continue;
+            }
         };
         let inserted = {
             let mut state = lock(spill_state());
             if state.entries.len() >= VPOOL_SPILL_MAX_ENTRIES
                 || state.total_bytes.saturating_add(r.bytes) > VPOOL_SPILL_TOTAL_MAX
             {
-                state.cancelled_n += 1;
+                state.note_cancel(SpillCancelReason::Other);
+                state.note_cooldown(r.key.serial, frame, SpillCancelReason::Other);
                 false
             } else {
                 if let Some(old) = state.entries.remove(&r.key) {
@@ -1618,6 +1760,7 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
         if !inserted {
             continue;
         }
+        committed_any = true;
         // SAFETY: `image_still_spillable` verified `at` is live, idle, and unheld.
         unsafe { t.give_up(c, at) };
         if SPILLED_LOG.fetch_add(1, Ordering::Relaxed) < 16 {
@@ -1635,7 +1778,8 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
     if !enabled {
         let mut state = lock(spill_state());
         if !state.queued.is_empty() {
-            state.cancelled_n += state.queued.len() as u64;
+            let n = state.queued.len() as u64;
+            state.note_cancel_n(SpillCancelReason::Disabled, n);
             state.queued.clear();
             state.sync_atomics();
         }
@@ -1645,11 +1789,15 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
     // Phase 0: enqueue up to VPOOL_SPILL_CAP eligible resting targets.
     {
         let mut state = lock(spill_state());
+        if committed_any {
+            state.next_sweep_frame = state.next_sweep_frame.min(frame);
+        }
         if frame < state.next_sweep_frame
             && state.next_sweep_frame.saturating_sub(frame) <= VPOOL_SPILL_SWEEP_FRAMES
         {
             return;
         }
+        state.prune_cooldown(frame);
         let active = state.queued.len() + state.in_flight.len() + state.writing.len();
         if active >= VPOOL_SPILL_MAX_INFLIGHT {
             state.next_sweep_frame = frame.saturating_add(VPOOL_SPILL_SWEEP_FRAMES);
@@ -1678,6 +1826,7 @@ pub(super) unsafe fn sweep(t: &Tex, c: *mut PnTexCache, frame: u64, enabled: boo
                 || im.mem.is_null()
                 || im.L.size == 0
                 || state.has_active_for(im.serial, at.addr())
+                || state.on_cooldown(im.serial, frame)
             {
                 continue;
             }
@@ -1864,7 +2013,7 @@ pub(super) unsafe fn try_restore(
             state.restored_bytes = state.restored_bytes.saturating_add(bytes);
             true
         } else {
-            state.cancelled_n += 1;
+            state.note_cancel(SpillCancelReason::Inval);
             false
         }
     };
@@ -1929,9 +2078,14 @@ pub(super) unsafe fn try_restore(
 /// Compact stats line emitted alongside the texture cache census.
 pub(super) fn stats_line() -> String {
     let s = lock(spill_state());
+    format_stats_line(&s)
+}
+
+fn format_stats_line(s: &SpillState) -> String {
     let mib = |b: u64| b as f64 / 1_048_576.0;
+    let c = &s.cancel_by;
     format!(
-        "ctl: vpool spill total: spilled={} ({:.1} MiB), restored={} ({:.1} MiB), live={} ({:.1} MiB), queued={}, inflight={}, writing={}, invalidated={}, cancelled={}, failed={}",
+        "ctl: vpool spill total: spilled={} ({:.1} MiB), restored={} ({:.1} MiB), live={} ({:.1} MiB), queued={}, inflight={}, writing={}, invalidated={}, cancelled={}(reuse={},inval={},disabled={},gone={},held={},overlap={},other={}), failed={}",
         s.spilled_n,
         mib(s.spilled_bytes),
         s.restored_n,
@@ -1943,6 +2097,13 @@ pub(super) fn stats_line() -> String {
         s.writing.len(),
         s.invalidated_n,
         s.cancelled_n,
+        c.reuse,
+        c.inval,
+        c.disabled,
+        c.gone,
+        c.held,
+        c.overlap,
+        c.other,
         s.failed_n,
     )
 }
@@ -2470,5 +2631,52 @@ mod tests {
             line.contains("serial 42 8.0 MiB flags=0x8 pflags=0x2a1"),
             "{line}"
         );
+    }
+
+    #[test]
+    fn cancel_reasons_and_cooldown_prevent_churn_starvation() {
+        let mut s = SpillState::default();
+        s.note_cancel(SpillCancelReason::Reuse);
+        s.note_cancel(SpillCancelReason::Inval);
+        s.note_cancel(SpillCancelReason::Disabled);
+        s.note_cancel(SpillCancelReason::Gone);
+        s.note_cancel(SpillCancelReason::Held);
+        s.note_cancel(SpillCancelReason::Overlap);
+        s.note_cancel(SpillCancelReason::Other);
+        s.note_cancel_n(SpillCancelReason::Disabled, 2);
+
+        let line = format_stats_line(&s);
+        assert!(
+            line.contains(
+                "cancelled=9(reuse=1,inval=1,disabled=3,gone=1,held=1,overlap=1,other=1)"
+            ),
+            "{line}"
+        );
+
+        // Cooldown applies to churn-prone reasons, not disabled/gone/inval.
+        s.note_cooldown(101, 500, SpillCancelReason::Held);
+        assert!(s.on_cooldown(101, 500));
+        assert!(s.on_cooldown(101, 1099));
+        assert!(!s.on_cooldown(101, 1100));
+        // Backwards frame wrap also clears stale cooldown cleanly.
+        assert!(!s.on_cooldown(101, 400));
+
+        s.note_cooldown(102, 500, SpillCancelReason::Disabled);
+        s.note_cooldown(103, 500, SpillCancelReason::Gone);
+        s.note_cooldown(104, 500, SpillCancelReason::Inval);
+        assert!(!s.on_cooldown(102, 500));
+        assert!(!s.on_cooldown(103, 500));
+        assert!(!s.on_cooldown(104, 500));
+
+        // Serial invalidation clears any cooldown for the recycled serial.
+        s.invalidate_serial_locked(101);
+        assert!(!s.on_cooldown(101, 500));
+
+        // Pruning drops expired cooldown entries.
+        s.note_cooldown(105, 500, SpillCancelReason::Overlap);
+        s.note_cooldown(106, 900, SpillCancelReason::Reuse);
+        s.prune_cooldown(1200);
+        assert!(!s.cooldown.contains_key(&105));
+        assert!(s.cooldown.contains_key(&106));
     }
 }
