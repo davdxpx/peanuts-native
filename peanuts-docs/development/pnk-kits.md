@@ -55,6 +55,16 @@ A change of the app that kits rely on (a new `game.tsv` key, a fix a game does n
 `FEATURES` in the same pull request, and a row to `catalog/features.tsv` of peanuts-kits. A name is lower-case words joined by `.`, `-` or `_`,
 and is never removed or given another meaning.
 
+Current app features advertised in `FEATURES`:
+
+| Feature | Meaning |
+|---|---|
+| `kit.options` | Launcher reads signed kit option switches (`option`, `option_group`, `option_patch`). |
+| `kit.recommend` | Launcher reads recommended settings (`recommend`) from a kit's `game.tsv`. |
+| `kit.code_word` | Host applies profile `code_word` rows at startup (`crates/rt-memory/src/code_plan.rs`, `GenericProfile.appWords`). |
+| `nvn2.mesh` | NVN2 mesh task recording and replay (direct, 3D, indirect, and multi-draw indirect; compute emulation fallback on devices without `VK_EXT_mesh_shader` or Qualcomm stock drivers). See [core/nvn2.md](core/nvn2.md). |
+| `nvn2.dlss` | NVN2 DLSS network builder, parameters, and stand-in upscaler replay (`DM_VK_DLSS`: off, bilinear, FSR 1, GSR2, FSR 3.1). See [core/nvn2.md](core/nvn2.md). |
+
 The feed (`PnkFeedClient`) lists the newest version of each kit and, under `older`, the newest version for apps that cannot use that one. So an
 app gets the newest kit it can use, and its versions say which one waits for a newer app. A kit picked by hand that needs more than the app
 has is not used, and the app says so. After an update of the app the kept feed is read again with the new list, without the network.

@@ -92,11 +92,21 @@ Direct 3D mesh draws (`DrawMeshTasks3D`) encode `count_y` and `count_z` in `PDra
 
 Instead of snapshotting bytes at record time, both functions set `PN_NVN_PUSH_DEFERRED` (`0x8000`, matching `PN_VKB_PUSH_CONST_DEFERRED`) in `PPushConst::compute` and store the 8-byte little-endian source address in `PPushConst::data[0..8]` (fixed 24-byte record, no dereference during recording). At replay time, `vka_state_op()` dispatches flagged records to `pn_vkb_state_push_deferred()` in `crates/rt-vk-backend/src/state.rs`, which reads `size` bytes via `vka_cpu_read_gpu` (placed/virtual GPU addresses) with a fallback to fault-safe `plat_mem_read` (host pointers). Null, out-of-range (`offset + size > 0x100`), and unreadable addresses are logged once and dropped cleanly. Direct `pn_vkb_state_op()` calls skip flagged records without dereferencing the stored pointer. All existing `OP_PUSH_CONST` records keep `compute` in `{0, 1}` with `schema_version = 1`.
 
+## `.pnk` feature advertisement
+
+`FEATURES` in [crates/android-pack-jni/src/lib.rs](../../../crates/android-pack-jni/src/lib.rs) advertises `nvn2.mesh`, `nvn2.dlss`, and `kit.code_word` alongside `kit.options` and `kit.recommend` so `.pnk` kits can gate Switch 2 and startup code-word requirements through `[abi] needs` ([pnk-kits.md](../pnk-kits.md#what-a-kit-needs-of-the-app)):
+
+| Feature | Gate |
+|---|---|
+| `nvn2.mesh` | NVN2 direct, 3D, indirect, and multi-draw indirect mesh task recording and replay (`crates/rt-nvn/src/record/nvn2.rs`, `crates/rt-vk-backend/src/exec/meshes.rs`, compute emulation fallback). |
+| `nvn2.dlss` | NVN2 DLSS network builder, parameters, and `OP_DLSS` stand-in upscaler replay (`crates/rt-nvn/src/record/nvn2.rs`, `crates/rt-vk-backend/src/exec/upscale.rs`). |
+| `kit.code_word` | Startup `code_word` patch rows (`crates/rt-memory/src/code_plan.rs`, `GenericProfile.appWords`). |
+
 ## C-to-Rust migration plan for remaining NVN2 holdouts
 
 | C Holdout | What Stays in C Today | Migration Step |
 |---|---|---|
-| `engine/gfx/nvn/nvn_program.c` | `nvnProgramBuilderSetDefaults`, `SetDevice`, `SetShaders`, `nvnProgramInitializeFromBuilder` | Move builder storage and `InitializeFromBuilder` into `crates/rt-nvn/src/programs.rs` alongside `prog_t` key handling, keeping the C stub only if needed for ABI tracing. |
+| `engine/gfx/nvn/nvn_program.c` | Minimal wrappers calling `pn_nvn_prog_builder_{defaults,set_device,set_shaders,init}` | Migrated builder state, validation, and initialization to `crates/rt-nvn/src/programs.rs` (`PnNvnProgramBuilder`, exact `prog_builder_t` ABI). `nvn_program.c` shrunk from 84 to 83 lines, with `old_c/programs` log parity preserved via callback. |
 | `engine/gfx/nvn/nvn_record.c` | `nvnCommandBufferEvaluateDlss` one-line trampoline (passes `__builtin_return_address(0)` to `pn_nvn_rec_dlss`) | Stays as a minimal caller-address trampoline until `rt-nvn` drops `caller` logging or exposes an AArch64 naked stub. |
 | `engine/gfx/nvn/nvn_device.c` | `dm_sdk_nvn2_item` weak hook filling SDK-constant items when `a.from == PnNvnDeviceFrom_Sdk` | Move SDK table lookup into `crates/rt-nvn/src/device_info.rs` once the loader exports the item reader through a host callback table. |
 | `engine/gfx/vk_android/vka_memu*.c` & `vka_memu_draw.inc` | Compute mesh emulation shader rewrite (`vka_memu_spv.c`), arena management, and batch submission (`vka_memu_draw.inc`) | Port `vka_memu_spv.c` passes behind `rt-pso` (keeping `GPL-3.0-or-later` notice intact where required) and fold arena/batch planning into `crates/rt-vk-backend/src/exec/meshes.rs`. |
