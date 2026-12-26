@@ -258,8 +258,8 @@ enum PnEpochGateId
      */
     PnEpochGateId_VkUbInc = 15,
     /**
-     * Epoch 4 (Vulkan): a pixel shader's quad shuffles through fine derivatives where the fragment stage has no
-     * subgroup operations (`DM_VK_QUAD_DERIV`).
+     * Epoch 4 (Vulkan): a pixel shader's quad shuffles through fine derivatives where the fragment stage runs
+     * as one lane (`DM_VK_QUAD_DERIV`).
      */
     PnEpochGateId_VkQuadDeriv = 16,
 };
@@ -2793,7 +2793,7 @@ typedef struct PnShaderConfig {
     int32_t precise_pos;
     /**
      * `DM_VK_QUAD_DERIV`: `-1` = epoch gate `VkQuadDeriv` (resolved here by `apply_epoch_gates`), `0` = off, `1` = on:
-     * where the fragment stage has no subgroup operations, a pixel shader's quad shuffles and lane reads go through
+     * where the fragment stage runs as one lane, a pixel shader's quad shuffles and lane reads go through
      * fine derivatives.
      */
     bool quad_deriv;
