@@ -1,5 +1,5 @@
-// SPDX-FileCopyrightText: Copyright 2026 Hokkaido contributors (the compute mesh emulation: pavelgajdo/Hokkaido #569, emit_spirv_mesh.cpp EmitMeshEmulationVertex)
-// SPDX-FileCopyrightText: Copyright 2026 Banana Native (this port)
+// After the compute mesh emulation of Hokkaido (pavelgajdo/Hokkaido #569), which Banana Native brought to this host.
+// engine/gfx/vk_android/vka_memu_abi.h has the notices in full.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // NVN2 task and mesh programs drawn through compute (peanuts-docs/reference/rendering.md "Mesh draws through compute"). Hokkaido (a yuzu / Eden derived Switch 2 emulator,
@@ -15,7 +15,7 @@
 //   - points (OutputPoints, CullPrimitiveEXT) and per-primitive outputs are taken; unwritten primitives are the translator's degenerate (0, 0, 0) triangles or culled points;
 //   - a mesh workgroup's own index is its index among its task's (WorkgroupId), and without a task the draw's first workgroup is applied (it was not with VK_EXT_mesh_shader).
 // GPL-3.0-or-later: see vka_memu_abi.h.
-#include "vka_memu_spv.h"
+#include "old_memu_spv.h"
 #include "vka_memu_abi.h"
 #include <stdarg.h>
 #include <stdio.h>
