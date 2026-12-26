@@ -13,17 +13,26 @@ use rt_texture::pool::Rest;
 use std::collections::BTreeMap;
 use std::ptr::{from_ref, null};
 use std::sync::Mutex;
-use std::sync::atomic::AtomicI32;
+use std::sync::atomic::{
+    AtomicBool, AtomicI32,
+    Ordering::{Acquire, Release},
+};
 
 /// `VK_FORMAT_R8G8B8A8_UNORM`, `_UINT` and `_SINT`, by a [`Rest::class`].
 const FORMATS: [i32; 3] = [37, 41, 42];
 
 /// The views made; 0 = it could not be, until [`try_again`].
 static VIEWS: Mutex<BTreeMap<Rest, u64>> = Mutex::new(BTreeMap::new());
+static FAILED_NONEMPTY: AtomicBool = AtomicBool::new(false);
 
 /// What could not be made may be by the next submission.
 pub(super) fn try_again() {
-    lock(&VIEWS).retain(|_, view| *view != 0);
+    if !FAILED_NONEMPTY.load(Acquire) {
+        return;
+    }
+    let mut views = lock(&VIEWS);
+    views.retain(|_, view| *view != 0);
+    FAILED_NONEMPTY.store(false, Release);
 }
 
 impl Tex {
@@ -44,6 +53,9 @@ impl Tex {
             0
         });
         views.insert(rest, view);
+        if view == 0 {
+            FAILED_NONEMPTY.store(true, Release);
+        }
         view
     }
 
@@ -158,5 +170,28 @@ impl Tex {
                 r => Err(r),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_again_clears_failed_entries_and_flag() {
+        let key = Rest {
+            storage: false,
+            multisampled: false,
+            view: VIEW_2D,
+            class: 0,
+        };
+        {
+            let mut views = lock(&VIEWS);
+            views.insert(key, 0);
+            FAILED_NONEMPTY.store(true, Release);
+        }
+        try_again();
+        assert!(!FAILED_NONEMPTY.load(Acquire));
+        assert!(!lock(&VIEWS).contains_key(&key));
     }
 }

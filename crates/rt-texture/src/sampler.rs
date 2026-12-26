@@ -318,6 +318,11 @@ impl SamplerTable {
         })
     }
 
+    /// Whether any ID awaits writing into the pool's table.
+    pub fn has_dirty(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+
     /// The next ID whose slot is to be written.
     pub fn next_dirty(&mut self, at: usize) -> Option<(i32, PnTexSampler)> {
         let id = *self.dirty.get(at)?;
@@ -459,9 +464,11 @@ mod tests {
         assert!(t.is_found(5));
         t.register(5, &linear());
         assert!(!t.is_found(5));
+        assert!(t.has_dirty());
         assert_eq!(t.next_dirty(0).map(|(id, _)| id), Some(5));
         assert!(t.next_dirty(1).is_none(), "queued once");
         t.written(1);
+        assert!(!t.has_dirty());
         assert!(t.next_dirty(0).is_none());
         assert!(t.registered(6).is_none() && t.get(6).is_some());
         t.register(300, &linear());

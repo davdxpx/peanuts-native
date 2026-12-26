@@ -993,6 +993,7 @@ typedef struct { uint64_t fence; void *ops; int n; void (*run)(void *, int); uin
 static post_rec g_post[POST_RING];
 typedef struct after_rec { struct after_rec *next; uint64_t fence; void (*fn)(void *); void *arg; } after_rec;
 static after_rec *g_after;
+static int g_after_has;
 static uint64_t g_fence, g_submitted, g_done;
 static uint64_t g_released;   // the last submission the game may go on after though its tail still runs (completion_main); it counts only ahead of g_done
 static pthread_mutex_t g_fmu = PTHREAD_MUTEX_INITIALIZER;
@@ -1070,9 +1071,11 @@ void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
     pthread_mutex_lock(&g_fmu);
     if (g_done >= fence) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
     after_rec *a = malloc(sizeof *a); *a = (after_rec){g_after, fence, fn, arg}; g_after = a;
+    __atomic_store_n(&g_after_has, 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_fmu);
 }
 void vka_after_drain(void) {
+    if (!__atomic_load_n(&g_after_has, __ATOMIC_ACQUIRE)) return;
     pthread_mutex_lock(&g_fmu);
     after_rec *run = NULL, **pp = &g_after;
     while (*pp) {
@@ -1085,6 +1088,7 @@ void vka_after_drain(void) {
             pp = &a->next;
         }
     }
+    __atomic_store_n(&g_after_has, g_after != NULL, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_fmu);
     for (after_rec *a = run, *n; a; a = n) {
         n = a->next;

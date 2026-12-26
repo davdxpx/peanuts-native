@@ -325,9 +325,8 @@ static uint64_t g_gw_over, g_gw_late;
 static void gw_init_once(void) { __atomic_store_n(&g_gw, pn_tex_gw_new(), __ATOMIC_RELEASE); }
 static inline PnTexGw *gw_get(void) {
     PnTexGw *g = __atomic_load_n(&g_gw, __ATOMIC_ACQUIRE);
-    if (__builtin_expect(g != NULL, 1)) return g;
-    pthread_once(&g_gw_once, gw_init_once);
-    return __atomic_load_n(&g_gw, __ATOMIC_ACQUIRE);
+    if (!g) pthread_once(&g_gw_once, gw_init_once);
+    return g ? g : __atomic_load_n(&g_gw, __ATOMIC_ACQUIRE);
 }
 static bool gw_base_read_cb(void *ctx, uint64_t addr, uint64_t n, uint8_t *out) {
     (void)ctx; dm_guest_read_mapped(out, (uintptr_t)addr, (size_t)n); return true;
@@ -2958,7 +2957,8 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
     // PEANUTS: fallback for reads the draw/dispatch hook cannot see: a bindless texture-pool handle is read with
     // r[i].tid == 0, so no sampled ID names its BC alias. Drain only what is still queued from earlier
     // submissions, before this submission's commands are recorded; intra-submission ordering is unchanged.
-    pn_vkb_tex_alias_copy(cb, NULL, 0, NULL, 0, "submit (previous)");
+    if (atomic_load_explicit(&g_tc.n_copies, memory_order_relaxed))
+        pn_vkb_tex_alias_copy(cb, NULL, 0, NULL, 0, "submit (previous)");
     int n_up = 0;
     for (int i = 0; i < g_tc.n_redo; i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
         vka_img *im = g_tc.redo[i];   // PEANUTS(upstream-candidate): (NULL: gone while queued)

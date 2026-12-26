@@ -28,7 +28,10 @@ use rt_texture::pool::{
 use std::ffi::c_void;
 use std::ptr::{from_ref, null};
 use std::slice::from_raw_parts;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicU64,
+    Ordering::{AcqRel, Acquire, Relaxed, Release},
+};
 use std::sync::{Mutex, OnceLock};
 
 /// The bindings one stage has of the direct set (`DMSH_VK_STAGE_BINDINGS`), and those of the five graphics stages.
@@ -73,14 +76,36 @@ static TABLES: OnceLock<Tables> = OnceLock::new();
 /// None: the reads are not reported.
 static BITMAP: OnceLock<Option<Bitmap>> = OnceLock::new();
 static READS: Mutex<Reads> = Mutex::new(Reads::new());
+/// In-flight bitmap copies placed in `READS` and not yet freed.
+static READS_INFLIGHT: AtomicU32 = AtomicU32::new(0);
 /// The submission being recorded reads the pool.
 static READING: AtomicBool = AtomicBool::new(false);
 /// The places of [`READS`] that hold what a tail read of which the replay said that it does not read the pool.
 static UNMARKED: [AtomicBool; READS_RING] = [const { AtomicBool::new(false) }; READS_RING];
 /// The slots of the sampled images and of the storage images.
 static SLOTS: [Mutex<Slots>; 2] = [const { Mutex::new(Slots::new()) }; 2];
+/// Fast-path flags for lost and aside slots in each table.
+static LOST_NONEMPTY: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+static STILL_LOST: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 /// The texture IDs registered anew, and those whose slots are to be written again.
 static AGAIN: Mutex<Again> = Mutex::new(Again::new());
+static AGAIN_NONEMPTY: AtomicBool = AtomicBool::new(false);
+
+fn again_add(again: &mut Again, id: u32) {
+    again.add(id);
+    AGAIN_NONEMPTY.store(true, Release);
+}
+
+fn again_take() -> Option<u32> {
+    if !AGAIN_NONEMPTY.load(Acquire) {
+        return None;
+    }
+    let next = lock(&AGAIN).take();
+    if next.is_none() {
+        AGAIN_NONEMPTY.store(false, Release);
+    }
+    next
+}
 
 /// An image that has another `VkImage`, which the GPU has yet to fill: the slots that name it keep the one before.
 struct Late {
@@ -92,6 +117,11 @@ struct Late {
 }
 
 static LATE: Mutex<Vec<Late>> = Mutex::new(Vec::new());
+static LATE_NONEMPTY: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn late_nonempty() -> bool {
+    LATE_NONEMPTY.load(Acquire)
+}
 
 /// The slots that name `im` keep what they hold until `ready` is done. false: none does. Else what goes now: `old`, which has
 /// the `VkImage` that `im` had, or none when that is the one the slots name.
@@ -113,20 +143,29 @@ pub(super) fn slots_wait(
         old: old.expose_provenance(),
         ready,
     });
+    LATE_NONEMPTY.store(true, Release);
     (true, None)
 }
 
 /// The slots that name `im` wait no longer: the image that has the `VkImage` they name goes.
 pub(super) fn slots_go_on(im: *const PnTexImg) -> Option<*mut PnTexImg> {
+    if !late_nonempty() {
+        return None;
+    }
     let mut late = lock(&LATE);
     let at = late.iter().position(|l| l.im == im.addr())?;
-    Some(std::ptr::with_exposed_provenance_mut(
-        late.swap_remove(at).old,
-    ))
+    let old = late.swap_remove(at).old;
+    if late.is_empty() {
+        LATE_NONEMPTY.store(false, Release);
+    }
+    Some(std::ptr::with_exposed_provenance_mut(old))
 }
 
 /// An image whose new `VkImage` is filled, now that `done` is.
 pub(super) fn slots_ready(done: u64) -> Option<*mut PnTexImg> {
+    if !late_nonempty() {
+        return None;
+    }
     let late = lock(&LATE);
     let l = late.iter().find(|l| l.ready <= done)?;
     Some(std::ptr::with_exposed_provenance_mut(l.im))
@@ -135,8 +174,15 @@ pub(super) fn slots_ready(done: u64) -> Option<*mut PnTexImg> {
 /// The views of `im` go: the slots that hold one are written again at the next submission.
 pub(super) fn image_lost(im: *const PnTexImg) {
     let mut again = lock(&AGAIN);
-    for slots in &SLOTS {
-        lock(slots).lose(im.addr() as u64, |id| again.add(id));
+    for (table, slots) in SLOTS.iter().enumerate() {
+        let mut any = false;
+        lock(slots).lose(im.addr() as u64, |id| {
+            any = true;
+            again_add(&mut again, id);
+        });
+        if any {
+            LOST_NONEMPTY[table].store(true, Release);
+        }
     }
 }
 
@@ -396,7 +442,7 @@ pub extern "C" fn pn_vkb_pool_slots(binding: u32) -> u32 {
 /// The slot of the texture `id` is to be written at the next submission.
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_vkb_pool_again(id: u32) {
-    lock(&AGAIN).add(id);
+    again_add(&mut lock(&AGAIN), id);
 }
 
 /// The next such texture, in the order they came. false: that was all.
@@ -406,7 +452,7 @@ pub extern "C" fn pn_vkb_pool_again(id: u32) {
 /// `id` has room for one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_vkb_pool_next(id: *mut u32) -> bool {
-    let next = lock(&AGAIN).take();
+    let next = again_take();
     if let Some(next) = next {
         // SAFETY: as documented.
         unsafe { *id = next };
@@ -430,7 +476,8 @@ pub unsafe extern "C" fn pn_vkb_pool_slot_put(
     old: *mut u64,
 ) -> bool {
     let mut slots = lock(&SLOTS[usize::from(storage)]);
-    let waits = slots.holds(id, im) && lock(&LATE).iter().any(|l| l.im as u64 == im);
+    let waits =
+        late_nonempty() && slots.holds(id, im) && lock(&LATE).iter().any(|l| l.im as u64 == im);
     let held = if waits { None } else { slots.put(id, view, im) };
     // SAFETY: as documented.
     unsafe { *old = held.unwrap_or(0) };
@@ -446,13 +493,23 @@ pub unsafe extern "C" fn pn_vkb_pool_slot_put(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_vkb_pool_next_lost(storage: *mut bool, id: *mut u32) -> bool {
     for (table, slots) in SLOTS.iter().enumerate() {
-        if let Some(lost) = lock(slots).next_lost() {
+        if !LOST_NONEMPTY[table].load(Acquire) {
+            continue;
+        }
+        let mut s = lock(slots);
+        if let Some(lost) = s.next_lost() {
             // SAFETY: as documented.
             unsafe { (*storage, *id) = (table == 1, lost) };
             return true;
         }
+        LOST_NONEMPTY[table].store(false, Release);
     }
-    SLOTS.iter().for_each(|slots| lock(slots).again());
+    for (table, slots) in SLOTS.iter().enumerate() {
+        if STILL_LOST[table].swap(false, AcqRel) {
+            lock(slots).again();
+            LOST_NONEMPTY[table].store(true, Release);
+        }
+    }
     super::rest::try_again();
     say_rested();
     false
@@ -465,6 +522,9 @@ static RESTED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 fn say_rested() {
     static SAID: AtomicU32 = AtomicU32::new(0);
     let now = RESTED[0].load(Relaxed);
+    if now == RESTED[1].load(Relaxed) {
+        return;
+    }
     let was = RESTED[1].swap(now, Relaxed);
     if now != was
         && (SAID.fetch_add(1, Relaxed) < 16 || now.ilog2() != was.max(1).ilog2())
@@ -491,9 +551,11 @@ pub unsafe extern "C" fn pn_vkb_pool_rest(
 ) -> u64 {
     let rest = Rest::of(storage, target, format, layers);
     let view = tex().map_or(0, |t| t.rest_view(rest, cmd));
-    let mut slots = lock(&SLOTS[usize::from(storage)]);
+    let table = usize::from(storage);
+    let mut slots = lock(&SLOTS[table]);
     if slots.put(id, view, 0).is_none() {
         slots.still_lost(id);
+        STILL_LOST[table].store(true, Release);
     }
     RESTED[0].fetch_add(u64::from(view != 0), Relaxed);
     view
@@ -642,7 +704,12 @@ pub(crate) unsafe fn tail_begins(cmd: *mut c_void, fence: u64) -> bool {
 /// `cmd` is being recorded by this thread, outside a render pass.
 unsafe fn copy_reads(cmd: *mut c_void, fence: u64, ids: u32) -> Option<usize> {
     let (t, b) = (tex()?, reported()?);
-    let (k, bytes) = lock(&READS).place(fence, ids)?;
+    let (k, bytes) = {
+        let mut reads = lock(&READS);
+        let placed = reads.place(fence, ids)?;
+        READS_INFLIGHT.fetch_add(1, Release);
+        placed
+    };
     let copy = BufferCopy {
         from: b.bits.offset,
         to: b.ring.offset + k as u64 * u64::from(READS_BYTES),
@@ -681,6 +748,9 @@ unsafe fn copy_reads(cmd: *mut c_void, fence: u64, ids: u32) -> Option<usize> {
 /// The caller holds the cache's lock.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_vkb_pool_reads_take(done: u64, frame: u64, fence: u64) {
+    if READS_INFLIGHT.load(Acquire) == 0 {
+        return;
+    }
     let (Some(t), Some(b)) = (tex(), reported()) else {
         return;
     };
@@ -711,15 +781,18 @@ pub unsafe extern "C" fn pn_vkb_pool_reads_take(done: u64, frame: u64, fence: u6
                 // SAFETY: the caller's contract.
                 let image = unsafe { t.pool_read(id as i32, frame, fence) };
                 if image.is_some_and(|there| reads.note(id, there)) {
-                    lock(&AGAIN).add(id);
+                    again_add(&mut lock(&AGAIN), id);
                 }
             }
         }
         reads.free(k);
+        READS_INFLIGHT.fetch_sub(1, Release);
     }
     let report = reads.report();
     drop(reads);
-    crate::tail::unmarked_reads(&unmarked);
+    if !unmarked.is_empty() {
+        crate::tail::unmarked_reads(&unmarked);
+    }
     if let Some(line) = report {
         t.log(line);
     }
@@ -742,5 +815,55 @@ pub extern "C" fn pn_vkb_pool_reads_slot(id: u32, null: bool, made: i64) {
     reads.slot_holds(id, null);
     if let Ok(bytes) = u64::try_from(made) {
         reads.made(id, bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_path_flags_track_again_lost_and_aside_transitions() {
+        let mut out = 0u32;
+        while unsafe { pn_vkb_pool_next(&mut out) } {}
+        assert!(!AGAIN_NONEMPTY.load(Acquire));
+        assert!(!unsafe { pn_vkb_pool_next(&mut out) });
+
+        pn_vkb_pool_again(42);
+        assert!(AGAIN_NONEMPTY.load(Acquire));
+        assert!(unsafe { pn_vkb_pool_next(&mut out) });
+        assert_eq!(out, 42);
+        assert!(!unsafe { pn_vkb_pool_next(&mut out) });
+        assert!(!AGAIN_NONEMPTY.load(Acquire));
+
+        let mut storage = false;
+        let mut id = 0u32;
+        while unsafe { pn_vkb_pool_next_lost(&mut storage, &mut id) } {}
+        assert!(!LOST_NONEMPTY[0].load(Acquire));
+        assert!(!LOST_NONEMPTY[1].load(Acquire));
+
+        let fake_im = 0x1234_usize;
+        assert!(lock(&SLOTS[0]).put(7, 99, fake_im as u64).is_some());
+        image_lost(std::ptr::with_exposed_provenance(fake_im));
+        assert!(LOST_NONEMPTY[0].load(Acquire));
+        assert!(AGAIN_NONEMPTY.load(Acquire));
+        assert!(unsafe { pn_vkb_pool_next_lost(&mut storage, &mut id) });
+        assert!(!storage);
+        assert_eq!(id, 7);
+
+        // Simulate rest-view failure putting slot 7 aside.
+        {
+            let mut s = lock(&SLOTS[0]);
+            s.still_lost(7);
+            STILL_LOST[0].store(true, Release);
+        }
+        assert!(!unsafe { pn_vkb_pool_next_lost(&mut storage, &mut id) });
+        assert!(LOST_NONEMPTY[0].load(Acquire), "aside slot re-armed");
+        assert!(unsafe { pn_vkb_pool_next_lost(&mut storage, &mut id) });
+        assert_eq!(id, 7);
+        assert!(!unsafe { pn_vkb_pool_next_lost(&mut storage, &mut id) });
+        assert!(!LOST_NONEMPTY[0].load(Acquire));
+        while unsafe { pn_vkb_pool_next(&mut id) } {}
+        assert!(!AGAIN_NONEMPTY.load(Acquire));
     }
 }

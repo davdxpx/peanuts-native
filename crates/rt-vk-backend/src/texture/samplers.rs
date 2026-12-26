@@ -14,10 +14,11 @@ use rt_texture::sampler::{
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int};
 use std::ptr::from_ref;
-use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 static SAMPLERS: LazyLock<Mutex<SamplerTable>> = LazyLock::new(Mutex::default);
+static DIRTY_NONEMPTY: AtomicBool = AtomicBool::new(false);
 
 /// A slot of the pool's sampler table and the `VkSampler` it is to hold.
 #[repr(C)]
@@ -96,7 +97,11 @@ pub unsafe extern "C" fn pn_vkb_samp_register(id: c_int, s: *const PnTexSampler)
     }
     // SAFETY: as documented.
     let s = unsafe { *s };
-    lock(&SAMPLERS).register(id, &s);
+    {
+        let mut table = lock(&SAMPLERS);
+        table.register(id, &s);
+        DIRTY_NONEMPTY.store(true, Ordering::Release);
+    }
     // DM_VK_SAMP_LOG=1 (live): every registration, to tell a slot the game registers again from one it never changes
     if let Some(t) = tex()
         && t.live().is_some_and(|l| {
@@ -264,6 +269,9 @@ pub extern "C" fn pn_vkb_samp_default() -> u64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_vkb_samp_take(slots: u32, out: *mut PnVkbSamplerSlot, cap: u32) -> u32 {
     static BEYOND: AtomicI32 = AtomicI32::new(0);
+    if !DIRTY_NONEMPTY.load(Ordering::Acquire) {
+        return 0;
+    }
     let Some(t) = tex() else {
         return 0;
     };
@@ -293,13 +301,18 @@ pub unsafe extern "C" fn pn_vkb_samp_take(slots: u32, out: *mut PnVkbSamplerSlot
         }
     }
     table.written(seen);
+    if !table.has_dirty() {
+        DIRTY_NONEMPTY.store(false, Ordering::Release);
+    }
     n
 }
 
 /// There is no table: no slot is to be written.
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_vkb_samp_forget() {
-    lock(&SAMPLERS).forget_dirty();
+    let mut table = lock(&SAMPLERS);
+    table.forget_dirty();
+    DIRTY_NONEMPTY.store(false, Ordering::Release);
 }
 
 /// The number of IDs to look at for registered samplers.
@@ -354,4 +367,27 @@ pub unsafe extern "C" fn pn_vkb_samp_describe(id: c_int, out: *mut c_char, size:
     };
     // SAFETY: as documented.
     unsafe { write_text(&text, out, size) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dirty_flag_tracks_register_and_forget() {
+        pn_vkb_samp_forget();
+        assert!(!DIRTY_NONEMPTY.load(Ordering::Acquire));
+        let mut slot = PnVkbSamplerSlot::default();
+        assert_eq!(unsafe { pn_vkb_samp_take(16, &mut slot, 1) }, 0);
+
+        let s = PnTexSampler {
+            min: 1,
+            mag: 1,
+            ..Default::default()
+        };
+        unsafe { pn_vkb_samp_register(3, &s) };
+        assert!(DIRTY_NONEMPTY.load(Ordering::Acquire));
+        pn_vkb_samp_forget();
+        assert!(!DIRTY_NONEMPTY.load(Ordering::Acquire));
+    }
 }

@@ -190,6 +190,9 @@ impl Tex {
     /// # Safety
     /// The caller holds the cache's lock.
     pub(super) unsafe fn slots_catch_up(&self) {
+        if !super::pool::late_nonempty() {
+            return;
+        }
         // SAFETY: a plain query.
         let done = unsafe { (self.host.lifetime.done)() };
         while let Some(im) = slots_ready(done) {

@@ -43,6 +43,39 @@ const PROACTIVE_BACKOFF_FRAMES: u64 = 10;
 /// On Arm's driver, cap non-urgent dead-image sweeps so a 200-image burst does not hit mid-race.
 const ARM_DEAD_SWEEP_CAP: usize = 16;
 
+struct NowGate {
+    frame: AtomicU64,
+    skips: AtomicU32,
+}
+
+impl NowGate {
+    const fn new() -> Self {
+        Self {
+            frame: AtomicU64::new(u64::MAX),
+            skips: AtomicU32::new(0),
+        }
+    }
+
+    fn due(&self, frame: u64) -> bool {
+        frame != self.frame.load(Relaxed) || self.skips.fetch_add(1, Relaxed) >= 32
+    }
+
+    fn done(&self, frame: u64) {
+        self.frame.store(frame, Relaxed);
+        self.skips.store(0, Relaxed);
+    }
+}
+
+static NOW_GATE: NowGate = NowGate::new();
+
+fn now_check_due(frame: u64) -> bool {
+    NOW_GATE.due(frame)
+}
+
+fn now_check_done(frame: u64) {
+    NOW_GATE.done(frame);
+}
+
 fn sweep_dead_cap(arm_driver: bool, force: bool, count: usize) -> usize {
     if arm_driver && !force {
         count.min(ARM_DEAD_SWEEP_CAP)
@@ -568,12 +601,14 @@ impl Tex {
         let pin = self.live().map_or(0, |l| l.img_limit_mb.load(Relaxed));
         let pin = u64::from(pin.min(i32::MAX as u32)) << 20;
         b.pinned = pin != 0;
+        let frames = frame.saturating_sub(b.measured);
+        if !urgent && b.limit != 0 && !b.state.due(frames, 0) && !now_check_due(frame) {
+            return;
+        }
         // SAFETY: a plain query.
         let now = unsafe { (host.now)() };
-        let (frames, ns) = (
-            frame.saturating_sub(b.measured),
-            now.saturating_sub(b.measured_ns),
-        );
+        now_check_done(frame);
+        let ns = now.saturating_sub(b.measured_ns);
         if !urgent && b.limit != 0 && !b.state.due(frames, ns) {
             return;
         }
@@ -2107,5 +2142,19 @@ mod tests {
             with_cover.contains("cover=2(r=0,s=0,i=1,m=1,c=0)"),
             "{with_cover}"
         );
+    }
+
+    #[test]
+    fn now_gate_queries_once_per_frame_and_caps_stalled_skips() {
+        let gate = NowGate::new();
+        assert!(gate.due(0));
+        gate.done(0);
+        for _ in 0..32 {
+            assert!(!gate.due(0));
+        }
+        assert!(gate.due(0), "stalled frame re-queries after 32 skips");
+        gate.done(0);
+        assert!(!gate.due(0));
+        assert!(gate.due(1), "new frame queries immediately");
     }
 }
