@@ -270,15 +270,14 @@
       "exception": "upstream/dev intake 98faea8224"
     },
     "engine/host/android/input_map.c": {
-      "ceiling": 364,
-      "exception": "upstream/dev intake 98faea8224; upstream/dev intake cd676cc6d6"
+      "ceiling": 384,
+      "exception": "upstream/dev intake 98faea8224; upstream/dev intake cd676cc6d6; upstream/dev intake cd065c996b"
     },
     "engine/host/android/input_map.h": {
-      "ceiling": 130,
-      "exception": "upstream/dev intake 98faea8224; upstream/dev intake cd676cc6d6"
+      "ceiling": 136,
+      "exception": "upstream/dev intake 98faea8224; upstream/dev intake cd676cc6d6; upstream/dev intake cd065c996b"
     },
     "engine/host/android/pad_motion.h": 42,
-    "engine/host/android/wide_shape.h": 86,
     "engine/host/crash.c": {
       "ceiling": 339,
       "exception": "upstream/dev intake ba5eb6f58a"
@@ -443,8 +442,8 @@
     },
     "engine/host/tests/t_android_imgmem.c": 51,
     "engine/host/tests/t_android_input.c": {
-      "ceiling": 485,
-      "exception": "upstream/dev intake 98faea8224; upstream/dev intake cd676cc6d6"
+      "ceiling": 509,
+      "exception": "upstream/dev intake 98faea8224; upstream/dev intake cd676cc6d6; upstream/dev intake cd065c996b"
     },
     "engine/host/tests/t_android_linger.c": 20,
     "engine/host/tests/t_android_mapbudget.c": 97,
