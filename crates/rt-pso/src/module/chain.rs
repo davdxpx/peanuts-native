@@ -407,10 +407,10 @@ impl Maker {
                 if stage == TS { "task" } else { "mesh" }
             ));
         }
-        // DM_VK_QUAD_DERIV (quad_deriv.rs has the why): with no fragment subgroups (the Adreno 650), a pixel shader's
-        // shuffles and lane reads inside the quad first
+        // DM_VK_QUAD_DERIV (quad_deriv.rs has the why): with no fragment subgroups (the Adreno 650) or none of the library's
+        // size (Mali's 16), a pixel shader's shuffles and lane reads inside the quad first
         let bit = STAGE_BIT[usize::from(stage)];
-        let quad = stage == FS && !forced && h.c.subgroup_stages & bit == 0 && h.cfg.quad_deriv;
+        let quad = stage == FS && !forced && h.cfg.quad_deriv;
         let r = std::panic::catch_unwind(|| one_lane(&w, quad)).unwrap_or_else(|_| OneLane {
             words: None,
             sites: 0,

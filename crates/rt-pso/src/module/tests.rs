@@ -310,6 +310,25 @@ fn each_rewrite_follows_its_switch_and_the_drivers_default() {
     };
     assert_ne!(base_words(&lib, forced), quad);
 
+    // one lane reads its neighbours through derivatives, whether the stage has no subgroups or Mali's 16 lanes
+    let none = |h: &mut Host| h.c.subgroup_stages = 0x20;
+    let mali = |h: &mut Host| {
+        (h.c.subgroup_size, h.c.subgroup_min, h.c.subgroup_max) = (16, 16, 16);
+        (h.c.subgroup_stages, h.c.subgroup_req_stages) = (0x3f30, 0x3f30);
+    };
+    let derived = crate::one_lane(&quad, true);
+    assert!(derived.sites > 0);
+    let derived = derived.words.unwrap();
+    assert_eq!(base_words(&lib, none), derived);
+    assert_eq!(base_words(&lib, mali), derived);
+    let off = |h: &mut Host| {
+        mali(h);
+        h.cfg.quad_deriv = false;
+    };
+    let single = crate::one_lane(&quad, false).words.unwrap();
+    assert_eq!(base_words(&lib, off), single);
+    assert_eq!(base_words(&lib, forced), single);
+
     // a capture variant's words are the replay's
     unsafe extern "C" fn captured(key: u64, _: *const u32, _: usize, n: *mut usize) -> *mut u32 {
         assert_eq!(key, 0xabc);

@@ -60,8 +60,8 @@ pub enum PnEpochGateId {
     VkReupSame = 14,
     /// Epoch 3 (Vulkan): build uniform shadows from the previous clean shadow in the pass (`DM_VK_UB_INC`).
     VkUbInc = 15,
-    /// Epoch 4 (Vulkan): a pixel shader's quad shuffles through fine derivatives where the fragment stage has no
-    /// subgroup operations (`DM_VK_QUAD_DERIV`).
+    /// Epoch 4 (Vulkan): a pixel shader's quad shuffles through fine derivatives where the fragment stage runs
+    /// as one lane (`DM_VK_QUAD_DERIV`).
     VkQuadDeriv = 16,
 }
 

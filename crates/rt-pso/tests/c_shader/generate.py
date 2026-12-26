@@ -27,6 +27,8 @@ ROOT = HERE.parents[3]
 BASE = '8f0bce3c80'
 VKA = 'engine/gfx/vk_android'
 CONFIGURATIONS = 210 + 72   # inputs.c: devices and switches, then pack folders
+# What BASE's vka_shader.c does otherwise by intent since: quad_deriv in every pixel shader that runs as one lane, not only without subgroups
+CHANGED = (('!forced && !(V.subgroup_stages & VK_SHADER_STAGE_FRAGMENT_BIT) && SHADER_CFG_GET(quad_deriv', '!forced && SHADER_CFG_GET(quad_deriv'),)
 CHAIN, VK_CHAIN, GAME, ABI = 'chain', 'vk-chain', 'HARNESS', 'harness-abi1'   # a new version of the chains changes no sum
 DEFINES = ('__ANDROID__=1', '_GNU_SOURCE', 'DM_NUP_ZSTD', 'PN_HAS_RT_CONFIG=1', 'PN_HAS_RT_GPU_HAL=1', 'PN_HAS_RT_MEMORY=1', 'PN_HAS_RT_SCHEDULER=1')
 INCLUDES = ('crates/desktop-host/include', 'engine/peanuts/profile', 'engine/include', 'engine/gfx/nvn/include', 'third_party/vulkan-headers/include',
@@ -68,6 +70,12 @@ def run(tree: Path, lib: Path, tmp: Path, trace: int | None, new: bool = False, 
     (tmp / 'vk').mkdir()
     for name in ('vka_shader.c', 'vka_pso.c'):
         shutil.copy(tree / VKA / name, tmp / 'vk')   # (beside those headers)
+    if not new:
+        c = (tmp / 'vk/vka_shader.c').read_text(encoding='utf-8')
+        for was, now in CHANGED:
+            assert c.count(was) == 1, was
+            c = c.replace(was, now)
+        (tmp / 'vk/vka_shader.c').write_text(c, encoding='utf-8')
     shutil.copy(tree / 'engine/peanuts/profile/vk_prewarm_seed_generic.h', tmp / 'vk_prewarm_seed.h')
     for part in (0, 1, 2):
         (tmp / f'{part}.lib').write_bytes(library(ROOT, *(n.encode() for n in (CHAIN, VK_CHAIN, GAME, ABI)), part))
