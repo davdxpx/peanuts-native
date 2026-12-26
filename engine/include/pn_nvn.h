@@ -328,6 +328,17 @@ typedef struct PnNvnFrameHost {
 } PnNvnFrameHost;
 
 /**
+ * Builder state for NVN2 programs (`nvnProgramBuilder*` and `nvnProgramInitializeFromBuilder`).
+ *
+ * Matches the C `prog_builder_t` ABI (`{ dev, sd, n }`, 24 bytes with 4 bytes of trailing padding on 64-bit targets).
+ */
+typedef struct PnNvnProgramBuilder {
+    void *dev;
+    const PnNvnShaderData *sd;
+    int32_t n;
+} PnNvnProgramBuilder;
+
+/**
  * What recording needs of the host, all of it out of the common way.
  */
 typedef struct PnNvnRecHost {
@@ -920,6 +931,63 @@ void pn_nvn_pool_used(const PnNvnMemoryPool *pool, enum PnNvnPoolUse kind, int64
  * `unmapped` must be right about the pools' storage.
  */
 void pn_nvn_census_log(uint64_t present, int (*unmapped)(size_t at, uint64_t n));
+
+/**
+ * Initializes an NVN2 program builder to all zeros, including any trailing padding.
+ *
+ * # Safety
+ * `b` must be null or point to a writable [`PnNvnProgramBuilder`].
+ */
+void pn_nvn_prog_builder_defaults(struct PnNvnProgramBuilder *b);
+
+/**
+ * Sets the device pointer stored in an NVN2 program builder.
+ *
+ * # Safety
+ * `b` must be null or point to a writable [`PnNvnProgramBuilder`].
+ */
+void pn_nvn_prog_builder_set_device(struct PnNvnProgramBuilder *b, void *dev);
+
+/**
+ * Sets the stage count and shader array pointer stored in an NVN2 program builder.
+ *
+ * As with other NVN builders, the caller keeps the array alive until `nvnProgramInitializeFromBuilder`.
+ *
+ * # Safety
+ * `b` must be null or point to a writable [`PnNvnProgramBuilder`].
+ */
+void pn_nvn_prog_builder_set_shaders(struct PnNvnProgramBuilder *b,
+                                     int32_t n,
+                                     const PnNvnShaderData *sd);
+
+/**
+ * Initializes `p` from an NVN2 program builder `b`, calling `set_shaders` when stage data must be attached.
+ *
+ * Returns `false` without mutating `p` if `p` or `b` is null, if `n < 0`, or if `n > 0 && sd.is_null()`.
+ * When `n == 0`, initializes `p` and returns `true` without invoking `set_shaders`.
+ * When `n > 0 && !sd.is_null()`, initializes `p` and calls `set_shaders(p, n, sd)` (allowing the caller's
+ * stage-count check and diagnostic to reject `n > 6`).
+ *
+ * # Safety
+ * `p` must be null or point to a writable [`PnNvnProgram`]; `b` must be null or point to a readable [`PnNvnProgramBuilder`].
+ */
+bool pn_nvn_prog_builder_init(PnNvnProgram *p,
+                              const struct PnNvnProgramBuilder *b,
+                              bool (*set_shaders)(PnNvnProgram*, int32_t, const PnNvnShaderData*));
+
+/**
+ * Validates and extracts an NVN2 program builder's fields for `nvnProgramInitializeFromBuilder`.
+ *
+ * Returns `false` if `b` is null, `n < 0 || n > 6`, or `n > 0 && sd.is_null()`.
+ * On success, writes the extracted fields to each non-null output pointer.
+ *
+ * # Safety
+ * `b` must be null or point to a readable [`PnNvnProgramBuilder`]; each output pointer must be null or writable.
+ */
+bool pn_nvn_prog_builder_extract(const struct PnNvnProgramBuilder *b,
+                                 void **dev,
+                                 int32_t *n,
+                                 const PnNvnShaderData **sd);
 
 /**
  * The keys `nvnProgramSetShaders` made for the program at `p`, which has its new serial: bit i of `ok` for `key[i]`. With

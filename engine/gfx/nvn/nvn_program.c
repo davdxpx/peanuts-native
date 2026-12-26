@@ -66,16 +66,15 @@ NVN_NOPROTO(nvnProgramSetShadersExt, NVNboolean, NVNprogram *p, int n, const sha
     return h_nvnProgramSetShaders(p, n, plain);
 }
 
-// NVN2 (Switch 2) creates programs from a builder: SetDefaults, SetDevice, SetShaders(count, NVNshaderData[]) and then nvnProgramInitializeFromBuilder (Donkey Kong Bananza). The stages are
-// 16-byte {data, control} pairs as in NVN, so initializing from the builder is nvnProgramInitialize + nvnProgramSetShaders. The builder only keeps the caller's array, which the game keeps
-// until it initializes the program (its stack frame), as other NVN builders keep their pointers
-typedef struct { NVNdevice *dev; const NVNshaderData *sd; int n; } prog_builder_t;
-NVN_NOPROTO(nvnProgramBuilderSetDefaults, void, void *b) { memset(b, 0, sizeof(prog_builder_t)); }
-NVN_NOPROTO(nvnProgramBuilderSetDevice, void, void *b, NVNdevice *d) { ((prog_builder_t *)b)->dev = d; }
-NVN_NOPROTO(nvnProgramBuilderSetShaders, void, void *b, int n, const NVNshaderData *sd) { ((prog_builder_t *)b)->n = n; ((prog_builder_t *)b)->sd = sd; }
+// NVN2 (Switch 2) creates programs from a builder (Donkey Kong Bananza): state, validation, and initialization live in crates/rt-nvn/src/programs.rs (exact prog_builder_t ABI).
+typedef PnNvnProgramBuilder prog_builder_t;
+static bool prog_builder_set_cb(PnNvnProgram *p, int n, const PnNvnShaderData *sd) { return h_nvnProgramSetShaders((NVNprogram *)p, n, (const NVNshaderData *)sd); }
+NVN_NOPROTO(nvnProgramBuilderSetDefaults, void, void *b) { pn_nvn_prog_builder_defaults((prog_builder_t *)b); }
+NVN_NOPROTO(nvnProgramBuilderSetDevice, void, void *b, NVNdevice *d) { pn_nvn_prog_builder_set_device((prog_builder_t *)b, d); }
+NVN_NOPROTO(nvnProgramBuilderSetShaders, void, void *b, int n, const NVNshaderData *sd) { pn_nvn_prog_builder_set_shaders((prog_builder_t *)b, n, sd); }
 NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const void *b) {
     const prog_builder_t *o = (const prog_builder_t *)b;
-    return h_nvnProgramInitialize(p, o->dev) && (!o->n || h_nvnProgramSetShaders(p, o->n, o->sd));
+    return pn_nvn_prog_builder_init((prog_t *)p, o, prog_builder_set_cb);
 }
 
 // nvnProgramSetSampleShading (NVN 53+): whether the program's fragment shader runs once per sample of a multisampled target. Metroid Prime Remastered sets it on its programs

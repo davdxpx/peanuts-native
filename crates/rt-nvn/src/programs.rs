@@ -220,6 +220,145 @@ impl Programs {
     }
 }
 
+/// Builder state for NVN2 programs (`nvnProgramBuilder*` and `nvnProgramInitializeFromBuilder`).
+///
+/// Matches the C `prog_builder_t` ABI (`{ dev, sd, n }`, 24 bytes with 4 bytes of trailing padding on 64-bit targets).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PnNvnProgramBuilder {
+    pub dev: *mut c_void,
+    pub sd: *const PnNvnShaderData,
+    pub n: i32,
+}
+
+/// Initializes an NVN2 program builder to all zeros, including any trailing padding.
+///
+/// # Safety
+/// `b` must be null or point to a writable [`PnNvnProgramBuilder`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_nvn_prog_builder_defaults(b: *mut PnNvnProgramBuilder) {
+    if b.is_null() {
+        return;
+    }
+    // SAFETY: checked non-null; caller guarantees writable storage for one builder.
+    unsafe { b.write_bytes(0, 1) };
+}
+
+/// Sets the device pointer stored in an NVN2 program builder.
+///
+/// # Safety
+/// `b` must be null or point to a writable [`PnNvnProgramBuilder`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_nvn_prog_builder_set_device(
+    b: *mut PnNvnProgramBuilder,
+    dev: *mut c_void,
+) {
+    if b.is_null() {
+        return;
+    }
+    // SAFETY: checked non-null; caller guarantees writable storage for one builder.
+    unsafe { (*b).dev = dev };
+}
+
+/// Sets the stage count and shader array pointer stored in an NVN2 program builder.
+///
+/// As with other NVN builders, the caller keeps the array alive until `nvnProgramInitializeFromBuilder`.
+///
+/// # Safety
+/// `b` must be null or point to a writable [`PnNvnProgramBuilder`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_nvn_prog_builder_set_shaders(
+    b: *mut PnNvnProgramBuilder,
+    n: i32,
+    sd: *const PnNvnShaderData,
+) {
+    if b.is_null() {
+        return;
+    }
+    // SAFETY: checked non-null; caller guarantees writable storage for one builder.
+    unsafe {
+        (*b).n = n;
+        (*b).sd = sd;
+    }
+}
+
+/// Initializes `p` from an NVN2 program builder `b`, calling `set_shaders` when stage data must be attached.
+///
+/// Returns `false` without mutating `p` if `p` or `b` is null, if `n < 0`, or if `n > 0 && sd.is_null()`.
+/// When `n == 0`, initializes `p` and returns `true` without invoking `set_shaders`.
+/// When `n > 0 && !sd.is_null()`, initializes `p` and calls `set_shaders(p, n, sd)` (allowing the caller's
+/// stage-count check and diagnostic to reject `n > 6`).
+///
+/// # Safety
+/// `p` must be null or point to a writable [`PnNvnProgram`]; `b` must be null or point to a readable [`PnNvnProgramBuilder`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_nvn_prog_builder_init(
+    p: *mut PnNvnProgram,
+    b: *const PnNvnProgramBuilder,
+    set_shaders: Option<
+        unsafe extern "C" fn(*mut PnNvnProgram, i32, *const PnNvnShaderData) -> bool,
+    >,
+) -> bool {
+    if p.is_null() || b.is_null() {
+        return false;
+    }
+    // SAFETY: checked non-null; caller guarantees readable builder storage.
+    let o = unsafe { *b };
+    if o.n < 0 || (o.n > 0 && o.sd.is_null()) {
+        return false;
+    }
+    // SAFETY: checked non-null; caller guarantees writable program object.
+    unsafe {
+        p.write_bytes(0, 1);
+        (*p).magic = PN_NVN_PROG_MAGIC;
+    }
+    if o.n == 0 {
+        return true;
+    }
+    let Some(cb) = set_shaders else {
+        return false;
+    };
+    // SAFETY: `p` is initialized and `o.sd` is non-null.
+    unsafe { cb(p, o.n, o.sd) }
+}
+
+/// Validates and extracts an NVN2 program builder's fields for `nvnProgramInitializeFromBuilder`.
+///
+/// Returns `false` if `b` is null, `n < 0 || n > 6`, or `n > 0 && sd.is_null()`.
+/// On success, writes the extracted fields to each non-null output pointer.
+///
+/// # Safety
+/// `b` must be null or point to a readable [`PnNvnProgramBuilder`]; each output pointer must be null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_nvn_prog_builder_extract(
+    b: *const PnNvnProgramBuilder,
+    dev: *mut *mut c_void,
+    n: *mut i32,
+    sd: *mut *const PnNvnShaderData,
+) -> bool {
+    if b.is_null() {
+        return false;
+    }
+    // SAFETY: checked non-null; caller guarantees readable builder storage.
+    let o = unsafe { *b };
+    if !(0..=6).contains(&o.n) || (o.n > 0 && o.sd.is_null()) {
+        return false;
+    }
+    if !dev.is_null() {
+        // SAFETY: checked non-null; caller guarantees writable output.
+        unsafe { *dev = o.dev };
+    }
+    if !n.is_null() {
+        // SAFETY: checked non-null; caller guarantees writable output.
+        unsafe { *n = o.n };
+    }
+    if !sd.is_null() {
+        // SAFETY: checked non-null; caller guarantees writable output.
+        unsafe { *sd = o.sd };
+    }
+    true
+}
+
 /// The keys `nvnProgramSetShaders` made for the program at `p`, which has its new serial: bit i of `ok` for `key[i]`. With
 /// `owned` false (a frame capture's keys) the record's owner stays as it is.
 ///
@@ -571,5 +710,270 @@ mod tests {
         assert_eq!(lens(&section), (0x48, 0x500));
         section[1] = 0xc8;
         assert_eq!(lens(&section), (0x880, 0x300));
+    }
+
+    #[test]
+    fn prog_builder_defaults_zeroes_all_fields_and_padding() {
+        assert_eq!(size_of::<PnNvnProgramBuilder>(), 24);
+        assert_eq!(std::mem::offset_of!(PnNvnProgramBuilder, dev), 0);
+        assert_eq!(std::mem::offset_of!(PnNvnProgramBuilder, sd), 8);
+        assert_eq!(std::mem::offset_of!(PnNvnProgramBuilder, n), 16);
+
+        let mut aligned = MaybeUninit::<PnNvnProgramBuilder>::uninit();
+        // SAFETY: valid aligned writable storage.
+        unsafe {
+            aligned.as_mut_ptr().write_bytes(0xAA, 1);
+            pn_nvn_prog_builder_defaults(aligned.as_mut_ptr());
+            let bytes = std::slice::from_raw_parts(
+                aligned.as_ptr().cast::<u8>(),
+                size_of::<PnNvnProgramBuilder>(),
+            );
+            assert!(bytes.iter().all(|&byte| byte == 0));
+            let val = aligned.assume_init();
+            assert!(val.dev.is_null() && val.sd.is_null() && val.n == 0);
+        }
+    }
+
+    #[test]
+    fn prog_builder_null_guards_are_safe() {
+        let mut dev: *mut c_void = ptr::without_provenance_mut(0x111);
+        let mut n: i32 = 99;
+        let mut sd: *const PnNvnShaderData = ptr::without_provenance(0x222);
+        // SAFETY: null pointers are explicitly guarded by all builder entrypoints.
+        unsafe {
+            pn_nvn_prog_builder_defaults(ptr::null_mut());
+            pn_nvn_prog_builder_set_device(ptr::null_mut(), dev);
+            pn_nvn_prog_builder_set_shaders(ptr::null_mut(), 2, sd);
+            assert!(!pn_nvn_prog_builder_extract(
+                ptr::null(),
+                &mut dev,
+                &mut n,
+                &mut sd
+            ));
+        }
+        assert_eq!(dev.addr(), 0x111);
+        assert_eq!(n, 99);
+        assert_eq!(sd.addr(), 0x222);
+
+        // Null output pointers on a valid builder succeed without crashing.
+        let mut b = MaybeUninit::<PnNvnProgramBuilder>::uninit();
+        // SAFETY: valid builder storage and null outputs.
+        unsafe {
+            pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+            assert!(pn_nvn_prog_builder_extract(
+                b.as_ptr(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut()
+            ));
+        }
+    }
+
+    #[test]
+    fn prog_builder_empty_n_zero_extracts_cleanly() {
+        let dev: *mut c_void = ptr::without_provenance_mut(0xCAFE);
+        let mut b = MaybeUninit::<PnNvnProgramBuilder>::uninit();
+        let (mut out_dev, mut out_n, mut out_sd) = (
+            ptr::null_mut(),
+            -1,
+            ptr::without_provenance::<PnNvnShaderData>(0x1234),
+        );
+        // SAFETY: valid builder and output pointers.
+        unsafe {
+            pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+            pn_nvn_prog_builder_set_device(b.as_mut_ptr(), dev);
+            pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), 0, ptr::null());
+            assert!(pn_nvn_prog_builder_extract(
+                b.as_ptr(),
+                &mut out_dev,
+                &mut out_n,
+                &mut out_sd
+            ));
+        }
+        assert_eq!(out_dev, dev);
+        assert_eq!(out_n, 0);
+        assert!(out_sd.is_null());
+    }
+
+    #[test]
+    fn prog_builder_rejects_negative_overflow_and_null_shader_array() {
+        let stages = [PnNvnShaderData {
+            data: 0x1000,
+            control: SECTION,
+        }; 2];
+        let mut b = MaybeUninit::<PnNvnProgramBuilder>::uninit();
+        for (bad_n, bad_sd) in [
+            (-1, stages.as_ptr()),
+            (i32::MIN, stages.as_ptr()),
+            (7, stages.as_ptr()),
+            (i32::MAX, stages.as_ptr()),
+            (1, ptr::null()),
+            (6, ptr::null()),
+        ] {
+            let mut out_n = 42;
+            // SAFETY: valid builder and output pointer.
+            unsafe {
+                pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+                pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), bad_n, bad_sd);
+                assert!(
+                    !pn_nvn_prog_builder_extract(
+                        b.as_ptr(),
+                        ptr::null_mut(),
+                        &mut out_n,
+                        ptr::null_mut()
+                    ),
+                    "expected rejection for n={bad_n}, sd_null={}",
+                    bad_sd.is_null()
+                );
+            }
+            assert_eq!(out_n, 42, "failed extract must not mutate outputs");
+        }
+    }
+
+    #[test]
+    fn prog_builder_propagates_shader_stages_and_device() {
+        let dev: *mut c_void = ptr::without_provenance_mut(0xBEEF);
+        let stages = [
+            PnNvnShaderData {
+                data: 0x40_0000,
+                control: SECTION,
+            },
+            PnNvnShaderData {
+                data: 0x50_0000,
+                control: OTHER_SECTION,
+            },
+        ];
+        let mut b = MaybeUninit::<PnNvnProgramBuilder>::uninit();
+        let (mut out_dev, mut out_n, mut out_sd) = (ptr::null_mut(), 0, ptr::null());
+        // SAFETY: valid builder, stage array, and output pointers.
+        unsafe {
+            pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+            pn_nvn_prog_builder_set_device(b.as_mut_ptr(), dev);
+            pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), stages.len() as i32, stages.as_ptr());
+            assert!(pn_nvn_prog_builder_extract(
+                b.as_ptr(),
+                &mut out_dev,
+                &mut out_n,
+                &mut out_sd
+            ));
+            assert_eq!(out_dev, dev);
+            assert_eq!(out_n, 2);
+            assert_eq!(out_sd, stages.as_ptr());
+            let got = std::slice::from_raw_parts(out_sd, out_n as usize);
+            assert_eq!(got[0], stages[0]);
+            assert_eq!(got[1], stages[1]);
+        }
+    }
+
+    #[test]
+    fn prog_builder_init_handles_null_empty_invalid_and_stages() {
+        use std::cell::Cell;
+        thread_local! {
+            static CALLS: Cell<usize> = const { Cell::new(0) };
+            static LAST_N: Cell<i32> = const { Cell::new(-1) };
+        }
+        unsafe extern "C" fn fake_set(
+            p: *mut PnNvnProgram,
+            n: i32,
+            sd: *const PnNvnShaderData,
+        ) -> bool {
+            CALLS.with(|c| c.set(c.get() + 1));
+            LAST_N.with(|v| v.set(n));
+            if !(0..=6).contains(&n) || sd.is_null() {
+                return false;
+            }
+            // SAFETY: test provides a valid program and `n` stages.
+            unsafe {
+                (*p).nstage = n as u32;
+                ptr::copy_nonoverlapping(sd, ptr::addr_of_mut!((*p).sd).cast(), n as usize);
+            }
+            true
+        }
+
+        let stages = [
+            PnNvnShaderData {
+                data: 0x40_0000,
+                control: SECTION,
+            },
+            PnNvnShaderData {
+                data: 0x50_0000,
+                control: OTHER_SECTION,
+            },
+        ];
+        let mut p = program(99, 5);
+        let mut b = MaybeUninit::<PnNvnProgramBuilder>::uninit();
+
+        // Null program or builder returns false without calling callback.
+        CALLS.with(|c| c.set(0));
+        // SAFETY: null pointers are explicitly guarded.
+        unsafe {
+            pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+            assert!(!pn_nvn_prog_builder_init(
+                ptr::null_mut(),
+                b.as_ptr(),
+                Some(fake_set)
+            ));
+            assert!(!pn_nvn_prog_builder_init(
+                &mut p,
+                ptr::null(),
+                Some(fake_set)
+            ));
+        }
+        assert_eq!(CALLS.with(Cell::get), 0);
+        assert_eq!(p.serial, 99);
+
+        // Negative count or non-zero count with null sd returns false without mutating `p`.
+        for (bad_n, bad_sd) in [(-1, stages.as_ptr()), (2, ptr::null())] {
+            // SAFETY: valid builder storage.
+            unsafe {
+                pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+                pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), bad_n, bad_sd);
+                assert!(!pn_nvn_prog_builder_init(
+                    &mut p,
+                    b.as_ptr(),
+                    Some(fake_set)
+                ));
+            }
+            assert_eq!(CALLS.with(Cell::get), 0);
+            assert_eq!(p.serial, 99);
+        }
+
+        // Empty `n == 0` initializes `p` and skips callback.
+        // SAFETY: valid program and builder.
+        unsafe {
+            pn_nvn_prog_builder_defaults(b.as_mut_ptr());
+            assert!(pn_nvn_prog_builder_init(&mut p, b.as_ptr(), Some(fake_set)));
+        }
+        assert_eq!(CALLS.with(Cell::get), 0);
+        assert_eq!((p.magic, p.nstage, p.serial), (PN_NVN_PROG_MAGIC, 0, 0));
+
+        // Missing callback for non-empty builder returns false.
+        // SAFETY: valid program and builder.
+        unsafe {
+            pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), 2, stages.as_ptr());
+            assert!(!pn_nvn_prog_builder_init(&mut p, b.as_ptr(), None));
+        }
+
+        // Overflow `n == 7` with non-null array forwards to callback (preserving `old_c` diagnostic).
+        // SAFETY: valid program and builder; callback rejects `n > 6` before reading `sd`.
+        unsafe {
+            pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), 7, stages.as_ptr());
+            assert!(!pn_nvn_prog_builder_init(
+                &mut p,
+                b.as_ptr(),
+                Some(fake_set)
+            ));
+        }
+        assert_eq!((CALLS.with(Cell::get), LAST_N.with(Cell::get)), (1, 7));
+
+        // Valid `n == 2` initializes `p` and propagates stage entries.
+        // SAFETY: valid program, builder, and 2-stage array.
+        unsafe {
+            pn_nvn_prog_builder_set_shaders(b.as_mut_ptr(), 2, stages.as_ptr());
+            assert!(pn_nvn_prog_builder_init(&mut p, b.as_ptr(), Some(fake_set)));
+        }
+        assert_eq!((CALLS.with(Cell::get), LAST_N.with(Cell::get)), (2, 2));
+        assert_eq!((p.magic, p.nstage, p.serial), (PN_NVN_PROG_MAGIC, 2, 0));
+        assert_eq!(&p.sd[..2], &stages);
     }
 }
