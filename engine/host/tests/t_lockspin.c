@@ -63,7 +63,7 @@ static int g_owner_hostwork, g_tag_is_id, g_close_owner;   // g_close_owner (cas
 static _Atomic uint32_t g_locks[320];
 static _Atomic uint32_t *g_lockp;        // the lock word of the current case
 static int g_nlock;
-static void new_lock(void) { if (g_nlock >= 256) abort(); g_lockp = &g_locks[g_nlock++]; atomic_store(g_lockp, 0); }
+static void new_lock(void) { if (g_nlock >= 320) abort(); g_lockp = &g_locks[g_nlock++]; atomic_store(g_lockp, 0); }
 
 // Owner of cases a, b, e to i: holds the lock (arg: its address), runs (busy, so it stays runnable) for g_busy_ns, then unlocks through svc 0x1B
 static void owner_fn(uint64_t arg) {
