@@ -1,0 +1,5 @@
+kind	name	function	commit	fate	where	test	why
+function	dc			gone			replaced by u32::div_ceil in crates/rt-vk-backend/src/exec/upscale.rs::plan_eval
+function	f16			moved	crates/rt-vk-backend/src/exec/upscale.rs::f32_to_f16_bits	crates/rt-vk-backend/src/exec/upscale.rs::fsr3_f16_and_lanczos_lut	
+function	fbits			gone			replaced by f32::to_bits in crates/rt-vk-backend/src/exec/upscale.rs::plan_eval
+function	fsr3_bits_f32			gone			replaced by f32::from_bits in crates/rt-vk-backend/src/exec/upscale.rs::read_fsr3_controls

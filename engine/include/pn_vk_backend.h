@@ -579,6 +579,75 @@ extern int g_vattr_clear;
 
 #define PN_VKB_DLSS_W_COUNT 11
 
+/**
+ * FSR 3.1 compute pass indices (matching `g_kinds` / `g_code` in `vka_fsr3.c`).
+ */
+#define PN_VKB_FSR3_PASS_PREP 0
+
+#define PN_VKB_FSR3_PASS_LUMA 1
+
+#define PN_VKB_FSR3_PASS_SCP 2
+
+#define PN_VKB_FSR3_PASS_SC 3
+
+#define PN_VKB_FSR3_PASS_REACT 4
+
+#define PN_VKB_FSR3_PASS_INSTAB 5
+
+#define PN_VKB_FSR3_PASS_ACC 6
+
+#define PN_VKB_FSR3_PASS_ACCS 7
+
+#define PN_VKB_FSR3_PASS_RCAS 8
+
+#define PN_VKB_FSR3_NPASS 9
+
+/**
+ * Minimum mip levels allocated in the FSR 3.1 SPD pyramid texture.
+ */
+#define PN_VKB_FSR3_SPD_STORED_MIPS 6
+
+/**
+ * One constant block per UBO slot (Adreno's `minUniformBufferOffsetAlignment` is 64).
+ */
+#define PN_VKB_FSR3_SLOT 256
+
+/**
+ * Constant-buffer bytes per evaluation: `cbFSR3Upscaler`, `cbSPD`, `cbRCAS`.
+ */
+#define PN_VKB_FSR3_FRAME (3 * PN_VKB_FSR3_SLOT)
+
+/**
+ * Maximum FSR 3.1 evaluations kept in flight in the constant-buffer ring.
+ */
+#define PN_VKB_FSR3_RING 16
+
+/**
+ * Byte offset of the 128-entry Lanczos-2 upload table after the constant-buffer ring.
+ */
+#define PN_VKB_FSR3_LUT_OFF (PN_VKB_FSR3_RING * PN_VKB_FSR3_FRAME)
+
+/**
+ * Number of `i16` entries in the FSR 3.1 Lanczos-2 filter LUT.
+ */
+#define PN_VKB_FSR3_LUT_LEN 128
+
+/**
+ * Maximum number of compute dispatches in one FSR 3.1 evaluation (8 with sharpening on).
+ */
+#define PN_VKB_FSR3_MAX_DISPATCHES 8
+
+/**
+ * Result status codes returned by `pn_vkb_fsr3_resolve_target`.
+ */
+#define PN_VKB_FSR3_TARGET_OK 0
+
+#define PN_VKB_FSR3_TARGET_BAD_GEOMETRY 1
+
+#define PN_VKB_FSR3_TARGET_BAD_FORMAT 2
+
+#define PN_VKB_FSR3_TARGET_NO_TRANSFER_DST 3
+
 #define QueryPoolInfo_OCCLUSION 0
 
 #define QueryPoolInfo_TIMESTAMP 2
@@ -3101,6 +3170,138 @@ typedef struct PnVkbDlssHost {
      */
     vka_img *(*tex_image)(const PnNvnTexture *tex, void *cmd);
 } PnVkbDlssHost;
+
+/**
+ * Pure inputs for one FSR 3.1 evaluation (no Vulkan handles).
+ */
+typedef struct PnVkbFsr3EvalInput {
+    int32_t src_x;
+    int32_t src_y;
+    uint32_t rw;
+    uint32_t rh;
+    uint32_t src_w;
+    uint32_t src_h;
+    uint32_t src_aspect;
+    uint32_t src_samples;
+    uint32_t src_base;
+    int32_t dst_x;
+    int32_t dst_y;
+    uint32_t ow;
+    uint32_t oh;
+    uint32_t dst_w;
+    uint32_t dst_h;
+    uint32_t dst_aspect;
+    uint32_t dst_samples;
+    uint32_t dst_base;
+    int32_t dst_vk_fmt;
+    uint32_t dst_usage;
+    uint32_t dst_fmt_features;
+    uint32_t depth_w;
+    uint32_t depth_h;
+    uint32_t depth_aspect;
+    uint32_t depth_samples;
+    uint32_t motion_w;
+    uint32_t motion_h;
+    int enc;
+    bool dlss_ready;
+    uint32_t reset;
+    float jitter[2];
+    float mv[2];
+    /**
+     * Monotonic timestamp in nanoseconds (`CLOCK_MONOTONIC`).
+     */
+    uint64_t now_ns;
+    /**
+     * Currently allocated resource metadata (`has_res == false` before first allocation).
+     */
+    bool has_res;
+    uint32_t cur_rw;
+    uint32_t cur_rh;
+    uint32_t cur_uw;
+    uint32_t cur_uh;
+    int32_t cur_out_fmt;
+    bool cur_has_out;
+} PnVkbFsr3EvalInput;
+
+/**
+ * Output sizing and recreation decision resolved before Vulkan views or resources are created.
+ */
+typedef struct PnVkbFsr3Target {
+    uint32_t uw;
+    uint32_t uh;
+    uint32_t ow;
+    uint32_t oh;
+    int32_t out_fmt;
+    bool direct;
+    bool scaled;
+    bool recreate;
+    uint32_t spd_levels;
+} PnVkbFsr3Target;
+
+/**
+ * One scheduled FSR 3.1 compute pass and its workgroup dimensions `(gx, gy, 1)`.
+ */
+typedef struct PnVkbFsr3Dispatch {
+    uint32_t pass;
+    uint32_t gx;
+    uint32_t gy;
+} PnVkbFsr3Dispatch;
+
+/**
+ * `cbFSR3Upscaler` uniform block (std140, 148 bytes).
+ */
+typedef struct PnVkbFsr3Consts {
+    int32_t render_size[2];
+    int32_t previous_render_size[2];
+    int32_t upscale_size[2];
+    int32_t previous_upscale_size[2];
+    int32_t max_render_size[2];
+    int32_t max_upscale_size[2];
+    float device_to_view_depth[4];
+    float jitter[2];
+    float previous_jitter[2];
+    float motion_vector_scale[2];
+    float downscale_factor[2];
+    float motion_vector_jitter_cancellation[2];
+    float tan_half_fov;
+    float jitter_phase_count;
+    float delta_time;
+    float delta_pre_exposure;
+    float view_space_to_meters;
+    float frame_index;
+    float velocity_factor;
+    float reactiveness_scale;
+    float shading_change_scale;
+    float accumulation_added_per_frame;
+    float min_disocclusion_accumulation;
+} PnVkbFsr3Consts;
+
+/**
+ * `cbSPD` uniform block (24 bytes).
+ */
+typedef struct PnVkbFsr3Spd {
+    uint32_t mips;
+    uint32_t num_work_groups;
+    uint32_t work_group_offset[2];
+    uint32_t render_size[2];
+} PnVkbFsr3Spd;
+
+/**
+ * Full per-evaluation FSR 3.1 execution plan returned to `vka_fsr3.c`.
+ */
+typedef struct PnVkbFsr3Plan {
+    bool first;
+    bool reset;
+    uint32_t parity;
+    uint32_t prev_parity;
+    bool sharpen;
+    uint32_t ubo_off;
+    uint32_t dispatch_count;
+    struct PnVkbFsr3Dispatch dispatches[PN_VKB_FSR3_MAX_DISPATCHES];
+    struct PnVkbFsr3Consts consts;
+    struct PnVkbFsr3Spd spd;
+    uint32_t rcas[4];
+} PnVkbFsr3Plan;
 
 /**
  * What LSFG 4 needs to know of the device beside what the textures know (`pn_vkb_tex_init`).
@@ -6763,6 +6964,54 @@ int pn_vkb_upscale_run(const struct PnVkbDlssHost *h,
                        int dy,
                        int ow,
                        int oh);
+
+/**
+ * Returns whether FSR 3.1 should select the quad-shuffle SPD pyramid pipelines.
+ * Reads `DM_VK_FSR3_WAVE` from live controls when present (`-1` = `hal_wave_default`).
+ */
+bool pn_vkb_fsr3_use_wave_quads(bool hal_wave_default, bool has_quad_ops, bool has_compute_stage);
+
+/**
+ * Returns the SPD pyramid mip count to allocate for render size `rw` x `rh`.
+ */
+uint32_t pn_vkb_fsr3_spd_storage_levels(uint32_t rw, uint32_t rh);
+
+/**
+ * Checks whether `fmt` supports all optimal-tiling features FSR 3.1 requires.
+ */
+bool pn_vkb_fsr3_format_supported(int32_t fmt, uint32_t optimal_tiling_features);
+
+/**
+ * Writes FSR 3.1's 128-entry Lanczos-2 filter LUT into `out`; returns false if `out` is null or too short.
+ *
+ * # Safety
+ *
+ * `out` must point to at least `len` writable `i16` elements when non-null.
+ */
+bool pn_vkb_fsr3_build_lut(int16_t *out,
+                           size_t len);
+
+/**
+ * Validates FSR 3.1 inputs, resolves output format / live `DM_VK_FSR3_OUT` sizing, and computes
+ * direct/scaled/recreate flags. Returns `PN_VKB_FSR3_TARGET_*`.
+ *
+ * # Safety
+ *
+ * `inp` and `out` must be valid non-null pointers.
+ */
+int pn_vkb_fsr3_resolve_target(const struct PnVkbFsr3EvalInput *inp, struct PnVkbFsr3Target *out);
+
+/**
+ * Advances FSR 3.1 temporal state and produces the constant blocks and pass dispatch plan for one
+ * evaluation. Call only after Vulkan views and resources are ready.
+ *
+ * # Safety
+ *
+ * `inp`, `target`, and `out` must be valid non-null pointers.
+ */
+bool pn_vkb_fsr3_plan_eval(const struct PnVkbFsr3EvalInput *inp,
+                           const struct PnVkbFsr3Target *target,
+                           struct PnVkbFsr3Plan *out);
 
 /**
  * The bytes a copy of `n` writes takes, with their arrays. `SIZE_MAX`: one has a `pNext` chain or no array, and is not copied.

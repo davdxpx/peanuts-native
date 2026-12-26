@@ -24,7 +24,11 @@ use rt_ir::objects::PnNvnTexture;
 use rt_ir::{DLSS_COLOR, DLSS_DEPTH, DLSS_MOTION, DLSS_OUTPUT, PDlss};
 use rt_rendergraph::t2t_path::{PnRgRectPair, pn_rg_clamp_rect_pair};
 use rt_texture::format::{
-    FEAT_BLIT_DST, FEAT_BLIT_SRC, FEAT_STORAGE_IMAGE, vk::R16G16B16A16_SFLOAT,
+    FEAT_BLIT_DST, FEAT_BLIT_SRC, FEAT_SAMPLED_IMAGE, FEAT_STORAGE_IMAGE,
+    vk::{
+        R8_UNORM, R8G8B8A8_UNORM, R16_SFLOAT, R16_SNORM, R16G16_SFLOAT, R16G16B16A16_SFLOAT,
+        R32_SFLOAT, R32_UINT, R32G32B32A32_SFLOAT,
+    },
 };
 use rt_texture::image::PnTexImg;
 use std::ffi::{CStr, c_int, c_void};
@@ -1635,6 +1639,757 @@ pub unsafe extern "C" fn pn_vkb_upscale_run(
     )
 }
 
+// ---------------------------------------------------------------------------
+// FSR 3.1 temporal upscaler orchestration (resource sizing, pyramid/mip counts,
+// history/frame/jitter/exposure/reset state, recreate triggers, UBO packing,
+// Lanczos-2 LUT, wave/quad selection, and dispatch workgroup planning) moved
+// from `engine/gfx/vk_android/vka_fsr3.c`. Shader SPIR-V blobs and Vulkan
+// pipeline/descriptor/image execution stay in C.
+// ---------------------------------------------------------------------------
+
+/// `VK_IMAGE_USAGE_TRANSFER_DST_BIT`.
+const USAGE_TRANSFER_DST: u32 = 0x0000_0002;
+/// `VK_IMAGE_USAGE_STORAGE_BIT`.
+const USAGE_STORAGE: u32 = 0x0000_0020;
+/// `VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT`.
+const FEAT_STORAGE_IMAGE_ATOMIC: u32 = 0x0000_0004;
+
+/// FSR 3.1 compute pass indices (matching `g_kinds` / `g_code` in `vka_fsr3.c`).
+pub const PN_VKB_FSR3_PASS_PREP: usize = 0;
+pub const PN_VKB_FSR3_PASS_LUMA: usize = 1;
+pub const PN_VKB_FSR3_PASS_SCP: usize = 2;
+pub const PN_VKB_FSR3_PASS_SC: usize = 3;
+pub const PN_VKB_FSR3_PASS_REACT: usize = 4;
+pub const PN_VKB_FSR3_PASS_INSTAB: usize = 5;
+pub const PN_VKB_FSR3_PASS_ACC: usize = 6;
+pub const PN_VKB_FSR3_PASS_ACCS: usize = 7;
+pub const PN_VKB_FSR3_PASS_RCAS: usize = 8;
+pub const PN_VKB_FSR3_NPASS: usize = 9;
+
+/// Minimum mip levels allocated in the FSR 3.1 SPD pyramid texture.
+pub const PN_VKB_FSR3_SPD_STORED_MIPS: u32 = 6;
+/// Maximum mip count written into `cbSPD`.
+const FSR3_SPD_MAX_MIPS: u32 = 12;
+/// One constant block per UBO slot (Adreno's `minUniformBufferOffsetAlignment` is 64).
+pub const PN_VKB_FSR3_SLOT: u32 = 256;
+/// Constant-buffer bytes per evaluation: `cbFSR3Upscaler`, `cbSPD`, `cbRCAS`.
+pub const PN_VKB_FSR3_FRAME: u32 = 3 * PN_VKB_FSR3_SLOT;
+/// Maximum FSR 3.1 evaluations kept in flight in the constant-buffer ring.
+pub const PN_VKB_FSR3_RING: u32 = 16;
+/// Byte offset of the 128-entry Lanczos-2 upload table after the constant-buffer ring.
+pub const PN_VKB_FSR3_LUT_OFF: u32 = PN_VKB_FSR3_RING * PN_VKB_FSR3_FRAME;
+/// Number of `i16` entries in the FSR 3.1 Lanczos-2 filter LUT.
+pub const PN_VKB_FSR3_LUT_LEN: usize = 128;
+/// Maximum number of compute dispatches in one FSR 3.1 evaluation (8 with sharpening on).
+pub const PN_VKB_FSR3_MAX_DISPATCHES: usize = 8;
+
+/// Internal FSR 3.1 storage image formats checked against device capabilities before setup.
+const FSR3_STORAGE_FMTS: [i32; 8] = [
+    R8_UNORM,
+    R16_SFLOAT,
+    R8G8B8A8_UNORM,
+    R16G16B16A16_SFLOAT,
+    R16G16_SFLOAT,
+    R32_SFLOAT,
+    R32_UINT,
+    R32G32B32A32_SFLOAT,
+];
+
+/// `cbFSR3Upscaler` uniform block (std140, 148 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PnVkbFsr3Consts {
+    pub render_size: [i32; 2],
+    pub previous_render_size: [i32; 2],
+    pub upscale_size: [i32; 2],
+    pub previous_upscale_size: [i32; 2],
+    pub max_render_size: [i32; 2],
+    pub max_upscale_size: [i32; 2],
+    pub device_to_view_depth: [f32; 4],
+    pub jitter: [f32; 2],
+    pub previous_jitter: [f32; 2],
+    pub motion_vector_scale: [f32; 2],
+    pub downscale_factor: [f32; 2],
+    pub motion_vector_jitter_cancellation: [f32; 2],
+    pub tan_half_fov: f32,
+    pub jitter_phase_count: f32,
+    pub delta_time: f32,
+    pub delta_pre_exposure: f32,
+    pub view_space_to_meters: f32,
+    pub frame_index: f32,
+    pub velocity_factor: f32,
+    pub reactiveness_scale: f32,
+    pub shading_change_scale: f32,
+    pub accumulation_added_per_frame: f32,
+    pub min_disocclusion_accumulation: f32,
+}
+
+const _: () = assert!(size_of::<PnVkbFsr3Consts>() == 148);
+
+/// `cbSPD` uniform block (24 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnVkbFsr3Spd {
+    pub mips: u32,
+    pub num_work_groups: u32,
+    pub work_group_offset: [u32; 2],
+    pub render_size: [u32; 2],
+}
+
+const _: () = assert!(size_of::<PnVkbFsr3Spd>() == 24);
+
+/// One scheduled FSR 3.1 compute pass and its workgroup dimensions `(gx, gy, 1)`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnVkbFsr3Dispatch {
+    pub pass: u32,
+    pub gx: u32,
+    pub gy: u32,
+}
+
+/// Pure inputs for one FSR 3.1 evaluation (no Vulkan handles).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PnVkbFsr3EvalInput {
+    pub src_x: i32,
+    pub src_y: i32,
+    pub rw: u32,
+    pub rh: u32,
+    pub src_w: u32,
+    pub src_h: u32,
+    pub src_aspect: u32,
+    pub src_samples: u32,
+    pub src_base: u32,
+
+    pub dst_x: i32,
+    pub dst_y: i32,
+    pub ow: u32,
+    pub oh: u32,
+    pub dst_w: u32,
+    pub dst_h: u32,
+    pub dst_aspect: u32,
+    pub dst_samples: u32,
+    pub dst_base: u32,
+    pub dst_vk_fmt: i32,
+    pub dst_usage: u32,
+    pub dst_fmt_features: u32,
+
+    pub depth_w: u32,
+    pub depth_h: u32,
+    pub depth_aspect: u32,
+    pub depth_samples: u32,
+
+    pub motion_w: u32,
+    pub motion_h: u32,
+
+    pub enc: c_int,
+    pub dlss_ready: bool,
+    pub reset: u32,
+    pub jitter: [f32; 2],
+    pub mv: [f32; 2],
+
+    /// Monotonic timestamp in nanoseconds (`CLOCK_MONOTONIC`).
+    pub now_ns: u64,
+    /// Currently allocated resource metadata (`has_res == false` before first allocation).
+    pub has_res: bool,
+    pub cur_rw: u32,
+    pub cur_rh: u32,
+    pub cur_uw: u32,
+    pub cur_uh: u32,
+    pub cur_out_fmt: i32,
+    pub cur_has_out: bool,
+}
+
+/// Output sizing and recreation decision resolved before Vulkan views or resources are created.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnVkbFsr3Target {
+    pub uw: u32,
+    pub uh: u32,
+    pub ow: u32,
+    pub oh: u32,
+    pub out_fmt: i32,
+    pub direct: bool,
+    pub scaled: bool,
+    pub recreate: bool,
+    pub spd_levels: u32,
+}
+
+/// Full per-evaluation FSR 3.1 execution plan returned to `vka_fsr3.c`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PnVkbFsr3Plan {
+    pub first: bool,
+    pub reset: bool,
+    pub parity: u32,
+    pub prev_parity: u32,
+    pub sharpen: bool,
+    pub ubo_off: u32,
+    pub dispatch_count: u32,
+    pub dispatches: [PnVkbFsr3Dispatch; PN_VKB_FSR3_MAX_DISPATCHES],
+    pub consts: PnVkbFsr3Consts,
+    pub spd: PnVkbFsr3Spd,
+    pub rcas: [u32; 4],
+}
+
+/// Result status codes returned by `pn_vkb_fsr3_resolve_target`.
+pub const PN_VKB_FSR3_TARGET_OK: c_int = 0;
+pub const PN_VKB_FSR3_TARGET_BAD_GEOMETRY: c_int = 1;
+pub const PN_VKB_FSR3_TARGET_BAD_FORMAT: c_int = 2;
+pub const PN_VKB_FSR3_TARGET_NO_TRANSFER_DST: c_int = 3;
+
+/// Live control snapshot read by one FSR 3.1 evaluation.
+#[derive(Clone, Copy, Debug)]
+struct Fsr3Controls {
+    out_w: u32,
+    out_h: u32,
+    debug_reset: bool,
+    jx: f32,
+    jy: f32,
+    mx: f32,
+    my: f32,
+    sharp: f32,
+}
+
+impl Default for Fsr3Controls {
+    fn default() -> Self {
+        Self {
+            out_w: 0,
+            out_h: 0,
+            debug_reset: false,
+            jx: 1.0,
+            jy: 1.0,
+            mx: 1.0,
+            my: 1.0,
+            sharp: 0.5,
+        }
+    }
+}
+
+fn read_fsr3_controls(live: Option<&PnLiveControls>) -> Fsr3Controls {
+    let Some(l) = live else {
+        return Fsr3Controls::default();
+    };
+    Fsr3Controls {
+        out_w: l.fsr3_out_w.load(Relaxed),
+        out_h: l.fsr3_out_h.load(Relaxed),
+        debug_reset: l.upscale_debug_reset.load(Relaxed) != 0,
+        jx: l.upscale_debug_jx.load(Relaxed) as f32,
+        jy: l.upscale_debug_jy.load(Relaxed) as f32,
+        mx: l.upscale_debug_mx.load(Relaxed) as f32,
+        my: l.upscale_debug_my.load(Relaxed) as f32,
+        sharp: f32::from_bits(l.fsr3_sharp_bits.load(Relaxed)),
+    }
+}
+
+/// Pure SPD pyramid storage mip count: `max(floor(log2(max(rw/2, rh/2))) + 1, 6)`.
+fn fsr3_spd_storage_levels(rw: u32, rh: u32) -> u32 {
+    let hw = rw / 2;
+    let hh = rh / 2;
+    let m = hw.max(hh);
+    let mut levels = 1u32;
+    while (1u64 << levels) <= u64::from(m) {
+        levels += 1;
+    }
+    levels.max(PN_VKB_FSR3_SPD_STORED_MIPS)
+}
+
+/// Pure SPD `cbSPD.mips` count: `min(floor(log2(max(rw, rh))), 12)`.
+fn fsr3_spd_mips(rw: u32, rh: u32) -> u32 {
+    let mx = rw.max(rh);
+    let mut mips = 0u32;
+    while (2u64 << mips) <= u64::from(mx) {
+        mips += 1;
+    }
+    mips.min(FSR3_SPD_MAX_MIPS)
+}
+
+/// Pure `DM_VK_FSR3_WAVE` / HAL default / subgroup capability check for quad-shuffle SPD pyramids.
+fn fsr3_use_wave_quads(
+    wave_cfg: i32,
+    hal_wave_default: bool,
+    has_quad_ops: bool,
+    has_compute_stage: bool,
+) -> bool {
+    let wave_on = if wave_cfg < 0 {
+        hal_wave_default
+    } else {
+        wave_cfg != 0
+    };
+    has_quad_ops && has_compute_stage && wave_on
+}
+
+/// IEEE-754 binary32 to binary16 conversion (round-to-nearest-even), matching C's `_Float16` cast.
+fn f32_to_f16_bits(f: f32) -> u16 {
+    let bits = f.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32;
+    let mant = bits & 0x007f_ffff;
+    if exp == 0xff {
+        return if mant == 0 {
+            sign | 0x7c00
+        } else {
+            sign | 0x7c00 | ((mant >> 13) as u16).max(1)
+        };
+    }
+    let e = exp - 127 + 15;
+    if e >= 0x1f {
+        return sign | 0x7c00;
+    }
+    if e <= 0 {
+        if e < -10 {
+            return sign;
+        }
+        let m = mant | 0x0080_0000;
+        let shift = (14 - e) as u32;
+        let mut h = (m >> shift) as u16;
+        let rem = m & ((1u32 << shift) - 1);
+        let half = 1u32 << (shift - 1);
+        if rem > half || (rem == half && (h & 1) != 0) {
+            h += 1;
+        }
+        return sign | h;
+    }
+    let mut h = ((e as u16) << 10) | ((mant >> 13) as u16);
+    let rem = mant & 0x1fff;
+    if rem > 0x1000 || (rem == 0x1000 && (h & 1) != 0) {
+        h += 1;
+    }
+    sign | h
+}
+
+/// Fills FSR 3.1's 128-entry Lanczos-2 filter LUT (`fsr3upscalerCreate`).
+fn fsr3_fill_lut(out: &mut [i16]) {
+    for (i, slot) in out.iter_mut().take(PN_VKB_FSR3_LUT_LEN).enumerate() {
+        let x = 2.0f32 * (i as f32) / 127.0f32;
+        let px = std::f32::consts::PI * x;
+        let y = if x.abs() < f32::EPSILON {
+            1.0f32
+        } else {
+            (px.sin() / px) * ((0.5f32 * px).sin() / (0.5f32 * px))
+        };
+        *slot = (y * 32767.0f32).round() as i16;
+    }
+}
+
+/// Validates FSR 3.1 evaluation inputs, picks output format & live `DM_VK_FSR3_OUT` sizing, and
+/// determines direct/scaled/recreate flags and SPD mip depth.
+fn fsr3_resolve_target(
+    inp: &PnVkbFsr3EvalInput,
+    ctl: &Fsr3Controls,
+) -> Result<PnVkbFsr3Target, c_int> {
+    let (rw, rh, ow, oh) = (inp.rw, inp.rh, inp.ow, inp.oh);
+    let dst_end_x = (inp.dst_x as i64) + i64::from(ow);
+    let dst_end_y = (inp.dst_y as i64) + i64::from(oh);
+    if rw == 0
+        || rh == 0
+        || inp.src_x != 0
+        || inp.src_y != 0
+        || rw != inp.src_w
+        || rh != inp.src_h
+        || inp.depth_w != rw
+        || inp.depth_h != rh
+        || inp.motion_w != rw
+        || inp.motion_h != rh
+        || inp.src_aspect != ASPECT_COLOR
+        || inp.dst_aspect != ASPECT_COLOR
+        || (inp.depth_aspect & ASPECT_DEPTH) == 0
+        || inp.src_samples != 1
+        || inp.dst_samples != 1
+        || inp.depth_samples != 1
+        || inp.src_base != 0
+        || inp.dst_base != 0
+        || inp.dst_x < 0
+        || inp.dst_y < 0
+        || ow < rw
+        || oh < rh
+        || dst_end_x > i64::from(inp.dst_w)
+        || dst_end_y > i64::from(inp.dst_h)
+    {
+        return Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY);
+    }
+
+    let enc = inp.enc != 0;
+    let fmt_ok = if enc {
+        inp.dlss_ready
+    } else {
+        inp.dst_fmt_features & FEAT_STORAGE_IMAGE != 0
+    };
+    if !fmt_ok {
+        return Err(PN_VKB_FSR3_TARGET_BAD_FORMAT);
+    }
+
+    let out_fmt = if enc {
+        R16G16B16A16_SFLOAT
+    } else {
+        inp.dst_vk_fmt
+    };
+    let blit_flags = FEAT_BLIT_SRC | FEAT_BLIT_DST | FILTER_LINEAR;
+    let (uw, uh) = if ctl.out_w >= rw
+        && ctl.out_h >= rh
+        && ctl.out_w <= ow
+        && ctl.out_h <= oh
+        && (enc || (inp.dst_fmt_features & blit_flags) == blit_flags)
+    {
+        (ctl.out_w, ctl.out_h)
+    } else {
+        (ow, oh)
+    };
+    let scaled = uw != ow || uh != oh;
+    let direct = !enc
+        && !scaled
+        && (inp.dst_usage & USAGE_STORAGE) != 0
+        && inp.dst_x == 0
+        && inp.dst_y == 0
+        && uw == inp.dst_w
+        && uh == inp.dst_h;
+    if !direct && (inp.dst_usage & USAGE_TRANSFER_DST) == 0 {
+        return Err(PN_VKB_FSR3_TARGET_NO_TRANSFER_DST);
+    }
+
+    let recreate = !inp.has_res
+        || inp.cur_rw != rw
+        || inp.cur_rh != rh
+        || inp.cur_uw != uw
+        || inp.cur_uh != uh
+        || (!direct && (!inp.cur_has_out || inp.cur_out_fmt != out_fmt));
+
+    Ok(PnVkbFsr3Target {
+        uw,
+        uh,
+        ow,
+        oh,
+        out_fmt,
+        direct,
+        scaled,
+        recreate,
+        spd_levels: fsr3_spd_storage_levels(rw, rh),
+    })
+}
+
+/// Checks whether a required internal FSR 3.1 format supports all required optimal-tiling features.
+fn fsr3_format_supported(fmt: i32, optimal_tiling_features: u32) -> bool {
+    if fmt == R16_SNORM {
+        return optimal_tiling_features & FEAT_SAMPLED_IMAGE != 0;
+    }
+    if FSR3_STORAGE_FMTS.contains(&fmt) {
+        let mut need = FEAT_SAMPLED_IMAGE | FEAT_STORAGE_IMAGE;
+        if fmt == R32_UINT {
+            need |= FEAT_STORAGE_IMAGE_ATOMIC;
+        }
+        return (optimal_tiling_features & need) == need;
+    }
+    false
+}
+
+/// Mutable temporal history and constant-ring state owned by Rust for FSR 3.1.
+struct Fsr3State {
+    ring: u32,
+    first: bool,
+    parity: u32,
+    prev_rs: [i32; 2],
+    prev_us: [i32; 2],
+    prev_jitter: [f32; 2],
+    phase_count: f32,
+    frame_index: f32,
+    last_ns: u64,
+}
+
+impl Fsr3State {
+    const fn new() -> Self {
+        Self {
+            ring: 0,
+            first: true,
+            parity: 0,
+            prev_rs: [0; 2],
+            prev_us: [0; 2],
+            prev_jitter: [0.0; 2],
+            phase_count: 0.0,
+            frame_index: 0.0,
+            last_ns: 0,
+        }
+    }
+
+    fn plan_eval(
+        &mut self,
+        inp: &PnVkbFsr3EvalInput,
+        target: &PnVkbFsr3Target,
+        ctl: &Fsr3Controls,
+    ) -> PnVkbFsr3Plan {
+        if target.recreate {
+            self.first = true;
+            self.parity = 0;
+        }
+        let dt_ms = if self.last_ns != 0 {
+            ((inp.now_ns as i128 - self.last_ns as i128) as f64 / 1.0e6) as f32
+        } else {
+            1000.0 / 30.0
+        };
+        self.last_ns = inp.now_ns;
+
+        let first = self.first;
+        let reset = first || inp.reset != 0 || dt_ms > 250.0 || ctl.debug_reset;
+        self.first = false;
+
+        let (rw, rh, uw, uh) = (inp.rw, inp.rh, target.uw, target.uh);
+        let render_size = [rw as i32, rh as i32];
+        let upscale_size = [uw as i32, uh as i32];
+
+        let near_plane = 0.1f32;
+        let fov = 60.0f32 * std::f32::consts::PI / 180.0f32;
+        let aspect = rw as f32 / rh as f32;
+        let cot = (0.5f32 * fov).cos() / (0.5f32 * fov).sin();
+
+        let jitter = [inp.jitter[0] * ctl.jx, inp.jitter[1] * ctl.jy];
+        let prev_jitter = if first { jitter } else { self.prev_jitter };
+        let mv_scale = [
+            inp.mv[0] * ctl.mx / rw as f32,
+            inp.mv[1] * ctl.my / rh as f32,
+        ];
+        let downscale_factor = [rw as f32 / uw as f32, rh as f32 / uh as f32];
+
+        let ratio = uw as f32 / rw as f32;
+        let phases = ((8.0f32 * ratio * ratio) as i32) as f32;
+        if reset || self.phase_count == 0.0 {
+            self.phase_count = phases;
+        } else if phases > self.phase_count {
+            self.phase_count += 1.0;
+        } else if phases < self.phase_count {
+            self.phase_count -= 1.0;
+        }
+
+        let delta_time = if dt_ms / 1000.0 > 1.0 {
+            1.0
+        } else if dt_ms < 0.0 {
+            0.0
+        } else {
+            dt_ms / 1000.0
+        };
+        self.frame_index = if reset { 0.0 } else { self.frame_index + 1.0 };
+
+        let consts = PnVkbFsr3Consts {
+            render_size,
+            previous_render_size: if first { render_size } else { self.prev_rs },
+            upscale_size,
+            previous_upscale_size: if first { upscale_size } else { self.prev_us },
+            max_render_size: render_size,
+            max_upscale_size: upscale_size,
+            device_to_view_depth: [
+                -f32::EPSILON,
+                near_plane,
+                1.0f32 / (cot / aspect),
+                1.0f32 / cot,
+            ],
+            jitter,
+            previous_jitter: prev_jitter,
+            motion_vector_scale: mv_scale,
+            downscale_factor,
+            motion_vector_jitter_cancellation: [0.0, 0.0],
+            tan_half_fov: ((fov * 0.5f32).tan() * aspect).atan().tan(),
+            jitter_phase_count: self.phase_count,
+            delta_time,
+            delta_pre_exposure: 1.0,
+            view_space_to_meters: 1.0,
+            frame_index: self.frame_index,
+            velocity_factor: 1.0,
+            reactiveness_scale: 1.0,
+            shading_change_scale: 1.0,
+            accumulation_added_per_frame: 1.0 / 3.0,
+            min_disocclusion_accumulation: -1.0 / 3.0,
+        };
+
+        self.prev_rs = render_size;
+        self.prev_us = upscale_size;
+        self.prev_jitter = jitter;
+
+        let sgx = rw.div_ceil(64);
+        let sgy = rh.div_ceil(64);
+        let spd = PnVkbFsr3Spd {
+            mips: fsr3_spd_mips(rw, rh),
+            num_work_groups: sgx * sgy,
+            work_group_offset: [0, 0],
+            render_size: [rw, rh],
+        };
+
+        let clamped_sharp = ctl.sharp.clamp(0.0, 1.0);
+        let stops = 2.0f32 - 2.0f32 * clamped_sharp;
+        let sx = (-stops).exp2();
+        let sharpen = ctl.sharp > 0.0;
+        let sx_h = u32::from(f32_to_f16_bits(sx));
+        let rcas = [sx.to_bits(), sx_h | (sx_h << 16), 0, 0];
+
+        let slot = self.ring % PN_VKB_FSR3_RING;
+        self.ring = self.ring.wrapping_add(1);
+        let ubo_off = slot * PN_VKB_FSR3_FRAME;
+
+        let p = self.parity;
+        let q = p ^ 1;
+        self.parity = q;
+
+        let hw_gx = (rw / 2).div_ceil(8);
+        let hh_gy = (rh / 2).div_ceil(8);
+        let mut dispatches = [PnVkbFsr3Dispatch::default(); PN_VKB_FSR3_MAX_DISPATCHES];
+        dispatches[0] = PnVkbFsr3Dispatch {
+            pass: PN_VKB_FSR3_PASS_PREP as u32,
+            gx: rw.div_ceil(8),
+            gy: rh.div_ceil(8),
+        };
+        dispatches[1] = PnVkbFsr3Dispatch {
+            pass: PN_VKB_FSR3_PASS_LUMA as u32,
+            gx: sgx,
+            gy: sgy,
+        };
+        dispatches[2] = PnVkbFsr3Dispatch {
+            pass: PN_VKB_FSR3_PASS_SCP as u32,
+            gx: sgx,
+            gy: sgy,
+        };
+        dispatches[3] = PnVkbFsr3Dispatch {
+            pass: PN_VKB_FSR3_PASS_SC as u32,
+            gx: hw_gx,
+            gy: hh_gy,
+        };
+        dispatches[4] = PnVkbFsr3Dispatch {
+            pass: PN_VKB_FSR3_PASS_REACT as u32,
+            gx: rw.div_ceil(8),
+            gy: rh.div_ceil(8),
+        };
+        dispatches[5] = PnVkbFsr3Dispatch {
+            pass: PN_VKB_FSR3_PASS_INSTAB as u32,
+            gx: rw.div_ceil(8),
+            gy: rh.div_ceil(8),
+        };
+        dispatches[6] = PnVkbFsr3Dispatch {
+            pass: if sharpen {
+                PN_VKB_FSR3_PASS_ACCS
+            } else {
+                PN_VKB_FSR3_PASS_ACC
+            } as u32,
+            gx: uw.div_ceil(8),
+            gy: uh.div_ceil(8),
+        };
+        let dispatch_count = if sharpen {
+            dispatches[7] = PnVkbFsr3Dispatch {
+                pass: PN_VKB_FSR3_PASS_RCAS as u32,
+                gx: uw.div_ceil(16),
+                gy: uh.div_ceil(16),
+            };
+            8
+        } else {
+            7
+        };
+
+        PnVkbFsr3Plan {
+            first,
+            reset,
+            parity: q,
+            prev_parity: p,
+            sharpen,
+            ubo_off,
+            dispatch_count,
+            dispatches,
+            consts,
+            spd,
+            rcas,
+        }
+    }
+}
+
+static FSR3_STATE: Mutex<Fsr3State> = Mutex::new(Fsr3State::new());
+
+/// Returns whether FSR 3.1 should select the quad-shuffle SPD pyramid pipelines.
+/// Reads `DM_VK_FSR3_WAVE` from live controls when present (`-1` = `hal_wave_default`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_vkb_fsr3_use_wave_quads(
+    hal_wave_default: bool,
+    has_quad_ops: bool,
+    has_compute_stage: bool,
+) -> bool {
+    let wave_cfg = exec_host()
+        .and_then(|eh| eh.live())
+        .map_or(-1, |l| l.fsr3_wave.load(Relaxed));
+    fsr3_use_wave_quads(wave_cfg, hal_wave_default, has_quad_ops, has_compute_stage)
+}
+
+/// Returns the SPD pyramid mip count to allocate for render size `rw` x `rh`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_vkb_fsr3_spd_storage_levels(rw: u32, rh: u32) -> u32 {
+    fsr3_spd_storage_levels(rw, rh)
+}
+
+/// Checks whether `fmt` supports all optimal-tiling features FSR 3.1 requires.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_vkb_fsr3_format_supported(fmt: i32, optimal_tiling_features: u32) -> bool {
+    fsr3_format_supported(fmt, optimal_tiling_features)
+}
+
+/// Writes FSR 3.1's 128-entry Lanczos-2 filter LUT into `out`; returns false if `out` is null or too short.
+///
+/// # Safety
+///
+/// `out` must point to at least `len` writable `i16` elements when non-null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_vkb_fsr3_build_lut(out: *mut i16, len: usize) -> bool {
+    if out.is_null() || len < PN_VKB_FSR3_LUT_LEN {
+        return false;
+    }
+    // SAFETY: caller guarantees `out` is valid for `len >= PN_VKB_FSR3_LUT_LEN` writable elements.
+    let slice = unsafe { std::slice::from_raw_parts_mut(out, PN_VKB_FSR3_LUT_LEN) };
+    fsr3_fill_lut(slice);
+    true
+}
+
+/// Validates FSR 3.1 inputs, resolves output format / live `DM_VK_FSR3_OUT` sizing, and computes
+/// direct/scaled/recreate flags. Returns `PN_VKB_FSR3_TARGET_*`.
+///
+/// # Safety
+///
+/// `inp` and `out` must be valid non-null pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_vkb_fsr3_resolve_target(
+    inp: *const PnVkbFsr3EvalInput,
+    out: *mut PnVkbFsr3Target,
+) -> c_int {
+    // SAFETY: as documented.
+    let (Some(inp), Some(out)) = (unsafe { inp.as_ref() }, unsafe { out.as_mut() }) else {
+        return PN_VKB_FSR3_TARGET_BAD_GEOMETRY;
+    };
+    let ctl = read_fsr3_controls(exec_host().and_then(|eh| eh.live()));
+    match fsr3_resolve_target(inp, &ctl) {
+        Ok(target) => {
+            *out = target;
+            PN_VKB_FSR3_TARGET_OK
+        }
+        Err(code) => code,
+    }
+}
+
+/// Advances FSR 3.1 temporal state and produces the constant blocks and pass dispatch plan for one
+/// evaluation. Call only after Vulkan views and resources are ready.
+///
+/// # Safety
+///
+/// `inp`, `target`, and `out` must be valid non-null pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_vkb_fsr3_plan_eval(
+    inp: *const PnVkbFsr3EvalInput,
+    target: *const PnVkbFsr3Target,
+    out: *mut PnVkbFsr3Plan,
+) -> bool {
+    // SAFETY: as documented.
+    let (Some(inp), Some(target), Some(out)) = (
+        unsafe { inp.as_ref() },
+        unsafe { target.as_ref() },
+        unsafe { out.as_mut() },
+    ) else {
+        return false;
+    };
+    let ctl = read_fsr3_controls(exec_host().and_then(|eh| eh.live()));
+    let mut state = FSR3_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    *out = state.plan_eval(inp, target, &ctl);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2433,5 +3188,456 @@ mod tests {
         assert!(st.ready(&host, &log));
         assert!(st.ready(&host, &log)); // cached success
         assert_eq!(FAKE.with(|f| f.borrow().init_count), 1);
+    }
+
+    fn base_fsr3_input() -> PnVkbFsr3EvalInput {
+        PnVkbFsr3EvalInput {
+            src_x: 0,
+            src_y: 0,
+            rw: 960,
+            rh: 540,
+            src_w: 960,
+            src_h: 540,
+            src_aspect: ASPECT_COLOR,
+            src_samples: 1,
+            src_base: 0,
+            dst_x: 0,
+            dst_y: 0,
+            ow: 1920,
+            oh: 1080,
+            dst_w: 1920,
+            dst_h: 1080,
+            dst_aspect: ASPECT_COLOR,
+            dst_samples: 1,
+            dst_base: 0,
+            dst_vk_fmt: R16G16B16A16_SFLOAT,
+            dst_usage: USAGE_STORAGE | USAGE_TRANSFER_DST,
+            dst_fmt_features: FEAT_STORAGE_IMAGE | FEAT_BLIT_SRC | FEAT_BLIT_DST | FILTER_LINEAR,
+            depth_w: 960,
+            depth_h: 540,
+            depth_aspect: ASPECT_DEPTH,
+            depth_samples: 1,
+            motion_w: 960,
+            motion_h: 540,
+            enc: 0,
+            dlss_ready: true,
+            reset: 0,
+            jitter: [0.25, -0.125],
+            mv: [960.0, -540.0],
+            now_ns: 1_000_000_000,
+            has_res: false,
+            cur_rw: 0,
+            cur_rh: 0,
+            cur_uw: 0,
+            cur_uh: 0,
+            cur_out_fmt: 0,
+            cur_has_out: false,
+        }
+    }
+
+    #[test]
+    fn fsr3_ubo_layout_respects_adreno_alignment() {
+        assert_eq!(PN_VKB_FSR3_SLOT, 256);
+        assert_eq!(PN_VKB_FSR3_SLOT % 64, 0);
+        assert_eq!(size_of::<PnVkbFsr3Consts>(), 148);
+        assert!(size_of::<PnVkbFsr3Consts>() <= PN_VKB_FSR3_SLOT as usize);
+        assert_eq!(size_of::<PnVkbFsr3Spd>(), 24);
+        assert!(size_of::<PnVkbFsr3Spd>() <= PN_VKB_FSR3_SLOT as usize);
+        assert!(size_of::<[u32; 4]>() <= PN_VKB_FSR3_SLOT as usize);
+        assert_eq!(PN_VKB_FSR3_FRAME, 3 * PN_VKB_FSR3_SLOT);
+        assert_eq!(PN_VKB_FSR3_RING, 16);
+        assert_eq!(PN_VKB_FSR3_LUT_OFF, PN_VKB_FSR3_RING * PN_VKB_FSR3_FRAME);
+        assert_eq!(PN_VKB_FSR3_LUT_OFF % 64, 0);
+        assert_eq!(PN_VKB_FSR3_LUT_LEN * size_of::<i16>(), 256);
+
+        let mut st = Fsr3State::new();
+        let inp = base_fsr3_input();
+        let ctl = Fsr3Controls::default();
+        let tgt = fsr3_resolve_target(&inp, &ctl).unwrap();
+        for i in 0..=PN_VKB_FSR3_RING {
+            let plan = st.plan_eval(&inp, &tgt, &ctl);
+            let expected = (i % PN_VKB_FSR3_RING) * PN_VKB_FSR3_FRAME;
+            assert_eq!(plan.ubo_off, expected);
+            assert_eq!(plan.ubo_off % 64, 0);
+            assert!(plan.ubo_off + PN_VKB_FSR3_FRAME <= PN_VKB_FSR3_LUT_OFF);
+        }
+    }
+
+    #[test]
+    fn fsr3_wave_quad_selection_matrix() {
+        // Auto (-1): follows HAL default (Turnip on, Qualcomm/others off) when hardware reports quad+compute.
+        assert!(fsr3_use_wave_quads(-1, true, true, true));
+        assert!(!fsr3_use_wave_quads(-1, false, true, true));
+        // Explicit override DM_VK_FSR3_WAVE=0/1.
+        assert!(!fsr3_use_wave_quads(0, true, true, true));
+        assert!(fsr3_use_wave_quads(1, false, true, true));
+        // Missing quad ops or compute stage forces wave-free even with DM_VK_FSR3_WAVE=1.
+        assert!(!fsr3_use_wave_quads(-1, true, false, true));
+        assert!(!fsr3_use_wave_quads(-1, true, true, false));
+        assert!(!fsr3_use_wave_quads(1, true, false, true));
+        assert!(!fsr3_use_wave_quads(1, true, true, false));
+        assert!(!fsr3_use_wave_quads(1, false, false, false));
+    }
+
+    #[test]
+    fn fsr3_spd_mip_and_storage_level_sizing() {
+        // Small sizes clamp storage mip count to F3_SPD_STORED_MIPS (6).
+        assert_eq!(fsr3_spd_storage_levels(1, 1), 6);
+        assert_eq!(fsr3_spd_storage_levels(64, 64), 6);
+        assert_eq!(fsr3_spd_storage_levels(127, 127), 6);
+        assert_eq!(fsr3_spd_storage_levels(128, 72), 7);
+        assert_eq!(fsr3_spd_storage_levels(960, 540), 9); // hw=480 -> floor(log2(480))+1 = 9
+        assert_eq!(fsr3_spd_storage_levels(1280, 720), 10); // hw=640 -> 10
+        assert_eq!(fsr3_spd_storage_levels(1920, 1080), 10); // hw=960 -> 10
+        assert_eq!(fsr3_spd_storage_levels(3840, 2160), 11); // hw=1920 -> 11
+
+        // cbSPD.mips: min(floor(log2(max(rw, rh))), 12).
+        assert_eq!(fsr3_spd_mips(1, 1), 0);
+        assert_eq!(fsr3_spd_mips(2, 1), 1);
+        assert_eq!(fsr3_spd_mips(960, 540), 9);
+        assert_eq!(fsr3_spd_mips(1280, 720), 10);
+        assert_eq!(fsr3_spd_mips(1920, 1080), 10);
+        assert_eq!(fsr3_spd_mips(4096, 2160), 12);
+        assert_eq!(fsr3_spd_mips(16384, 8192), 12);
+    }
+
+    #[test]
+    fn fsr3_format_support_matrix() {
+        let ss = FEAT_SAMPLED_IMAGE | FEAT_STORAGE_IMAGE;
+        for fmt in FSR3_STORAGE_FMTS {
+            if fmt == R32_UINT {
+                assert!(!fsr3_format_supported(fmt, ss));
+                assert!(fsr3_format_supported(fmt, ss | FEAT_STORAGE_IMAGE_ATOMIC));
+            } else {
+                assert!(!fsr3_format_supported(fmt, FEAT_SAMPLED_IMAGE));
+                assert!(!fsr3_format_supported(fmt, FEAT_STORAGE_IMAGE));
+                assert!(fsr3_format_supported(fmt, ss));
+            }
+        }
+        assert!(fsr3_format_supported(R16_SNORM, FEAT_SAMPLED_IMAGE));
+        assert!(!fsr3_format_supported(R16_SNORM, FEAT_STORAGE_IMAGE));
+        assert!(!fsr3_format_supported(9999, u32::MAX));
+    }
+
+    #[test]
+    fn fsr3_resolve_target_validation_scaling_and_recreate() {
+        let ctl = Fsr3Controls::default();
+        let inp = base_fsr3_input();
+        let tgt = fsr3_resolve_target(&inp, &ctl).unwrap();
+        assert_eq!(tgt.uw, 1920);
+        assert_eq!(tgt.uh, 1080);
+        assert_eq!(tgt.out_fmt, R16G16B16A16_SFLOAT);
+        assert!(tgt.direct);
+        assert!(!tgt.scaled);
+        assert!(tgt.recreate);
+        assert_eq!(tgt.spd_levels, 9);
+
+        // Matching allocated resource suppresses recreate.
+        let mut steady = inp;
+        steady.has_res = true;
+        steady.cur_rw = 960;
+        steady.cur_rh = 540;
+        steady.cur_uw = 1920;
+        steady.cur_uh = 1080;
+        steady.cur_out_fmt = R16G16B16A16_SFLOAT;
+        steady.cur_has_out = false;
+        assert!(!fsr3_resolve_target(&steady, &ctl).unwrap().recreate);
+
+        // Non-direct output requires cur_has_out and matching cur_out_fmt.
+        let mut subrect = steady;
+        subrect.dst_x = 16;
+        subrect.dst_w = 1936;
+        let t_sub = fsr3_resolve_target(&subrect, &ctl).unwrap();
+        assert!(!t_sub.direct);
+        assert!(t_sub.recreate);
+        subrect.cur_has_out = true;
+        assert!(!fsr3_resolve_target(&subrect, &ctl).unwrap().recreate);
+        subrect.cur_out_fmt = R8G8B8A8_UNORM;
+        assert!(fsr3_resolve_target(&subrect, &ctl).unwrap().recreate);
+
+        // sRGB encoded output switches out_fmt to RGBA16F and requires dlss_ready.
+        let mut enc_in = steady;
+        enc_in.enc = 1;
+        enc_in.dst_vk_fmt = R8G8B8A8_UNORM;
+        enc_in.dst_fmt_features = 0;
+        let t_enc = fsr3_resolve_target(&enc_in, &ctl).unwrap();
+        assert!(!t_enc.direct);
+        assert_eq!(t_enc.out_fmt, R16G16B16A16_SFLOAT);
+        enc_in.dlss_ready = false;
+        assert_eq!(
+            fsr3_resolve_target(&enc_in, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_FORMAT)
+        );
+
+        // Non-sRGB without storage feature fails BAD_FORMAT.
+        let mut no_st = inp;
+        no_st.dst_fmt_features = 0;
+        assert_eq!(
+            fsr3_resolve_target(&no_st, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_FORMAT)
+        );
+
+        // Non-direct without TRANSFER_DST fails NO_TRANSFER_DST.
+        let mut no_td = inp;
+        no_td.dst_x = 8;
+        no_td.dst_w = 1928;
+        no_td.dst_usage = USAGE_STORAGE;
+        assert_eq!(
+            fsr3_resolve_target(&no_td, &ctl),
+            Err(PN_VKB_FSR3_TARGET_NO_TRANSFER_DST)
+        );
+
+        // DM_VK_FSR3_OUT override applies when rw <= fw <= ow and blit supported.
+        let ctl_out = Fsr3Controls {
+            out_w: 1280,
+            out_h: 960,
+            ..Fsr3Controls::default()
+        };
+        let t_out = fsr3_resolve_target(&steady, &ctl_out).unwrap();
+        assert_eq!(
+            (t_out.uw, t_out.uh, t_out.scaled, t_out.direct),
+            (1280, 960, true, false)
+        );
+        assert!(t_out.recreate);
+
+        // DM_VK_FSR3_OUT ignored when blit unsupported (unless enc=1) or out of bounds.
+        let mut no_blit = steady;
+        no_blit.dst_fmt_features = FEAT_STORAGE_IMAGE;
+        let t_nb = fsr3_resolve_target(&no_blit, &ctl_out).unwrap();
+        assert_eq!(
+            (t_nb.uw, t_nb.uh, t_nb.scaled, t_nb.direct),
+            (1920, 1080, false, true)
+        );
+
+        let ctl_too_big = Fsr3Controls {
+            out_w: 2560,
+            out_h: 1440,
+            ..Fsr3Controls::default()
+        };
+        assert!(!fsr3_resolve_target(&steady, &ctl_too_big).unwrap().scaled);
+
+        // Geometry rejection cases.
+        let mut bad = inp;
+        bad.rw = 0;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+        let mut bad = inp;
+        bad.src_x = 1;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+        let mut bad = inp;
+        bad.depth_w = 480;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+        let mut bad = inp;
+        bad.motion_h = 270;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+        let mut bad = inp;
+        bad.ow = 800;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+        let mut bad = inp;
+        bad.depth_aspect = ASPECT_COLOR;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+        let mut bad = inp;
+        bad.dst_x = 10;
+        assert_eq!(
+            fsr3_resolve_target(&bad, &ctl),
+            Err(PN_VKB_FSR3_TARGET_BAD_GEOMETRY)
+        );
+    }
+
+    #[test]
+    fn fsr3_f16_and_lanczos_lut() {
+        assert_eq!(f32_to_f16_bits(0.0), 0x0000);
+        assert_eq!(f32_to_f16_bits(-0.0), 0x8000);
+        assert_eq!(f32_to_f16_bits(1.0), 0x3c00);
+        assert_eq!(f32_to_f16_bits(0.5), 0x3800);
+        assert_eq!(f32_to_f16_bits(0.25), 0x3400);
+        assert_eq!(f32_to_f16_bits(f32::INFINITY), 0x7c00);
+        assert_eq!(f32_to_f16_bits(f32::NEG_INFINITY), 0xfc00);
+        assert_eq!(f32_to_f16_bits(100_000.0), 0x7c00);
+        assert_eq!(f32_to_f16_bits(f32::from_bits(0x3f80_1000)), 0x3c00); // exact tie, round to even
+        assert_eq!(f32_to_f16_bits(f32::from_bits(0x3f80_3000)), 0x3c02); // exact tie, round up to even
+        assert_eq!(f32_to_f16_bits(f32::from_bits(0x3380_0000)), 0x0001); // smallest positive subnormal
+        assert_eq!(f32_to_f16_bits(1.0e-10), 0x0000); // underflow
+        assert!(
+            (f32_to_f16_bits(f32::NAN) & 0x7c00) == 0x7c00
+                && (f32_to_f16_bits(f32::NAN) & 0x03ff) != 0
+        );
+
+        let mut lut = [0i16; PN_VKB_FSR3_LUT_LEN];
+        fsr3_fill_lut(&mut lut);
+        assert_eq!(lut[0], 32767);
+        assert_eq!(lut[127], 0);
+        assert!(lut[63] > 0 && lut[64] < 0); // zero crossing at x=1 (index ~63.5)
+        assert!(lut.iter().any(|&v| v < 0)); // negative Lanczos lobe in (1, 2)
+        // Null/short guard on C entry point.
+        assert!(!unsafe { pn_vkb_fsr3_build_lut(null_mut(), PN_VKB_FSR3_LUT_LEN) });
+        assert!(!unsafe { pn_vkb_fsr3_build_lut(lut.as_mut_ptr(), PN_VKB_FSR3_LUT_LEN - 1) });
+    }
+
+    #[test]
+    fn fsr3_plan_eval_history_reset_phase_and_dispatches() {
+        let mut st = Fsr3State::new();
+        let mut inp = base_fsr3_input();
+        let mut ctl = Fsr3Controls {
+            sharp: 0.5,
+            jx: -1.0,
+            jy: 1.0,
+            mx: 1.0,
+            my: -1.0,
+            ..Fsr3Controls::default()
+        };
+        let tgt = fsr3_resolve_target(&inp, &ctl).unwrap();
+
+        // 1st evaluation: first=true, reset=true, parity 0->1, dt=1000/30ms, sharpen=true (8 passes).
+        let p1 = st.plan_eval(&inp, &tgt, &ctl);
+        assert!(p1.first && p1.reset);
+        assert_eq!((p1.prev_parity, p1.parity), (0, 1));
+        assert_eq!(p1.consts.frame_index, 0.0);
+        assert_eq!(p1.consts.jitter_phase_count, 32.0); // 8 * 2 * 2
+        assert_eq!(p1.consts.previous_render_size, [960, 540]);
+        assert_eq!(p1.consts.previous_upscale_size, [1920, 1080]);
+        assert_eq!(p1.consts.jitter, [-0.25, -0.125]);
+        assert_eq!(p1.consts.previous_jitter, [-0.25, -0.125]);
+        assert_eq!(p1.consts.motion_vector_scale, [1.0, 1.0]);
+        assert_eq!(p1.consts.downscale_factor, [0.5, 0.5]);
+        assert!((p1.consts.delta_time - (1.0 / 30.0)).abs() < 1e-6);
+        assert_eq!(p1.consts.accumulation_added_per_frame, 1.0 / 3.0);
+        assert_eq!(p1.consts.min_disocclusion_accumulation, -1.0 / 3.0);
+        assert_eq!(p1.spd.mips, 9);
+        assert_eq!(p1.spd.num_work_groups, 15 * 9); // ceil(960/64)*ceil(540/64)
+        assert_eq!(p1.spd.render_size, [960, 540]);
+        assert!(p1.sharpen);
+        assert_eq!(p1.rcas[0], 0.5f32.to_bits()); // exp2(-(2 - 2*0.5)) = 0.5
+        assert_eq!(p1.rcas[1], 0x3800_3800);
+        assert_eq!(p1.dispatch_count, 8);
+        assert_eq!(
+            &p1.dispatches[..8],
+            &[
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_PREP as u32,
+                    gx: 120,
+                    gy: 68
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_LUMA as u32,
+                    gx: 15,
+                    gy: 9
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_SCP as u32,
+                    gx: 15,
+                    gy: 9
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_SC as u32,
+                    gx: 60,
+                    gy: 34
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_REACT as u32,
+                    gx: 120,
+                    gy: 68
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_INSTAB as u32,
+                    gx: 120,
+                    gy: 68
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_ACCS as u32,
+                    gx: 240,
+                    gy: 135
+                },
+                PnVkbFsr3Dispatch {
+                    pass: PN_VKB_FSR3_PASS_RCAS as u32,
+                    gx: 120,
+                    gy: 68
+                },
+            ]
+        );
+
+        // 2nd evaluation (+16 ms, no recreate, sharp=0): steady state, parity 1->0, 7 passes with P_ACC.
+        inp.has_res = true;
+        inp.cur_rw = 960;
+        inp.cur_rh = 540;
+        inp.cur_uw = 1920;
+        inp.cur_uh = 1080;
+        inp.cur_out_fmt = R16G16B16A16_SFLOAT;
+        inp.now_ns += 16_000_000;
+        inp.jitter = [0.5, 0.25];
+        ctl.sharp = 0.0;
+        let tgt2 = fsr3_resolve_target(&inp, &ctl).unwrap();
+        assert!(!tgt2.recreate);
+        let p2 = st.plan_eval(&inp, &tgt2, &ctl);
+        assert!(!p2.first && !p2.reset);
+        assert_eq!((p2.prev_parity, p2.parity), (1, 0));
+        assert_eq!(p2.consts.frame_index, 1.0);
+        assert_eq!(p2.consts.previous_jitter, [-0.25, -0.125]);
+        assert_eq!(p2.consts.jitter, [-0.5, 0.25]);
+        assert!((p2.consts.delta_time - 0.016).abs() < 1e-6);
+        assert!(!p2.sharpen);
+        assert_eq!(p2.rcas[0], 0.25f32.to_bits());
+        assert_eq!(p2.rcas[1], 0x3400_3400);
+        assert_eq!(p2.dispatch_count, 7);
+        assert_eq!(p2.dispatches[6].pass, PN_VKB_FSR3_PASS_ACC as u32);
+
+        // dt > 250 ms triggers reset and delta_time clamps at 1.0 for > 1000 ms.
+        inp.now_ns += 1_500_000_000;
+        let p3 = st.plan_eval(&inp, &tgt2, &ctl);
+        assert!(!p3.first && p3.reset);
+        assert_eq!(p3.consts.frame_index, 0.0);
+        assert_eq!(p3.consts.delta_time, 1.0);
+
+        // Backwards clock jump clamps delta_time to 0.0 without reset.
+        inp.now_ns -= 10_000_000;
+        let p4 = st.plan_eval(&inp, &tgt2, &ctl);
+        assert!(!p4.reset);
+        assert_eq!(p4.consts.delta_time, 0.0);
+        assert_eq!(p4.consts.frame_index, 1.0);
+
+        // Debug reset flag forces reset.
+        inp.now_ns += 16_000_000;
+        ctl.debug_reset = true;
+        let p5 = st.plan_eval(&inp, &tgt2, &ctl);
+        assert!(p5.reset);
+        assert_eq!(p5.consts.frame_index, 0.0);
+
+        // Smooth phase_count step by -1 when upscale ratio shrinks without reset.
+        ctl.debug_reset = false;
+        ctl.out_w = 1280;
+        ctl.out_h = 720;
+        let mut t_shrink = fsr3_resolve_target(&inp, &ctl).unwrap();
+        t_shrink.recreate = false; // test phase stepping directly without reset
+        inp.now_ns += 16_000_000;
+        let p6 = st.plan_eval(&inp, &t_shrink, &ctl);
+        assert!(!p6.reset);
+        assert_eq!(p6.consts.jitter_phase_count, 31.0); // stepped down from 32 -> 31 toward 14
+
+        // Recreate forces first=true, reset=true, parity reset to 0->1.
+        let mut t_rec = t_shrink;
+        t_rec.recreate = true;
+        inp.now_ns += 16_000_000;
+        let p7 = st.plan_eval(&inp, &t_rec, &ctl);
+        assert!(p7.first && p7.reset);
+        assert_eq!((p7.prev_parity, p7.parity), (0, 1));
+        assert_eq!(p7.consts.frame_index, 0.0);
+        assert_eq!(p7.consts.jitter_phase_count, 14.0); // (int)(8 * (1280/960)^2) = 14
     }
 }
