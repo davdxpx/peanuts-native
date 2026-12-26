@@ -73,3 +73,4 @@ branch	if (vka_tbuf_sb_tb(r[i].size, DRAW_LIVE_BOOL(sb_gw, 1)))	stage_writes		go
 function	rp_keeps_color_store			gone			replaced by a direct call of pn_rg_keeps_color_store, which it only passed on
 function	rt_range			gone			replaced by vka_img_rt_range, which it only passed on
 function	vka_rp_on			gone			replaced by vka_rp_is_open, the same test
+branch	else if (dry && is_buf && R.on && r[i].what == VKA_R_TEX && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) && vka_tex_id_pending_rec(r[i].tid, r[i].dim) && tbuf_keep_pass_make(r[i].tid, r[i].dim))	make_images		gone			replaced by hoisted tbuf_keep = dry && R.on && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) above the loop in vka_draw.c make_images
