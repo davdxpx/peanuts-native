@@ -322,8 +322,13 @@ enum { GW_COPY, GW_FILL, GW_UPDATE, GW_OPAQUE };
 static PnTexGw *g_gw;
 static pthread_once_t g_gw_once = PTHREAD_ONCE_INIT;
 static uint64_t g_gw_over, g_gw_late;
-static void gw_init_once(void) { g_gw = pn_tex_gw_new(); }
-static inline PnTexGw *gw_get(void) { pthread_once(&g_gw_once, gw_init_once); return g_gw; }
+static void gw_init_once(void) { __atomic_store_n(&g_gw, pn_tex_gw_new(), __ATOMIC_RELEASE); }
+static inline PnTexGw *gw_get(void) {
+    PnTexGw *g = __atomic_load_n(&g_gw, __ATOMIC_ACQUIRE);
+    if (__builtin_expect(g != NULL, 1)) return g;
+    pthread_once(&g_gw_once, gw_init_once);
+    return __atomic_load_n(&g_gw, __ATOMIC_ACQUIRE);
+}
 static bool gw_base_read_cb(void *ctx, uint64_t addr, uint64_t n, uint8_t *out) {
     (void)ctx; dm_guest_read_mapped(out, (uintptr_t)addr, (size_t)n); return true;
 }
@@ -2716,7 +2721,6 @@ typedef struct { int tid, sid; uint8_t dim; uint32_t tver, sver, gen; vka_img *i
 static ismemo g_ism[4096];
 int vka_tex_img_samp_rec(int tid, int sid, VkCommandBuffer cb, uint8_t dim, uint64_t frame, uint64_t fence, VkImageView *out_v, VkSampler *out_s, vka_img **out_im) {
     if (tid <= 0 || tid >= (1 << 20) || sid < 0 || sid >= 4096 * 8) return 0;   // PEANUTS(upstream-candidate): 32,768 sampler IDs, every pool's span (rt-texture pool.rs table_sizes)
-    if (pn_vkb_reg_is_buffer(tid)) return 0;
     int use_memo = g_tver && g_sver && TEX_LIVE_BOOL(tex_memo, 1);
     ismemo *m = &g_ism[(((unsigned)tid * 131u) ^ ((unsigned)sid * 17u) ^ (unsigned)dim) & 4095];
     uint32_t gen = use_memo ? atomic_load_explicit(&g_tc.views, memory_order_acquire) : 0;
@@ -2730,6 +2734,7 @@ int vka_tex_img_samp_rec(int tid, int sid, VkCommandBuffer cb, uint8_t dim, uint
         if (out_im) *out_im = m->im;
         return 1;
     }
+    if (pn_vkb_reg_is_buffer(tid)) return 0;
     VkFormat fmt = VK_FORMAT_UNDEFINED;
     vka_img *im = NULL;
     int is_buf = 0;

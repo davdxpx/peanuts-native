@@ -246,9 +246,10 @@ static void ub_trk_add(uint32_t cls, uint64_t addr, uint64_t size) {   // cls: P
 }
 static void diag_begin(void);
 static void facts_begin(void);
-static int g_ph_made; VkImageView placeholder(uint8_t dim, int storage);   // the placeholders are made
+static int g_ph_made, g_has_null; VkImageView placeholder(uint8_t dim, int storage);   // the placeholders are made
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot) {
     g_cb = cb; g_slot = slot % NSLOT; vka_dyn_invalidate();
+    g_has_null = V.null_desc && !(vka_hal_get()->quirks & PN_QUIRK_NO_NULL_DESCRIPTOR);
     diag_begin();
     atomic_store_explicit(&g_ub_trk_cb, cb, memory_order_release);
     { const char *s = pn_env_get("DM_VK_UB_PREBAR_ELIDE"); pn_rg_ubtrk_set_mode(&g_ub_trk, !s ? 1 : atoi(s)); }
@@ -1996,8 +1997,7 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
                 break;
             default: ok = 0; break;
             }
-            int has_null = V.null_desc && !(vka_hal_get()->quirks & PN_QUIRK_NO_NULL_DESCRIPTOR);
-            if (!ok) { if (has_null) *bi = (VkDescriptorBufferInfo){VK_NULL_HANDLE, 0, VK_WHOLE_SIZE}; else *bi = (VkDescriptorBufferInfo){storage ? g_sink.buf : g_zero.buf, storage ? g_sink.off : g_zero.off, 65536}; }
+            if (!ok) { if (g_has_null) *bi = (VkDescriptorBufferInfo){VK_NULL_HANDLE, 0, VK_WHOLE_SIZE}; else *bi = (VkDescriptorBufferInfo){storage ? g_sink.buf : g_zero.buf, storage ? g_sink.off : g_zero.off, 65536}; }
             w->pBufferInfo = bi;
             break; }
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: case VK_DESCRIPTOR_TYPE_SAMPLER: case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
@@ -2055,9 +2055,8 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
                 } else if (tid && tid != 0xfffff && !v && !pn_vkb_reg_pool_went(tid)) { static _Atomic int nm; if (atomic_fetch_add(&nm, 1) < 8) { char why[320]; vka_tex_id_desc(tid, why, sizeof why);
                     VRED("shader %016llx binding %u: texture ID %d has no view of shape %#x%s: it reads as unbound (%s)", (unsigned long long)sh->key, r[i].binding, tid, r[i].dim, storage ? " (storage)" : "", why); } }
                 if (!v) sid = 0;   // PEANUTS: a zero placeholder (here or in set_no_nulls) uses nearest/clamp, not the guest's filters or border color
-                int has_null = V.null_desc && !(vka_hal_get()->quirks & PN_QUIRK_NO_NULL_DESCRIPTOR);
-                if (!v && !has_null) v = placeholder(r[i].dim, storage);
-                if (!v && !has_null) { VRED_ONCE("an unbound image of shape %#x and no null descriptors: the draw is skipped", r[i].dim); g_skip_dev[PN_VKB_SKIP_FEATURE]++; return 0; }
+                if (!v && !g_has_null) v = placeholder(r[i].dim, storage);
+                if (!v && !g_has_null) { VRED_ONCE("an unbound image of shape %#x and no null descriptors: the draw is skipped", r[i].dim); g_skip_dev[PN_VKB_SKIP_FEATURE]++; return 0; }
             } else if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid > 0) {
                 g_bs_buf_tex = 1;
             }
@@ -2076,8 +2075,7 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
             int tm = DRAW_LIVE_I32(tbuf_mode, 1), tb = tm && !(storage && tm == 2);   // PEANUTS: upstream's switch holds for this fork's view too (0: none bound, 2: none written)
             VkBufferView bv = tb && (r[i].what == VKA_R_TBUF || r[i].what == VKA_R_IMG) && r[i].tid ? tbuf_view(sh, r[i].tid, &r[i], storage) : VK_NULL_HANDLE;   // PEANUTS
             if (!bv && (r[i].what == VKA_R_TBUF || r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid) bv = vka_tbuf_view(r[i].tid, storage);
-            int has_null = V.null_desc && !(vka_hal_get()->quirks & PN_QUIRK_NO_NULL_DESCRIPTOR);
-            if (!bv && !has_null) { VRED_ONCE("an unbound texel buffer and no null descriptors: the draw is skipped"); g_skip_dev[PN_VKB_SKIP_FEATURE]++; return 0; }
+            if (!bv && !g_has_null) { VRED_ONCE("an unbound texel buffer and no null descriptors: the draw is skipped"); g_skip_dev[PN_VKB_SKIP_FEATURE]++; return 0; }
             g_w.bv[k] = bv; w->pTexelBufferView = &g_w.bv[k];
             break; }
         default: VRED_ONCE("descriptor type %u in a binding record", r[i].desc); return 0;
@@ -2230,8 +2228,7 @@ static int push_same(VkPipelineBindPoint bp, VkPipelineLayout layout, int prepac
 // nulls. A workaround for that driver, made for every driver since it is valid everywhere and reads the same zeros: pushed sets keep their null descriptors.
 // Texel buffers (bound only as null here) and 1D or multisampled images (no placeholder) stay null.
 static void set_no_nulls(void) {
-    int has_null = V.null_desc && !(vka_hal_get()->quirks & PN_QUIRK_NO_NULL_DESCRIPTOR);
-    if (!has_null) return;   // (without null descriptors stage_writes already wrote placeholders)
+    if (!g_has_null) return;   // (without null descriptors stage_writes already wrote placeholders)
     for (uint32_t k = 0; k < g_w.n; k++) {
         VkWriteDescriptorSet *w = &g_w.w[k];
         if (w->pImageInfo && w->descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER && !w->pImageInfo->imageView) {
@@ -2275,15 +2272,17 @@ static void memu_bind_arena(void);
 static int bind_sets(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, VkPipelineBindPoint bp, c0_at *c0) {
     g_w.n = 0; g_bs_frame = vka_frame(); g_bs_fence = vka_retire_fence();
     g_bs_fbl = g_bs_fast = 0;
-    memset(g_bs_gens, 0, sizeof g_bs_gens);
-    int any_pool = 0;
-    int reuse_on = bp == VK_PIPELINE_BIND_POINT_GRAPHICS && DRAW_LIVE_BOOL(bind_reuse, 0)
-        && !g_diag && !g_rtl_pass && !g_tbuf_disp && !UB.q.n && !vka_nan_on();
-    if (!reuse_on) pn_vkb_bind_reuse_note_bypass();
-    int all_cached = reuse_on && !(sh[2] && sh[2]->gs_fx > 0) && !(sh[0] && sh[0]->memu == 2);
-    int has_null = V.null_desc && !(vka_hal_get()->quirks & PN_QUIRK_NO_NULL_DESCRIPTOR);
+    int any_pool = 0, all_cached = 0;
+    int bind_cfg = bp == VK_PIPELINE_BIND_POINT_GRAPHICS && DRAW_LIVE_BOOL(bind_reuse, 0);
+    int reuse_on = bind_cfg && !g_diag && !g_rtl_pass && !g_tbuf_disp && !UB.q.n && !vka_nan_on();
     vka_gmem_gen_t mg = reuse_on ? vka_gmem_gen() : (vka_gmem_gen_t){0, 0};
     uint64_t gw = reuse_on ? vka_tex_gw_seq() : 0, t1_ = g_prof ? cntvct() : 0;
+    if (__builtin_expect(reuse_on, 0)) {
+        memset(g_bs_gens, 0, sizeof g_bs_gens);
+        all_cached = !(sh[2] && sh[2]->gs_fx > 0) && !(sh[0] && sh[0]->memu == 2);
+    } else if (bind_cfg) {
+        pn_vkb_bind_reuse_note_bypass();
+    }
     for (int st = 0; st < VKA_NSTAGE; st++) {
         vka_shader *s = sh[st]; if (!s) continue;
         if (st == 1 && d->rast_discard) continue;
@@ -2295,7 +2294,7 @@ static int bind_sets(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], cons
             uint32_t aref = 0, cnt = 0; if (alpha_on) memcpy(&aref, &d->alpha_ref, 4);
             PnVkbStageKey sk = {.shader_key = s->key, .s_ssbo = d->s_ssbo[st], .s_tex = d->s_tex[st], .s_push = d->s_push,
                 .mem_seg_gen = mg.seg, .mem_sparse_gen = mg.sparse, .gw_seq = gw, .trk_epoch = g_ub_trk_epoch, .ub_flush_epoch = g_ub_flush_epoch,
-                .submission_id = g_tbc_sub, .draw_flags = (uint32_t)has_null | (alpha_on << 1) | (vka_rs_on() ? pn_vkb_bind_reuse_rs_flags(st == 1 && R.on && R.rsc, g_rsx[st].tx != 0, g_rsx[st].w == R.full_w && g_rsx[st].h == R.full_h, vka_rs_q) : 0u),
+                .submission_id = g_tbc_sub, .draw_flags = (uint32_t)g_has_null | (alpha_on << 1) | (vka_rs_on() ? pn_vkb_bind_reuse_rs_flags(st == 1 && R.on && R.rsc, g_rsx[st].tx != 0, g_rsx[st].w == R.full_w && g_rsx[st].h == R.full_h, vka_rs_q) : 0u),
                 .alpha_ref_bits = aref, .base_instance = d->b.base_instance, .samples = d->b.samples, .pool_flags = (uint32_t)g_wk.pool[st], .res_count = (uint32_t)n};
             int lr = pn_vkb_bind_reuse_lookup_vk(true, (uint32_t)st, &sk, (const PnVkbStageRes *)g_wk.r[st], (uint32_t)n, g_w.n, VKA_DESC_MAX,
                 (PnVkbVkWrite *)g_w.w, (PnVkbVkBufInfo *)g_w.bi, (PnVkbVkImgInfo *)g_w.ii, (uint64_t *)g_w.bv, g_w.dim, g_we, &cnt, &g_bs_gens[st]);
@@ -2356,16 +2355,17 @@ static void rs_fetch_fix(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) 
 // Images first used by a draw (from the walk, walk_all), or remade with storage use (vka_tex.c img_storage_upgrade): dry = only whether there is one
 static int make_images(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int dry) {
     int any = 0, tbuf_gw = vka_tex_gw_tbuf_has();   // PEANUTS: (d is read: the tables below)
+    int tbuf_keep = dry && R.on && DRAW_LIVE_BOOL(tbuf_keep_pass, 0);
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st]) continue;
         const vka_res *r = g_wk.r[st];
         // PEANUTS begin: single-pass image preparation over stage bindings
         for (int i = 0; i < g_wk.n[st]; i++) {
             if ((r[i].what != VKA_R_TEX && r[i].what != VKA_R_IMG) || !r[i].tid || r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER || r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) continue;
-            int is_buf = vka_tex_id_is_buffer(r[i].tid);
+            int is_buf = (tbuf_gw || (tbuf_keep && r[i].what == VKA_R_TEX)) && vka_tex_id_is_buffer(r[i].tid);
             if (tbuf_gw && is_buf && r[i].desc != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && tbuf_img_gpu(r[i].tid, r[i].dim)) {   // PEANUTS(upstream-candidate)
                 if (r[i].what == VKA_R_TEX && tbuf_img_make(r[i].tid, r[i].dim, dry)) { any = 1; if (dry) return 1; }
-            } else if (dry && is_buf && R.on && r[i].what == VKA_R_TEX && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) && vka_tex_id_pending_rec(r[i].tid, r[i].dim) && tbuf_keep_pass_make(r[i].tid, r[i].dim)) {   // DM_VK_TBUF_KEEP_PASS: made in the upload batch, the pass stays open
+            } else if (tbuf_keep && is_buf && r[i].what == VKA_R_TEX && vka_tex_id_pending_rec(r[i].tid, r[i].dim) && tbuf_keep_pass_make(r[i].tid, r[i].dim)) {   // DM_VK_TBUF_KEEP_PASS: made in the upload batch, the pass stays open
             } else if (vka_tex_id_pending_rec(r[i].tid, r[i].dim) || (r[i].what == VKA_R_IMG && vka_tex_id_storage_pending(r[i].tid))) {
                 any = 1; if (dry) return 1;
                 vka_tex_id_view(r[i].tid, g_cb, r[i].dim, pn_tex_wbf_view_of_binding(r[i].what == VKA_R_IMG, r[i].flags, DMSH_VK_BF_RW), NULL);
@@ -2398,14 +2398,14 @@ static int make_images(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], in
 // Make sampled images before storage images so a pending BC alias copy is ordered ahead of
 // any write this draw or dispatch is about to issue.
 static int make_sampled_images(vka_shader *const sh[VKA_NSTAGE], int dry) {
-    int any = 0;
+    int any = 0, tbuf_gw = vka_tex_gw_tbuf_has();
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st]) continue;
         const vka_res *r = g_wk.r[st];
         for (int i = 0; i < g_wk.n[st]; i++) {
             if ((r[i].what != VKA_R_TEX && r[i].what != VKA_R_IMG) || !r[i].tid
                 || (r[i].desc != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && r[i].desc != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)
-                || (vka_tex_id_is_buffer(r[i].tid) && tbuf_img_gpu(r[i].tid, r[i].dim))) continue;
+                || (tbuf_gw && vka_tex_id_is_buffer(r[i].tid) && tbuf_img_gpu(r[i].tid, r[i].dim))) continue;
             if (!vka_tex_id_pending_rec(r[i].tid, r[i].dim)) continue;
             any = 1;
             if (dry) return 1;
