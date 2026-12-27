@@ -100,7 +100,7 @@ fn today(
         fill_split: q, // rt-vk-backend lost_fill.rs
         enc_two: false,  // vka_enc.c vka_enc_start
         parts_timed: !t, // rt-vk-backend pipeline/slow_parts.rs
-        pool_giveback_thread: t, // vka_mem.c gb_start
+        pool_giveback_thread: t || m, // vka_mem.c gb_start
         guarded_log2: m, // rt-pso module/chain.rs prepare
         fixed_topology_gs: m, // rt-vk-backend pipeline/make.rs fixed_topology
         precise_pos: m,  // rt-pso module/chain.rs prepare

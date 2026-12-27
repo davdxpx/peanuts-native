@@ -331,7 +331,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         enc_two: false,
         // Turnip compiles one at a time and has shaders that take seconds either way: the question would hold up its draws
         parts_timed: !turnip,
-        pool_giveback_thread: turnip,
+        pool_giveback_thread: turnip || mali_stock,
     }
 }
 
