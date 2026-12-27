@@ -131,6 +131,21 @@
 #define PN_CHEAT_STEP_CAP 4000000
 
 /**
+ * Number of Crockford base32 symbols in a normalized co-op room code (80 bits).
+ */
+#define PN_HZ_COOP_ROOM_LEN 16
+
+/**
+ * Buffer size for a formatted co-op room code (`XXXX-XXXX-XXXX-XXXX` plus NUL).
+ */
+#define PN_HZ_COOP_ROOM_SHOWN 20
+
+/**
+ * Truncated HMAC-SHA256 tag length in bytes attached to each frame and datagram (128 bits, RFC 4868).
+ */
+#define PN_HZ_COOP_AUTH_TAG 16
+
+/**
  * The first descriptor of an eventfd, and how many there are: below Select's 1024, and the host makes no other from here.
  */
 #define PN_EFD_BASE 512
@@ -1092,6 +1107,24 @@ typedef struct PnClockChange {
     int64_t seconds;
     int64_t nanoseconds;
 } PnClockChange;
+
+/**
+ * Streaming SHA-256 state, layout-compatible with C `csha` in `engine/peanuts/coop/coop_int.h`.
+ */
+typedef struct PnHzCoopSha {
+    uint32_t h[8];
+    uint64_t len;
+    uint8_t buf[64];
+    size_t n;
+} PnHzCoopSha;
+
+/**
+ * Pre-hashed HMAC-SHA256 inner and outer pad states, layout-compatible with C `chmac`.
+ */
+typedef struct PnHzCoopHmac {
+    struct PnHzCoopSha inner;
+    struct PnHzCoopSha outer;
+} PnHzCoopHmac;
 
 /**
  * A main as it lies in memory: the code from `base` to `text_end`, the read-only data from `ro` to `ro_end`, all readable.
@@ -2255,6 +2288,224 @@ struct PnClockChange pn_clock_user_change(const uint8_t *a, const uint8_t *b);
  * `out` must point to a writable handle (4 bytes).
  */
 void pn_hz_console_six_axis_handle(uint32_t *out);
+
+/**
+ * Initializes a streaming SHA-256 context.
+ *
+ * # Safety
+ * If `s` is non-null, it must be valid for writing a `PnHzCoopSha`.
+ */
+void pn_hz_coop_sha_init(struct PnHzCoopSha *s);
+
+/**
+ * Feeds `n` bytes from `data` into a streaming SHA-256 context.
+ *
+ * # Safety
+ * If `s` is non-null it must point to an initialized `PnHzCoopSha`. If `n > 0`, `data` must be
+ * non-null and readable for `n` bytes without overlapping `s`.
+ */
+void pn_hz_coop_sha_update(struct PnHzCoopSha *s, const uint8_t *data, size_t n);
+
+/**
+ * Finalizes a streaming SHA-256 context and writes the 32-byte digest into `out`.
+ *
+ * # Safety
+ * If non-null, `s` must point to an initialized `PnHzCoopSha` and `out` must be writable for 32 bytes.
+ */
+void pn_hz_coop_sha_final(struct PnHzCoopSha *s,
+                          uint8_t *out);
+
+/**
+ * Computes SHA-256 over `n` bytes at `data` and writes the 32-byte digest into `out`.
+ *
+ * # Safety
+ * If `n > 0`, `data` must be readable for `n` bytes; `out` must be writable for 32 bytes.
+ */
+void pn_hz_coop_sha256(const uint8_t *data, size_t n, uint8_t *out);
+
+/**
+ * Pre-hashes the inner and outer HMAC-SHA256 pads for `key` into `k`.
+ *
+ * # Safety
+ * `k` must be writable for `PnHzCoopHmac`; if `n > 0`, `key` must be readable for `n` bytes.
+ */
+void pn_hz_coop_hmac_key(struct PnHzCoopHmac *k, const uint8_t *key, size_t n);
+
+/**
+ * Copies the pre-hashed inner SHA-256 state from `k` into `s`.
+ *
+ * # Safety
+ * `k` must be readable for `PnHzCoopHmac` and `s` writable for `PnHzCoopSha`.
+ */
+void pn_hz_coop_hmac_start(const struct PnHzCoopHmac *k, struct PnHzCoopSha *s);
+
+/**
+ * Finalizes a streaming HMAC-SHA256 started with `pn_hz_coop_hmac_start` and writes 32 bytes to `out`.
+ *
+ * # Safety
+ * `k` must be readable, `s` valid for read/write, and `out` writable for 32 bytes.
+ */
+void pn_hz_coop_hmac_end(const struct PnHzCoopHmac *k,
+                         struct PnHzCoopSha *s,
+                         uint8_t *out);
+
+/**
+ * Computes single-shot HMAC-SHA256 over `msg` with `key`, writing 32 bytes to `out`.
+ *
+ * # Safety
+ * If `kn > 0`, `key` must be readable for `kn` bytes; if `mn > 0`, `msg` must be readable for `mn`
+ * bytes; `out` must be writable for 32 bytes.
+ */
+void pn_hz_coop_hmac_once(const uint8_t *key,
+                          size_t kn,
+                          const uint8_t *msg,
+                          size_t mn,
+                          uint8_t *out);
+
+/**
+ * Computes RFC 5869 HKDF-Extract (SHA-256), writing the 32-byte PRK into `prk`.
+ * A null or empty `salt` uses 32 zero bytes, matching RFC 5869 section 2.2.
+ *
+ * # Safety
+ * If `salt` is non-null and `sn > 0`, `salt` must be readable for `sn` bytes. If `in_len > 0`,
+ * `ikm` must be readable for `in_len` bytes. `prk` must be writable for 32 bytes.
+ */
+void pn_hz_coop_hkdf_extract(const uint8_t *salt,
+                             size_t sn,
+                             const uint8_t *ikm,
+                             size_t in_len,
+                             uint8_t *prk);
+
+/**
+ * Computes RFC 5869 HKDF-Expand (SHA-256). Returns `0` on success, or `-1` when `outn > 255 * 32`
+ * or a required pointer is null.
+ *
+ * # Safety
+ * `prk` must be readable for 32 bytes; if `infon > 0`, `info` must be readable for `infon` bytes;
+ * if `outn > 0`, `out` must be writable for `outn` bytes and must not overlap `info`.
+ */
+int32_t pn_hz_coop_hkdf_expand(const uint8_t *prk,
+                               const uint8_t *info,
+                               size_t infon,
+                               uint8_t *out,
+                               size_t outn);
+
+/**
+ * Constant-time comparison of `n` bytes at `a` and `b`. Returns `1` if equal, `0` otherwise.
+ *
+ * # Safety
+ * If `n > 0`, both `a` and `b` must be readable for `n` bytes.
+ */
+int32_t pn_hz_coop_ct_eq(const uint8_t *a, const uint8_t *b, size_t n);
+
+/**
+ * Zeroes `n` bytes at `p` using volatile writes so the compiler cannot elide the wipe.
+ *
+ * # Safety
+ * If `p` is non-null and `n > 0`, `p` must be writable for `n` bytes.
+ */
+void pn_hz_coop_wipe(uint8_t *p, size_t n);
+
+/**
+ * Normalizes a Crockford base32 room code: skips `'-'` and `' '`, uppercases ASCII letters, maps
+ * `'O'` to `'0'` and `'I'`/`'L'` to `'1'`, and requires exactly 16 valid symbols.
+ * Returns `1` on success and writes the 16 symbols plus NUL into `out`; returns `0` otherwise and
+ * NUL-terminates `out` when non-null.
+ *
+ * # Safety
+ * If `input` is non-null, it must be NUL-terminated. If `out` is non-null, it must be writable for
+ * at least `PN_HZ_COOP_ROOM_LEN + 1` bytes.
+ */
+int32_t pn_hz_coop_room_normalize(const char *input, char *out);
+
+/**
+ * Maps 16 random bytes (`rand16[i] & 31`) into 16 Crockford base32 symbols plus NUL in `out`.
+ *
+ * # Safety
+ * `rand16` must be readable for `PN_HZ_COOP_ROOM_LEN` bytes and `out` writable for
+ * `PN_HZ_COOP_ROOM_LEN + 1` bytes.
+ */
+void pn_hz_coop_room_from_random(const uint8_t *rand16, char *out);
+
+/**
+ * Formats a normalized room code as `XXXX-XXXX-XXXX-XXXX` (stopping at NUL or 16 chars) in `out`.
+ *
+ * # Safety
+ * If `norm` is non-null it must be NUL-terminated (or at least 16 bytes). `out` must be writable
+ * for `PN_HZ_COOP_ROOM_SHOWN` bytes.
+ */
+void pn_hz_coop_room_format(const char *norm, char *out);
+
+/**
+ * Derives `k_auth` (32 bytes) and `room_id` (16 bytes) from a normalized room code.
+ *
+ * # Safety
+ * `norm` must be NUL-terminated; `k_auth` must be writable for 32 bytes and `room_id` for 16 bytes.
+ */
+void pn_hz_coop_room_keys(const char *norm, uint8_t *k_auth, uint8_t *room_id);
+
+/**
+ * Computes the 32-byte handshake proof binding `ns`, `nh`, and optional `hello` bytes.
+ *
+ * # Safety
+ * `k_auth` must be readable for 32 bytes, `ns` and `nh` for 16 bytes each, `hello` for `hn` bytes
+ * when `hn > 0`, and `out` writable for 32 bytes.
+ */
+void pn_hz_coop_auth_proof(const uint8_t *k_auth,
+                           int32_t host,
+                           const uint8_t *ns,
+                           const uint8_t *nh,
+                           const uint8_t *hello,
+                           size_t hn,
+                           uint8_t *out);
+
+/**
+ * Derives the four per-direction HMAC keys (`ktx`, `krx`, `kutx`, `kurx`) for an authenticated link.
+ *
+ * # Safety
+ * `k_auth` must be readable for 32 bytes, `ns` and `nh` for 16 bytes each, and all four output
+ * `PnHzCoopHmac` pointers must be non-null and writable.
+ */
+void pn_hz_coop_link_keys(const uint8_t *k_auth,
+                          const uint8_t *ns,
+                          const uint8_t *nh,
+                          int32_t host,
+                          struct PnHzCoopHmac *ktx,
+                          struct PnHzCoopHmac *krx,
+                          struct PnHzCoopHmac *kutx,
+                          struct PnHzCoopHmac *kurx);
+
+/**
+ * Computes the 16-byte TCP frame tag: first 16 bytes of `HMAC(k, le64(seq) || hdr5 || body)`.
+ *
+ * # Safety
+ * `k` must be readable, `hdr5` readable for 5 bytes, `body` readable for `n` bytes when `n > 0`,
+ * and `tag` writable for `PN_HZ_COOP_AUTH_TAG` bytes.
+ */
+void pn_hz_coop_frame_tag(const struct PnHzCoopHmac *k,
+                          uint64_t seq,
+                          const uint8_t *hdr5,
+                          const uint8_t *body,
+                          size_t n,
+                          uint8_t *tag);
+
+/**
+ * Computes the 16-byte UDP datagram tag: first 16 bytes of `HMAC(k, pkt[..n])`.
+ *
+ * # Safety
+ * `k` must be readable, `pkt` readable for `n` bytes when `n > 0`, and `tag` writable for
+ * `PN_HZ_COOP_AUTH_TAG` bytes.
+ */
+void pn_hz_coop_udp_tag(const struct PnHzCoopHmac *k, const uint8_t *pkt, size_t n, uint8_t *tag);
+
+/**
+ * Updates the 64-packet sliding replay window. Returns `1` if `seq` is fresh and accepted,
+ * `0` if `seq == 0`, duplicate, older than the window, or a pointer is null.
+ *
+ * # Safety
+ * `max` and `win` must be non-null, writable for `u64`, and must not alias each other.
+ */
+int32_t pn_hz_coop_replay_ok(uint64_t *max, uint64_t *win, uint64_t seq);
 
 /**
  * Oodle's decoder in a main. Without one the answer is false, with the reason in `why` (`n` bytes).

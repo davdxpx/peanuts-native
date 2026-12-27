@@ -8,7 +8,7 @@ Peanuts Co-op carries a game's local wireless mode between devices on the same n
 | `coop_ldn.c` | the nn::ldn state machine and the 0x480-byte NetworkInfo the host builds; scan and connect over the transport |
 | `coop_vnet.c` | the game's UDP sockets on a virtual 169.254.S.0/24 (descriptors 0x100 and up; the host is .1, a station with node id k is .k+1) |
 | `coop_mpnet.c` | the transport between the devices: a star of TCP control links around the host, game datagrams over UDP |
-| `coop_auth.c` | internet play's room code and message authentication (SHA-256, HMAC-SHA256, HKDF) |
+| `coop_auth.c` | thin C bridge and system-RNG glue for internet play's room code and message authentication (SHA-256, HMAC-SHA256, HKDF in `crates/rt-horizon/src/coop_auth.rs`) |
 | `coop_disc.c` | DNS-SD discovery (Apple and Windows; Peanuts Local finds rooms through the app's own beacon instead) |
 | `coop_plat.c` | sockets, threads, locks, time and randomness |
 | `coop_int.h` | what the files share; not for the host |

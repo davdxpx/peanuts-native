@@ -605,7 +605,7 @@
     },
     "engine/mods/dbfz/tests/t_dbfz.c": 73,
     "engine/peanuts/coop/coop.h": 204,
-    "engine/peanuts/coop/coop_auth.c": 191,
+    "engine/peanuts/coop/coop_auth.c": 120,
     "engine/peanuts/coop/coop_disc.c": 551,
     "engine/peanuts/coop/coop_int.h": 369,
     "engine/peanuts/coop/coop_ldn.c": 663,

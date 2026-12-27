@@ -779,22 +779,22 @@ run: coop-links   # Peanuts Co-op's links: a stalled station, links that never j
 endif
 endif
 # Peanuts Local (engine/peanuts/peanuts_local.c) against the module; plain C, no host headers
-$(B)/t_peanuts_local: t_peanuts_local.c ../../peanuts/peanuts_local.c ../../peanuts/peanuts_local.h ../hle_coop.h $(COOP_TEST_SRC) | $(B)
-	$(CLANG) -O1 -g -Wall -Wno-unused-function -D_GNU_SOURCE -DNX_COOP_VENDOR=1 -I.. -I$(COOP_DIR) -o $@ t_peanuts_local.c $(COOP_TEST_SRC) -lpthread $(COOP_TEST_LIBS)
+$(B)/t_peanuts_local: t_peanuts_local.c ../../peanuts/peanuts_local.c ../../peanuts/peanuts_local.h ../hle_coop.h ../../include/pn_horizon.h $(COOP_TEST_SRC) $(RT_LIB) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -D_GNU_SOURCE -DNX_COOP_VENDOR=1 -I.. -I$(COOP_DIR) -o $@ t_peanuts_local.c $(COOP_TEST_SRC) $(COOP_TEST_LIBS) $(call RT_LINK,horizon)
 .PHONY: peanuts-local
 peanuts-local: $(B)/t_peanuts_local
 	$(B)/t_peanuts_local
 # Peanuts Co-op's own checks; plain C against the module, no host headers, so they also build off Android
-$(B)/t_coop_sec_hash: t_coop_sec_hash.c $(COOP_TEST_SRC) | $(B)
-	$(CLANG) -O1 -g -Wall -Wno-unused-function -D_GNU_SOURCE -I$(COOP_DIR) -o $@ t_coop_sec_hash.c $(filter-out %/coop_ldn.c,$(COOP_TEST_SRC)) -lpthread $(COOP_TEST_LIBS)
+$(B)/t_coop_sec_hash: t_coop_sec_hash.c ../../include/pn_horizon.h $(COOP_TEST_SRC) $(RT_LIB) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -D_GNU_SOURCE -I$(COOP_DIR) -o $@ t_coop_sec_hash.c $(filter-out %/coop_ldn.c,$(COOP_TEST_SRC)) $(COOP_TEST_LIBS) $(call RT_LINK,horizon)
 .PHONY: coop-sec-hash
 coop-sec-hash: $(B)/t_coop_sec_hash
 	$(B)/t_coop_sec_hash
 # The transport's links under stress and bad input (t_coop_links.c builds coop_mpnet.c in, to call its parsers directly), with the address and
 # undefined-behaviour sanitizers; Linux only (SIOCOUTQNSD). coop-links runs the checks and a 3 s fuzz; coop-fuzz SECS=60 a longer one
 COOP_SAN = -fsanitize=address,undefined -fno-sanitize-recover=undefined
-$(B)/t_coop_links: t_coop_links.c $(COOP_TEST_SRC) $(COOP_DIR)/coop_int.h | $(B)
-	$(CLANG) -O1 -g -Wall -Wno-unused-function -D_GNU_SOURCE $(COOP_SAN) -I$(COOP_DIR) -o $@ t_coop_links.c $(filter-out %/coop_mpnet.c,$(COOP_TEST_SRC)) -lpthread $(COOP_TEST_LIBS)
+$(B)/t_coop_links: t_coop_links.c ../../include/pn_horizon.h $(COOP_TEST_SRC) $(COOP_DIR)/coop_int.h $(RT_LIB) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -D_GNU_SOURCE $(COOP_SAN) -I$(COOP_DIR) -o $@ t_coop_links.c $(filter-out %/coop_mpnet.c,$(COOP_TEST_SRC)) $(COOP_TEST_LIBS) $(call RT_LINK,horizon)
 SECS ?= 60
 .PHONY: coop-links coop-fuzz
 coop-links: $(B)/t_coop_links

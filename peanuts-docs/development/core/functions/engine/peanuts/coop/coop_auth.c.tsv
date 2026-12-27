@@ -1,0 +1,2 @@
+kind	name	function	commit	fate	where	test	why
+function	sha_block			moved	crates/rt-horizon/src/coop_auth.rs::sha_block	crates/rt-horizon/src/coop_auth.rs::sha256_fips_180_4_vectors_and_streaming	
