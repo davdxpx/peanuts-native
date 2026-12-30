@@ -74,25 +74,10 @@ fn cstr_utf8(bytes: &[u8]) -> String {
 }
 
 /// Extracts `(name, publisher, display_version)` from a `control.nacp` buffer (0x3000..=0x4000 bytes).
+/// Handles both standard uncompressed entries (16 languages) and firmware 20.0.0+ raw-deflated
+/// title entries (`nacp[0x3215] == 1`, inflated bounded to `0x6000` bytes).
 /// Prefers American English (index 0), falling back to the first non-empty language slot.
 pub fn parse_nacp_strings(nacp: &[u8]) -> (String, String, String) {
-    let mut name = String::new();
-    let mut publisher = String::new();
-    let langs = (nacp.len() / 0x300).min(16);
-    for i in 0..langs {
-        let base = i * 0x300;
-        let n = cstr_utf8(&nacp[base..base + 0x200]);
-        let p = cstr_utf8(&nacp[base + 0x200..base + 0x300]);
-        if name.is_empty() && !n.is_empty() {
-            name = n;
-        }
-        if publisher.is_empty() && !p.is_empty() {
-            publisher = p;
-        }
-        if i == 0 && !name.is_empty() && !publisher.is_empty() {
-            break;
-        }
-    }
     let mut version = String::new();
     if nacp.len() >= 0x3070 {
         let slice = &nacp[0x3060..0x3070];
@@ -102,6 +87,44 @@ pub fn parse_nacp_strings(nacp: &[u8]) -> (String, String, String) {
         }
         if k > 0 && (k == 16 || slice[k] == 0) {
             version = String::from_utf8_lossy(&slice[..k]).into_owned();
+        }
+    }
+
+    let inflated: Vec<u8>;
+    let (titles_buf, max_langs): (&[u8], usize) = if nacp.len() >= 0x3216 && nacp[0x3215] == 1 {
+        let cl = u16le(nacp, 0) as usize;
+        if cl == 0 || cl > 0x3000 - 2 {
+            return (String::new(), String::new(), version);
+        }
+        let Ok(raw) =
+            miniz_oxide::inflate::decompress_to_vec_with_limit(&nacp[2..2 + cl], 0x6000)
+        else {
+            return (String::new(), String::new(), version);
+        };
+        if raw.len() < 0x300 {
+            return (String::new(), String::new(), version);
+        }
+        inflated = raw;
+        (&inflated, 32)
+    } else {
+        (nacp, 16)
+    };
+
+    let mut name = String::new();
+    let mut publisher = String::new();
+    let langs = (titles_buf.len() / 0x300).min(max_langs);
+    for i in 0..langs {
+        let base = i * 0x300;
+        let n = cstr_utf8(&titles_buf[base..base + 0x200]);
+        let p = cstr_utf8(&titles_buf[base + 0x200..base + 0x300]);
+        if name.is_empty() && !n.is_empty() {
+            name = n;
+        }
+        if publisher.is_empty() && !p.is_empty() {
+            publisher = p;
+        }
+        if i == 0 && !name.is_empty() && !publisher.is_empty() {
+            break;
         }
     }
     (name, publisher, version)

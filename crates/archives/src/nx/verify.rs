@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use super::container::{Container, Entry, Kind};
 use super::keys::Keys;
 use super::nca::{CRYPT_BKTR, FS_PFS0, FS_ROMFS, Nca};
-use super::ncz::NczReader;
+use super::ncz::{NCZ_MAX_WINDOW_LOG, NczReader};
 use super::read_at::{FileAt, ReadAt, u32le, u64le};
 use super::titles::{TitleKind, titles_detailed};
 use super::{NxError, Result};
@@ -312,20 +312,33 @@ pub fn verify_nca_hashes(
     while b < d.blocks {
         check_cancelled(cancel)?;
         let count = (d.blocks - b).min(batch_blocks);
-        let batch_off = d.off + b * u64::from(d.block_size);
-        let batch_end = (batch_off + count * u64::from(d.block_size)).min(d.off + d.size);
-        let batch_len = (batch_end - batch_off) as usize;
+        let batch_off = d
+            .off
+            .saturating_add(b.saturating_mul(u64::from(d.block_size)));
+        let batch_end = batch_off
+            .saturating_add(count.saturating_mul(u64::from(d.block_size)))
+            .min(d.off.saturating_add(d.size));
+        let batch_len = (batch_end.saturating_sub(batch_off)) as usize;
         batch_buf.resize(batch_len, 0);
         if batch_len > 0 {
             nca.read_raw(sec, batch_off, &mut batch_buf)?;
         }
 
         let check_one = |local_idx: u64| -> Result<()> {
-            let block_idx = b + local_idx;
-            let rel_start = (local_idx as usize) * bs;
+            let block_idx = b.saturating_add(local_idx);
+            let rel_start = usize::try_from(local_idx)
+                .ok()
+                .and_then(|i| i.checked_mul(bs))
+                .ok_or_else(|| NxError(format!("{what}: batch offset overflow")))?;
             let actual_len = (batch_len - rel_start).min(bs);
-            let want_off = (block_idx as usize).saturating_mul(32);
-            if want_off + 32 > parent_hashes.len() {
+            let want_off = usize::try_from(block_idx)
+                .ok()
+                .and_then(|i| i.checked_mul(32))
+                .ok_or_else(|| NxError(format!("{what}: hash index overflow")))?;
+            if want_off
+                .checked_add(32)
+                .is_none_or(|e| e > parent_hashes.len())
+            {
                 return Err(NxError(format!(
                     "{what} is damaged: data block {block_idx} has no hash entry"
                 )));
@@ -455,8 +468,8 @@ fn hash_nup_extent(
             }
         }
         NupCodec::Zstd => {
-            let mut decoder =
-                ZstdDecoder::new(None).map_err(|e| NxError(format!("NUP file {label}: {e}")))?;
+            let mut decoder = ZstdDecoder::new(Some(NCZ_MAX_WINDOW_LOG))
+                .map_err(|e| NxError(format!("NUP file {label}: {e}")))?;
             let mut in_buf = vec![0u8; 256 * 1024];
             let mut out_buf = vec![0u8; 256 * 1024];
             let mut src_done = 0u64;
@@ -506,6 +519,11 @@ fn hash_nup_extent(
                 return Err(NxError(format!(
                     "NUP file {label}: Zstd stream decoded to {out_done} bytes, expected {}",
                     file.size
+                )));
+            }
+            if in_pos < in_len || src_done < file.extent_stored {
+                return Err(NxError(format!(
+                    "NUP file {label}: unexpected trailing bytes after Zstd frame"
                 )));
             }
         }
@@ -708,7 +726,7 @@ pub fn verify_nup_reader<R: Read + Seek>(
                     }
                 }
                 NupCodec::Zstd => {
-                    let mut decoder = ZstdDecoder::new(None)
+                    let mut decoder = ZstdDecoder::new(Some(NCZ_MAX_WINDOW_LOG))
                         .map_err(|e| NxError(format!("NUP file {label}: {e}")))?;
                     let mut in_buf = vec![0u8; 64 * 1024];
                     let mut out_buf = vec![0u8; 64 * 1024];
@@ -751,6 +769,22 @@ pub fn verify_nup_reader<R: Read + Seek>(
                                 "NUP file {label}: truncated or corrupt Zstd stream"
                             )));
                         }
+                    }
+                    if out_done != f.size {
+                        return Err(NxError(format!(
+                            "NUP file {label}: Zstd stream decoded to {out_done} bytes, expected {}",
+                            f.size
+                        )));
+                    }
+                    let mut extra = [0u8; 1];
+                    let has_more_file = stream
+                        .read(&mut extra)
+                        .map_err(|e| NxError(format!("NUP file {label}: {e}")))?
+                        > 0;
+                    if in_pos < in_len || has_more_file {
+                        return Err(NxError(format!(
+                            "NUP file {label}: unexpected trailing bytes after Zstd frame"
+                        )));
                     }
                 }
             }
@@ -797,8 +831,12 @@ pub(crate) fn verify_entry_sha256(
     while off < entry.size {
         check_cancelled(cancel)?;
         let take = (entry.size - off).min(buf.len() as u64) as usize;
+        let read_off = entry
+            .off
+            .checked_add(off)
+            .ok_or_else(|| NxError(format!("{}: {}: offset overflow", c.leaf(), entry.name)))?;
         c.file
-            .read_at(entry.off + off, &mut buf[..take])
+            .read_at(read_off, &mut buf[..take])
             .map_err(|e| NxError(format!("{}: {}: {e}", c.leaf(), entry.name)))?;
         hasher.update(&buf[..take]);
         off += take as u64;
@@ -831,6 +869,27 @@ fn is_ncz_name(name: &str) -> bool {
     name.len() > 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".ncz")
 }
 
+pub(crate) fn verify_sha_against_name_and_cnmt(
+    label: &str,
+    entry_name: &str,
+    got: &[u8; 32],
+    want_sha: &[u8; 32],
+) -> Result<()> {
+    if let Some(prefix) = hex_prefix_16(entry_name) {
+        if got[..16] != prefix {
+            return Err(NxError(format!(
+                "{label} does not match its checksum: the file is damaged or incomplete"
+            )));
+        }
+    }
+    if *want_sha != [0u8; 32] && got != want_sha {
+        return Err(NxError(format!(
+            "{label} does not match its checksum in CNMT"
+        )));
+    }
+    Ok(())
+}
+
 /// Verifies a `.nup`, NSP, XCI, NSZ, XCZ, or bare NCA file on disk.
 pub fn verify_container_file(
     path: &Path,
@@ -860,134 +919,199 @@ pub fn verify_container_file(
     }
     .to_string();
 
-    let titles = titles_detailed(&c, keys, 0)?;
+    let primary_titles = titles_detailed(&c, keys, 0)?;
+    let mut max_prog = 0u8;
+    for t in &primary_titles {
+        for bit in 1..16u8 {
+            if (t.programs & (1u32 << bit)) != 0 {
+                max_prog = max_prog.max(bit);
+            }
+        }
+    }
+
     let mut report = VerifyReport {
         format,
-        packages_checked: titles.len(),
+        packages_checked: 0,
         ..Default::default()
     };
+    let mut checked_meta: HashSet<String> = HashSet::new();
+    let mut checked_control: HashSet<String> = HashSet::new();
+    let mut checked_content: HashSet<String> = HashSet::new();
 
-    for t in &titles {
-        check_cancelled(cancel)?;
-        if let Some(meta) = &t.meta_entry {
-            verify_entry_sha256(&c, meta, None, true, cancel)?;
+    for prog_idx in 0..=max_prog {
+        let titles = if prog_idx == 0 {
+            primary_titles.clone()
+        } else {
+            titles_detailed(&c, keys, prog_idx)?
+        };
+        report.packages_checked += titles.len();
+
+        // Cache opened base NCAs for this program index so BKTR updates in the same container
+        // attach their base and verify their patched RomFS.
+        let mut base_ncas: std::collections::HashMap<u64, (Arc<Nca>, Option<usize>)> =
+            std::collections::HashMap::new();
+
+        // Verify base/add-on titles before updates so BKTR bases are already opened.
+        let mut ordered: Vec<&super::titles::TitleDetail> = titles.iter().collect();
+        ordered.sort_by_key(|t| u8::from(t.title.kind == TitleKind::Update));
+
+        for t in ordered {
+            check_cancelled(cancel)?;
+            if let Some(meta) = &t.meta_entry {
+                if checked_meta.insert(meta.name.to_ascii_lowercase()) {
+                    verify_entry_sha256(&c, meta, None, true, cancel)?;
+                    report.files_checked += 1;
+                    report.bytes_checked = report.bytes_checked.saturating_add(meta.size);
+                }
+            }
+            if !t.title.control.is_empty() {
+                let cn = format!("{}.nca", t.title.control);
+                if checked_control.insert(cn.to_ascii_lowercase()) {
+                    if let Some(ce) = c.find(&cn) {
+                        verify_entry_sha256(&c, ce, Some(&t.control_sha), true, cancel)?;
+                        report.files_checked += 1;
+                        report.bytes_checked = report.bytes_checked.saturating_add(ce.size);
+                    }
+                }
+            }
+            let (id, want_sha, want_size) = if t.title.kind == TitleKind::AddOn {
+                (&t.title.data, &t.data_sha, t.data_size)
+            } else {
+                (&t.title.program, &t.program_sha, t.program_size)
+            };
+            if id.is_empty() || !checked_content.insert(id.to_ascii_lowercase()) {
+                continue;
+            }
+            let nca_name = format!("{id}.nca");
+            let ncz_name = format!("{id}.ncz");
+            let (entry, is_ncz) = if let Some(e) = c.find(&nca_name) {
+                (e.clone(), false)
+            } else if let Some(e) = c.find(&ncz_name) {
+                (e.clone(), true)
+            } else {
+                return Err(NxError(format!("{}: {nca_name} is missing", c.leaf())));
+            };
+
+            let what = format!("{}: {}", c.leaf(), entry.name);
+            let mut solid_verified = false;
+            let (mut nca, ncz_opt) = if is_ncz {
+                let mut ncz = NczReader::open_entry(&c, &entry)?;
+                if want_size != 0 && ncz.nca_size() != want_size {
+                    return Err(NxError(format!(
+                        "{what} is damaged: rebuilt size {} != CNMT size {want_size}",
+                        ncz.nca_size()
+                    )));
+                }
+                // Validate NCA header, key resolution, size, and NCZ key match before unpacking a solid stream.
+                let hdr_wrap = Container {
+                    path: c.path.clone(),
+                    file: ncz.header_view(),
+                    kind: Kind::BareNca,
+                    entries: vec![Entry {
+                        name: entry.name.clone(),
+                        off: 0,
+                        size: ncz.nca_size(),
+                    }],
+                    tickets: c.tickets.clone(),
+                    personal: c.personal,
+                };
+                let pre_nca = Nca::open_header_only(&hdr_wrap, &hdr_wrap.entries[0], keys)?;
+                if !pre_nca.key_ok() {
+                    return Err(NxError(format!("{what}: {}", pre_nca.key_why)));
+                }
+                let header_size = u64le(&pre_nca.hdr[..], 0x208);
+                if header_size != pre_nca.size {
+                    return Err(NxError(format!(
+                        "{what} is damaged: size {} != header size {header_size}",
+                        pre_nca.size
+                    )));
+                }
+                if !ncz.matches_key_of(&pre_nca) {
+                    return Err(NxError(format!(
+                        "{what}: the keys inside the NCZ do not match the ticket and prod.keys"
+                    )));
+                }
+
+                if ncz.is_solid() {
+                    let got_sha = ncz.prepare_solid(None, cancel, &mut |_, _| {})?;
+                    verify_sha_against_name_and_cnmt(&what, &entry.name, &got_sha, want_sha)?;
+                    solid_verified = true;
+                }
+                let ncz_arc = Arc::new(ncz);
+                let wrap = Container {
+                    path: c.path.clone(),
+                    file: ncz_arc.clone(),
+                    kind: Kind::BareNca,
+                    entries: vec![Entry {
+                        name: entry.name.clone(),
+                        off: 0,
+                        size: ncz_arc.nca_size(),
+                    }],
+                    tickets: c.tickets.clone(),
+                    personal: c.personal,
+                };
+                let n = Nca::open(&wrap, &wrap.entries[0], keys)?;
+                (n, Some(ncz_arc))
+            } else {
+                if want_size != 0 && entry.size != want_size {
+                    return Err(NxError(format!(
+                        "{what} is damaged: size {} != CNMT size {want_size}",
+                        entry.size
+                    )));
+                }
+                let n = Nca::open(&c, &entry, keys)?;
+                if !n.key_ok() {
+                    return Err(NxError(format!("{what}: {}", n.key_why)));
+                }
+                let header_size = u64le(&n.hdr[..], 0x208);
+                if header_size != n.size {
+                    return Err(NxError(format!(
+                        "{what} is damaged: size {} != header size {header_size}",
+                        n.size
+                    )));
+                }
+                (n, None)
+            };
+
+            let mut any_checked = solid_verified;
+            for fs_type in [FS_PFS0, FS_ROMFS] {
+                let Some(sec) = nca.find_section(fs_type) else {
+                    continue;
+                };
+                let is_bktr = nca.sections[sec]
+                    .as_ref()
+                    .is_some_and(|s| s.crypt_type == CRYPT_BKTR);
+                if is_bktr {
+                    let Some((base_arc, base_rom_sec)) = base_ncas.get(&t.title.app_id) else {
+                        continue;
+                    };
+                    let base_pair = base_rom_sec.map(|bs| (base_arc.clone(), bs));
+                    nca.set_base_arc(sec, base_pair)?;
+                }
+                if !solid_verified {
+                    let stats = verify_nca_hashes(&nca, sec, &what, cancel)?;
+                    if stats.checked {
+                        report.sections_checked += 1;
+                        report.blocks_checked =
+                            report.blocks_checked.saturating_add(stats.blocks_checked);
+                        any_checked = true;
+                    }
+                }
+            }
+            if let Some(ncz_arc) = &ncz_opt {
+                if !ncz_arc.is_solid() && !any_checked {
+                    let got_sha = ncz_arc.verify_whole(cancel, &mut |_, _| {})?;
+                    verify_sha_against_name_and_cnmt(&what, &entry.name, &got_sha, want_sha)?;
+                }
+            }
             report.files_checked += 1;
-            report.bytes_checked = report.bytes_checked.saturating_add(meta.size);
-        }
-        if !t.title.control.is_empty() {
-            let cn = format!("{}.nca", t.title.control);
-            if let Some(ce) = c.find(&cn) {
-                verify_entry_sha256(&c, ce, Some(&t.control_sha), true, cancel)?;
-                report.files_checked += 1;
-                report.bytes_checked = report.bytes_checked.saturating_add(ce.size);
-            }
-        }
-        let (id, want_sha, want_size) = if t.title.kind == TitleKind::AddOn {
-            (&t.title.data, &t.data_sha, t.data_size)
-        } else {
-            (&t.title.program, &t.program_sha, t.program_size)
-        };
-        if id.is_empty() {
-            continue;
-        }
-        let nca_name = format!("{id}.nca");
-        let ncz_name = format!("{id}.ncz");
-        let (entry, is_ncz) = if let Some(e) = c.find(&nca_name) {
-            (e.clone(), false)
-        } else if let Some(e) = c.find(&ncz_name) {
-            (e.clone(), true)
-        } else {
-            return Err(NxError(format!("{}: {nca_name} is missing", c.leaf())));
-        };
+            report.bytes_checked = report.bytes_checked.saturating_add(nca.size);
 
-        let what = format!("{}: {}", c.leaf(), entry.name);
-        let (nca, ncz_opt) = if is_ncz {
-            let mut ncz = NczReader::open_entry(&c, &entry)?;
-            if want_size != 0 && ncz.nca_size() != want_size {
-                return Err(NxError(format!(
-                    "{what} is damaged: rebuilt size {} != CNMT size {want_size}",
-                    ncz.nca_size()
-                )));
-            }
-            if ncz.is_solid() {
-                let got_sha = ncz.prepare_solid(None, cancel, &mut |_, _| {})?;
-                if *want_sha != [0u8; 32] && got_sha != *want_sha {
-                    return Err(NxError(format!(
-                        "{what} does not match its checksum in CNMT"
-                    )));
-                }
-            }
-            let ncz_arc = Arc::new(ncz);
-            let wrap = Container {
-                path: c.path.clone(),
-                file: ncz_arc.clone(),
-                kind: Kind::BareNca,
-                entries: vec![Entry {
-                    name: entry.name.clone(),
-                    off: 0,
-                    size: ncz_arc.nca_size(),
-                }],
-                tickets: c.tickets.clone(),
-                personal: c.personal,
-            };
-            let n = Nca::open(&wrap, &wrap.entries[0], keys)?;
-            (n, Some(ncz_arc))
-        } else {
-            if want_size != 0 && entry.size != want_size {
-                return Err(NxError(format!(
-                    "{what} is damaged: size {} != CNMT size {want_size}",
-                    entry.size
-                )));
-            }
-            (Nca::open(&c, &entry, keys)?, None)
-        };
-
-        if !nca.key_ok() {
-            return Err(NxError(format!("{what}: {}", nca.key_why)));
-        }
-        if let Some(ncz_arc) = &ncz_opt {
-            if !ncz_arc.matches_key_of(&nca) {
-                return Err(NxError(format!(
-                    "{what}: the keys inside the NCZ do not match the ticket and prod.keys"
-                )));
+            if t.title.kind == TitleKind::Base {
+                let rom_sec = nca.find_section(FS_ROMFS);
+                base_ncas.insert(t.title.title_id, (Arc::new(nca), rom_sec));
             }
         }
-        let header_size = u64le(&nca.hdr[..], 0x208);
-        if header_size != nca.size {
-            return Err(NxError(format!(
-                "{what} is damaged: size {} != header size {header_size}",
-                nca.size
-            )));
-        }
-
-        let mut any_checked = false;
-        for fs_type in [FS_PFS0, FS_ROMFS] {
-            let Some(sec) = nca.find_section(fs_type) else {
-                continue;
-            };
-            if nca.sections[sec]
-                .as_ref()
-                .is_some_and(|s| s.crypt_type == CRYPT_BKTR)
-            {
-                continue;
-            }
-            let stats = verify_nca_hashes(&nca, sec, &what, cancel)?;
-            report.sections_checked += 1;
-            report.blocks_checked = report.blocks_checked.saturating_add(stats.blocks_checked);
-            any_checked |= stats.checked;
-        }
-        if let Some(ncz_arc) = &ncz_opt {
-            if !ncz_arc.is_solid() && !any_checked {
-                let got_sha = ncz_arc.verify_whole(cancel, &mut |_, _| {})?;
-                if *want_sha != [0u8; 32] && got_sha != *want_sha {
-                    return Err(NxError(format!(
-                        "{what} does not match its checksum in CNMT"
-                    )));
-                }
-            }
-        }
-        report.files_checked += 1;
-        report.bytes_checked = report.bytes_checked.saturating_add(nca.size);
     }
 
     Ok(report)

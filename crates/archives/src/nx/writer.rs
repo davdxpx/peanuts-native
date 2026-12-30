@@ -22,7 +22,7 @@ use super::nca::{CRYPT_BKTR, FS_PFS0, FS_ROMFS, Nca};
 use super::ncz::NczReader;
 use super::read_at::u64le;
 use super::titles::{TitleDetail, TitleKind, open_control_nca, titles_detailed};
-use super::verify::{verify_entry_sha256, verify_nca_hashes};
+use super::verify::{verify_entry_sha256, verify_nca_hashes, verify_sha_against_name_and_cnmt};
 use super::{NxError, Result};
 use crate::nup::{
     NUP_DIR_RECORD_SIZE, NUP_FILE_RECORD_SIZE, NUP_MAGIC, NUP_NONE, NUP_PACKAGE_RECORD_SIZE,
@@ -255,10 +255,12 @@ struct TempDirGuard {
 
 impl TempDirGuard {
     fn new(path: PathBuf, owned: bool) -> Self {
-        Self {
-            path,
-            created: owned,
-        }
+        let created = if owned && !path.exists() {
+            std::fs::create_dir_all(&path).is_ok()
+        } else {
+            false
+        };
+        Self { path, created }
     }
 }
 
@@ -383,38 +385,46 @@ struct StagedPackage {
     meta: Vec<u8>,
 }
 
-fn has_tlv(meta: &[u8], kind: u16) -> bool {
+fn merge_missing_app_tlvs(dst: &mut Vec<u8>, src: &[u8]) {
+    let mut records: Vec<(u16, Vec<u8>)> = Vec::new();
     let mut pos = 0usize;
-    while pos + 8 <= meta.len() {
-        let t = u16::from_le_bytes([meta[pos], meta[pos + 1]]);
-        let len = u32::from_le_bytes([meta[pos + 4], meta[pos + 5], meta[pos + 6], meta[pos + 7]])
-            as usize;
-        pos += 8;
-        if len > meta.len() - pos {
+    while pos + 8 <= dst.len() {
+        let t = u16::from_le_bytes([dst[pos], dst[pos + 1]]);
+        let len =
+            u32::from_le_bytes([dst[pos + 4], dst[pos + 5], dst[pos + 6], dst[pos + 7]]) as usize;
+        let Some(rec_end) = pos.checked_add(8).and_then(|v| v.checked_add(len)) else {
+            break;
+        };
+        if rec_end > dst.len() {
             break;
         }
-        if t == kind {
-            return true;
-        }
-        pos += len;
+        records.push((t, dst[pos..rec_end].to_vec()));
+        pos = rec_end;
     }
-    false
-}
 
-fn merge_missing_app_tlvs(dst: &mut Vec<u8>, src: &[u8]) {
-    let mut pos = 0usize;
-    while pos + 8 <= src.len() {
-        let t = u16::from_le_bytes([src[pos], src[pos + 1]]);
-        let len =
-            u32::from_le_bytes([src[pos + 4], src[pos + 5], src[pos + 6], src[pos + 7]]) as usize;
-        let rec_end = pos.saturating_add(8).saturating_add(len);
+    let mut spos = 0usize;
+    while spos + 8 <= src.len() {
+        let t = u16::from_le_bytes([src[spos], src[spos + 1]]);
+        let len = u32::from_le_bytes([src[spos + 4], src[spos + 5], src[spos + 6], src[spos + 7]])
+            as usize;
+        let Some(rec_end) = spos.checked_add(8).and_then(|v| v.checked_add(len)) else {
+            break;
+        };
         if rec_end > src.len() {
             break;
         }
-        if matches!(t, TLV_ICON | TLV_TITLE | TLV_PUBLISHER) && !has_tlv(dst, t) {
-            dst.extend_from_slice(&src[pos..rec_end]);
+        if matches!(t, TLV_ICON | TLV_TITLE | TLV_PUBLISHER)
+            && !records.iter().any(|(k, _)| *k == t)
+        {
+            records.push((t, src[spos..rec_end].to_vec()));
         }
-        pos = rec_end;
+        spos = rec_end;
+    }
+
+    records.sort_by_key(|(t, _)| *t);
+    dst.clear();
+    for (_, raw) in records {
+        dst.extend_from_slice(&raw);
     }
 }
 
@@ -571,16 +581,60 @@ fn open_content_nca(
                 ncz.nca_size()
             )));
         }
-        let is_solid = ncz.is_solid();
-        if is_solid {
-            let got = ncz.prepare_solid(Some(tmp_dir), cancel, &mut |_, _| {})?;
-            if *want_sha != [0u8; 32] && got != *want_sha {
-                return Err(NxError(format!(
-                    "{}: {} does not match its checksum: the file is damaged or incomplete",
-                    c.leaf(),
-                    entry.name
-                )));
+        // Validate NCA header, key resolution, size, NCZ key match, and meta/control SHA-256
+        // BEFORE unpacking a solid stream to disk.
+        let hdr_wrap = Container {
+            path: c.path.clone(),
+            file: ncz.header_view(),
+            kind: Kind::BareNca,
+            entries: vec![Entry {
+                name: entry.name.clone(),
+                off: 0,
+                size: ncz.nca_size(),
+            }],
+            tickets: c.tickets.clone(),
+            personal: c.personal,
+        };
+        let pre_nca = Nca::open_header_only(&hdr_wrap, &hdr_wrap.entries[0], keys)?;
+        if !pre_nca.key_ok() {
+            return Err(NxError(format!(
+                "{} in {}: {}",
+                entry.name, c.path, pre_nca.key_why
+            )));
+        }
+        let header_size = u64le(&pre_nca.hdr[..], 0x208);
+        if header_size != pre_nca.size {
+            return Err(NxError(format!(
+                "{what} is damaged: {} is {} bytes, its header says {header_size}",
+                entry.name, pre_nca.size
+            )));
+        }
+        if !ncz.matches_key_of(&pre_nca) {
+            return Err(NxError(format!(
+                "{}: the keys inside {} do not match the ones from its ticket and your keys",
+                c.leaf(),
+                entry.name
+            )));
+        }
+        if verify {
+            if let Some(meta) = &detail.meta_entry {
+                verify_entry_sha256(c, meta, None, true, cancel)?;
             }
+            if !detail.title.control.is_empty() {
+                let cn = format!("{}.nca", detail.title.control);
+                if let Some(ce) = c.find(&cn) {
+                    verify_entry_sha256(c, ce, Some(&detail.control_sha), true, cancel)?;
+                }
+            }
+        }
+        if ncz.is_solid() {
+            let got = ncz.prepare_solid(Some(tmp_dir), cancel, &mut |_, _| {})?;
+            verify_sha_against_name_and_cnmt(
+                &format!("{}: {}", c.leaf(), entry.name),
+                &entry.name,
+                &got,
+                want_sha,
+            )?;
             solid_already_verified = true;
         }
         let arc = Arc::new(ncz);
@@ -605,43 +659,22 @@ fn open_content_nca(
                 entry.name, entry.size
             )));
         }
-        (Nca::open(c, &entry, keys)?, None)
-    };
-
-    if !nca.key_ok() {
-        return Err(NxError(format!(
-            "{} in {}: {}",
-            entry.name, c.path, nca.key_why
-        )));
-    }
-    let header_size = u64le(&nca.hdr[..], 0x208);
-    if header_size != nca.size {
-        return Err(NxError(format!(
-            "{what} is damaged: {} is {} bytes, its header says {header_size}",
-            entry.name, nca.size
-        )));
-    }
-
-    if let Some(arc) = &ncz_arc {
-        if !arc.matches_key_of(&nca) {
+        let n = Nca::open(c, &entry, keys)?;
+        if !n.key_ok() {
             return Err(NxError(format!(
-                "{}: the keys inside {} do not match the ones from its ticket and your keys",
-                c.leaf(),
-                entry.name
+                "{} in {}: {}",
+                entry.name, c.path, n.key_why
             )));
         }
-        if verify {
-            if let Some(meta) = &detail.meta_entry {
-                verify_entry_sha256(c, meta, None, true, cancel)?;
-            }
-            if !detail.title.control.is_empty() {
-                let cn = format!("{}.nca", detail.title.control);
-                if let Some(ce) = c.find(&cn) {
-                    verify_entry_sha256(c, ce, Some(&detail.control_sha), true, cancel)?;
-                }
-            }
+        let header_size = u64le(&n.hdr[..], 0x208);
+        if header_size != n.size {
+            return Err(NxError(format!(
+                "{what} is damaged: {} is {} bytes, its header says {header_size}",
+                entry.name, n.size
+            )));
         }
-    }
+        (n, None)
+    };
 
     let mut sections_verified = 0usize;
     let mut blocks_verified = 0u64;
@@ -667,13 +700,12 @@ fn open_content_nca(
         if let Some(arc) = &ncz_arc {
             if !any_hash_layer {
                 let got = arc.verify_whole(cancel, &mut |_, _| {})?;
-                if *want_sha != [0u8; 32] && got != *want_sha {
-                    return Err(NxError(format!(
-                        "{}: {} does not match its checksum: the file is damaged or incomplete",
-                        c.leaf(),
-                        entry.name
-                    )));
-                }
+                verify_sha_against_name_and_cnmt(
+                    &format!("{}: {}", c.leaf(), entry.name),
+                    &entry.name,
+                    &got,
+                    want_sha,
+                )?;
             }
         }
     }
@@ -695,6 +727,9 @@ fn build_exefs_tree(nca: &mut Nca, nca_idx: usize) -> Result<Option<DirTree>> {
     let files = nca.pfs0_files(sec)?;
     let mut tree = DirTree::default();
     for (name, off, size) in files {
+        if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+            return Err(NxError(format!("invalid PFS0 entry name {name:?}")));
+        }
         tree.insert_file(
             &name,
             FileSource {
@@ -842,11 +877,13 @@ pub fn import_to_nup(
     let (tmp_dir_path, tmp_dir_owned) = match &opts.tmp_dir {
         Some(dir) => (dir.clone(), false),
         None => {
+            let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let pid = std::process::id();
             let name = out_nup
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("output.nup");
-            let hidden = format!(".{name}.unpack");
+            let hidden = format!(".{name}.{pid}.{seq}.unpack");
             let p = match out_nup.parent() {
                 Some(parent) if !parent.as_os_str().is_empty() => parent.join(hidden),
                 _ => PathBuf::from(hidden),
@@ -1054,31 +1091,8 @@ pub fn import_to_nup(
                             ud.title.version
                         )));
                     };
-                    // Clone a lightweight base Nca handle by re-opening? Wait: `set_base` needs an
-                    // owned `Nca`, so open from base container when BKTR is present.
-                    let (bc, bd) = base_match.as_ref().unwrap();
-                    let opened_base = open_content_nca(
-                        bc,
-                        bd,
-                        &bd.title.program,
-                        &bd.program_sha,
-                        bd.program_size,
-                        &OpenCtx {
-                            keys,
-                            verify: false,
-                            tmp_dir: &tmp_dir_path,
-                            cancel,
-                        },
-                    )?;
-                    let (base_for_bktr, b_ncz) = (opened_base.nca, opened_base.ncz);
-                    if let Some(z) = b_ncz {
-                        _ncz_holders.push(z);
-                    }
-                    let base_owned =
-                        Arc::try_unwrap(base_for_bktr).unwrap_or_else(|_| unreachable!());
-                    let base_pair = base_romfs_sec.map(|bs| (base_owned, bs));
-                    let _ = base_arc;
-                    nca_mut.set_base(sec, base_pair)?;
+                    let base_pair = base_romfs_sec.map(|bs| (base_arc.clone(), bs));
+                    nca_mut.set_base_arc(sec, base_pair)?;
                     if opts.verify_hashes && !solid_ok {
                         let what = format!("{}: the update v{}", uc.leaf(), ud.title.version);
                         let stats = verify_nca_hashes(&nca_mut, sec, &what, cancel)?;
@@ -1087,13 +1101,13 @@ pub fn import_to_nup(
                             blocks_verified = blocks_verified.saturating_add(stats.blocks_checked);
                         } else if let Some(arc) = &ncz_opt {
                             let got = arc.verify_whole(cancel, &mut |_, _| {})?;
-                            if ud.program_sha != [0u8; 32] && got != ud.program_sha {
-                                return Err(NxError(format!(
-                                    "{}: update v{} does not match its checksum in CNMT",
-                                    uc.leaf(),
-                                    ud.title.version
-                                )));
-                            }
+                            let entry_name = format!("{}.ncz", ud.title.program);
+                            verify_sha_against_name_and_cnmt(
+                                &what,
+                                &entry_name,
+                                &got,
+                                &ud.program_sha,
+                            )?;
                         }
                     }
                 }
@@ -1130,6 +1144,17 @@ pub fn import_to_nup(
                 romfs,
                 meta,
             });
+        }
+
+        // Match nximport.c: a sparse base holds only fragments and requires an update.
+        if opts.update == UpdateSelection::None {
+            if let (Some(base_arc), Some(bs)) = (&base_nca_opt, base_romfs_sec) {
+                if base_arc.is_sparse(bs) {
+                    return Err(NxError(format!(
+                        "the base game of {base_tid:016x} holds only a part of its data: it needs its update"
+                    )));
+                }
+            }
         }
 
         // Default `keep_base == false`: drop the redundant base package if newest update is standalone.
@@ -1251,16 +1276,16 @@ pub fn import_to_nup(
     let mut pkg_roots: Vec<(u32, u32, u32)> = Vec::with_capacity(staged.len());
 
     fn flatten_dir(
-        name: &[u8],
-        tree: &DirTree,
+        root_name: &[u8],
+        root_tree: &DirTree,
         pool: &mut Vec<u8>,
         name_map: &mut HashMap<Vec<u8>, (u32, u32)>,
         dirs: &mut Vec<FlatDir>,
         files: &mut Vec<FlatFile>,
         raw_kids: &mut Vec<u32>,
     ) -> u32 {
-        let dir_id = dirs.len() as u32;
-        let (no, nl) = intern_name(pool, name_map, name);
+        let root_id = dirs.len() as u32;
+        let (no, nl) = intern_name(pool, name_map, root_name);
         dirs.push(FlatDir {
             name_off: no,
             name_len: nl,
@@ -1268,39 +1293,51 @@ pub fn import_to_nup(
             kid_count: 0,
         });
 
-        let mut children: Vec<(&[u8], u32)> =
-            Vec::with_capacity(tree.dirs.len() + tree.files.len());
-        for (dname, sub) in &tree.dirs {
-            let cid = flatten_dir(dname, sub, pool, name_map, dirs, files, raw_kids);
-            children.push((dname.as_slice(), cid));
-        }
-        for (fname, fsrc) in &tree.files {
-            let fidx = files.len() as u32;
-            let (fno, fnl) = intern_name(pool, name_map, fname);
-            files.push(FlatFile {
-                name_off: fno,
-                name_len: fnl,
-                src: FileSource {
-                    nca_idx: fsrc.nca_idx,
-                    sec: fsrc.sec,
-                    off: fsrc.off,
-                    size: fsrc.size,
-                },
-                extent_offset: 0,
-                sha256: [0u8; 32],
-            });
-            children.push((fname.as_slice(), 0x8000_0000 | fidx));
-        }
-        children.sort_by(|a, b| a.0.cmp(b.0));
+        // Explicit stack avoids recursion depth limits on deeply nested RomFS trees.
+        let mut stack: Vec<(u32, &DirTree)> = vec![(root_id, root_tree)];
+        while let Some((dir_id, tree)) = stack.pop() {
+            let mut children: Vec<(&[u8], u32)> =
+                Vec::with_capacity(tree.dirs.len() + tree.files.len());
+            for (dname, sub) in &tree.dirs {
+                let cid = dirs.len() as u32;
+                let (cno, cnl) = intern_name(pool, name_map, dname);
+                dirs.push(FlatDir {
+                    name_off: cno,
+                    name_len: cnl,
+                    first_kid: 0,
+                    kid_count: 0,
+                });
+                children.push((dname.as_slice(), cid));
+                stack.push((cid, sub));
+            }
+            for (fname, fsrc) in &tree.files {
+                let fidx = files.len() as u32;
+                let (fno, fnl) = intern_name(pool, name_map, fname);
+                files.push(FlatFile {
+                    name_off: fno,
+                    name_len: fnl,
+                    src: FileSource {
+                        nca_idx: fsrc.nca_idx,
+                        sec: fsrc.sec,
+                        off: fsrc.off,
+                        size: fsrc.size,
+                    },
+                    extent_offset: 0,
+                    sha256: [0u8; 32],
+                });
+                children.push((fname.as_slice(), 0x8000_0000 | fidx));
+            }
+            children.sort_by(|a, b| a.0.cmp(b.0));
 
-        let first = raw_kids.len() as u32;
-        let count = children.len() as u32;
-        for (_, id) in children {
-            raw_kids.push(id);
+            let first = raw_kids.len() as u32;
+            let count = children.len() as u32;
+            for (_, id) in children {
+                raw_kids.push(id);
+            }
+            dirs[dir_id as usize].first_kid = first;
+            dirs[dir_id as usize].kid_count = count;
         }
-        dirs[dir_id as usize].first_kid = first;
-        dirs[dir_id as usize].kid_count = count;
-        dir_id
+        root_id
     }
 
     for pkg in &staged {
@@ -1356,17 +1393,34 @@ pub fn import_to_nup(
     let npk = staged.len() as u64;
     let nkids = raw_kids.len() as u64;
 
+    let toc_err = || NxError("NUP TOC offset overflow".into());
     let o_pkg = NUP_TOC_HEADER_SIZE;
-    let o_dir = o_pkg + npk * NUP_PACKAGE_RECORD_SIZE;
-    let o_file = o_dir + nd * NUP_DIR_RECORD_SIZE;
-    let o_kids = o_file + nf * NUP_FILE_RECORD_SIZE;
-    let o_pool = o_kids + nkids * 4;
-    let toc_size = o_pool + pool.len() as u64;
+    let o_dir = npk
+        .checked_mul(NUP_PACKAGE_RECORD_SIZE)
+        .and_then(|v| o_pkg.checked_add(v))
+        .ok_or_else(toc_err)?;
+    let o_file = nd
+        .checked_mul(NUP_DIR_RECORD_SIZE)
+        .and_then(|v| o_dir.checked_add(v))
+        .ok_or_else(toc_err)?;
+    let o_kids = nf
+        .checked_mul(NUP_FILE_RECORD_SIZE)
+        .and_then(|v| o_file.checked_add(v))
+        .ok_or_else(toc_err)?;
+    let o_pool = nkids
+        .checked_mul(4)
+        .and_then(|v| o_kids.checked_add(v))
+        .ok_or_else(toc_err)?;
+    let toc_size = o_pool.checked_add(pool.len() as u64).ok_or_else(toc_err)?;
     if toc_size > MAX_WRITE_TOC_SIZE {
         return Err(NxError("NUP TOC too large".into()));
     }
     let toc_offset = NUP_SUPERBLOCK_SIZE;
-    let blob_offset = (toc_offset + toc_size + 15) & !15;
+    let blob_offset = toc_offset
+        .checked_add(toc_size)
+        .and_then(|v| v.checked_add(15))
+        .map(|v| v & !15)
+        .ok_or_else(toc_err)?;
 
     let total_bytes: u64 = files.iter().map(|f| f.src.size).sum();
     let mut done_bytes = 0u64;
@@ -1430,7 +1484,11 @@ pub fn import_to_nup(
             } else {
                 f.extent_offset = start;
                 dedup.insert((f.src.size, sha), start);
-                let next_aligned = (start + f.src.size + 15) & !15;
+                let next_aligned = start
+                    .checked_add(f.src.size)
+                    .and_then(|v| v.checked_add(15))
+                    .map(|v| v & !15)
+                    .ok_or_else(|| NxError("NUP blob offset overflow".into()))?;
                 if next_aligned > start + f.src.size {
                     let pad = [0u8; 16];
                     let pad_len = (next_aligned - (start + f.src.size)) as usize;

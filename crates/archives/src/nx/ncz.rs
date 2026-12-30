@@ -26,6 +26,9 @@ pub const NCZ_HEADER_SIZE: u64 = 0x4000;
 /// Maximum number of `NCZSECTN` entries accepted (prevents OOM on crafted headers).
 pub const NCZ_MAX_RANGES: usize = 0x10000;
 
+/// Maximum number of `NCZBLOCK` entries accepted (caps table RAM to ~48 MiB).
+pub const NCZ_MAX_BLOCKS: u32 = 1 << 22;
+
 /// Maximum Zstandard window exponent allowed for solid NCZ streams (2^27 = 128 MiB).
 pub const NCZ_MAX_WINDOW_LOG: i32 = 27;
 
@@ -489,6 +492,11 @@ impl NczReader {
                     "{label}: NCZ block table does not match its range table"
                 )));
             }
+            if count > NCZ_MAX_BLOCKS {
+                return Err(NxError(format!(
+                    "{label}: NCZ block count {count} exceeds maximum {NCZ_MAX_BLOCKS}"
+                )));
+            }
             let sizes_len = u64::from(count)
                 .checked_mul(4)
                 .ok_or_else(|| NxError(format!("{label}: bad NCZ block table size")))?;
@@ -585,6 +593,27 @@ impl NczReader {
                 has_key: r.key_idx.is_some(),
             })
             .collect()
+    }
+
+    /// Returns a `ReadAt` view exposing the raw `0x4000`-byte header prefix while reporting
+    /// `nca_size` as its logical length (for header/key validation before solid unpacking).
+    pub(crate) fn header_view(&self) -> Arc<dyn ReadAt> {
+        struct HeaderView {
+            bytes: Box<[u8; NCZ_HEADER_SIZE as usize]>,
+            logical_len: u64,
+        }
+        impl ReadAt for HeaderView {
+            fn len(&self) -> u64 {
+                self.logical_len
+            }
+            fn read_at(&self, off: u64, buf: &mut [u8]) -> io::Result<()> {
+                self.bytes.as_slice().read_at(off, buf)
+            }
+        }
+        Arc::new(HeaderView {
+            bytes: self.header.clone(),
+            logical_len: self.nca_size,
+        })
     }
 
     /// True when every encrypted range in the NCZ carries `key`.
@@ -714,6 +743,12 @@ impl NczReader {
                 self.label
             )));
         }
+        if in_pos < in_len || src_pos < src_end {
+            return Err(NxError(format!(
+                "{}: unexpected trailing bytes after solid Zstd stream",
+                self.label
+            )));
+        }
         self.solid = Some(solid_body);
         Ok(hasher.finalize().into())
     }
@@ -777,6 +812,13 @@ impl NczReader {
                 return Err(NxError(format!(
                     "{}: block {index} decoded to {dst_pos} bytes, expected {logical_len}",
                     self.label
+                )));
+            }
+            if src_pos < comp.len() {
+                return Err(NxError(format!(
+                    "{}: block {index} has {} unexpected trailing bytes after Zstd frame",
+                    self.label,
+                    comp.len() - src_pos
                 )));
             }
         }

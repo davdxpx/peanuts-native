@@ -118,7 +118,7 @@ pub struct Nca {
     pub key_why: String,
     pub sections: [Option<Section>; 4],
     /// a patch section's base: (its section, the base game's NCA, the base's RomFS section)
-    base: Option<(usize, Box<Nca>, usize)>,
+    base: Option<(usize, Arc<Nca>, usize)>,
     cache: Mutex<BlockCache>,
 }
 
@@ -155,6 +155,17 @@ fn named_by_sha(f: &dyn ReadAt, off: u64, size: u64, name: &str) -> bool {
 impl Nca {
     /// The NCA of container entry `e`
     pub fn open(c: &Container, e: &Entry, keys: &Keys) -> Result<Self> {
+        Self::open_inner(c, e, keys, true)
+    }
+
+    /// Parses only the NCA header (first `0xC00` bytes) and resolves its content key without
+    /// loading sparse tables past `0x4000`. Call [`load_sparse_sections`] once the backing reader
+    /// is ready.
+    pub(crate) fn open_header_only(c: &Container, e: &Entry, keys: &Keys) -> Result<Self> {
+        Self::open_inner(c, e, keys, false)
+    }
+
+    fn open_inner(c: &Container, e: &Entry, keys: &Keys, load_sparse: bool) -> Result<Self> {
         let id: String = e.name.chars().take(64).collect();
         let Some(hk) = keys.header_key else {
             return Err(NxError("keys not loaded (nximport_keys)".into()));
@@ -313,13 +324,24 @@ impl Nca {
             base: None,
             cache: Mutex::new(BlockCache::default()),
         };
-        for i in 0..4 {
-            if n.sections[i].as_ref().is_some_and(|s| s.sparse.is_some()) {
-                let sp = n.sparse_load(i)?;
-                n.sections[i].as_mut().unwrap().sparse = Some(sp);
-            }
+        if load_sparse {
+            n.load_sparse_sections()?;
         }
         Ok(n)
+    }
+
+    /// Loads sparse storage tables for any section whose header declares `SparseInfo`.
+    pub(crate) fn load_sparse_sections(&mut self) -> Result<()> {
+        for i in 0..4 {
+            let needs_load = self.sections[i]
+                .as_ref()
+                .is_some_and(|s| s.sparse.as_ref().is_some_and(|sp| sp.r.is_empty()));
+            if needs_load {
+                let sp = self.sparse_load(i)?;
+                self.sections[i].as_mut().unwrap().sparse = Some(sp);
+            }
+        }
+        Ok(())
     }
 
     fn fh(&self, sec: usize) -> &[u8] {
@@ -419,6 +441,16 @@ impl Nca {
     /// Makes `base`, an NCA and its section, the base game's RomFS that patch section `sec` (BKTR) relocates into: its relocation and subsection tables.
     /// None: a base without a RomFS (Batman: Arkham Knight's 7 MB base, only ExeFS and a logo), so the update must carry every byte itself
     pub fn set_base(&mut self, sec: usize, base: Option<(Nca, usize)>) -> Result<()> {
+        self.set_base_arc(sec, base.map(|(n, bs)| (Arc::new(n), bs)))
+    }
+
+    /// Shared-handle variant of [`set_base`] so one opened base NCA (for example a solid NCZ)
+    /// can back multiple BKTR updates without re-opening or re-unpacking.
+    pub(crate) fn set_base_arc(
+        &mut self,
+        sec: usize,
+        base: Option<(Arc<Nca>, usize)>,
+    ) -> Result<()> {
         let s = self.sec(sec)?.clone();
         if s.crypt_type != CRYPT_BKTR {
             return Err(NxError(format!(
@@ -474,7 +506,7 @@ impl Nca {
             self.subsecs(sec, (roff, soff, ssize), ctr_low, s.size)?
         };
         self.sections[sec].as_mut().unwrap().bktr = Some(Bktr { r, s });
-        self.base = base.map(|(n, base_sec)| (sec, Box::new(n), base_sec));
+        self.base = base.map(|(n, base_sec)| (sec, n, base_sec));
         Ok(())
     }
 

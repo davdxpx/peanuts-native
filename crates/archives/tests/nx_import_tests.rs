@@ -16,8 +16,8 @@ use archives::nup::{NupPackageKind, NupReader, NupSubtree};
 use archives::nx::container::Container;
 use archives::nx::crypto::{Aes128Key, ctr_apply, ctr_for, xts_encrypt};
 use archives::nx::keys::Keys;
-use archives::nx::nca::{CRYPT_CTR, CRYPT_NONE, FS_PFS0, FS_ROMFS, Nca};
-use archives::nx::ncz::{NCZ_HEADER_SIZE, NczMode, NczReader};
+use archives::nx::nca::{CRYPT_BKTR, CRYPT_CTR, CRYPT_NONE, FS_PFS0, FS_ROMFS, Nca};
+use archives::nx::ncz::{NCZ_HEADER_SIZE, NCZ_MAX_BLOCKS, NczMode, NczReader};
 use archives::nx::read_at::ReadAt;
 use archives::nx::titles::{TitleKind, parse_nacp_strings};
 use archives::nx::verify::{
@@ -1160,5 +1160,305 @@ fn verify_nup_and_nca_respect_pre_cancelled_token() {
     let cancel = AtomicBool::new(true);
     let err = verify_nup_reader(Cursor::new(Vec::<u8>::new()), Some(&cancel)).unwrap_err();
     assert!(err.0.contains("stopped"), "got: {}", err.0);
-    let _ = UPD_TID;
+}
+
+#[test]
+fn nacp_firmware_20_deflated_titles_decoded_and_malformed_rejected() {
+    // Build a 32-language (0x6000-byte) title table where English (slot 0) is empty
+    // and slot 16 (beyond the uncompressed 16-language window) holds the title/publisher.
+    let mut table = vec![0u8; 32 * 0x300];
+    let slot = 16 * 0x300;
+    table[slot..slot + 14].copy_from_slice(b"Deflated Quest");
+    table[slot + 0x200..slot + 0x20B].copy_from_slice(b"Studio 20.0");
+
+    let compressed = miniz_oxide::deflate::compress_to_vec(&table, 6);
+    assert!(compressed.len() <= 0x3000 - 2);
+
+    let mut nacp = vec![0u8; 0x4000];
+    nacp[0..2].copy_from_slice(&(compressed.len() as u16).to_le_bytes());
+    nacp[2..2 + compressed.len()].copy_from_slice(&compressed);
+    nacp[0x3060..0x3065].copy_from_slice(b"2.1.0");
+    nacp[0x3215] = 1; // firmware 20.0.0+ deflated title flag
+
+    let (title, publisher, ver) = parse_nacp_strings(&nacp);
+    assert_eq!(title, "Deflated Quest");
+    assert_eq!(publisher, "Studio 20.0");
+    assert_eq!(ver, "2.1.0");
+
+    // Corrupt compressed payload returns empty title/publisher while preserving version.
+    let mut bad = nacp.clone();
+    bad[2] ^= 0xFF;
+    let (bt, bp, bv) = parse_nacp_strings(&bad);
+    assert!(bt.is_empty() && bp.is_empty());
+    assert_eq!(bv, "2.1.0");
+
+    // Out-of-bounds claimed compressed length fails cleanly without panicking.
+    let mut oob = nacp;
+    oob[0..2].copy_from_slice(&0x3000u16.to_le_bytes());
+    let (ot, op, ov) = parse_nacp_strings(&oob);
+    assert!(ot.is_empty() && op.is_empty());
+    assert_eq!(ov, "2.1.0");
+}
+
+fn bktr_table(size: usize, end: u64, entries: &[&[(usize, u64, usize)]]) -> Vec<u8> {
+    let mut t = vec![0u8; 0x8000];
+    t[4] = 1;
+    t[8..16].copy_from_slice(&end.to_le_bytes());
+    t[0x4004] = entries.len() as u8;
+    t[0x4008..0x4010].copy_from_slice(&end.to_le_bytes());
+    for (i, e) in entries.iter().enumerate() {
+        for &(at, v, n) in *e {
+            let off = 0x4010 + size * i + at;
+            t[off..off + n].copy_from_slice(&v.to_le_bytes()[..n]);
+        }
+    }
+    t
+}
+
+fn build_bktr_update_nsp(
+    dir: &Path,
+    name: &str,
+    base_romfs_raw: &[u8],
+    patch_offset: u64,
+) -> PathBuf {
+    // Code-only BKTR update: maps the full RomFS to the base (with 16 patched bytes at patch_offset).
+    let end = base_romfs_raw.len() as u64;
+    let patch_bytes = b"PATCHED-UPDATE!!";
+    let mut patch_data = vec![0u8; 0x200];
+    patch_data[..16].copy_from_slice(patch_bytes);
+    patch_data.extend_from_slice(&bktr_table(
+        0x14,
+        end,
+        &[
+            &[],
+            &[(0, patch_offset, 8), (16, 1, 4)],
+            &[(0, patch_offset + 16, 8), (8, patch_offset + 16, 8)],
+        ],
+    ));
+    patch_data.extend_from_slice(&bktr_table(0x10, 0x200, &[&[(0xC, 0x0506_0701, 4)]]));
+    patch_data.resize(patch_data.len().next_multiple_of(0x200), 0);
+
+    let (mut upd_nca, _, _, _) = build_synth_nca_with_ranges(
+        0,
+        UPD_TID,
+        &[
+            SynthSec::Pfs0 {
+                crypt: CRYPT_CTR,
+                files: vec![
+                    ("main".into(), b"update-main-nso".to_vec()),
+                    (
+                        "main.npdm".into(),
+                        b"META\x00\x00\x00\x00update-npdm".to_vec(),
+                    ),
+                ],
+            },
+            SynthSec::Romfs {
+                crypt: CRYPT_CTR,
+                files: vec![("placeholder.bin".into(), b"x".to_vec())],
+            },
+        ],
+    );
+
+    // Decrypt header, replace section 1 with BKTR patch storage and recompute its fs header hash.
+    let k1 = Aes128Key::new(TEST_HEADER_KEY[..16].try_into().unwrap());
+    let k2 = Aes128Key::new(TEST_HEADER_KEY[16..].try_into().unwrap());
+    archives::nx::crypto::xts_decrypt(&k1, &k2, 0, 0x200, &mut upd_nca[..0xC00]);
+    let sec1_start = u32::from_le_bytes(upd_nca[0x250..0x254].try_into().unwrap()) as u64 * 0x200;
+    let sec1_end = sec1_start + patch_data.len() as u64;
+    let fh = 0x600usize; // section 1 fs header
+    let tmpl_hi = u64::from_le_bytes(upd_nca[fh + 0x140..fh + 0x148].try_into().unwrap());
+    let mut tmpl = [0u8; 16];
+    tmpl[..8].copy_from_slice(&tmpl_hi.to_be_bytes());
+    ctr_apply(
+        &Aes128Key::new(&TEST_BODY_KEY),
+        ctr_for(&tmpl, sec1_start),
+        &mut patch_data,
+    );
+
+    upd_nca.truncate(sec1_start as usize);
+    upd_nca.extend_from_slice(&patch_data);
+    let upd_len = upd_nca.len() as u64;
+    upd_nca[0x208..0x210].copy_from_slice(&upd_len.to_le_bytes());
+    upd_nca[0x254..0x258].copy_from_slice(&((sec1_end / 0x200) as u32).to_le_bytes());
+    upd_nca[fh + 3] = 0; // no IVFC hash table on synthetic BKTR section
+    upd_nca[fh + 4] = CRYPT_BKTR;
+    upd_nca[fh + 0x100..fh + 0x108].copy_from_slice(&0x200u64.to_le_bytes());
+    upd_nca[fh + 0x108..fh + 0x110].copy_from_slice(&0x8000u64.to_le_bytes());
+    upd_nca[fh + 0x110..fh + 0x114].copy_from_slice(b"BKTR");
+    upd_nca[fh + 0x120..fh + 0x128].copy_from_slice(&0x8200u64.to_le_bytes());
+    upd_nca[fh + 0x128..fh + 0x130].copy_from_slice(&0x8000u64.to_le_bytes());
+    upd_nca[fh + 0x130..fh + 0x134].copy_from_slice(b"BKTR");
+    let fh_hash: [u8; 32] = Sha256::digest(&upd_nca[fh..fh + 0x200]).into();
+    upd_nca[0x2A0..0x2C0].copy_from_slice(&fh_hash);
+    xts_encrypt(&k1, &k2, 0, 0x200, &mut upd_nca[..0xC00]);
+
+    let upd_sha: [u8; 32] = Sha256::digest(&upd_nca).into();
+    let upd_id: [u8; 16] = upd_sha[..16].try_into().unwrap();
+    let cnmt = make_cnmt(
+        0x81,
+        UPD_TID,
+        65536,
+        APP_TID,
+        &[(upd_sha, upd_id, upd_nca.len() as u64, 1, 0)],
+    );
+    let (meta_nca, _, meta_id, _) = build_synth_nca_with_ranges(
+        1,
+        UPD_TID,
+        &[SynthSec::Pfs0 {
+            crypt: CRYPT_CTR,
+            files: vec![("Patch.cnmt".into(), cnmt)],
+        }],
+    );
+    let mn = format!("{}.cnmt.nca", hex(&meta_id));
+    let un = format!("{}.nca", hex(&upd_id));
+    let path = dir.join(name);
+    std::fs::write(&path, make_nsp(&[(&mn, &meta_nca), (&un, &upd_nca)])).unwrap();
+    path
+}
+
+#[test]
+fn solid_ncz_base_shared_with_bktr_update_and_sorted_merged_tlvs() {
+    let tmp = TempDir::new("bktr_shared");
+    let keys = test_keys();
+    let big: Vec<u8> = (0..(40 * 1024))
+        .map(|i| ((i * 29 + 3) % 251) as u8)
+        .collect();
+    let (base_nsp, prog_nca, _, prog_id, prog_ranges) =
+        make_synth_base_nsp(tmp.path(), "base.nsp", &big);
+
+    // Locate the raw RomFS section inside the base NCA to build a BKTR update patching `c/big.bin`.
+    let base_c = Container::open(&base_nsp, &keys).unwrap();
+    let prog_entry = base_c
+        .find(&format!("{}.nca", hex(&prog_id)))
+        .unwrap()
+        .clone();
+    let base_nca = Nca::open(&base_c, &prog_entry, &keys).unwrap();
+    let base_rom_sec = base_nca.find_section(FS_ROMFS).unwrap();
+    let base_rom_size = base_nca.read_end(base_rom_sec).unwrap();
+    let mut base_rom_raw = vec![0u8; base_rom_size as usize];
+    base_nca
+        .read_raw(base_rom_sec, 0, &mut base_rom_raw)
+        .unwrap();
+    let patch_off = base_rom_raw
+        .windows(16)
+        .position(|w| w == &big[..16])
+        .expect("find big.bin inside base romfs") as u64;
+
+    let upd_nsp = build_bktr_update_nsp(tmp.path(), "upd.nsp", &base_rom_raw, patch_off);
+
+    // Wrap the base as a solid NSZ so `set_base_arc` shares the single unpacked solid base handle.
+    let solid_ncz = nca_to_ncz(&prog_nca, &prog_ranges, None, TEST_BODY_KEY);
+    let nsp_bytes = std::fs::read(&base_nsp).unwrap();
+    let mut entries = Vec::new();
+    for e in &base_c.entries {
+        if e.name != format!("{}.nca", hex(&prog_id)) {
+            entries.push((
+                e.name.clone(),
+                nsp_bytes[e.off as usize..(e.off + e.size) as usize].to_vec(),
+            ));
+        }
+    }
+    entries.push((format!("{}.ncz", hex(&prog_id)), solid_ncz));
+    let refs: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    let base_nsz = tmp.path().join("base.nsz");
+    std::fs::write(&base_nsz, make_nsp(&refs)).unwrap();
+
+    // Import with default `keep_base: false` -> standalone update merges base app TLVs sorted ascending.
+    let out_nup = tmp.path().join("patched.nup");
+    let rep = import_to_nup(
+        &out_nup,
+        &[base_nsz.as_path(), upd_nsp.as_path()],
+        &keys,
+        &ImportOptions::default(),
+        None,
+        &mut |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(rep.packages_written, 1);
+
+    let mut reader = NupReader::open(std::fs::File::open(&out_nup).unwrap()).unwrap();
+    let pkg = reader.select_package("update/65536").unwrap().clone();
+    assert_eq!(pkg.flags, 1, "standalone update must carry flags=1");
+    let mut patched_big = Vec::new();
+    reader
+        .copy_file(&pkg, NupSubtree::Romfs, "c/big.bin", &mut patched_big)
+        .unwrap();
+    assert_eq!(&patched_big[..16], b"PATCHED-UPDATE!!");
+    assert_eq!(&patched_big[16..], &big[16..]);
+
+    // Verify merged meta TLVs are strictly sorted ascending by record type.
+    let raw_nup = std::fs::read(&out_nup).unwrap();
+    let meta = &raw_nup[pkg.meta_offset as usize..][..pkg.meta_size as usize];
+    let mut types = Vec::new();
+    let mut pos = 0usize;
+    while pos + 8 <= meta.len() {
+        let t = u16::from_le_bytes([meta[pos], meta[pos + 1]]);
+        let len = u32::from_le_bytes([meta[pos + 4], meta[pos + 5], meta[pos + 6], meta[pos + 7]])
+            as usize;
+        types.push(t);
+        pos += 8 + len;
+    }
+    assert!(types.contains(&1) && types.contains(&3) && types.contains(&5) && types.contains(&6));
+    assert!(
+        types.windows(2).all(|w| w[0] < w[1]),
+        "TLVs not sorted: {types:?}"
+    );
+    assert!(verify_nup_file(&out_nup, None).is_ok());
+
+    // Confirm no leftover `.unpack` directories exist.
+    let leftovers: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".tmp") || n.ends_with(".unpack"))
+        .collect();
+    assert!(leftovers.is_empty(), "leftovers found: {leftovers:?}");
+}
+
+#[test]
+fn ncz_rejects_trailing_bytes_and_excessive_block_count() {
+    let tmp = TempDir::new("ncz_trailing");
+    let big: Vec<u8> = (0..(24 * 1024)).map(|i| (i % 251) as u8).collect();
+    let (_, prog_nca, _, _, prog_ranges) = make_synth_base_nsp(tmp.path(), "base.nsp", &big);
+
+    // Trailing garbage byte after solid Zstd stream must be rejected.
+    let mut solid_trailing = nca_to_ncz(&prog_nca, &prog_ranges, None, TEST_BODY_KEY);
+    solid_trailing.push(0xEE);
+    let mut sr = NczReader::open(
+        Arc::new(solid_trailing.clone()),
+        0,
+        solid_trailing.len() as u64,
+    )
+    .unwrap();
+    let err = sr
+        .prepare_solid(Some(tmp.path()), None, &mut |_, _| {})
+        .unwrap_err();
+    assert!(err.0.contains("trailing"), "got: {}", err.0);
+
+    // NCZBLOCK claiming count > NCZ_MAX_BLOCKS must be rejected before allocation.
+    let mut huge_blocks = Vec::new();
+    huge_blocks.extend_from_slice(&vec![0u8; NCZ_HEADER_SIZE as usize]);
+    huge_blocks.extend_from_slice(b"NCZSECTN");
+    huge_blocks.extend_from_slice(&1u64.to_le_bytes());
+    let giant_body = (u64::from(NCZ_MAX_BLOCKS) + 1) << 9;
+    let giant_nca = NCZ_HEADER_SIZE + giant_body;
+    huge_blocks.extend_from_slice(&NCZ_HEADER_SIZE.to_le_bytes());
+    huge_blocks.extend_from_slice(&giant_body.to_le_bytes());
+    huge_blocks.extend_from_slice(&1u64.to_le_bytes()); // plaintext
+    huge_blocks.extend_from_slice(&[0u8; 40]);
+    huge_blocks.extend_from_slice(b"NCZBLOCK");
+    huge_blocks.push(2); // version
+    huge_blocks.push(1); // type
+    huge_blocks.push(0);
+    huge_blocks.push(9); // 512 B blocks
+    huge_blocks.extend_from_slice(&(NCZ_MAX_BLOCKS + 1).to_le_bytes());
+    huge_blocks.extend_from_slice(&giant_body.to_le_bytes());
+    let _ = giant_nca;
+    let len = huge_blocks.len() as u64;
+    let err = NczReader::open(Arc::new(huge_blocks), 0, len)
+        .err()
+        .unwrap();
+    assert!(err.0.contains("exceeds maximum"), "got: {}", err.0);
 }

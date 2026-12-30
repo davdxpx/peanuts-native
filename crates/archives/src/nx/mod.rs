@@ -23,7 +23,8 @@ pub mod writer;
 mod selection_raw;
 
 pub use ncz::{
-    NCZ_HEADER_SIZE, NCZ_MAX_RANGES, NCZ_MAX_WINDOW_LOG, NczMode, NczReader, NczSectionRange,
+    NCZ_HEADER_SIZE, NCZ_MAX_BLOCKS, NCZ_MAX_RANGES, NCZ_MAX_WINDOW_LOG, NczMode, NczReader,
+    NczSectionRange,
 };
 pub use verify::{
     SectionHashStats, VerifyReport, verify_container_file, verify_nca_hashes, verify_nup_file,
