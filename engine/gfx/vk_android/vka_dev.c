@@ -2104,6 +2104,6 @@ void vka_gpu_floor(void) {
         int beat_on = vka_rt_config_gpu_floor_beat_default();
         uint32_t beat_ms = 8;
 #endif
-        if (beat_on) pn_sched_gpu_floor_beat(s, beat_ms, beat_raw > 0);   // PEANUTS: the floor reaches the clock on "highest only" kernels (rt-scheduler gpu_floor/beat.rs)
+        if (beat_on) pn_sched_gpu_floor_beat(s, beat_ms, beat_on > 0);   // PEANUTS: the floor reaches the clock on "highest only" kernels (rt-scheduler gpu_floor/beat.rs)
     }
 }

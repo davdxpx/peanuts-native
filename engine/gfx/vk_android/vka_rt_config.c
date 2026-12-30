@@ -53,8 +53,8 @@ void vka_rt_config_compat(uint32_t vendor, uint32_t device, uint32_t driver_id, 
 }
 
 int vka_rt_config_gpu_floor_beat_default(void) {
-    if (!__atomic_load_n(&g_rt_init, __ATOMIC_ACQUIRE)) return 0;
-    return (g_pn_cfg.power.gpu_floor == PnGpuFloorPolicy_FixedPct && g_pn_cfg.power.gpu_floor_beat_ms > 0) ? 1 : 0;
+    if (!__atomic_load_n(&g_rt_init, __ATOMIC_ACQUIRE)) return 1;
+    return g_pn_cfg.power.gpu_floor_beat_ms > 0 ? 1 : 0;
 }
 
 const struct PnEngineConfig *vka_rt_cfg(void) {

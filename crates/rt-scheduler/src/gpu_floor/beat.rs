@@ -16,7 +16,7 @@
 //! device-wide (`kgsl_pwrctrl_set_constraint`): the clock goes to the highest level at once, and the kernel holds it
 //! until the owning command has retired and its interval (`QCOM_KGSL_IDLE_TIMEOUT`, 80 ms by default) has passed. With no
 //! frames (paused, in the background) the beat stops and the floor lapses within that interval. The game's own commands
-//! are untouched. `PN_GPU_FLOOR_BEAT=1` turns it on.
+//! are untouched. Enabled by default when a host-DCVS floor is active (`PN_GPU_FLOOR_BEAT=0` turns it off).
 
 /// One beat of the floor, at a replayed submission's start: `pct` is the floor's level (0: no floor), `ms` the shortest
 /// time between two beats, `enabled` whether `PN_GPU_FLOOR_BEAT` asks for it. The first call with a floor decides: not

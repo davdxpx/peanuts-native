@@ -132,6 +132,19 @@ class CoreRtStructuralTests(unittest.TestCase):
         )
         self.assertEqual(lint_res.returncode, 0, lint_res.stdout + lint_res.stderr)
 
+    def test_gpu_floor_beat_defaults_on_for_host_dcvs(self) -> None:
+        dev_c = (ROOT / "engine/gfx/vk_android/vka_dev.c").read_text(encoding="utf-8")
+        rt_c = (ROOT / "engine/gfx/vk_android/vka_rt_config.c").read_text(encoding="utf-8")
+        m_def = re.search(
+            r"int vka_rt_config_gpu_floor_beat_default\(void\)\s*\{[^}]*\}",
+            rt_c,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m_def)
+        self.assertNotIn("PnGpuFloorPolicy_FixedPct", m_def.group(0))
+        self.assertIn("pn_sched_gpu_floor_beat(s, beat_ms, beat_on > 0);", dev_c)
+        self.assertNotIn("pn_sched_gpu_floor_beat(s, beat_ms, beat_raw > 0);", dev_c)
+
     def test_a_finalized_pools_textures_leave_the_flush_table(self) -> None:
         # what leaves: crates/rt-nvn/src/flushed_textures.rs a_pool_that_goes_takes_its_own_textures
         pool_src = (ROOT / "engine/gfx/nvn/nvn_pool.c").read_text(encoding="utf-8")
