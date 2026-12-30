@@ -12,12 +12,27 @@ mod flat_raw;
 pub mod keys;
 mod maps_raw;
 pub mod nca;
+pub mod ncz;
 pub mod read_at;
 mod table_raw;
 #[cfg(test)]
 pub(crate) mod testdump;
 pub mod titles;
+pub mod verify;
+pub mod writer;
 mod selection_raw;
+
+pub use ncz::{
+    NCZ_HEADER_SIZE, NCZ_MAX_RANGES, NCZ_MAX_WINDOW_LOG, NczMode, NczReader, NczSectionRange,
+};
+pub use verify::{
+    SectionHashStats, VerifyReport, verify_container_file, verify_nca_hashes, verify_nup_file,
+    verify_nup_reader,
+};
+pub use writer::{
+    GameImporter, ImportOptions, ImportReport, TitleSummary, UpdateSelection, import_to_nup,
+    probe_inputs,
+};
 
 use std::fmt;
 

@@ -4,12 +4,15 @@
 // Bounded Zstandard slice decompressor backed by the vendored single-file
 // `third_party/zstd/zstddeclib.c` streaming decoder.
 
-use std::ffi::{CStr, c_char, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 
 use crate::error::ArchiveError;
 
 /// Zstandard frame magic (`0xFD2FB528` little-endian).
 pub const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+const ZSTD_D_WINDOW_LOG_MAX: c_int = 100;
+const ZSTD_ERR_WINDOW_TOO_LARGE: c_uint = 16;
 
 #[repr(C)]
 struct ZstdDStream {
@@ -34,14 +37,74 @@ unsafe extern "C" {
     fn ZSTD_createDStream() -> *mut ZstdDStream;
     fn ZSTD_freeDStream(zds: *mut ZstdDStream) -> usize;
     fn ZSTD_initDStream(zds: *mut ZstdDStream) -> usize;
+    fn ZSTD_DCtx_setParameter(dctx: *mut ZstdDStream, param: c_int, value: c_int) -> usize;
     fn ZSTD_decompressStream(
         zds: *mut ZstdDStream,
         output: *mut ZstdOutBuffer,
         input: *mut ZstdInBuffer,
     ) -> usize;
     fn ZSTD_isError(code: usize) -> c_uint;
+    fn ZSTD_getErrorCode(code: usize) -> c_uint;
     fn ZSTD_getErrorName(code: usize) -> *const c_char;
     fn ZSTD_DStreamOutSize() -> usize;
+}
+
+/// Reusable streaming Zstandard decoder with optional `windowLogMax` cap.
+pub(crate) struct ZstdDecoder(DStreamGuard);
+
+// SAFETY: Each `ZstdDecoder` owns an independent `ZSTD_DCtx` instance and requires `&mut self`
+// for all decoding calls.
+unsafe impl Send for ZstdDecoder {}
+
+impl ZstdDecoder {
+    pub(crate) fn new(window_log_max: Option<i32>) -> Result<Self, ArchiveError> {
+        let guard = DStreamGuard::new()?;
+        if let Some(wlog) = window_log_max {
+            // SAFETY: `guard.0` is a valid initialized `ZSTD_DCtx`.
+            let rc = unsafe { ZSTD_DCtx_setParameter(guard.0, ZSTD_D_WINDOW_LOG_MAX, wlog) };
+            if unsafe { ZSTD_isError(rc) } != 0 {
+                return Err(ArchiveError::CorruptData {
+                    format: "Zstd",
+                    detail: format!("ZSTD_DCtx_setParameter failed: {}", zstd_error_name(rc)),
+                });
+            }
+        }
+        Ok(Self(guard))
+    }
+
+    /// Runs one streaming decompress step. Returns `(bytes_consumed, bytes_produced, hint)` where
+    /// `hint == 0` signals the exact end of a Zstandard frame.
+    pub(crate) fn decompress_chunk(
+        &mut self,
+        src: &[u8],
+        dst: &mut [u8],
+    ) -> Result<(usize, usize, usize), ArchiveError> {
+        let mut in_buf = ZstdInBuffer {
+            src: src.as_ptr().cast::<c_void>(),
+            size: src.len(),
+            pos: 0,
+        };
+        let mut out_buf = ZstdOutBuffer {
+            dst: dst.as_mut_ptr().cast::<c_void>(),
+            size: dst.len(),
+            pos: 0,
+        };
+        // SAFETY: `self.0.0` is valid; buffers match `src` and `dst` extents.
+        let ret = unsafe { ZSTD_decompressStream(self.0.0, &mut out_buf, &mut in_buf) };
+        if unsafe { ZSTD_isError(ret) } != 0 {
+            let err_code = unsafe { ZSTD_getErrorCode(ret) };
+            let detail = if err_code == ZSTD_ERR_WINDOW_TOO_LARGE {
+                "frame requires a window larger than the configured maximum".to_string()
+            } else {
+                zstd_error_name(ret)
+            };
+            return Err(ArchiveError::CorruptData {
+                format: "Zstd",
+                detail,
+            });
+        }
+        Ok((in_buf.pos, out_buf.pos, ret))
+    }
 }
 
 fn zstd_error_name(code: usize) -> String {

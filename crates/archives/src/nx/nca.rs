@@ -570,6 +570,19 @@ impl Nca {
         self.key.is_some()
     }
 
+    /// True when the NCA's resolved AES-128 content key matches `raw` (compares encrypted zero block
+    /// so no raw key material is retained or logged).
+    pub(crate) fn matches_key(&self, raw: &[u8; 16]) -> bool {
+        let Some(k) = &self.key else {
+            return false;
+        };
+        let mut a = [0u8; 16];
+        let mut b = [0u8; 16];
+        k.encrypt_block_in_place(&mut a);
+        Aes128Key::new(raw).encrypt_block_in_place(&mut b);
+        a == b
+    }
+
     /// The first present section of that type (an ExeFS is the lowest PFS0)
     pub fn find_section(&self, fs_type: u8) -> Option<usize> {
         self.sections.iter().position(|s| {
@@ -577,6 +590,32 @@ impl Nca {
                 s.fs_type == fs_type && s.sparse.as_ref().is_none_or(|sp| !sp.r.is_empty())
             })
         })
+    }
+
+    /// Where the bytes `read_raw` covers end: a BKTR patched image's virtual end, else `size`
+    /// (never the decompressed length of a compressed section, since hash layers cover stored bytes).
+    pub(crate) fn raw_size(&self, sec: usize) -> Result<u64> {
+        let s = self.sec(sec)?;
+        Ok(match &s.bktr {
+            Some(b) => b.r.last().map_or(0, |r| r.end),
+            None => s.size,
+        })
+    }
+
+    /// True when the section has a sparse storage table.
+    pub(crate) fn is_sparse(&self, sec: usize) -> bool {
+        self.sections
+            .get(sec)
+            .and_then(Option::as_ref)
+            .is_some_and(|s| s.sparse.is_some())
+    }
+
+    /// True when the section is a BKTR patch section with its base loaded.
+    pub(crate) fn has_bktr(&self, sec: usize) -> bool {
+        self.sections
+            .get(sec)
+            .and_then(Option::as_ref)
+            .is_some_and(|s| s.bktr.is_some())
     }
 
     /// Where the bytes `read` gives end: a patched image's or a decompressed section's end, which `size`, what the NCA stores, can lie far before
