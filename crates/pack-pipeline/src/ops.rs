@@ -110,6 +110,7 @@ pub const FEATURES: &[&str] = &[
     "nvn2.dlss",
     "kit.code_word",
     "kit.guest_vulkan",
+    "reader.vfs3-v1",
 ];
 
 /// What the feed is evaluated against: the epoch window and [`FEATURES`].
