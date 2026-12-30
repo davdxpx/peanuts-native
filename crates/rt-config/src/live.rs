@@ -616,6 +616,8 @@ pub struct PnLiveControls {
     pub ub_slot_memo: AtomicBool,
     /// `DM_VK_ENC_BINDS`: opt-in redundant Vulkan encoder bind filtering (default `false`).
     pub enc_binds: AtomicBool,
+    /// `DM_VK_BIND_REUSE_CHECK`: with `DM_VK_BIND_REUSE`, builds every set it would reuse and logs what differs (default `false`).
+    pub bind_reuse_check: AtomicBool,
     /// `DM_VK_VMIRROR`: a storage buffer in an NVN virtual pool across several runs of physical memory, where no sparse window can be made (no sparse binding, a sparse buffer that refuses the guest memory, or `DM_VK_VWIN=0`), is bound as a mirror buffer the runs are copied into before the commands that read it (`crates/rt-memory` vwin): `-1` = auto (on when the device lacks sparse binding/buffer support), `0` = off, `1` = on.
     pub vmirror: AtomicI32,
     /// `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out: `-1` = HAL default (`mem_lifetime`), `0` = off, `1` = on.
@@ -815,6 +817,7 @@ impl PnLiveControls {
             draw_texture: AtomicBool::new(false),
             ub_slot_memo: AtomicBool::new(false),
             enc_binds: AtomicBool::new(false),
+            bind_reuse_check: AtomicBool::new(false),
             reup_same: AtomicI32::new(-1),
             reup_log_ms: AtomicI32::new(0),
             ts_gain_pct: AtomicU32::new(100),
@@ -1924,6 +1927,9 @@ impl PnLiveControls {
             "DM_VK_ENC_BINDS" => {
                 self.enc_binds.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
             }
+            "DM_VK_BIND_REUSE_CHECK" => {
+                self.bind_reuse_check.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
+            }
             "DM_VK_UB_ROUND" => {
                 self.ub_round.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
             }
@@ -2136,6 +2142,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_DRV_MEMO",
     "DM_VK_DRV_STAMP",
     "DM_VK_BIND_REUSE",
+    "DM_VK_BIND_REUSE_CHECK",
     "DM_VK_INSTANCE",
     "DM_VK_TBUF",
     "DM_VK_TBUF_GW",

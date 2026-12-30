@@ -1236,7 +1236,7 @@ typedef struct SparePool SparePool;
  *
  * The C caller populates the shader, binding-stamp, buffer-epoch, submission, and draw-state
  * fields (including resolution-scale support flags in `draw_flags`); `pn_vkb_bind_reuse_lookup` /
- * `pn_vkb_bind_reuse_store` fill `image_epoch`, `reg_epoch`, and `samp_epoch` directly from the
+ * `pn_vkb_bind_reuse_store` fill `image_epoch`, `reg_epoch`, `samp_epoch`, and `copies_epoch` directly from the
  * Rust atomics so C makes no extra FFI calls per stage.
  *
  * `pass_id` is intentionally omitted; `rp_begin`/`rp_end` register the open pass's `vka_img*`
@@ -1251,6 +1251,10 @@ typedef struct PnVkbStageKey {
     uint64_t image_epoch;
     uint64_t reg_epoch;
     uint64_t samp_epoch;
+    /**
+     * Moves when the copies made of uniform ranges must not be bound again (a wait).
+     */
+    uint64_t copies_epoch;
     uint64_t mem_seg_gen;
     uint64_t mem_sparse_gen;
     uint64_t gw_seq;

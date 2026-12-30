@@ -4,6 +4,7 @@
 // per-pass shadow memo (ported from engine/gfx/vk_android/vka_ub_defer.h).
 
 use std::alloc::{Layout, alloc, dealloc, realloc};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::ubtrk::{PnRgUbEntry, PnRgUbRange};
 
@@ -11,6 +12,14 @@ pub const PN_RG_UB_MAX: usize = 256;
 pub const PN_RG_UBM_N: usize = 512;
 pub const PN_RG_UBM_SCAN: usize = 8;
 pub const PN_RG_UBL_N: usize = 512;
+
+static FORGOTTEN: AtomicU64 = AtomicU64::new(0);
+
+/// How often [`pn_rg_ub_memo_clear`] was called: whoever keeps a copy of a uniform range beside the memo drops it when
+/// this moves.
+pub fn ub_copies_forgotten() -> u64 {
+    FORGOTTEN.load(Relaxed)
+}
 
 /// One shadow memo slot tracking a reconstructed uniform buffer range `[addr, addr + size)`.
 #[repr(C)]
@@ -192,6 +201,7 @@ unsafe fn grow_entry(e: &mut PnRgUbEntry, need: u64) -> bool {
 /// `q` must be null or a valid, exclusively borrowed `PnRgUbQueue`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_rg_ub_memo_clear(q: *mut PnRgUbQueue) {
+    FORGOTTEN.fetch_add(1, Relaxed);
     if q.is_null() {
         return;
     }

@@ -12,6 +12,9 @@
 //!   `trk_epoch`, `ub_flush_epoch`, `submission_id` (scratch), and `invalidate_ub` range checks
 //!   on deferred `OP_UPDATE_UB` writes (using `vka_tex_gw_other()` as `gw_seq`).
 //!   Writable SSBOs are rejected by `is_stage_cacheable`.
+//! - Copies of uniform ranges (`ubo_desc`: under a deferred update, or outside placed memory) hold the CPU's bytes of
+//!   when they were made. A wait inside the pass forgets them (`vka_ub_forget`), for the game may have written the range
+//!   before it signalled: `copies_epoch`, for stages with a uniform buffer.
 //! - Support buffer (`VKA_R_SUPPORT`): depends on `alpha_on`, `alpha_ref_bits`, `submission_id`
 //!   (scratch spans in `g_sm_ref` / `g_sm_rs`), and `rs_support` state (`vka_rs_q`,
 //!   `st == 1 && R.on && R.rsc`, `g_rsx[st].tx`, `g_rsx[st].w == R.full_w && g_rsx[st].h == R.full_h`),
@@ -43,6 +46,7 @@
 
 use std::cell::UnsafeCell;
 use std::ffi::c_char;
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
 /// Vulkan descriptor constants verified against `vulkan_core.h` and `vka_bind.h` via `_Static_assert`.
 const VK_STYPE_WRITE_DESC: u32 = 35;
@@ -337,7 +341,7 @@ pub struct PnVkbStageRes {
 ///
 /// The C caller populates the shader, binding-stamp, buffer-epoch, submission, and draw-state
 /// fields (including resolution-scale support flags in `draw_flags`); `pn_vkb_bind_reuse_lookup` /
-/// `pn_vkb_bind_reuse_store` fill `image_epoch`, `reg_epoch`, and `samp_epoch` directly from the
+/// `pn_vkb_bind_reuse_store` fill `image_epoch`, `reg_epoch`, `samp_epoch`, and `copies_epoch` directly from the
 /// Rust atomics so C makes no extra FFI calls per stage.
 ///
 /// `pass_id` is intentionally omitted; `rp_begin`/`rp_end` register the open pass's `vka_img*`
@@ -353,6 +357,8 @@ pub struct PnVkbStageKey {
     pub image_epoch: u64,
     pub reg_epoch: u64,
     pub samp_epoch: u64,
+    /// Moves when the copies made of uniform ranges must not be bound again (a wait).
+    pub copies_epoch: u64,
     pub mem_seg_gen: u64,
     pub mem_sparse_gen: u64,
     pub gw_seq: u64,
@@ -374,7 +380,12 @@ fn hash_mix(mut h: u64, x: u64) -> u64 {
     h
 }
 
-/// Single-pass stage descriptor scan returning `(has_tex_or_img, has_sampler, has_sampled_tex)`,
+#[inline]
+fn is_uniform_buffer(r: &PnVkbStageRes) -> bool {
+    r.what == VKA_R_BUF && r.desc == VK_DESC_UNIFORM_BUFFER
+}
+
+/// Single-pass stage descriptor scan returning flags (1 texture or image, 2 sampler, 4 sampled texture, 8 uniform buffer),
 /// or `None` when any resource is volatile/side-effecting and must bypass the cache.
 #[inline]
 fn stage_scan(res: &[PnVkbStageRes]) -> Option<u8> {
@@ -412,6 +423,9 @@ fn stage_scan(res: &[PnVkbStageRes]) -> Option<u8> {
         if matches!(r.desc, VK_DESC_COMBINED_IMAGE_SAMPLER | VK_DESC_SAMPLER) && r.what != 0 {
             flags |= 2;
         }
+        if is_uniform_buffer(r) {
+            flags |= 8;
+        }
     }
     Some(flags)
 }
@@ -425,6 +439,9 @@ fn mask_key_epochs(flags: u8, key: &mut PnVkbStageKey) {
     if (flags & 2) == 0 {
         key.samp_epoch = 0;
     }
+    if (flags & 8) == 0 {
+        key.copies_epoch = 0;
+    }
 }
 
 /// Zeroes host texture/registry/sampler epoch fields that `res` cannot depend on so unrelated
@@ -435,6 +452,9 @@ fn mask_key_epochs(flags: u8, key: &mut PnVkbStageKey) {
 /// for TOCTOU checks in `store*`).
 #[inline]
 fn stage_binding_epochs(res: &[PnVkbStageRes], key: &mut PnVkbStageKey) {
+    if !res.iter().any(is_uniform_buffer) {
+        key.copies_epoch = 0;
+    }
     let mut has_tex_or_img = false;
     let mut has_sampler = false;
     for r in res {
@@ -995,6 +1015,49 @@ pub struct BindReuseCache {
     tick: u64,
     next_gen: u64,
     stats: BindReuseStats,
+    /// `DM_VK_BIND_REUSE_CHECK`: the stage and set of the last hit, which the replay builds anew.
+    checked: Option<(usize, Vec<PnVkbDescEntry>)>,
+}
+
+/// What of a reused set differs from a new one (`DM_VK_BIND_REUSE_CHECK`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stale {
+    Uniform,
+    Storage,
+    Driver,
+    View,
+    Sampler,
+}
+
+/// The first descriptor in which the set `old`, which the reuse would have bound for `res`, differs from the `new` one.
+fn first_difference(
+    res: &[PnVkbStageRes],
+    old: &[PnVkbDescEntry],
+    new: &[PnVkbDescEntry],
+) -> Option<(Stale, String)> {
+    let (was, now) = old.iter().zip(new).find(|(was, now)| was != now)?;
+    let r = res
+        .iter()
+        .find(|r| (r.binding, r.elem) == (now.binding, now.elem))?;
+    let kind = match r.what {
+        VKA_R_BUF if r.desc == VK_DESC_UNIFORM_BUFFER => Stale::Uniform,
+        VKA_R_BUF => Stale::Storage,
+        _ if now.kind != PN_VKB_DESC_IMG => Stale::Driver,
+        _ if was.b != now.b => Stale::View,
+        _ => Stale::Sampler,
+    };
+    let line = format!(
+        "{kind:?} at binding {} element {} (address {:#x} size {:#x}, texture ID {} sampler ID {}): reused {:#x} {:#x} {:#x}, new {:#x} {:#x} {:#x}",
+        r.binding, r.elem, r.addr, r.size, r.tid, r.sid, was.a, was.b, was.c, now.a, now.b, now.c
+    );
+    Some((kind, line))
+}
+
+fn check_on() -> bool {
+    crate::texture::replay().is_some_and(|(_, dev)| {
+        // SAFETY: null or the process's own controls, which are atomics.
+        unsafe { dev.live.as_ref() }.is_some_and(|l| l.bind_reuse_check.load(Relaxed))
+    })
 }
 
 impl Default for BindReuseCache {
@@ -1042,6 +1105,7 @@ impl BindReuseCache {
                 push_skip_win: 0,
                 push_push_win: 0,
             },
+            checked: None,
         }
     }
 
@@ -1701,6 +1765,7 @@ fn fill_host_epochs(key: &mut PnVkbStageKey) {
     key.image_epoch = image_epoch;
     key.reg_epoch = reg_epoch;
     key.samp_epoch = samp_epoch;
+    key.copies_epoch = rt_rendergraph::ub_copies_forgotten();
 }
 
 #[inline]
@@ -2036,11 +2101,20 @@ pub unsafe extern "C" fn pn_vkb_bind_reuse_lookup_vk(
         };
         let s = start as usize;
         let out_cap = cap.saturating_sub(start) as usize;
+        let check = check_on();
+        cache().checked = None;
         match cache().lookup_with(enabled, stage as usize, &k, rslice, out_cap, |es| {
             let dst = std::slice::from_raw_parts_mut(entries_buf.add(s), es.len());
             dst.copy_from_slice(es);
             unpack_to_vk(es, s, w_arr, bi_arr, ii_arr, bv_arr, dim_arr);
         }) {
+            LookupOutcome::Hit(n, _) if check => {
+                let set = std::slice::from_raw_parts(entries_buf.add(s), n).to_vec();
+                cache().checked = Some((stage as usize, set));
+                *out_count = 0;
+                *out_gen = 0;
+                PN_VKB_LOOKUP_MISS
+            }
             LookupOutcome::Hit(n, entry_gen) => {
                 *out_count = n as u32;
                 *out_gen = entry_gen;
@@ -2143,6 +2217,18 @@ pub unsafe extern "C" fn pn_vkb_bind_reuse_store_vk(
         } else {
             &[]
         };
+        if let Some((st, old)) = cache().checked.take()
+            && st == stage as usize
+            && let Some((kind, line)) = first_difference(rslice, &old, eslice)
+        {
+            static SAID: [AtomicI32; 5] = [const { AtomicI32::new(0) }; 5];
+            crate::diag::red(&SAID[kind as usize], 8, || {
+                format!(
+                    "bind reuse check: shader {:016x} stage {st}: {line}",
+                    k.shader_key
+                )
+            });
+        }
         let mut masked_key = k;
         mask_key_epochs(sflags, &mut masked_key);
         cache().store_with_imgs(stage as usize, &masked_key, rslice, eslice, |out| {
@@ -2342,6 +2428,7 @@ mod tests {
             image_epoch: 10,
             reg_epoch: 20,
             samp_epoch: 30,
+            copies_epoch: 35,
             mem_seg_gen: 40,
             mem_sparse_gen: 50,
             gw_seq: 60,
@@ -2682,8 +2769,8 @@ mod tests {
 
     #[test]
     fn cross_pass_key_has_no_pass_id_and_reuses_same_layout() {
-        // Compile-time check: PnVkbStageKey holds 13 u64 + 6 u32 = 128 bytes (no pass_id).
-        assert_eq!(std::mem::size_of::<PnVkbStageKey>(), 128);
+        // Compile-time check: PnVkbStageKey holds 14 u64 + 6 u32 = 136 bytes (no pass_id).
+        assert_eq!(std::mem::size_of::<PnVkbStageKey>(), 136);
         let mut c = new_cache();
         let k = sample_key(0x5050);
         let r = sample_res();
@@ -3197,6 +3284,28 @@ mod tests {
         let g = c.store_if_epochs_unchanged(0, &snap, base, &r, &e);
         assert!(g > 0);
         assert_eq!(c.lookup(true, 0, &snap, &r, &mut out), Some((2, g)));
+    }
+
+    #[test]
+    fn the_check_names_the_first_descriptor_that_differs() {
+        let (r, old) = (sample_res(), sample_entries(1));
+        assert_eq!(first_difference(&r, &old, &old), None);
+        let kind = |change: fn(&mut [PnVkbDescEntry; 2])| {
+            let mut new = old;
+            change(&mut new);
+            first_difference(&r, &old, &new).expect("a difference")
+        };
+        assert_eq!(kind(|e| e[1].a += 1).0, Stale::Sampler);
+        assert_eq!(kind(|e| e[1].b += 1).0, Stale::View);
+        let (first, line) = kind(|e| {
+            e[0].b += 0x40;
+            e[1].b += 1;
+        });
+        assert_eq!(first, Stale::Uniform);
+        assert_eq!(
+            line,
+            "Uniform at binding 0 element 0 (address 0x1000 size 0x100, texture ID 0 sampler ID 0): reused 0xaaa1 0x100 0x100, new 0xaaa1 0x140 0x100"
+        );
     }
 
     #[test]

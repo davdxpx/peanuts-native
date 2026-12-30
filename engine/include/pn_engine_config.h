@@ -1966,6 +1966,10 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) enc_binds;
     /**
+     * `DM_VK_BIND_REUSE_CHECK`: with `DM_VK_BIND_REUSE`, builds every set it would reuse and logs what differs (default `false`).
+     */
+    PN_ATOMIC(bool) bind_reuse_check;
+    /**
      * `DM_VK_VMIRROR`: a storage buffer in an NVN virtual pool across several runs of physical memory, where no sparse window can be made (no sparse binding, a sparse buffer that refuses the guest memory, or `DM_VK_VWIN=0`), is bound as a mirror buffer the runs are copied into before the commands that read it (`crates/rt-memory` vwin): `-1` = auto (on when the device lacks sparse binding/buffer support), `0` = off, `1` = on.
      */
     PN_ATOMIC(int32_t) vmirror;
