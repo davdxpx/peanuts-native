@@ -330,9 +330,21 @@ pub unsafe extern "C" fn pn_vkb_enc_part_rec(
     }
     // SAFETY: forwarded under the same contract.
     let ok = unsafe { pn_vkb_enc_call_rec(begin, b, n) };
+    if ok == 0 {
+        // E_SUBMIT is already queued; drain both lanes so `begin` runs after it and
+        // return 1 so the caller never double-submits the previous part.
+        pn_vkb_enc_sync_lanes();
+        if let Some(f) = begin {
+            // SAFETY: `b` remains valid for the duration of this call.
+            unsafe { f(b) };
+        }
+        ECB.store(next, Release);
+        return 1;
+    }
+    // Publish `begin` strictly before waiting so single-lane mode cannot deadlock.
+    crate::enc::wait_active_lane();
     ECB.store(next, Release);
-    pn_vkb_enc_flush_pub();
-    ok
+    1
 }
 
 /// Queues `E_RESET` commands on alternating encoder lanes for a completed submission.

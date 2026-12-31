@@ -1,15 +1,12 @@
 // Replay NVN command lists from guest memory into Vulkan submissions (gpb_sub_begin through gpb_sub_commit).
 #if defined(__ANDROID__)
 #include "vka.h"
-#include "../../include/pn_rendergraph.h"   // PN_RG_END_*: the cause each pass end names (vka_rp_end_why)
 #include "../nvn/nvn_gpu.h"
-#include "../../include/pn_scheduler.h"   // GPU timestamps
 #include "vka_qsched.h"
 #include "vka_hal.h"
 void vka_vwin_flush_dirty(VkCommandBuffer cb);
 void pn_mem_vw_invalidate_gathered(void);
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
-#include "../../include/pn_engine_config.h"
 #define EXEC_DBG(mask) (__builtin_expect((vka_rt_debug_flags() & (uint64_t)(mask)) != 0, 0))
 #define EXEC_CFG(field, def) \
     ({ const struct PnEngineConfig *c_ = vka_rt_cfg(); c_ ? (int)c_->field : (int)(def); })
@@ -26,9 +23,6 @@ static struct PnLiveControls *g_sub_live;
 #define SUB_LIVE(field, def) (def)
 #endif
 #include "vka_rcgpu.h"
-#include <math.h>
-#include <stdlib.h>
-#include <string.h>
 typedef struct { uint64_t serial, used; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; PnVkbCondition rc; vka_dstate d; } qstate;   // what a queue keeps between submissions (d: the draw state, vka_draw.c)
 enum { NQS = 8 };
 static qstate g_qs[NQS];
@@ -40,7 +34,6 @@ enum { NSLOT = 16, NCHUNK = 32 };
 enum { SLOT_TIMELINE, SLOT_PRIVATE, SLOT_IDLE };
 static struct { VkCommandBuffer cb; uint64_t fence; VkCommandBuffer x[NCHUNK]; VkFence vf; int wait; } g_slot[NSLOT];   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
 static unsigned g_slot_i;
-static const VkCommandBufferBeginInfo g_once = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
 void vka_enc_reset_ahead(VkCommandBuffer cb, const VkCommandBuffer *more, int n);   // vka_enc.c
 static PnVkbChunks g_chunks;
 static int g_nx, g_profile_split; static uint64_t g_chunk_d0, g_chunk_next;   // part index and draw count at its start
@@ -322,7 +315,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     vka_gpu_floor();
     if (vka_hung()) { VRED_ONCE("GPU hang: submissions from now on run their effects without the GPU"); return; }   // no command buffer: gpb_sub_commit takes the CPU path
     { uint64_t tj0 = now_ns(); vka_mem_join_due(); g_t_join += now_ns() - tj0; }   // parts of a pool placed by parts that a range given to the GPU lies across, joined into one (vka_mem.c "Joining parts"): before anything is recorded
-    g_sub_draws0 = g_stat_draws; g_sub_ops0 = g_stat_ops; g_sub_skip0 = g_stat_skipped; g_sub_t0 = now_ns(); g_n_sub++; g_rc_rec = 1;
+    g_sub_draws0 = g_stat_draws; g_sub_ops0 = g_stat_ops; g_sub_skip0 = g_stat_skipped; g_sub_t0 = now_ns(); g_n_sub++;
     if (!g_pool) {
         VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf};
         VkCommandBuffer cbs[NSLOT];
@@ -333,7 +326,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     unsigned k = g_slot_i % NSLOT;
     // A slot whose last commit went without a timeline signal (handed over while a lower fence was parked at a GPU wait, vka_qsched.h) waits for its own fence: its timeline value comes only with a later commit, which this thread makes (waiting for it would wait forever), and is reached only once all work up to that later commit is done (waiting for that tied the recording to the GPU: on the Honor Ocarina of Time's submission start took 20 ms a frame instead of 1.5, 2026-11-09)
     uint64_t ts0 = now_ns();
-    if (!slot_ready(k)) { g_rc_rec = 0; return; }
+    if (!slot_ready(k)) return;
     g_slot_i++;
     g_t_slot += now_ns() - ts0;
     pn_vkb_times_keep(k);   // the slot's segment timestamps, kept for reports whose effects run later (carried to a signal), before this use resets them
@@ -341,8 +334,9 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     for (unsigned i = 0; i < NSLOT; i++) if (g_slot[i].fence <= done) pn_vkb_times_done(i);
     vka_enc_sync();   // the pools: the reset of this slot's command buffers (vka_enc_reset_ahead) is done; where there was none, the begin resets
     aux_sub_reset(k);
-    g_cb = g_slot[k].cb;
-    vk.vkBeginCommandBuffer(g_cb, &g_once);
+    g_cb = pn_vkb_replay_begin(g_slot[k].cb, vka_device_lost);
+    if (!g_cb) return;
+    g_rc_rec = 1;
     vka_gbar_cb(g_cb);   // the game's barriers between dispatches (vka_gbar.c) follow this command buffer
     int gpu_time_job = 1;
     { char gb[16]; int nxhost_env_str(const char *key, char *out, size_t n); if (nxhost_env_str("DM_VK_GPU_TIME_JOB", gb, sizeof gb)) gpu_time_job = atoi(gb) != 0; }
@@ -366,7 +360,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     g_chunk_next = pn_vkb_chunk_next(g_profile_split > 0 || (g_diag & PN_VKB_DIAG_TAIL), g_cb != VK_NULL_HANDLE, g_nx >= NCHUNK, g_chunks.draws, g_chunks.limit, g_sub_cp, g_chunk_d0);
     g_t_begin += now_ns() - tb0;
 }
-typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate, cut; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next; cut: see g_cut_due
+typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate, cut; VkCommandBuffer *result; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next; cut: see g_cut_due
 // A gate (vka_qsched.h "Waits for the CPU", vka_dev.c "Gates"): the replay's next submission to the queue waits for this value of the gate semaphore (0: none)
 static int g_cut_due;   // DM_NVN_TAIL_RELEASE: the part that ends is the last in front of the frame's tail, and the GPU signals that it is done (rt-vk-backend tail.rs)
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
@@ -379,8 +373,7 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
 }
 static void part_begin(const void *a) {
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;   // (reset ahead, or by its begin)
-    vk.vkBeginCommandBuffer(cb, &g_once);
-    pn_vkb_times_stamp(cb, pa.q, true);
+    *pa.result = pn_vkb_part_begin(cb, pa.q, vka_device_lost);
 }
 static _Atomic uint64_t g_cur_fence;   // the fence of the submission being replayed, reserved before it (replay_worker.rs); 0 = reserved at its commit
 static void host_barrier(VkCommandBuffer cb) {   // what the GPU wrote so far is the CPU's to read, and the CPU may write
@@ -400,7 +393,7 @@ static void chunk(void) {
     uint64_t t_work = pn_vkb_work_begins();
     VkCommandBuffer next = g_slot[k].x[g_nx++];
     // The part's bottom and the next part's top timestamps (the slot's queries were reset at the submission's start, in its first part)
-    part_arg pe = {g_cb, 0, gate_take(), 0}, pb = {next, 0, 0, 0};
+    part_arg pe = {.cb = g_cb, .gate = gate_take()}, pb = {.cb = next, .result = &next};
     uint32_t part = pn_vkb_times_next_part(k, &pe.q, &pb.q);
     if (PN_SCHED(pn_sched_latency_on(), 0)) PN_SCHED(pn_sched_latency_draw(g_stat_draws, now_ns()), (void)0);
     if (EXEC_DBG(PN_DBG_PARTLOG) && EXEC_LIVE(partlog, 0)) { char zb[400]; vka_rp_zstats(zb, sizeof zb);
@@ -415,9 +408,19 @@ static void chunk(void) {
     vka_shadow_mark_pending(atomic_load_explicit(&g_cur_fence, memory_order_acquire));
     if (g_cut_due) { host_barrier(g_cb); pe.cut = pn_vkb_tail_cut(g_cb, atomic_load_explicit(&g_cur_fence, memory_order_acquire)); g_cut_due = 0; }
     if (vka_gp_active) vka_gp_mark(g_cb, "part end", 0);   // (the last pass's time would count as the wait for the next part)
-    // With the encoder the part's end, its submit and the next part's reset and begin are made on its thread, in order with the calls before: the replay thread goes on
-    if (vka_enc_part(next, part_submit, &pe, part_begin, &pb, sizeof pe)) {}   // (handed over)
-    else { part_submit(&pe); part_begin(&pb); }
+    if (!vka_enc_part(next, part_submit, &pe, part_begin, &pb, sizeof pe)) {
+        part_submit(&pe);
+        part_begin(&pb);
+    }
+    if (!next) {
+        vka_enc_stop();
+        g_cb = VK_NULL_HANDLE;
+        vka_draw_cb_switch(VK_NULL_HANDLE);
+        // The earlier parts have no final submit to fence them before the CPU runs the effects.
+        if (!vka_queue_idle()) g_slot[k].wait = SLOT_IDLE;
+        pn_vkb_work_ends(PN_VKB_WORK_PARTS, t_work);
+        return;
+    }
     vka_qtrace(QT_PART, S.serial, atomic_load_explicit(&g_cur_fence, memory_order_acquire), 0, part, 0, 0, 0, NULL);
     g_cb = next; vka_gbar_cb(g_cb);
     vka_draw_cb_switch(g_cb); vka_gp_part(g_cb);
@@ -450,19 +453,16 @@ int vka_rp_flush_wait(void) {
     if (!r)
         r = vka_submit_fence(g_cb, 0, g_sync_fence, gate_take());
     r = pn_vkb_part_wait(r, sync_fence_step, vka_done, vka_hung, vka_queue_idle, vka_gpu_stuck);
-    if (!r) vk.vkResetFences(V.dev, 1, &g_sync_fence);
+    if (!r) r = vk.vkResetFences(V.dev, 1, &g_sync_fence);
     if (r) {
         VRED_ONCE("mid-submission sync wait failed: %d", r);
-        g_sync_fence = VK_NULL_HANDLE;
-        // The caller is in the middle of a draw or a copy: that goes on in another command buffer, as after a hang another thread finds. A hung GPU is not given it (vka_dev.c submit_x)
-        VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-        if (vk.vkAllocateCommandBuffers(V.dev, &ai, &g_cb)) {
-            g_cb = VK_NULL_HANDLE;
-            vka_draw_cb_switch(VK_NULL_HANDLE);
-            return 0;
-        }
+        g_sync_fence = VK_NULL_HANDLE;   // Continue the draw or copy in a fresh command buffer after the failed wait.
     }
-    vk.vkBeginCommandBuffer(g_cb, &g_once);
+    g_cb = pn_vkb_replay_resume(g_cb, r ? (uint64_t)g_pool : 0, vka_device_lost);
+    if (!g_cb) {
+        vka_draw_cb_switch(VK_NULL_HANDLE);
+        return 0;
+    }
     vka_enc_start(g_cb);
     vka_gbar_cb(g_cb);
     vka_draw_cb_switch(g_cb);

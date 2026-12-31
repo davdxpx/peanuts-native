@@ -112,6 +112,14 @@ impl EncLane {
         }
     }
 
+    fn flush_and_wait(&self) {
+        self.flush_pub();
+        let ph = self.ph.0.load(Relaxed);
+        if ph != self.tail.load(Acquire) {
+            self.wait_tail(ph, true);
+        }
+    }
+
     fn wait_tail(&self, want: u64, log_stall: bool) {
         self.flush_pub();
         let c0 = enc_cnt();
@@ -603,6 +611,10 @@ pub extern "C" fn pn_vkb_enc_flush_pub() {
     active_lane().flush_pub();
 }
 
+pub(crate) fn wait_active_lane() {
+    active_lane().flush_and_wait();
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_vkb_enc_sync_lanes() {
     active_lane().flush_pub();
@@ -826,6 +838,41 @@ mod tests {
         let base = lane.ring.load(Relaxed);
         let layout = Layout::from_size_align(PN_VKB_ENC_RING + PN_VKB_ENC_RING_ROOM, 64).unwrap();
         // SAFETY: exclusive ownership.
+        unsafe { dealloc(base, layout) };
+    }
+
+    #[test]
+    fn flush_and_wait_publishes_small_record_before_waiting() {
+        let lane = Arc::new(EncLane::new());
+        assert!(lane.alloc_ring());
+        let cons = Arc::clone(&lane);
+        let ran = Arc::new(core::sync::atomic::AtomicBool::new(false));
+        let ran_w = Arc::clone(&ran);
+        let worker = thread::spawn(move || {
+            let base = cons.ring.load(Relaxed);
+            let mut tail = 0u64;
+            let mut tpub = 0u64;
+            let mut head = cons.consumer_poll(tail, 0);
+            while tail != head {
+                let pos = (tail % PN_VKB_ENC_RING as u64) as usize;
+                // SAFETY: producer wrote a complete 8-byte header inside the ring.
+                let hdr = unsafe { base.add(pos).cast::<PnVkbEncHdr>().read() };
+                if hdr.id == 77 {
+                    ran_w.store(true, Release);
+                }
+                tail += u64::from(hdr.size);
+                head = cons.consumer_advance(tail, &mut tpub, head);
+            }
+        });
+        // Small record stays below BATCH (4096); flush_and_wait must publish it before waiting.
+        assert!(!lane.rec_alloc(77, 16, false).is_null());
+        lane.rec_done(16);
+        lane.flush_and_wait();
+        assert!(ran.load(Acquire));
+        worker.join().unwrap();
+        let base = lane.ring.load(Relaxed);
+        let layout = Layout::from_size_align(PN_VKB_ENC_RING + PN_VKB_ENC_RING_ROOM, 64).unwrap();
+        // SAFETY: worker joined; exclusive ownership.
         unsafe { dealloc(base, layout) };
     }
 }
