@@ -2425,7 +2425,7 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 
 - **Symptom:** every scene grey, with dark rings around bright stars (Outer Wilds on Turnip; black on Qualcomm's driver, where the LUT's one draw was also skipped by background pipelines).
 - **Cause:** `Hidden/Post FX/Lut Generator` (pixel shader `1336ea8a75a3b653`) builds the 1024 x 32 colour grading LUT. Its ACEScc conversion compares against 2^-15 and adds 2^-16, both half-precision subnormals; the Switch build of the shader has neither, so black takes `log2(0)`. Making `log2(0)` return -inf in the translator did not change the picture.
-- **Fix:** `unity_acescc_lut` in `dmsh_build.py` rewrites seven instruction words of exactly that code, matched by its SHA-256 from the SPH on (Banana Native's patch). A shader chain change: only a library with this shader gets a different entry.
+- **Fix:** `unity_acescc_lut` in `dmsh_build.py`, and the same in Rust in `crates/shader-chain/src/job.rs`, rewrites seven instruction words of exactly that code, matched by its SHA-256 from the SPH on (Banana Native's patch). A shader chain change: only a library with this shader gets a different entry.
 - **Found on:** [Outer Wilds](../../games/01003DC0144B6000/README.md) (Unity 2019.4.40f1), GitHub issue #2141.
 
 ## Optional page candidates for compute-mesh raw loads

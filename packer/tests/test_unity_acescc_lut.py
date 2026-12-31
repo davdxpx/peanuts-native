@@ -6,6 +6,7 @@ No game inputs are used.
 import ast
 import os
 from pathlib import Path
+import re
 import struct
 import unittest
 from unittest import mock
@@ -42,6 +43,20 @@ class UnityAcesccLut(unittest.TestCase):
 
     def test_the_android_build_takes_it(self):
         self.assertIn("'unity_acescc_lut', 'job_for'", (TOOLS / 'vk_android_build.py').read_text(encoding='utf-8'))
+
+    def test_the_rust_builder_makes_the_same_change(self):
+        """crates/shader-chain has the same shader and words, and crates/pack-pipeline asks for them: both builders make one library"""
+        crates = TOOLS.parent / 'crates'
+        rust = (crates / 'shader-chain/src/job.rs').read_text(encoding='utf-8')
+        self.assertIn(f'ACESCC_LUT_SHA256: &str = "{SHA}"', rust)
+        self.assertIn('ACESCC_LUT_LEN: usize = 4304;', rust)
+        table = rust[(start := rust.index('const ACESCC_LUT_WORDS')):rust.index('];', start)]
+        words = {int(o, 16): int(w.replace('_', ''), 16) for o, w in re.findall(r'\((0x[0-9A-F]+), (0x[0-9A-F_]+)\)', table)}
+        with mock.patch('hashlib.sha256') as sha:
+            sha.return_value.hexdigest.return_value = SHA
+            out = load()(bytes(4304))
+        self.assertEqual(words, {o: struct.unpack_from('<Q', out, o)[0] for o in OFFSETS})
+        self.assertIn('unity_acescc_lut(&mut code);', (crates / 'pack-pipeline/src/shader_engine.rs').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':
