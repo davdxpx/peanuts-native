@@ -27,6 +27,7 @@ pub use extract::{
     scan_ue_pak_reader, scan_gfpak, scan_tfxo_streams, scan_unity_serialized, scan_unityfs, scan_ushaderbytecode_v2, ExtractedShader, ExtractedSpirv,
     DEFAULT_MAX_BLOB_BYTES, GFPAK_MAGIC, NEST_DEPTH_LIMIT,
 };
+pub use extract::idtech6::IDTECH6_SER_MAGIC;
 pub use scanner::{ContainerScanner, ReadSeek, ScanContext, ScannerRegistry};
 pub use tsv::{
     format_pso_pairs, format_shader_facts, format_shader_map, format_shader_pairs,

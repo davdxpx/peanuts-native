@@ -12,6 +12,7 @@ pub mod bea;
 pub mod cpk;
 mod cpck;
 pub mod fenrir;
+pub mod idtech6;
 pub mod kpka;
 pub mod ktgl;
 pub mod monogame;
@@ -2456,6 +2457,8 @@ fn is_known_non_shader_media_ext(rel: &str) -> bool {
     let suffix = &rel[dot..];
     const EXTS: &[&str] = &[
         ".tfc",
+        // id Tech 6 virtual texture megatextures and page files
+        ".mega2", ".pages",
         // Video
         ".bik", ".bk2", ".usm", ".webm", ".mp4", ".mkv", ".m4v", ".mov", ".avi", ".movie",
         // Audio / soundbanks
@@ -2775,6 +2778,7 @@ fn scan_directory_file_list(
     let mut paired_ard: HashSet<usize> = HashSet::new();
     let mut paired_bdt: HashSet<usize> = HashSet::new();
     let mut paired_trinity: HashSet<usize> = HashSet::new();
+    let mut paired_idtech6: HashSet<usize> = HashSet::new();
     let mut kpka_view: HashMap<u64, (usize, archives::kpka::KpkaEntry)> = HashMap::new();
     let mut kpka_files: HashSet<usize> = HashSet::new();
 
@@ -2915,6 +2919,40 @@ fn scan_directory_file_list(
         paired_arh.insert(arh_rel_idx);
         paired_ard.insert(ard_idx);
     }
+
+    for group in idtech6::collect_groups(files.iter().map(|(_, rel)| rel.as_str())) {
+        let (idx_path, idx_rel) = &files[group.newest_index];
+        let is_ser = read_head4(&mut File::open(idx_path)?)?
+            .is_some_and(|head| head == idtech6::IDTECH6_SER_MAGIC);
+        if !is_ser {
+            continue;
+        }
+        let idx_meta = std::fs::metadata(idx_path)?;
+        check_blob_limit(idx_rel, idx_meta.len(), max_blob_bytes)?;
+        let idx_bytes = std::fs::read(idx_path)?;
+        let idx_label = format!("/{idx_rel}");
+        let parsed = idtech6::parse_index(&idx_bytes, &idx_label)?;
+        let by_data = idtech6::group_shader_entries(&parsed);
+        group.insert_all_members(&mut paired_idtech6);
+        for (pnum, ents) in by_data {
+            let Some(&data_idx) = group.data_files.get(&pnum) else {
+                continue;
+            };
+            let (data_path, data_rel) = &files[data_idx];
+            let data_meta = std::fs::metadata(data_path)?;
+            let data_r = BufReader::new(File::open(data_path)?);
+            let data_label = format!("/{data_rel}");
+            idtech6::scan_idtech6_entries_reader(
+                data_r,
+                data_meta.len(),
+                &ents,
+                &data_label,
+                out,
+                max_blob_bytes,
+            )?;
+        }
+    }
+
     let kits = phyre::KitArchives::find(files.iter().map(|(_, rel)| rel.as_str()), |i| {
         read_head4(&mut File::open(&files[i].0)?)
     })?;
@@ -2924,6 +2962,7 @@ fn scan_directory_file_list(
             || paired_ard.contains(&idx)
             || paired_bdt.contains(&idx)
             || paired_trinity.contains(&idx)
+            || paired_idtech6.contains(&idx)
             || kpka_files.contains(&idx)
             || kits.is_part(idx)
             || is_known_non_shader_media_ext(rel)
@@ -3013,6 +3052,7 @@ pub fn scan_switch_romfs<R: Read + Seek>(
     let mut paired_ard: HashSet<usize> = HashSet::new();
     let mut paired_bdt: HashSet<usize> = HashSet::new();
     let mut paired_trinity: HashSet<usize> = HashSet::new();
+    let mut paired_idtech6: HashSet<usize> = HashSet::new();
     let mut kpka_view: HashMap<u64, (usize, archives::kpka::KpkaEntry)> = HashMap::new();
     let mut kpka_files: HashSet<usize> = HashSet::new();
 
@@ -3144,6 +3184,41 @@ pub fn scan_switch_romfs<R: Read + Seek>(
         paired_ard.insert(ard_idx);
     }
 
+    for group in idtech6::collect_groups(entries.iter().map(|(rel, _)| rel.as_str())) {
+        let (idx_rel, idx_entry) = &entries[group.newest_index];
+        if idx_entry.size < 4 {
+            continue;
+        }
+        let mut head = [0u8; 4];
+        romfs.open_entry(idx_entry)?.read_exact(&mut head)?;
+        if head != idtech6::IDTECH6_SER_MAGIC {
+            continue;
+        }
+        check_blob_limit(idx_rel, idx_entry.size, max_blob_bytes)?;
+        let mut idx_bytes = vec![0u8; idx_entry.size as usize];
+        romfs.open_entry(idx_entry)?.read_exact(&mut idx_bytes)?;
+        let idx_label = format!("/{idx_rel}");
+        let parsed = idtech6::parse_index(&idx_bytes, &idx_label)?;
+        let by_data = idtech6::group_shader_entries(&parsed);
+        group.insert_all_members(&mut paired_idtech6);
+        for (pnum, ents) in by_data {
+            let Some(&data_idx) = group.data_files.get(&pnum) else {
+                continue;
+            };
+            let (data_rel, data_entry) = &entries[data_idx];
+            let data_r = BufReader::new(romfs.open_entry(data_entry)?);
+            let data_label = format!("/{data_rel}");
+            idtech6::scan_idtech6_entries_reader(
+                data_r,
+                data_entry.size,
+                &ents,
+                &data_label,
+                out,
+                max_blob_bytes,
+            )?;
+        }
+    }
+
     let kits = phyre::KitArchives::find(entries.iter().map(|(rel, _)| rel.as_str()), |i| {
         read_head4(&mut romfs.open_entry(&entries[i].1)?)
     })?;
@@ -3153,6 +3228,7 @@ pub fn scan_switch_romfs<R: Read + Seek>(
             || paired_ard.contains(&idx)
             || paired_bdt.contains(&idx)
             || paired_trinity.contains(&idx)
+            || paired_idtech6.contains(&idx)
             || kpka_files.contains(&idx)
             || kits.is_part(idx)
             || is_known_non_shader_media_ext(rel)
@@ -3329,6 +3405,46 @@ fn scan_nup_files<R: Read + Seek>(
     let bdt_index = bdt::index_bdt(files.iter().map(|(rel, _)| rel.as_str()));
     let trpfd_index = trinity::index_trpfd(files.iter().map(|(rel, _)| rel.as_str()));
     let trpfs_index = trinity::index_trpfs(files.iter().map(|(rel, _)| rel.as_str()));
+    let idtech6_groups = if subtree == NupSubtree::Romfs {
+        idtech6::collect_groups(files.iter().map(|(rel, _)| rel.as_str()))
+    } else {
+        Vec::new()
+    };
+    let mut idtech6_confirmed: Vec<(idtech6::IdTech6Group, Option<Vec<u8>>)> = Vec::new();
+    let mut idtech6_skip_probe: HashSet<usize> = HashSet::new();
+    for group in idtech6_groups {
+        let (idx_rel, idx_node) = &files[group.newest_index];
+        if idx_node.size < 4 {
+            continue;
+        }
+        let cached_idx = match idx_node.codec {
+            NupCodec::Raw => {
+                let mut h = [0u8; 4];
+                nup.open_file_node(idx_node)?.read_exact(&mut h)?;
+                if h == idtech6::IDTECH6_SER_MAGIC {
+                    Some(None)
+                } else {
+                    None
+                }
+            }
+            NupCodec::Zstd => {
+                if idx_node.size > max_blob_bytes as u64 {
+                    None
+                } else {
+                    let b = read_nup_file_bytes(nup, idx_rel, idx_node, max_blob_bytes)?;
+                    if b.starts_with(&idtech6::IDTECH6_SER_MAGIC) {
+                        Some(Some(b))
+                    } else {
+                        None
+                    }
+                }
+            }
+        };
+        if let Some(bytes) = cached_idx {
+            group.insert_all_members(&mut idtech6_skip_probe);
+            idtech6_confirmed.push((group, bytes));
+        }
+    }
     let iostore_handled = if subtree == NupSubtree::Romfs {
         let mut valid_tocs = HashSet::new();
         for (rel, rec) in files {
@@ -3370,6 +3486,7 @@ fn scan_nup_files<R: Read + Seek>(
     // streams on their paired readers, which bound each member separately.
     for (idx, (rel, f)) in files.iter().enumerate() {
         if iostore_handled.contains(&idx)
+            || idtech6_skip_probe.contains(&idx)
             || f.size <= max_blob_bytes as u64
             || is_known_non_shader_media_ext(rel)
         {
@@ -3416,6 +3533,7 @@ fn scan_nup_files<R: Read + Seek>(
     let mut paired_ard: HashSet<usize> = HashSet::new();
     let mut paired_bdt: HashSet<usize> = HashSet::new();
     let mut paired_trinity: HashSet<usize> = HashSet::new();
+    let mut paired_idtech6: HashSet<usize> = HashSet::new();
     let mut kpka_view: HashMap<u64, (usize, archives::kpka::KpkaEntry)> = HashMap::new();
     let mut kpka_files: HashSet<usize> = HashSet::new();
 
@@ -3644,6 +3762,70 @@ fn scan_nup_files<R: Read + Seek>(
         paired_ard.insert(ard_idx);
     }
 
+    for (group, cached_idx) in idtech6_confirmed {
+        let (idx_rel, idx_node) = &files[group.newest_index];
+        let idx_bytes = match cached_idx {
+            Some(b) => b,
+            None => read_nup_file_bytes(nup, idx_rel, idx_node, max_blob_bytes)?,
+        };
+        let idx_label = match label_prefix {
+            Some(pfx) => {
+                let trimmed = pfx.trim_end_matches('/');
+                if trimmed.is_empty() {
+                    format!("/{idx_rel}")
+                } else {
+                    format!("{trimmed}/{idx_rel}")
+                }
+            }
+            None => format!("/{idx_rel}"),
+        };
+        let parsed = idtech6::parse_index(&idx_bytes, &idx_label)?;
+        let by_data = idtech6::group_shader_entries(&parsed);
+        group.insert_all_members(&mut paired_idtech6);
+        for (pnum, ents) in by_data {
+            let Some(&data_idx) = group.data_files.get(&pnum) else {
+                continue;
+            };
+            let (data_rel, data_node) = &files[data_idx];
+            let data_label = match label_prefix {
+                Some(pfx) => {
+                    let trimmed = pfx.trim_end_matches('/');
+                    if trimmed.is_empty() {
+                        format!("/{data_rel}")
+                    } else {
+                        format!("{trimmed}/{data_rel}")
+                    }
+                }
+                None => format!("/{data_rel}"),
+            };
+            match data_node.codec {
+                NupCodec::Raw => {
+                    let data_r = BufReader::new(nup.open_file_node(data_node)?);
+                    idtech6::scan_idtech6_entries_reader(
+                        data_r,
+                        data_node.size,
+                        &ents,
+                        &data_label,
+                        out,
+                        max_blob_bytes,
+                    )?;
+                }
+                NupCodec::Zstd => {
+                    let data_bytes = read_nup_file_bytes(nup, data_rel, data_node, max_blob_bytes)?;
+                    let len = data_bytes.len() as u64;
+                    idtech6::scan_idtech6_entries_reader(
+                        Cursor::new(data_bytes),
+                        len,
+                        &ents,
+                        &data_label,
+                        out,
+                        max_blob_bytes,
+                    )?;
+                }
+            }
+        }
+    }
+
     for (idx, (rel, f)) in files.iter().enumerate() {
         if iostore_done.contains(&idx)
             || paired_pkh.contains(&idx)
@@ -3651,6 +3833,7 @@ fn scan_nup_files<R: Read + Seek>(
             || paired_ard.contains(&idx)
             || paired_bdt.contains(&idx)
             || paired_trinity.contains(&idx)
+            || paired_idtech6.contains(&idx)
             || kpka_files.contains(&idx)
             || kits.is_part(idx)
             || is_known_non_shader_media_ext(rel)

@@ -116,6 +116,7 @@ pub const FEATURES: &[&str] = &[
     "reader.vfs3-v1",
     "shaders.ktgl-zl",
     "archives.ue-pak-v3",
+    "shaders.idtech6-ser",
 ];
 
 /// What the feed is evaluated against: the epoch window and [`FEATURES`].
@@ -2605,6 +2606,7 @@ mod tests {
             "hid.vibration-session",
             "friends.play-history-key",
             "archives.ue-pak-v3",
+            "shaders.idtech6-ser",
         ] {
             assert!(FEATURES.contains(&feat), "missing {feat}");
         }
@@ -2613,6 +2615,7 @@ mod tests {
                 "hid.vibration-session".to_string(),
                 "friends.play-history-key".to_string(),
                 "archives.ue-pak-v3".to_string(),
+                "shaders.idtech6-ser".to_string(),
             ])
             .is_empty()
         );

@@ -84,6 +84,7 @@ Current app features advertised in `FEATURES`:
 | `hid.vibration-session` | `nn::hid::BeginForcedVibrationSession` and `EndForcedVibrationSession` are hooked as no-ops so games do not crash on the missing `hid` service while keeping the player's rumble setting (`crates/rt-horizon/src/host_os/hid/vibration.rs`). See [reference/services.md](../reference/services.md#forced-vibration-sessions). |
 | `friends.play-history-key` | Both `nn::friends::GetPlayHistoryRegistrationKey` overloads synthesize a local registration key without a network in offline and co-op modes (`crates/rt-horizon/src/friends.rs`, `crates/rt-horizon/src/host_os/friends.rs`); in online-only mode without local co-op, the `Uid` overload intentionally leaves the buffer untouched (`crates/rt-multiplayer/src/online/friends.rs`). See [reference/services.md](../reference/services.md#the-play-history-key-in-local-play). |
 | `shaders.ktgl-zl` | The shader split decompresses KTGL `.ZL_` chunked-zlib packages and reads GLSLC outputs inside them. |
+| `shaders.idtech6-ser` | The shader split reads id Tech 6 `\x05SER` `.index`/`.pindex` and `.resources`/`.patch` archives (`crates/shader-split/src/extract/idtech6.rs`, `packer/formats/ssr_idtech6.py`). |
 
 The feed (`PnkFeedClient`) lists the newest version of each kit and, under `older`, the newest version for apps that cannot use that one. So an
 app gets the newest kit it can use, and its versions say which one waits for a newer app. A kit picked by hand that needs more than the app
