@@ -724,3 +724,25 @@ fn an_unset_switch_takes_the_default() {
     assert_eq!(pn_hal_set_or(48, 24), 48);
     assert_eq!(pn_hal_set_or(-1, u32::MAX), i32::MAX);
 }
+
+#[test]
+fn adpf_report_replay_cpu_defaults_on_powervr_only() {
+    use rt_gpu_hal::hal::PnGpuBackend;
+    use rt_gpu_hal::{adpf_report_replay_cpu_default, adpf_report_replay_cpu_default_u8};
+
+    assert!(adpf_report_replay_cpu_default(PnGpuBackend::PowerVr));
+    assert!(adpf_report_replay_cpu_default_u8(PnGpuBackend::PowerVr as u8));
+
+    for backend in [
+        PnGpuBackend::TurnipAdreno,
+        PnGpuBackend::QualcommStock,
+        PnGpuBackend::MaliStock,
+        PnGpuBackend::MaliPanVk,
+        PnGpuBackend::XclipseRadv,
+        PnGpuBackend::GenericFallback,
+    ] {
+        assert!(!adpf_report_replay_cpu_default(backend), "{backend:?}");
+        assert!(!adpf_report_replay_cpu_default_u8(backend as u8), "{backend:?}");
+    }
+    assert!(!adpf_report_replay_cpu_default_u8(u8::MAX));
+}
