@@ -189,9 +189,18 @@ impl Tex {
                 view = next;
             }
             // a level child has views only: the image and its memory are its parent's
-            if image.par.is_null() {
+            'resource: {
+                if !image.par.is_null() {
+                    break 'resource;
+                }
                 if !image.rs.is_null() {
                     (host.free_tiles)(image.rs);
+                    // A timed-out sparse wait leaves the image in flight.
+                    // Device teardown owns it and its address space after a hang.
+                    #[cfg(any(target_os = "android", feature = "c-host"))]
+                    if crate::diag::host::sparse::stopped() {
+                        break 'resource;
+                    }
                     (self.host.images.sparse_give)(image.va);
                 }
                 let img_handle = image.img as u64;

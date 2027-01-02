@@ -273,11 +273,14 @@ pub enum Refusal {
     /// A piece a sparse window cannot bind: its virtual start, its memory offset, or its rounded-up
     /// end past its segment (index of the piece).
     Granule(usize),
+    /// The replay could not queue all binds for this generation.
+    BindQueue,
 }
 
 impl Refusal {
     pub fn text(&self, w: &Window, pieces: &[PnVwPiece]) -> String {
         match *self {
+            Refusal::BindQueue => "sparse bind queue out of memory".into(),
             Refusal::Full => format!("all {PN_MEM_VW_MAX} windows are in use"),
             Refusal::MirrorCap(cap) => {
                 format!("the mirrors would hold more than {} MiB", cap >> 20)
@@ -512,6 +515,16 @@ impl Windows {
     /// ones), for a mirror the next `copies` / `plan_gather` call copies again. On a refusal the window
     /// keeps what it had and is looked up again next time.
     pub fn commit(&mut self, w: usize, generation: (u64, u64)) -> Result<(), Refusal> {
+        self.commit_with(w, generation, |_, _| true)
+    }
+
+    /// Publish the generation only after the replay accepts the entire change.
+    pub fn commit_with(
+        &mut self,
+        w: usize,
+        generation: (u64, u64),
+        enqueue: impl FnOnce(u64, &[PnVwBind]) -> bool,
+    ) -> Result<(), Refusal> {
         self.binds.clear();
         let new = core::mem::take(&mut self.staged);
         let mut new_phys = core::mem::take(&mut self.staged_phys);
@@ -545,6 +558,12 @@ impl Windows {
                     mem: p.mem,
                     moff: p.moff,
                 });
+            }
+            if !self.binds.is_empty() && !enqueue(win.buf, &self.binds) {
+                self.staged = new;
+                self.staged_phys = new_phys;
+                self.binds.clear();
+                return Err(Refusal::BindQueue);
             }
         }
         win.pieces = new;

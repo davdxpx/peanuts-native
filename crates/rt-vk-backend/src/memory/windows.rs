@@ -169,7 +169,17 @@ impl Gpu {
         }
         let (lo, hi) = (t.wins[w].lo, t.wins[w].hi);
         self.pieces(t, lo, hi);
-        if let Err(why) = t.commit(w, generation) {
+        if let Err(why) = t.commit_with(w, generation, |buf, binds| {
+            #[cfg(any(target_os = "android", feature = "c-host"))]
+            {
+                crate::diag::host::sparse::queue_window(buf, binds)
+            }
+            #[cfg(not(any(target_os = "android", feature = "c-host")))]
+            binds.iter().all(|b| {
+                // SAFETY: the window's buffer, and a segment's memory or none.
+                unsafe { (self.mem.sparse_bind)(buf, b.off, b.size, b.mem, b.moff) != 0 }
+            })
+        }) {
             let granule = matches!(why, Refusal::Granule(_));
             if REFUSED.fetch_add(1, Relaxed) < 6 {
                 let then = if granule {
@@ -190,10 +200,6 @@ impl Gpu {
             });
         }
         let win = &t.wins[w];
-        for b in &t.binds {
-            // SAFETY: the window's buffer, and a segment's memory or none.
-            unsafe { (self.mem.sparse_bind)(win.buf, b.off, b.size, b.mem, b.moff) };
-        }
         if (!t.binds.is_empty() || win.mirror) && SAID.fetch_add(1, Relaxed) < 16 {
             self.log(format!(
                 "virtual window {lo:#x}+{:#x}: its pieces of physical memory {} ({} binds)",
@@ -508,8 +514,33 @@ struct Retired {
 }
 
 unsafe extern "C" fn retired(it: *mut c_void) {
+    #[cfg(any(target_os = "android", feature = "c-host"))]
+    {
+        // SAFETY: made by `Gpu::demote`, alive until `destroyed` takes it.
+        let gone = unsafe { &*it.cast::<Retired>() };
+        crate::diag::host::sparse::forget_buffer(gone.buffer);
+        let host = gone.gpu.host;
+        // A retried batch may have bound the buffer after its fence. The next submission waits for
+        // every batch before it (not a fence completed on the CPU after a failed allocation).
+        // Waiting here instead would hold up the completion thread.
+        // SAFETY: passes on what this callback was given, once.
+        unsafe { (host.after)((host.images.fence_last)() + 1, Some(destroyed), it) };
+    }
+    #[cfg(not(any(target_os = "android", feature = "c-host")))]
+    // SAFETY: as given.
+    unsafe {
+        destroyed(it)
+    }
+}
+
+unsafe extern "C" fn destroyed(it: *mut c_void) {
     // SAFETY: made by `Gpu::demote`, given once.
     let it = unsafe { Box::from_raw(it.cast::<Retired>()) };
+    // After a hang every fence reads as done: the buffer stays for device teardown.
+    #[cfg(any(target_os = "android", feature = "c-host"))]
+    if crate::diag::host::sparse::stopped() {
+        return;
+    }
     let (buffer, memory) = (it.buffer, 0);
     it.gpu.destroy(Mirror { buffer, memory }, false);
 }

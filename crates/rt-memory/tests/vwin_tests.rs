@@ -666,3 +666,27 @@ fn demote_to_mirror_converts_sparse_slot_in_place() {
     assert_eq!(t.commit(w, (1, 1)), Ok(()));
     assert_eq!(t.plan_copies(w, 7), 2);
 }
+
+#[test]
+fn refused_queue_does_not_publish_a_window_generation() {
+    let mut t = Windows::default();
+    let w = t.add(0, G, PN_MEM_VW_SPARSE, 9);
+    t.piece(piece(0, G, 1, 0));
+    t.commit(w, (1, 1)).unwrap();
+    assert!(t.stale(w, (2, 1)));
+    t.piece(piece(0, G, 2, 0));
+    assert_eq!(
+        t.commit_with(w, (2, 1), |buf, b| {
+            assert_eq!((buf, b.len()), (9, 2));
+            false
+        }),
+        Err(Refusal::BindQueue)
+    );
+    assert_eq!(t.wins[w].generation, Some((1, 1)));
+    assert_eq!(t.wins[w].pieces[0].mem, 101);
+    assert!(t.stale(w, (2, 1)));
+    t.piece(piece(0, G, 2, 0));
+    t.commit(w, (2, 1)).unwrap();
+    assert_eq!(t.binds.len(), 2);
+    assert_eq!(t.wins[w].pieces[0].mem, 102);
+}
