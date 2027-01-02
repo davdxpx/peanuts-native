@@ -115,11 +115,7 @@ pub unsafe extern "C" fn pn_hz_thr_parse_hitch_env(
 /// # Safety
 /// `out_end` must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_hz_thr_stack_scan_bounds(
-    sp: u64,
-    top: u64,
-    out_end: *mut u64,
-) -> u64 {
+pub unsafe extern "C" fn pn_hz_thr_stack_scan_bounds(sp: u64, top: u64, out_end: *mut u64) -> u64 {
     let (start, end) = addr::stack_scan_bounds(sp, top);
     if !out_end.is_null() {
         // SAFETY: caller guarantees `out_end` is writable.
@@ -427,7 +423,8 @@ pub unsafe extern "C" fn pn_hz_thr_fmt_dump_hist_item(
 // ---------- Backtrace & hitch-log writers ----------
 
 type ReadMemCb = Option<unsafe extern "C" fn(u64, *mut u8, usize) -> c_int>;
-type ResolveModCb = Option<unsafe extern "C" fn(u64, *mut u64, *mut u64, *mut c_char, usize) -> bool>;
+type ResolveModCb =
+    Option<unsafe extern "C" fn(u64, *mut u64, *mut u64, *mut c_char, usize) -> bool>;
 type DlSymCb = Option<unsafe extern "C" fn(u64, *mut c_char, usize) -> bool>;
 
 struct CCallbacks {

@@ -10,25 +10,6 @@
 #include <limits.h>
 #include "hle.h"
 
-// Pure-Rust helpers in crates/rt-horizon/src/loader (declarations match cbindgen output for pn_horizon.h).
-uint32_t pn_hz_loader_sym_hash(const char *name);
-uint64_t pn_hz_loader_sym_hash64(const char *name);
-int pn_hz_loader_relr_apply(uint8_t *base, uint64_t relr, uint64_t relrsz, uint64_t delta);
-bool pn_hz_loader_sdk_libopus_match(uint8_t name_first, uint8_t st_info, uint64_t self_addr, uint64_t ro_start, uint64_t data_start);
-int pn_hz_loader_xmod_parse_line(const char *line, const char *build_id, uint64_t *out_off, uint64_t *out_toff, char *out_to);
-bool pn_hz_loader_xmod_check_bounds(int kind, uint64_t off, uint64_t toff, uint64_t src_text_end, uint64_t src_data_end, uint64_t dst_text_end, uint64_t dst_key_page_off);
-int pn_hz_loader_xmod_encode_branch(uint32_t insn, bool is_bl, uint64_t from_addr, uint64_t to_addr, uint32_t *out_insn);
-bool pn_hz_loader_nvn2_find_switch(const uint32_t *text_base, size_t nwords, size_t ro_start, size_t ro_end, size_t *out_table, size_t *out_cases, uint32_t *out_last);
-bool pn_hz_loader_nvn2_decode_item(uint32_t case_w0, uint32_t case_w1, int *out);
-size_t pn_hz_loader_pac_patch_text(uint32_t *words, size_t nwords);
-bool pn_hz_loader_fiber_pac_apply(uint32_t *words, size_t nwords, size_t *out_init_off, size_t *out_dispatch_off);
-int pn_hz_loader_window_parse_size(const char *spec, uint32_t *out_w, uint32_t *out_h);
-int pn_hz_loader_window_patch_pair(uint8_t *base, uint64_t text_end, uint64_t wfn, uint64_t hfn, uint32_t w, uint32_t h, uint32_t *out_old, char *err, size_t err_cap);
-int pn_hz_loader_read_fixups(const char *path, bool plat_android, uint64_t *out_u64, uint32_t *out_meta, char *out_build_id, struct PnUeCvar *out_cvars, char *err, size_t err_cap);
-int pn_hz_loader_nro_parse_row(const char *line, char *out_name, uint8_t *out_sha, uint32_t *out_size, uint32_t *out_flags);
-bool pn_hz_loader_has_exlaunch_marker(const uint8_t *bytes, size_t len);
-int pn_hz_loader_profile_has_module(const char *path, const char *name);
-
 module_t *g_mod;
 int g_nmod;
 int dm_mods_ready;   // set once every module is mapped and relocated (host_os/fps_lock.rs limiters)

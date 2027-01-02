@@ -28,7 +28,8 @@ pub fn sym_hash64(bytes: &[u8]) -> u64 {
 pub unsafe fn relr_apply(base: *mut u8, relr: u64, relrsz: u64, delta: u64) -> Option<u32> {
     let count = (relrsz / 8) as usize;
     // SAFETY: caller guarantees `[base + relr, base + relr + relrsz)` is readable and aligned.
-    let entries = unsafe { std::slice::from_raw_parts(base.add(relr as usize).cast::<u64>(), count) };
+    let entries =
+        unsafe { std::slice::from_raw_parts(base.add(relr as usize).cast::<u64>(), count) };
     let mut where_ptr: *mut u64 = std::ptr::null_mut();
     let mut applied = 0u32;
     for &entry in entries {
@@ -114,7 +115,10 @@ fn parse_hex_u64(s: &str) -> Option<u64> {
 }
 
 /// Parse one line from `<module>.xmod.tsv`.
-pub fn parse_xmod_line<'a>(line: &'a str, expected_build_id: &str) -> Result<XmodLine<'a>, XmodLineErr> {
+pub fn parse_xmod_line<'a>(
+    line: &'a str,
+    expected_build_id: &str,
+) -> Result<XmodLine<'a>, XmodLineErr> {
     if let Some(rest) = line.strip_prefix('#') {
         let mut parts = rest.split_ascii_whitespace();
         if let Some(key) = parts.next() {
@@ -178,7 +182,12 @@ pub fn check_xmod_bounds(
 
 /// Re-encode an AArch64 `b` or `bl` instruction targeting `to_addr` from `from_addr`.
 /// Returns `Err(-1)` if `insn` does not match `is_bl`, `Err(-2)` if out of +/-128 MiB reach.
-pub fn encode_xmod_branch(insn: u32, is_bl: bool, from_addr: u64, to_addr: u64) -> Result<u32, i32> {
+pub fn encode_xmod_branch(
+    insn: u32,
+    is_bl: bool,
+    from_addr: u64,
+    to_addr: u64,
+) -> Result<u32, i32> {
     if (insn & 0x7C00_0000) != 0x1400_0000 || ((insn >> 31) != 0) != is_bl {
         return Err(-1);
     }
@@ -267,7 +276,10 @@ mod tests {
 
     #[test]
     fn xmod_parsing_bounds_and_branch_encoding() {
-        assert_eq!(parse_xmod_line("# BUILD_ID abcdef\n", "abcdef"), Ok(XmodLine::Skip));
+        assert_eq!(
+            parse_xmod_line("# BUILD_ID abcdef\n", "abcdef"),
+            Ok(XmodLine::Skip)
+        );
         assert_eq!(
             parse_xmod_line("# BUILD_ID 111111\n", "abcdef"),
             Err(XmodLineErr::BuildMismatch)
@@ -282,17 +294,39 @@ mod tests {
                 toff: 0x240,
             })
         );
-        assert_eq!(parse_xmod_line("100 jmp main 20\n", "abcdef"), Err(XmodLineErr::BadRow));
-        assert!(check_xmod_bounds(1, 0x100, 0x200, 0x1000, 0x4000, 0x800, 0x2000));
-        assert!(!check_xmod_bounds(1, 0x102, 0x200, 0x1000, 0x4000, 0x800, 0x2000));
-        assert!(check_xmod_bounds(3, 0x1000, 0x1ff8, 0x1000, 0x4000, 0x800, 0x2000));
-        assert!(!check_xmod_bounds(3, 0x0ff8, 0x100, 0x1000, 0x4000, 0x800, 0x2000));
-        assert!(!check_xmod_bounds(3, 0x1000, 0x2000, 0x1000, 0x4000, 0x800, 0x2000));
+        assert_eq!(
+            parse_xmod_line("100 jmp main 20\n", "abcdef"),
+            Err(XmodLineErr::BadRow)
+        );
+        assert!(check_xmod_bounds(
+            1, 0x100, 0x200, 0x1000, 0x4000, 0x800, 0x2000
+        ));
+        assert!(!check_xmod_bounds(
+            1, 0x102, 0x200, 0x1000, 0x4000, 0x800, 0x2000
+        ));
+        assert!(check_xmod_bounds(
+            3, 0x1000, 0x1ff8, 0x1000, 0x4000, 0x800, 0x2000
+        ));
+        assert!(!check_xmod_bounds(
+            3, 0x0ff8, 0x100, 0x1000, 0x4000, 0x800, 0x2000
+        ));
+        assert!(!check_xmod_bounds(
+            3, 0x1000, 0x2000, 0x1000, 0x4000, 0x800, 0x2000
+        ));
 
         // Forward and backward branches.
-        assert_eq!(encode_xmod_branch(0x1400_0000, false, 0x1000, 0x1010), Ok(0x1400_0004));
-        assert_eq!(encode_xmod_branch(0x9400_0000, true, 0x1010, 0x1000), Ok(0x97FF_FFFC));
-        assert_eq!(encode_xmod_branch(0x1400_0000, true, 0x1000, 0x1010), Err(-1));
+        assert_eq!(
+            encode_xmod_branch(0x1400_0000, false, 0x1000, 0x1010),
+            Ok(0x1400_0004)
+        );
+        assert_eq!(
+            encode_xmod_branch(0x9400_0000, true, 0x1010, 0x1000),
+            Ok(0x97FF_FFFC)
+        );
+        assert_eq!(
+            encode_xmod_branch(0x1400_0000, true, 0x1000, 0x1010),
+            Err(-1)
+        );
         assert_eq!(
             encode_xmod_branch(0x1400_0000, false, 0x1000, 0x1000 + (1u64 << 27)),
             Err(-2)

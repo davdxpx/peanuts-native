@@ -49,7 +49,12 @@ pub fn create_thread_core(raw_core: i32, ounce: bool) -> Option<i32> {
 }
 
 /// Validate and normalize `SetThreadCoreMask` (`-2` = process default, `-1` = don't care, `-3` = keep ideal core).
-pub fn core_mask_validate(raw_core: i32, raw_mask: u64, ounce: bool, cur_core: i32) -> Result<(i32, u64), u32> {
+pub fn core_mask_validate(
+    raw_core: i32,
+    raw_mask: u64,
+    ounce: bool,
+    cur_core: i32,
+) -> Result<(i32, u64), u32> {
     let (c, m) = if raw_core == -2 {
         (0, 1u64)
     } else {

@@ -63,10 +63,7 @@ pub fn format_hitch_line(
     pcs: &[u64],
 ) -> String {
     const KINDS: [&str; 5] = ["run", "mutex", "condvar", "address", "sync"];
-    let kind = KINDS
-        .get((wkind & 7) as usize)
-        .copied()
-        .unwrap_or("run");
+    let kind = KINDS.get((wkind & 7) as usize).copied().unwrap_or("run");
     let mut w = String::new();
     if have_regs {
         if guest {
@@ -118,6 +115,7 @@ pub fn format_hitch_line(
 }
 
 /// Format guest register/memory/stack/backtrace dump for `thr_bt`.
+#[allow(clippy::too_many_arguments)]
 pub fn format_guest_bt(
     env: &dyn DumpEnv,
     handle: u32,
@@ -244,12 +242,7 @@ pub fn format_guest_stack_words(
         ]);
         if let Some(m) = env.resolve_mod(v) {
             if v.wrapping_sub(m.base) < m.text_end {
-                let _ = write!(
-                    line,
-                    " [{i}]{}+{}",
-                    m.name,
-                    hex_alt(v.wrapping_sub(m.base))
-                );
+                let _ = write!(line, " [{i}]{}+{}", m.name, hex_alt(v.wrapping_sub(m.base)));
                 nfr += 1;
             }
         }
@@ -356,14 +349,36 @@ mod tests {
         let regs = [1, 2, 3, 19, 20, 21, 22, 23, 24, 25];
         let pcs = [0x2000_0100, 0x4000_1234];
         let line = format_hitch_line(
-            &env, 0x1001, "main", 44, 0, 1, 0, 0, 0, false, true, 1, 0x1a, 0x2000_0020, true,
-            true, &regs, &pcs,
+            &env,
+            0x1001,
+            "main",
+            44,
+            0,
+            1,
+            0,
+            0,
+            0,
+            false,
+            true,
+            1,
+            0x1a,
+            0x2000_0020,
+            true,
+            true,
+            &regs,
+            &pcs,
         );
         assert!(line.contains("0x1001 'main' prio 44 core 0 mask 0x1 run 0/0 host-work"));
         assert!(line.contains("[x0=0x1 x1=0x2 x2=0x3 x19=0x13"));
         assert!(line.contains("main+0x100 libc.so+0x1234"));
 
-        let hbt = format_host_bt(&env, 0x77, " 'vk-replay'", 0x0080_0040_0012_34, 0x5000_0000);
+        let hbt = format_host_bt(
+            &env,
+            0x77,
+            " 'vk-replay'",
+            0x0000_8000_4000_1234,
+            0x5000_0000,
+        );
         assert_eq!(
             hbt,
             "[dm] host thread 0x77: 'vk-replay' libc.so+0x1234 main+0x40\n"
@@ -379,7 +394,16 @@ mod tests {
             mem: vec![(0x5000_0000, frame1.to_vec())],
         };
         let x = [0u64; 10];
-        let bt = format_guest_bt(&env, 0x1002, 0, 0x2000_0100, 0, 0x5000_0000, 0x2000_0080, &x);
+        let bt = format_guest_bt(
+            &env,
+            0x1002,
+            0,
+            0x2000_0100,
+            0,
+            0x5000_0000,
+            0x2000_0080,
+            &x,
+        );
         assert!(bt.contains("[dm]   0x1002 registers pc=main+0x100 x19=0"));
         assert!(bt.contains("[dm]   0x1002 backtrace: main+0x80 main+0x200\n"));
 

@@ -223,10 +223,7 @@ mod tests {
     fn pac_patch_rewrites_retaa_and_retab_only() {
         let mut words = [0xD65F_0FFF, 0xD65F_0BFF, 0xD65F_03C0, 0xD503_201F];
         assert_eq!(pac_patch_text(&mut words), 2);
-        assert_eq!(
-            words,
-            [0xD65F_03C0, 0xD65F_03C0, 0xD65F_03C0, 0xD503_201F]
-        );
+        assert_eq!(words, [0xD65F_03C0, 0xD65F_03C0, 0xD65F_03C0, 0xD503_201F]);
     }
 
     #[test]
@@ -249,12 +246,15 @@ mod tests {
         assert_eq!(window_parse_size(None), WindowSpec::Original);
         assert_eq!(window_parse_size(Some("")), WindowSpec::Original);
         assert_eq!(window_parse_size(Some("original")), WindowSpec::Original);
-        assert_eq!(window_parse_size(Some("1920x1080")), WindowSpec::Size(1920, 1080));
+        assert_eq!(
+            window_parse_size(Some("1920x1080")),
+            WindowSpec::Size(1920, 1080)
+        );
         assert_eq!(window_parse_size(Some("0x1080")), WindowSpec::Invalid);
         assert_eq!(window_parse_size(Some("1920x1080x")), WindowSpec::Invalid);
         assert_eq!(window_parse_size(Some("bad")), WindowSpec::Invalid);
 
-        let mut words = [0x5281_6800, 0xD65F_03C0, 0x5280_CB40, 0xD65F_03C0]; // 2880, 1620
+        let mut words = [0x5281_6800, 0xD65F_03C0, 0x5280_CA80, 0xD65F_03C0]; // 2880, 1620
         assert_eq!(
             window_patch_pair(&mut words, 16, 0, 8, 1920, 1080),
             WindowPatchResult::Patched {
@@ -265,12 +265,12 @@ mod tests {
         assert_eq!(words[0], 0x5280_F000);
         assert_eq!(words[2], 0x5280_8700);
         // Bad second function leaves first untouched.
-        let mut bad = [0x5281_6800, 0xD65F_03C0, 0x5280_CB40, 0xD503_201F];
+        let mut bad = [0x5281_6800, 0xD65F_03C0, 0x5280_CA80, 0xD503_201F];
         assert_eq!(
             window_patch_pair(&mut bad, 16, 0, 8, 1280, 720),
             WindowPatchResult::BadShape {
                 idx: 2,
-                w0: 0x5280_CB40,
+                w0: 0x5280_CA80,
                 w1: 0xD503_201F
             }
         );
@@ -300,7 +300,10 @@ mod tests {
             Some((0x1_1020, 0x1_00AC, 5))
         );
         // Table outside ro range is rejected.
-        assert_eq!(nvn2_find_switch(&words, text_base, 0x2_0000, 0x3_0000), None);
+        assert_eq!(
+            nvn2_find_switch(&words, text_base, 0x2_0000, 0x3_0000),
+            None
+        );
         // Decode constant case: mov w0, #39; b +0x10
         assert_eq!(nvn2_decode_item(0x5280_04E0, 0x1400_0004), Some(39));
         assert_eq!(nvn2_decode_item(0x5280_04E0, 0xD65F_03C0), None);

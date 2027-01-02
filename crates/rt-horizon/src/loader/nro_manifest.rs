@@ -42,6 +42,7 @@ fn decode_sha256(hex: &str) -> Option<[u8; 32]> {
 }
 
 /// Parse a single row of `nro.tsv`.
+#[allow(clippy::result_unit_err)]
 pub fn parse_nro_row(line: &str) -> Result<NroRow<'_>, ()> {
     if line.is_empty() || line.starts_with('#') || line.starts_with('\n') || line == "\r\n" {
         return Ok(NroRow::Skip);
@@ -110,7 +111,10 @@ mod tests {
         let bad_hex = "z".repeat(64);
         assert_eq!(parse_nro_row(&format!("nro0\t{bad_hex}\t128\n")), Err(()));
         let good_hex = "0".repeat(64);
-        assert_eq!(parse_nro_row(&format!("nro0\t{good_hex}\tnotnum\n")), Err(()));
+        assert_eq!(
+            parse_nro_row(&format!("nro0\t{good_hex}\tnotnum\n")),
+            Err(())
+        );
         assert_eq!(
             parse_nro_row(&format!("name_is_too_long_x\t{good_hex}\t128\n")),
             Err(())

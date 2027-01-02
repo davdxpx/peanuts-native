@@ -25,18 +25,7 @@ fn hex_alt(v: u64) -> String {
 pub fn hist_svc(num: i32) -> bool {
     matches!(
         num,
-        0x09 | 0x11
-            | 0x12
-            | 0x17
-            | 0x18
-            | 0x19
-            | 0x1A
-            | 0x1B
-            | 0x1C
-            | 0x1D
-            | 0x32
-            | 0x34
-            | 0x35
+        0x09 | 0x11 | 0x12 | 0x17 | 0x18 | 0x19 | 0x1A | 0x1B | 0x1C | 0x1D | 0x32 | 0x34 | 0x35
     )
 }
 
@@ -125,7 +114,10 @@ pub fn lock_spin_report_due(now_ns: u64, counts: &[u64; 7]) -> Option<String> {
 
 /// Format `dm_thread_describe` output for a live thread.
 pub fn format_thread_describe(name: &str, prio: i32, core: i32, mask: u64) -> String {
-    format!("'{name}' (priority {prio}, core {core}, mask {})", hex_alt(mask))
+    format!(
+        "'{name}' (priority {prio}, core {core}, mask {})",
+        hex_alt(mask)
+    )
 }
 
 /// Format `dm_guest_wait_take`'s `what` attribution string.
@@ -146,7 +138,10 @@ pub fn format_guest_wait_what(
         WAIT_KINDS[0]
     };
     if has_by {
-        format!("{k}, ended by {} '{by_name}'", hex_alt(u64::from(by_handle)))
+        format!(
+            "{k}, ended by {} '{by_name}'",
+            hex_alt(u64::from(by_handle))
+        )
     } else if raw_by != 0 {
         format!("{k}, ended by an exited thread")
     } else {
@@ -230,7 +225,10 @@ pub fn format_dump_wait_head(wait_ns: u64, timeout_ns: i64) -> String {
     if timeout_ns < 0 {
         format!("waiting {wait_s:.3} s, timeout none")
     } else {
-        format!("waiting {wait_s:.3} s, timeout {:.3} ms", timeout_ns as f64 / 1e6)
+        format!(
+            "waiting {wait_s:.3} s, timeout {:.3} ms",
+            timeout_ns as f64 / 1e6
+        )
     }
 }
 
@@ -259,11 +257,7 @@ pub fn format_dump_sched_flags(
         } else {
             "the game"
         };
-        let state = if paused {
-            "stopped"
-        } else {
-            "not stopped yet"
-        };
+        let state = if paused { "stopped" } else { "not stopped yet" };
         let _ = write!(s, ", pause asked for by {who} ({state})");
     }
     if host_work {
@@ -330,7 +324,10 @@ mod tests {
         assert_eq!(parse_hitch_env("0"), None);
         assert_eq!(parse_hitch_env("-5"), None);
         assert_eq!(parse_hitch_env("250"), Some((250_000_000, 0)));
-        assert_eq!(parse_hitch_env("100:12"), Some((100_000_000, 12_000_000_000)));
+        assert_eq!(
+            parse_hitch_env("100:12"),
+            Some((100_000_000, 12_000_000_000))
+        );
         assert_eq!(parse_hitch_env("50:bad"), Some((50_000_000, 0)));
     }
 

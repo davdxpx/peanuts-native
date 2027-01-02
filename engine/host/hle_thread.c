@@ -1,6 +1,7 @@
 // Thread and synchronization SVCs of the Horizon kernel, implemented natively: each guest thread = one host pthread, running on the guest stack given by the SDK.
 // G protects wait registration and wakeup, with one condition variable per thread.
 #include "dm.h"
+#include "../include/pn_horizon.h"
 #include "../include/pn_rt_env.h"
 #include "../include/pn_scheduler.h"
 #include <errno.h>
@@ -12,32 +13,6 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdatomic.h>
-
-// Cold thread helpers in crates/rt-horizon/src/thread_diag (match cbindgen output for pn_horizon.h).
-uint32_t pn_hz_thr_se_find(size_t ev);
-bool pn_hz_thr_se_bind(size_t ev, uint32_t wh);
-void pn_hz_thr_se_unbind(uint32_t wh);
-uint64_t pn_hz_thr_se_binding_of(size_t ev);
-uint32_t pn_hz_thr_se_wh_for_binding(uint64_t binding);
-bool pn_hz_thr_hist_svc(int num);
-bool pn_hz_thr_parse_hitch_env(const char *spec, uint64_t *out_lim_ns, uint64_t *out_skip_ns);
-uint64_t pn_hz_thr_stack_scan_bounds(uint64_t sp, uint64_t top, uint64_t *out_end);
-bool pn_hz_thr_has_u64_in_range(const uint8_t *bytes, size_t len, uint64_t lo, uint64_t hi);
-uint32_t pn_hz_thr_create_core(int raw_core, bool ounce, int *out_core);
-uint32_t pn_hz_thr_core_mask_validate(int raw_core, uint64_t mask, bool ounce, int cur_core, int *out_core, uint64_t *out_mask);
-bool pn_hz_thr_lockspin_report(uint64_t now_ns, const uint64_t *counts, char *out, size_t cap);
-void pn_hz_thr_fmt_describe(const char *name, int prio, int core, uint64_t mask, char *out, size_t cap);
-void pn_hz_thr_fmt_wait_what(int kind, uint64_t max_ns, uint32_t by_handle, const char *by_name, bool has_by, uint32_t raw_by, char *out, size_t cap);
-void pn_hz_thr_fmt_crashed(uint32_t handle, const char *name, int last_svc, const char *mod_name, uint64_t mod_off, uint64_t last_lr, const uint8_t *svcs, uint32_t nsvcs, char *out, size_t cap);
-void pn_hz_thr_fmt_life(bool exited, uint64_t born_ns, uint32_t born_tick, uint64_t exit_ns, uint32_t exit_tick, uint64_t now_ns, char *out, size_t cap);
-void pn_hz_thr_fmt_hex_words(const uint8_t *raw, size_t len, char *out, size_t cap);
-void pn_hz_thr_fmt_dump_wait_head(uint64_t wait_ns, int64_t timeout_ns, char *out, size_t cap);
-void pn_hz_thr_fmt_dump_sched_flags(bool runnable, bool sleeping, int native_wait, bool pause_req, bool world, bool paused, bool host_work, bool cancel_no_wait, char *out, size_t cap);
-void pn_hz_thr_fmt_dump_hist_item(uint64_t age_ns, uint16_t svc, uint64_t a0, uint64_t a1, uint32_t res, uint64_t dur_ns, uint32_t by, uint16_t nmade, char *out, size_t cap);
-void pn_hz_thr_hitch_log(uint32_t handle, const char *name, int prio, int core, uint64_t mask, int wkind, uint64_t waddr, uint64_t wkey, uint32_t flags, int rs, uint32_t svc, uint64_t lr, const uint64_t *regs_x, const uint64_t *pcs, size_t npc, bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t), bool (*dl_sym)(uint64_t, char *, size_t));
-void pn_hz_thr_dump_guest_bt(uint32_t handle, int wkind, uint64_t pc, uint64_t sp, uint64_t fp, uint64_t lr, const uint64_t *x19_28, int (*read_mem)(uint64_t, uint8_t *, size_t), bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t));
-void pn_hz_thr_dump_guest_stack(uint32_t handle, const uint8_t *stk_bytes, size_t stk_len, const uint64_t *x19_28, bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t));
-void pn_hz_thr_dump_host_bt(uint32_t tid, const char *tname, uint64_t pc, uint64_t fp, int (*read_mem)(uint64_t, uint8_t *, size_t), bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t), bool (*dl_sym)(uint64_t, char *, size_t));
 
 #define R_TIMEOUT     0xEA01u   // Kernel module 1, description 117
 #define R_CANCELLED   0xEC01u   // 118

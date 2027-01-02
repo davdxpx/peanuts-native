@@ -118,10 +118,7 @@ pub unsafe extern "C" fn pn_hz_loader_xmod_parse_line(
     let bid_str = if build_id.is_null() {
         ""
     } else {
-        match unsafe { CStr::from_ptr(build_id).to_str() } {
-            Ok(s) => s,
-            Err(_) => "",
-        }
+        unsafe { CStr::from_ptr(build_id).to_str() }.unwrap_or_default()
     };
     match reloc::parse_xmod_line(line_str, bid_str) {
         Ok(reloc::XmodLine::Skip) => 0,
@@ -423,7 +420,11 @@ pub unsafe extern "C" fn pn_hz_loader_read_fixups(
             unsafe {
                 std::ptr::copy_nonoverlapping(fx.u64s.as_ptr(), out_u64, fixups::U64_COUNT);
                 std::ptr::copy_nonoverlapping(fx.meta.as_ptr(), out_meta, fixups::META_COUNT);
-                std::ptr::copy_nonoverlapping(fx.build_id.as_ptr().cast::<c_char>(), out_build_id, 33);
+                std::ptr::copy_nonoverlapping(
+                    fx.build_id.as_ptr().cast::<c_char>(),
+                    out_build_id,
+                    33,
+                );
                 std::ptr::copy_nonoverlapping(fx.cvars.as_ptr(), out_cvars, fx.cvar_count());
             }
             0

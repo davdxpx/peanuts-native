@@ -35,6 +35,7 @@ pub const META_N_UE_CVAR: usize = 6;
 
 const KEY_NAMES: [&str; 4] = ["K18", "KTLS", "KTLR", "KGATE"];
 
+#[derive(Debug)]
 pub struct Fixups {
     pub u64s: [u64; U64_COUNT],
     pub meta: [u32; META_COUNT],
@@ -73,10 +74,7 @@ fn parse_c_hex_u64(token: &str) -> Option<u64> {
             .strip_prefix("0x")
             .or_else(|| neg.strip_prefix("0X"))
             .unwrap_or(neg);
-        let prefix = hex
-            .bytes()
-            .take_while(|b| b.is_ascii_hexdigit())
-            .count();
+        let prefix = hex.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
         if prefix == 0 {
             return None;
         }
@@ -87,10 +85,7 @@ fn parse_c_hex_u64(token: &str) -> Option<u64> {
         .strip_prefix("0x")
         .or_else(|| s.strip_prefix("0X"))
         .unwrap_or(s);
-    let prefix = hex
-        .bytes()
-        .take_while(|b| b.is_ascii_hexdigit())
-        .count();
+    let prefix = hex.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
     if prefix == 0 {
         return None;
     }
@@ -99,10 +94,7 @@ fn parse_c_hex_u64(token: &str) -> Option<u64> {
 
 fn parse_c_dec_u32(s: &str) -> Option<u32> {
     let trimmed = s.trim_start();
-    let digits = trimmed
-        .bytes()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
+    let digits = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
     if digits == 0 {
         return None;
     }
@@ -232,7 +224,11 @@ pub fn parse_and_validate(path: &str, text: &str, plat_android: bool) -> Result<
             "{path}: rewritten for {}, this host runs on {}: rewrite the modules with packer/patch_nso.py{}",
             if android { "Android" } else { "Apple" },
             if plat_android { "Android" } else { "Apple" },
-            if plat_android { " --target android" } else { "" }
+            if plat_android {
+                " --target android"
+            } else {
+                ""
+            }
         ));
     }
 
@@ -306,10 +302,7 @@ mod tests {
         let fx = parse_and_validate("main.fixups.tsv", &text, true).unwrap();
         assert_eq!(fx.u64s[IDX_PATCH_OFF], 0x8000);
         assert_eq!(&fx.meta[0..4], &[0, 1, 2, 3]);
-        assert_eq!(
-            &fx.build_id[..32],
-            b"deadbeefcafebabe0123456789abcdef"
-        );
+        assert_eq!(&fx.build_id[..32], b"deadbeefcafebabe0123456789abcdef");
         assert_eq!(fx.cvar_count(), 1);
         assert_eq!(fx.cvars[0].off, 0x12340);
     }

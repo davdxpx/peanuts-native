@@ -240,6 +240,58 @@
  */
 #define PN_LANGUAGE_DEFAULT 1
 
+#define U64_COUNT 21
+
+#define META_COUNT 7
+
+#define IDX_PATCH_OFF 0
+
+#define IDX_IMAGE_SIZE 1
+
+#define IDX_FILE_IMAGE_LEN 2
+
+#define IDX_BACK_OFF 3
+
+#define IDX_BACK_LEN 4
+
+#define IDX_KEY_PAGE_OFF 5
+
+#define IDX_KEY_PAGE_SIZE 6
+
+#define IDX_TEXT_END 7
+
+#define IDX_RO_OFF 8
+
+#define IDX_DATA_OFF 9
+
+#define IDX_FPS_STATE_OFF 10
+
+#define IDX_FPS_LIMIT_STATE_OFF 11
+
+#define IDX_UE_MALLOC_VT 12
+
+#define IDX_UE_MALLOC_SELF 13
+
+#define IDX_UE_MALLOC_SELF_PTR 14
+
+#define IDX_UE_TLS_ALLOC 15
+
+#define IDX_UE_TLS_FREE 16
+
+#define IDX_UE3_GMALLOC_OBJ 17
+
+#define IDX_UE3_GMALLOC_VT 18
+
+#define IDX_UE3_GMALLOC_CUT 19
+
+#define IDX_FPS_TARGET_PTR 20
+
+#define META_UE_MALLOC_SLOT 4
+
+#define META_FPS_TARGET_FIELD 5
+
+#define META_N_UE_CVAR 6
+
 /**
  * The default Miis of a console.
  */
@@ -404,6 +456,16 @@
  * The bytes of the applet's text buffers (GetRequiredStringBufferSize).
  */
 #define PN_SWKBD_TEXT 2004
+
+#define R_BAD_CORE 57857
+
+#define R_BAD_COMBO 59393
+
+#define PROC_CORES 7
+
+#define PROC_CORES_OZ 63
+
+#define MAX_SE_BINDINGS 512
 
 /**
  * The most controls.
@@ -2189,6 +2251,14 @@ typedef struct PnRecordedInput {
 } PnRecordedInput;
 
 /**
+ * An Unreal console variable the rewriter found in main: its registered name and its `TAutoConsoleVariable`'s offset in main.
+ */
+typedef struct PnUeCvar {
+    char name[32];
+    uint64_t off;
+} PnUeCvar;
+
+/**
  * nn::mii::CharInfo: +0 create ID (16 bytes), +0x10 nickname (10 UTF-16 units and a 0), then a byte each in the order of
  * [`MOST`]. Bytes only, so that a game's copy may lie anywhere.
  */
@@ -2877,6 +2947,12 @@ typedef struct PnSwkbdCheck {
     bool with_data;
 } PnSwkbdCheck;
 
+typedef bool (*ResolveModCb)(uint64_t, uint64_t*, uint64_t*, char*, size_t);
+
+typedef bool (*DlSymCb)(uint64_t, char*, size_t);
+
+typedef int (*ReadMemCb)(uint64_t, uint8_t*, size_t);
+
 /**
  * A finger on the picture: 0 to 1 from its top left corner. `dm_touch` in front.h.
  */
@@ -2942,14 +3018,6 @@ typedef struct PnUdpWait {
      */
     int64_t left_ms;
 } PnUdpWait;
-
-/**
- * An Unreal console variable the rewriter found in main: its registered name and its `TAutoConsoleVariable`'s offset in main.
- */
-typedef struct PnUeCvar {
-    char name[32];
-    uint64_t off;
-} PnUeCvar;
 
 /**
  * `plat_mem_read`: 0 when all of it was read, without a fault when it cannot be.
@@ -4771,6 +4839,201 @@ bool pn_hz_language_is(int32_t language,
 int32_t pn_hz_language_region(int32_t language);
 
 /**
+ * FNV-1a 32-bit hash of a NUL-terminated symbol name.
+ *
+ * # Safety
+ * `name` must be a valid NUL-terminated C string.
+ */
+uint32_t pn_hz_loader_sym_hash(const char *name);
+
+/**
+ * FNV-1a 64-bit hash of a NUL-terminated symbol name (for `DM_LOADHASH`).
+ *
+ * # Safety
+ * `name` must be a valid NUL-terminated C string.
+ */
+uint64_t pn_hz_loader_sym_hash64(const char *name);
+
+/**
+ * Apply `DT_RELR` relative relocations relative to `base` adding `delta` to each slot.
+ * Returns the number of slots updated, or `-1` if a bitmap entry precedes any start entry.
+ *
+ * # Safety
+ * `base` must point to a mapped module image containing `[relr, relr + relrsz)` and every
+ * target slot referenced by the `DT_RELR` stream.
+ */
+int pn_hz_loader_relr_apply(uint8_t *base, uint64_t relr, uint64_t relrsz, uint64_t delta);
+
+/**
+ * Return true if a symbol in the `sdk` module matches the private libopus read-only table rule.
+ */
+bool pn_hz_loader_sdk_libopus_match(uint8_t name_first,
+                                    uint8_t st_info,
+                                    uint64_t self_addr,
+                                    uint64_t ro_start,
+                                    uint64_t data_start);
+
+/**
+ * Parse one line of `<module>.xmod.tsv`.
+ * Returns: `0` = skip comment, `1` = `b`, `2` = `bl`, `3` = `ptr`, `-1` = malformed, `-2` = BUILD_ID mismatch.
+ *
+ * # Safety
+ * `line` and `build_id` must be valid NUL-terminated strings; `out_off`, `out_toff`, and `out_to` (32 bytes) must be writable.
+ */
+int pn_hz_loader_xmod_parse_line(const char *line,
+                                 const char *build_id,
+                                 uint64_t *out_off,
+                                 uint64_t *out_toff,
+                                 char *out_to);
+
+/**
+ * Check bounds and alignment for an `.xmod.tsv` row (`kind`: 1=`b`, 2=`bl`, 3=`ptr`).
+ */
+bool pn_hz_loader_xmod_check_bounds(int kind,
+                                    uint64_t off,
+                                    uint64_t toff,
+                                    uint64_t src_text_end,
+                                    uint64_t src_data_end,
+                                    uint64_t dst_text_end,
+                                    uint64_t dst_key_page_off);
+
+/**
+ * Re-encode an AArch64 `b` or `bl` instruction to reach `to_addr` from `from_addr`.
+ * Returns `0` on success, `-1` if `insn` does not match `is_bl`, `-2` if distance exceeds +/-128 MiB.
+ *
+ * # Safety
+ * `out_insn` must be writable.
+ */
+int pn_hz_loader_xmod_encode_branch(uint32_t insn,
+                                    bool is_bl,
+                                    uint64_t from_addr,
+                                    uint64_t to_addr,
+                                    uint32_t *out_insn);
+
+/**
+ * Find NVN2's `nvnDeviceGetInteger` switch inside the `sdk` text segment.
+ * Returns true if found, filling `out_table`, `out_cases`, and `out_last`.
+ *
+ * # Safety
+ * `text_base` must be readable for `nwords` `u32` words; outputs must be writable.
+ */
+bool pn_hz_loader_nvn2_find_switch(const uint32_t *text_base,
+                                   size_t nwords,
+                                   size_t ro_start,
+                                   size_t ro_end,
+                                   size_t *out_table,
+                                   size_t *out_cases,
+                                   uint32_t *out_last);
+
+/**
+ * Decode a constant NVN2 switch case (`mov w0, #imm16; b`).
+ *
+ * # Safety
+ * `out` must be writable when non-null.
+ */
+bool pn_hz_loader_nvn2_decode_item(uint32_t case_w0, uint32_t case_w1, int *out);
+
+/**
+ * Rewrite `RETAB`/`RETAA` returns to `RET` in writable module text.
+ * Returns the number of instructions rewritten.
+ *
+ * # Safety
+ * `words` must be writable for `nwords` `u32` words.
+ */
+size_t pn_hz_loader_pac_patch_text(uint32_t *words, size_t nwords);
+
+/**
+ * Switch `FiberImplByHorizon::Initialize` / `DispatchFiberContext` from APIAKey to APIBKey.
+ * Returns true if patched and fills byte offsets `out_init_off` and `out_dispatch_off`.
+ *
+ * # Safety
+ * `words` must be writable for `nwords` `u32` words; output pointers must be writable.
+ */
+bool pn_hz_loader_fiber_pac_apply(uint32_t *words,
+                                  size_t nwords,
+                                  size_t *out_init_off,
+                                  size_t *out_dispatch_off);
+
+/**
+ * Parse `DM_WINDOW_SIZE` (`NULL`, `""`, or `"original"` -> `0`; valid `<w>x<h>` -> `1`; invalid -> `-1`).
+ *
+ * # Safety
+ * `spec` may be null or a valid NUL-terminated string; `out_w` and `out_h` must be writable.
+ */
+int pn_hz_loader_window_parse_size(const char *spec,
+                                   uint32_t *out_w,
+                                   uint32_t *out_h);
+
+/**
+ * Validate and patch the pair of `movz w0, #imm; ret` window-size functions.
+ * Returns `0` on success, or non-zero with a formatted diagnostic written into `err`.
+ *
+ * # Safety
+ * `base` must be writable for `text_end` bytes; `out_old` (2 `u32`s) and `err` (`err_cap` bytes) must be writable.
+ */
+int pn_hz_loader_window_patch_pair(uint8_t *base,
+                                   uint64_t text_end,
+                                   uint64_t wfn,
+                                   uint64_t hfn,
+                                   uint32_t w,
+                                   uint32_t h,
+                                   uint32_t *out_old,
+                                   char *err,
+                                   size_t err_cap);
+
+/**
+ * Read, parse, and validate `<dir>/<name>.fixups.tsv`.
+ * Returns `0` on success, `-1` on invalid contents/layout (message written to `err`), `-2` if opening failed.
+ *
+ * Output buffers:
+ * - `out_u64`: `fixups::U64_COUNT` (21) entries
+ * - `out_meta`: `fixups::META_COUNT` (7) entries (`K18..KGATE`, `ue_malloc_slot`, `fps_target_field`, `n_ue_cvar`)
+ * - `out_build_id`: 33 bytes (NUL-terminated)
+ * - `out_cvars`: 8 `PnUeCvar` entries
+ *
+ * # Safety
+ * All pointers must be valid and sized as documented above.
+ */
+int pn_hz_loader_read_fixups(const char *path,
+                             bool plat_android,
+                             uint64_t *out_u64,
+                             uint32_t *out_meta,
+                             char *out_build_id,
+                             struct PnUeCvar *out_cvars,
+                             char *err,
+                             size_t err_cap);
+
+/**
+ * Parse one row of `nro.tsv`.
+ * Returns: `0` = skip (comment/empty), `1` = module row, `2` = refused row (`out_flags & 1` = EOS SDK), `-1` = malformed.
+ *
+ * # Safety
+ * `line` must be a valid NUL-terminated C string; `out_name` must hold 16 bytes; `out_sha` must hold 32 bytes.
+ */
+int pn_hz_loader_nro_parse_row(const char *line,
+                               char *out_name,
+                               uint8_t *out_sha,
+                               uint32_t *out_size,
+                               uint32_t *out_flags);
+
+/**
+ * Return true if `bytes` contains `exl::` or `exlaunch` (ASCII case-insensitive).
+ *
+ * # Safety
+ * `bytes` must be readable for `len` bytes.
+ */
+bool pn_hz_loader_has_exlaunch_marker(const uint8_t *bytes, size_t len);
+
+/**
+ * Read `<path>` (`game.tsv`) and check whether its `modules` row names `name`.
+ * Returns `1` if present, `0` if absent, `-1` if the file or row is missing.
+ *
+ * # Safety
+ * `path` and `name` must be valid NUL-terminated C strings.
+ */
+int pn_hz_loader_profile_has_module(const char *path, const char *name);
+
+/**
  * Whether a game takes this Mii: CharInfoAccessor::IsValid checks the same.
  *
  * # Safety
@@ -6484,6 +6747,251 @@ void pn_hz_swkbd_dialog(const uint8_t *arg, const uint8_t *dialog, char *message
  * flag byte or pointer within the live ShowKeyboardArg.
  */
 struct PnSwkbdCheck pn_hz_swkbd_check(const uint8_t *arg, struct PnSwkbdLayout layout);
+
+uint32_t pn_hz_thr_se_find(size_t ev);
+
+bool pn_hz_thr_se_bind(size_t ev, uint32_t wh);
+
+void pn_hz_thr_se_unbind(uint32_t wh);
+
+uint64_t pn_hz_thr_se_binding_of(size_t ev);
+
+uint32_t pn_hz_thr_se_wh_for_binding(uint64_t binding);
+
+/**
+ * Whether `num` is a synchronization SVC recorded in each thread's history ring.
+ */
+bool pn_hz_thr_hist_svc(int num);
+
+/**
+ * Parse `DM_HITCH_DUMP=<ms>[:<s>]`. Returns true when enabled (> 0 ms).
+ *
+ * # Safety
+ * `spec` may be null or a valid NUL-terminated string; output pointers must be writable.
+ */
+bool pn_hz_thr_parse_hitch_env(const char *spec, uint64_t *out_lim_ns, uint64_t *out_skip_ns);
+
+/**
+ * Compute aligned stack scan range `(aligned_sp, end)` for `dm_guest_stopped_in`.
+ *
+ * # Safety
+ * `out_end` must be writable.
+ */
+uint64_t pn_hz_thr_stack_scan_bounds(uint64_t sp, uint64_t top, uint64_t *out_end);
+
+/**
+ * Return true if any aligned 8-byte little-endian word in `bytes` lies in `[lo, hi)`.
+ *
+ * # Safety
+ * `bytes` must be readable for `len` bytes.
+ */
+bool pn_hz_thr_has_u64_in_range(const uint8_t *bytes, size_t len, uint64_t lo, uint64_t hi);
+
+/**
+ * Validate `CreateThread` ideal core (maps `-2` to `0`). Returns `0` on success or `R_BAD_CORE`.
+ *
+ * # Safety
+ * `out_core` must be writable.
+ */
+uint32_t pn_hz_thr_create_core(int raw_core, bool ounce, int *out_core);
+
+/**
+ * Validate and normalize `SetThreadCoreMask`. Returns `0` on success or Horizon error code.
+ *
+ * # Safety
+ * `out_core` and `out_mask` must be writable.
+ */
+uint32_t pn_hz_thr_core_mask_validate(int raw_core,
+                                      uint64_t mask,
+                                      bool ounce,
+                                      int cur_core,
+                                      int *out_core,
+                                      uint64_t *out_mask);
+
+/**
+ * Track `[lockspin]` 10 s reporting interval and format the line into `out` when due.
+ * Returns true if a line was written.
+ *
+ * # Safety
+ * `counts` must point to 7 `u64` entries; `out` must be writable for `cap` bytes.
+ */
+bool pn_hz_thr_lockspin_report(uint64_t now_ns, const uint64_t *counts, char *out, size_t cap);
+
+/**
+ * Format `dm_thread_describe` output into `out`.
+ *
+ * # Safety
+ * `name` must be a valid NUL-terminated string (or null); `out` must hold `cap` bytes.
+ */
+void pn_hz_thr_fmt_describe(const char *name,
+                            int prio,
+                            int core,
+                            uint64_t mask,
+                            char *out,
+                            size_t cap);
+
+/**
+ * Format `dm_guest_wait_take`'s `what` string into `out`.
+ *
+ * # Safety
+ * `by_name` may be null or a valid NUL-terminated string; `out` must hold `cap` bytes.
+ */
+void pn_hz_thr_fmt_wait_what(int kind,
+                             uint64_t max_ns,
+                             uint32_t by_handle,
+                             const char *by_name,
+                             bool has_by,
+                             uint32_t raw_by,
+                             char *out,
+                             size_t cap);
+
+/**
+ * Format `svc_thread_crashed`'s thread summary line into `out`.
+ *
+ * # Safety
+ * Strings may be null or valid NUL-terminated; `svcs` must hold at least 8 bytes when `nsvcs > 0`.
+ */
+void pn_hz_thr_fmt_crashed(uint32_t handle,
+                           const char *name,
+                           int last_svc,
+                           const char *mod_name,
+                           uint64_t mod_off,
+                           uint64_t last_lr,
+                           const uint8_t *svcs,
+                           uint32_t nsvcs,
+                           char *out,
+                           size_t cap);
+
+/**
+ * Format the thread lifetime clause of `svc_thread_dump`.
+ *
+ * # Safety
+ * `out` must be writable for `cap` bytes.
+ */
+void pn_hz_thr_fmt_life(bool exited,
+                        uint64_t born_ns,
+                        uint32_t born_tick,
+                        uint64_t exit_ns,
+                        uint32_t exit_tick,
+                        uint64_t now_ns,
+                        char *out,
+                        size_t cap);
+
+/**
+ * Format `raw` bytes as space-separated lowercase 32-bit hex words.
+ *
+ * # Safety
+ * `raw` must be readable for `len` bytes; `out` must hold `cap` bytes.
+ */
+void pn_hz_thr_fmt_hex_words(const uint8_t *raw, size_t len, char *out, size_t cap);
+
+/**
+ * Format the wait header (`waiting X s, timeout ...`) for `svc_thread_dump`.
+ *
+ * # Safety
+ * `out` must be writable for `cap` bytes.
+ */
+void pn_hz_thr_fmt_dump_wait_head(uint64_t wait_ns, int64_t timeout_ns, char *out, size_t cap);
+
+/**
+ * Format the `sched:` base flags string for `svc_thread_dump`.
+ *
+ * # Safety
+ * `out` must be writable for `cap` bytes.
+ */
+void pn_hz_thr_fmt_dump_sched_flags(bool runnable,
+                                    bool sleeping,
+                                    int native_wait,
+                                    bool pause_req,
+                                    bool world,
+                                    bool paused,
+                                    bool host_work,
+                                    bool cancel_no_wait,
+                                    char *out,
+                                    size_t cap);
+
+/**
+ * Format one history ring entry for `svc_thread_dump`.
+ *
+ * # Safety
+ * `out` must be writable for `cap` bytes.
+ */
+void pn_hz_thr_fmt_dump_hist_item(uint64_t age_ns,
+                                  uint16_t svc,
+                                  uint64_t a0,
+                                  uint64_t a1,
+                                  uint32_t res,
+                                  uint64_t dur_ns,
+                                  uint32_t by,
+                                  uint16_t nmade,
+                                  char *out,
+                                  size_t cap);
+
+/**
+ * Format and emit a `DM_HITCH_DUMP` thread line to stderr.
+ *
+ * # Safety
+ * `regs_x` (10 entries), `pcs` (`npc` entries), `name`, and callbacks must be valid.
+ */
+void pn_hz_thr_hitch_log(uint32_t handle,
+                         const char *name,
+                         int prio,
+                         int core,
+                         uint64_t mask,
+                         int wkind,
+                         uint64_t waddr,
+                         uint64_t wkey,
+                         uint32_t flags,
+                         int rs,
+                         uint32_t svc,
+                         uint64_t lr,
+                         const uint64_t *regs_x,
+                         const uint64_t *pcs,
+                         size_t npc,
+                         ResolveModCb resolve_mod,
+                         DlSymCb dl_sym);
+
+/**
+ * Format and emit a guest thread's registers/memory/stack/backtrace (`thr_bt`) to stderr.
+ *
+ * # Safety
+ * `x19_28` (10 entries) and callbacks must be valid.
+ */
+void pn_hz_thr_dump_guest_bt(uint32_t handle,
+                             int wkind,
+                             uint64_t pc,
+                             uint64_t sp,
+                             uint64_t fp,
+                             uint64_t lr,
+                             const uint64_t *x19_28,
+                             ReadMemCb read_mem,
+                             ResolveModCb resolve_mod);
+
+/**
+ * Format and emit guest stack words pointing into module text (`svc_thread_dump`).
+ *
+ * # Safety
+ * `stk_bytes` (`stk_len` bytes), `x19_28` (10 entries), and `resolve_mod` must be valid.
+ */
+void pn_hz_thr_dump_guest_stack(uint32_t handle,
+                                const uint8_t *stk_bytes,
+                                size_t stk_len,
+                                const uint64_t *x19_28,
+                                ResolveModCb resolve_mod);
+
+/**
+ * Format and emit a host thread backtrace (`svc_thread_dump`) to stderr.
+ *
+ * # Safety
+ * `tname` and callbacks must be valid.
+ */
+void pn_hz_thr_dump_host_bt(uint32_t tid,
+                            const char *tname,
+                            uint64_t pc,
+                            uint64_t fp,
+                            ReadMemCb read_mem,
+                            ResolveModCb resolve_mod,
+                            DlSymCb dl_sym);
 
 /**
  * The front end's fingers changed: `touches` are all that are down now. Any thread.
