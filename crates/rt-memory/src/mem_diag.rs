@@ -914,6 +914,190 @@ pub extern "C" fn pn_mem_buf_tail_action(
     )
 }
 
+// ---------- Lock-free swap history ring & crash-report explanation ----------
+
+const SWHIST_CAP: usize = 64;
+const SWHIST_MAX_SHOWN: usize = 6;
+
+struct StackLine {
+    buf: [u8; 256],
+    len: usize,
+}
+
+impl StackLine {
+    const fn new() -> Self {
+        Self {
+            buf: [0u8; 256],
+            len: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl core::fmt::Write for StackLine {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let room = self.buf.len().saturating_sub(self.len);
+        if room == 0 {
+            return Ok(());
+        }
+        let mut n = s.len().min(room);
+        while n > 0 && !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+struct SwapHist {
+    lo: [AtomicU64; SWHIST_CAP],
+    hi: [AtomicU64; SWHIST_CAP],
+    end_ns: [AtomicU64; SWHIST_CAP],
+    by: [AtomicU64; SWHIST_CAP],
+    count: AtomicU32,
+}
+
+impl SwapHist {
+    const fn new() -> Self {
+        Self {
+            lo: [const { AtomicU64::new(0) }; SWHIST_CAP],
+            hi: [const { AtomicU64::new(0) }; SWHIST_CAP],
+            end_ns: [const { AtomicU64::new(0) }; SWHIST_CAP],
+            by: [const { AtomicU64::new(0) }; SWHIST_CAP],
+            count: AtomicU32::new(0),
+        }
+    }
+
+    fn record(&self, lo: u64, hi: u64, end_ns: u64, by: u64) {
+        let idx = (self.count.load(Ordering::Relaxed) as usize) % SWHIST_CAP;
+        self.lo[idx].store(lo, Ordering::Relaxed);
+        self.hi[idx].store(hi, Ordering::Relaxed);
+        self.end_ns[idx].store(end_ns, Ordering::Relaxed);
+        self.by[idx].store(by, Ordering::Relaxed);
+        self.count.fetch_add(1, Ordering::Release);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn explain(
+        &self,
+        addr: u64,
+        in_seg: bool,
+        seg_lo: u64,
+        seg_hi: u64,
+        seg_refs: i32,
+        seg_fd_alias: bool,
+        nsg: i32,
+        now_ns: u64,
+        sym_off: impl Fn(u64) -> u64,
+        mut emit: impl FnMut(&str),
+    ) {
+        let mut line = StackLine::new();
+        if in_seg {
+            let mib = seg_hi.saturating_sub(seg_lo) as f64 / 1_048_576.0;
+            let alias = if seg_fd_alias { ", exported alias" } else { "" };
+            let _ = write!(
+                line,
+                "[dm] fault placed: segment {seg_lo:#x}-{seg_hi:#x} ({mib:.1} MiB), {seg_refs} references{alias}; {nsg} segments"
+            );
+        } else {
+            let _ = write!(
+                line,
+                "[dm] fault placed: in no placed segment ({nsg} segments)"
+            );
+        }
+        emit(line.as_str());
+
+        let n = self.count.load(Ordering::Acquire);
+        let kept = (n as usize).min(SWHIST_CAP);
+        let mut shown = 0usize;
+        for i in 0..kept {
+            let h = (n.wrapping_sub(1).wrapping_sub(i as u32) as usize) % SWHIST_CAP;
+            let lo = self.lo[h].load(Ordering::Relaxed);
+            let hi = self.hi[h].load(Ordering::Relaxed);
+            if addr < lo || addr >= hi {
+                continue;
+            }
+            let end_ns = self.end_ns[h].load(Ordering::Relaxed);
+            let by = self.by[h].load(Ordering::Relaxed);
+            let off = if by != 0 { sym_off(by) } else { 0 };
+            let age_s = now_ns.wrapping_sub(end_ns) as f64 / 1e9;
+            line.clear();
+            let _ = write!(
+                line,
+                "[dm] fault placed: swap {} of the last {kept} over it: {lo:#x}-{hi:#x}, {age_s:.1} s ago, run from libnxhost+{off:#x}",
+                i + 1
+            );
+            emit(line.as_str());
+            shown += 1;
+            if shown >= SWHIST_MAX_SHOWN {
+                break;
+            }
+        }
+        if shown == 0 {
+            line.clear();
+            let _ = write!(
+                line,
+                "[dm] fault placed: none of the last {kept} swaps (of {n}) covered it"
+            );
+            emit(line.as_str());
+        }
+    }
+}
+
+static SWHIST: SwapHist = SwapHist::new();
+
+/// Records one completed swap in the lock-free crash-report history ring.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_swhist_record(lo: u64, hi: u64, end_ns: u64, by: *const c_void) {
+    SWHIST.record(lo, hi, end_ns, by as usize as u64);
+}
+
+/// Formats the placed-segment and recent-swap crash report lines without locking or allocating.
+///
+/// # Safety
+/// `sym_off` and `emit` (when provided) must be async-signal-safe and avoid re-entering this ring.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn pn_mem_fault_explain(
+    addr: u64,
+    in_seg: bool,
+    seg_lo: u64,
+    seg_hi: u64,
+    seg_refs: i32,
+    seg_fd_alias: bool,
+    nsg: i32,
+    now_ns: u64,
+    sym_off: Option<extern "C" fn(*const c_void) -> usize>,
+    emit: Option<extern "C" fn(*const c_char, usize)>,
+) {
+    let Some(emit_fn) = emit else {
+        return;
+    };
+    SWHIST.explain(
+        addr,
+        in_seg,
+        seg_lo,
+        seg_hi,
+        seg_refs,
+        seg_fd_alias,
+        nsg,
+        now_ns,
+        |by| match sym_off {
+            Some(f) => f(core::ptr::with_exposed_provenance::<c_void>(by as usize)) as u64,
+            None => 0,
+        },
+        |s| emit_fn(s.as_ptr().cast::<c_char>(), s.len()),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1254,6 +1438,65 @@ mod tests {
         assert_eq!(
             decide_buf_tail_action(addr, len, run, false, false, true, false),
             PnBufTailAction::None
+        );
+    }
+
+    #[test]
+    fn swap_hist_reports_newest_first_max_six_and_miss() {
+        let hist = SwapHist::new();
+        let mut lines = Vec::new();
+        hist.explain(0x5000, false, 0, 0, 0, false, 3, 10_000_000_000, |_| 0, |s| {
+            lines.push(s.to_owned());
+        });
+        assert_eq!(
+            lines,
+            vec![
+                "[dm] fault placed: in no placed segment (3 segments)",
+                "[dm] fault placed: none of the last 0 swaps (of 0) covered it",
+            ]
+        );
+
+        lines.clear();
+        for i in 0u64..10 {
+            let (lo, hi) = if i == 2 || i == 7 {
+                (0x9000, 0xa000)
+            } else {
+                (0x4000, 0x6000)
+            };
+            hist.record(lo, hi, (i + 1) * 1_000_000_000, 0x1000 + i);
+        }
+        hist.explain(
+            0x5000,
+            true,
+            0x4000,
+            0x60_0000 + 0x4000,
+            2,
+            true,
+            5,
+            12_000_000_000,
+            |by| by - 0x1000,
+            |s| lines.push(s.to_owned()),
+        );
+        assert_eq!(lines.len(), 1 + SWHIST_MAX_SHOWN);
+        assert_eq!(
+            lines[0],
+            "[dm] fault placed: segment 0x4000-0x604000 (6.0 MiB), 2 references, exported alias; 5 segments"
+        );
+        assert!(lines[1].starts_with("[dm] fault placed: swap 1 of the last 10 over it: 0x4000-0x6000, 2.0 s ago, run from libnxhost+0x9"));
+        assert!(lines[2].starts_with("[dm] fault placed: swap 2 of the last 10 over it: 0x4000-0x6000, 3.0 s ago, run from libnxhost+0x8"));
+        assert!(lines[3].starts_with("[dm] fault placed: swap 4 of the last 10 over it: 0x4000-0x6000, 5.0 s ago, run from libnxhost+0x6"));
+
+        // Wrap past SWHIST_CAP (64): kept saturates at 64.
+        for i in 0u64..70 {
+            hist.record(0x1000, 0x2000, i * 1_000_000, 0);
+        }
+        lines.clear();
+        hist.explain(0x5000, false, 0, 0, 0, false, 1, 0, |_| 0, |s| {
+            lines.push(s.to_owned());
+        });
+        assert_eq!(
+            lines[1],
+            "[dm] fault placed: none of the last 64 swaps (of 80) covered it"
         );
     }
 

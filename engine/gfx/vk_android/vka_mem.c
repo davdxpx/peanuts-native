@@ -136,8 +136,7 @@ static bool g_sw_begun; static int g_sw_fail;   // the swap is counted in the pr
 // The swap's hooks go in before nvn_dirty's (hooks run in the order they were registered): gpb_pool_add registers them, and rt-nvn host/pools.rs tracks a pool only after gpb_pool_add.
 // A pool is no longer placed at gpb_pool_add, so the first swap can come long after the tracker's hooks
 // The last swaps for the crash report (fault_explain): range, end time and the function that ran it (under g_swmu; read without a lock by the crash report only)
-enum { NHIST = 64 };
-static struct { uintptr_t lo, hi; uint64_t end; void *by; } g_swhist[NHIST]; static unsigned g_nswhist; static void *g_sw_by;
+static void *g_sw_by;
 static void fault_explain(void *addr);
 static void swap_hooks_once(void) { dm_fault_hook_register(swap_fault); dm_guest_write_prep_register(swap_prep); dm_fault_explain_register(fault_explain); }
 static void swap_hooks(void) { static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, swap_hooks_once); }   // (every caller returns after they are in)
@@ -155,28 +154,20 @@ static void swap_end_ok(int left, const struct PnMemProtRun *r, int n) {
 static void swap_end(void) {
     unsigned k = atomic_fetch_add(&g_nrecent, 1) % NRECENT;
     atomic_store(&g_recent[k].end, 0); atomic_store(&g_recent[k].lo, atomic_load(&g_sw_lo)); atomic_store(&g_recent[k].hi, atomic_load(&g_sw_hi)); atomic_store(&g_recent[k].end, mono_ns());
-    { unsigned h = g_nswhist++ % NHIST; g_swhist[h].lo = atomic_load(&g_sw_lo); g_swhist[h].hi = atomic_load(&g_sw_hi); g_swhist[h].end = mono_ns(); g_swhist[h].by = g_sw_by; }
+    pn_mem_swhist_record(atomic_load(&g_sw_lo), atomic_load(&g_sw_hi), mono_ns(), g_sw_by);
     atomic_store(&g_sw_hi, 0); atomic_store(&g_sw_lo, 0); atomic_store(&g_sw_owner, 0);
     pthread_mutex_unlock(&g_swmu);
 }
 // For the crash report: the placed segment holding the address, and the recorded swaps over it (newest first), each with the function that ran it as an offset in this
 // library (llvm-addr2line on libnxhost_<title ID>.so names it). Read without locks: the process is ending
 #include <dlfcn.h>
+static size_t swhist_sym_off(const void *by) { Dl_info di; return (by && dladdr(by, &di) && di.dli_fbase) ? (size_t)((uintptr_t)by - (uintptr_t)di.dli_fbase) : 0; }
+static void swhist_emit(const char *s, size_t len) { fprintf(stderr, "%.*s\n", (int)len, s); }
 static void fault_explain(void *addr) {
-    uintptr_t a = (uintptr_t)addr; int k = sg_find(a);
-    if (k >= 0 && a < g_sg[k].hi) fprintf(stderr, "[dm] fault placed: segment %#lx-%#lx (%.1f MiB), %d references%s; %d segments\n", (unsigned long)g_sg[k].lo, (unsigned long)g_sg[k].hi,
-                                          (g_sg[k].hi - g_sg[k].lo) / 1048576.0, g_sg[k].refs, g_sg[k].fd_alias ? ", exported alias" : "", g_nsg);
-    else fprintf(stderr, "[dm] fault placed: in no placed segment (%d segments)\n", g_nsg);
-    uint64_t now = mono_ns(); unsigned n = g_nswhist, shown = 0;
-    for (unsigned i = 0; i < NHIST && i < n; i++) {
-        unsigned h = (n - 1 - i) % NHIST;
-        if (a < g_swhist[h].lo || a >= g_swhist[h].hi) continue;
-        Dl_info di; uintptr_t off = 0; if (g_swhist[h].by && dladdr(g_swhist[h].by, &di) && di.dli_fbase) off = (uintptr_t)g_swhist[h].by - (uintptr_t)di.dli_fbase;
-        fprintf(stderr, "[dm] fault placed: swap %u of the last %u over it: %#lx-%#lx, %.1f s ago, run from libnxhost+%#lx\n", i + 1, n < NHIST ? n : NHIST,
-                (unsigned long)g_swhist[h].lo, (unsigned long)g_swhist[h].hi, (now - g_swhist[h].end) / 1e9, (unsigned long)off);
-        if (++shown >= 6) break;
-    }
-    if (!shown) fprintf(stderr, "[dm] fault placed: none of the last %u swaps (of %u) covered it\n", n < NHIST ? n : NHIST, n);
+    uintptr_t a = (uintptr_t)addr;
+    int k = sg_find(a);
+    bool in_seg = k >= 0 && a < g_sg[k].hi;
+    pn_mem_fault_explain(a, in_seg, in_seg ? g_sg[k].lo : 0, in_seg ? g_sg[k].hi : 0, in_seg ? g_sg[k].refs : 0, in_seg && g_sg[k].fd_alias != 0, g_nsg, mono_ns(), swhist_sym_off, swhist_emit);
 }
 // The guest block's protections come from a cache (crates/rt-memory prot_cache.rs) that this library's own memory calls (mmap, mprotect, ... below) and the swaps keep current;
 // the text of /proc/self/maps is read only for pages it does not know (DM_VK_MAPS=1,cache=0: for every answer), and some answers are checked against it.
