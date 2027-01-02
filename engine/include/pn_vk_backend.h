@@ -3589,6 +3589,21 @@ typedef struct PnVkbFgDevice {
 } PnVkbFgDevice;
 
 /**
+ * Metadata for one image captured by `DM_LSFG_DUMP`.
+ */
+typedef struct PnVkbFgDumpImg {
+    uint32_t width;
+    uint32_t height;
+    int32_t fmt;
+    const char *name;
+} PnVkbFgDumpImg;
+
+/**
+ * Callback that encodes an RGB8 image (`w x h`) as a PNG at `path`.
+ */
+typedef int (*PnVkbFgPngFn)(const char *path, const uint8_t *rgb, int w, int h);
+
+/**
  * Snapshot returned when initializing or updating requested frame generation settings.
  */
 typedef struct PnVkbFgSettings {
@@ -8120,6 +8135,49 @@ void pn_vkb_fg_device(const struct PnVkbFgDevice *device);
  * the time between two game frames and does not slow the game down. `now_s`: seconds between two game frames.
  */
 uint32_t pn_vkb_fg_auto_flow(double now_s);
+
+/**
+ * Returns the aliased UNORM twin format when the window texture wraps a different image format
+ * supported by `fl`, or `0` (`VK_FORMAT_UNDEFINED`) otherwise.
+ *
+ * # Safety
+ *
+ * When non-null, `fl` must point to a valid `PnTexFormats`.
+ */
+int32_t pn_vkb_fg_own_fmt(int32_t im_vk, const PnTexFormats *fl, bool has_wf, int32_t wf_vk);
+
+/**
+ * Computes aligned buffer offsets for `n` dump images and writes the total byte size to `out_total`.
+ * Logs and returns `false` on overflow.
+ *
+ * # Safety
+ *
+ * `imgs` and `offs` must cover `n` elements when `n > 0`, and `out_total` must be writable.
+ */
+bool pn_vkb_fg_dump_plan(const struct PnVkbFgDumpImg *imgs,
+                         size_t n,
+                         uint64_t *offs,
+                         uint64_t *out_total);
+
+/**
+ * Converts each staged dump image to RGB8, writes its PNG via `write_png`, and logs the summary line.
+ *
+ * # Safety
+ *
+ * `dir` must be a valid NUL-terminated path (or null), `imgs` and `offs` must cover `n` elements
+ * when `n > 0`, and `map` must be valid for all planned image spans.
+ */
+void pn_vkb_fg_dump_write_all(const char *dir,
+                              uint64_t count,
+                              size_t ng,
+                              uint32_t ext_w,
+                              uint32_t ext_h,
+                              int flow,
+                              const struct PnVkbFgDumpImg *imgs,
+                              const uint64_t *offs,
+                              size_t n,
+                              const uint8_t *map,
+                              PnVkbFgPngFn write_png);
 
 /**
  * Initializes requested frame generation settings once from runtime env/config callbacks.

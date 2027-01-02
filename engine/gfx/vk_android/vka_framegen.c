@@ -255,11 +255,8 @@ vka_img *vka_fg_image_new(VkExtent2D e, int i, VkImageView *view) {
 }
 
 static VkFormat own_fmt(const vka_img *im, int format) {
-    VkFormat own = (VkFormat)pn_tex_raw_unorm_twin(im->f.vk); vka_fmt wf;
-    if (!format || !vka_fmt_of(format, &wf)) return VK_FORMAT_UNDEFINED;
-    VkFormat w = (VkFormat)pn_tex_raw_unorm_twin(wf.vk);
-    if (w == own || !(pn_tex_formats_has(&im->fl, im->f.vk, w) || pn_tex_formats_has(&im->fl, im->f.vk, wf.vk))) return VK_FORMAT_UNDEFINED;
-    return w;
+    vka_fmt wf; int ok = format && vka_fmt_of(format, &wf);
+    return (VkFormat)pn_vkb_fg_own_fmt(im->f.vk, &im->fl, ok, ok ? wf.vk : 0);
 }
 
 static int rebuild_now(VkExtent2D e, int flow) {
@@ -281,14 +278,10 @@ static int rebuild(VkExtent2D e, int flow) { vka_gate_host_stall(1); int ok = re
 static void fg_dump(unsigned k, uint64_t count, size_t ng) {
     lsfg_dbg_img im[16]; int n = F.be->debug_images ? F.be->debug_images(im, 12) : 0;   // (none: the generated frames only)
     for (size_t g = 0; g < ng && n < 16; g++) { static const char *gn[3] = {"gen0", "gen1", "gen2"}; im[n++] = (lsfg_dbg_img){F.out[g]->img, F.ext, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, gn[g]}; }
+    PnVkbFgDumpImg di[16];
+    for (int i = 0; i < n; i++) di[i] = (PnVkbFgDumpImg){im[i].ext.width, im[i].ext.height, im[i].fmt, im[i].name};
     VkDeviceSize off[16], tot = 0;
-    for (int i = 0; i < n; i++) {
-        off[i] = tot;
-        if (!pn_vkb_fg_dump_align_offset(tot, im[i].ext.width, im[i].ext.height, im[i].fmt, &tot)) {
-            VLOG("frame generation: dump buffer size overflow");
-            return;
-        }
-    }
+    if (!pn_vkb_fg_dump_plan(di, (size_t)n, off, &tot)) return;
     if (!vka_wait_private(F.fr[k].fence, "frame generation before dump")) return;
     VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void *map = NULL; VkCommandBuffer cb = VK_NULL_HANDLE; VkFence fe = VK_NULL_HANDLE;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = tot, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
@@ -317,17 +310,8 @@ static void fg_dump(unsigned k, uint64_t count, size_t ng) {
         pthread_mutex_lock(&V.qmu); r = vk.vkQueueSubmit(V.q, 1, &si, fe); pthread_mutex_unlock(&V.qmu);
         if (!r && !vka_wait_private(fe, "frame generation dump")) return;
     }
-    char line[600]; int o = snprintf(line, sizeof line, "frame generation: dump of game frame %llu (%zu generated, %ux%u, flow %d%%):", (unsigned long long)count, ng, F.ext.width, F.ext.height, F.flow);
-    for (int i = 0; !r && i < n; i++) {
-        int w = (int)im[i].ext.width, h = (int)im[i].ext.height; uint8_t *rgb = malloc((size_t)w * h * 3); if (!rgb) break;
-        const uint8_t *s = (const uint8_t *)map + off[i]; float mx[3] = {0, 0, 0};
-        pn_vkb_fg_dump_rgb(s, (size_t)w * h, im[i].fmt, rgb, mx);
-        char path[1200]; pn_vkb_fg_dump_path(vka_ctl_dir(), count, im[i].name, path, sizeof path);
-        int ok = vka_png_rgb(path, rgb, w, h); free(rgb);
-        if (o < (int)sizeof line) o += snprintf(line + o, sizeof line - (size_t)o, " %s %dx%d%s", im[i].name, w, h, ok ? "" : " (not written)");
-        if (im[i].fmt == VK_FORMAT_R16G16B16A16_SFLOAT && o < (int)sizeof line) o += snprintf(line + o, sizeof line - (size_t)o, " [max %.3g %.3g %.3g]", mx[0], mx[1], mx[2]);
-    }
-    if (r) VLOG("frame generation: dump of game frame %llu failed (%d)", (unsigned long long)count, r); else VLOG("%s", line);
+    if (r) VLOG("frame generation: dump of game frame %llu failed (%d)", (unsigned long long)count, r);
+    else pn_vkb_fg_dump_write_all(vka_ctl_dir(), count, ng, F.ext.width, F.ext.height, F.flow, di, off, (size_t)n, map, vka_png_rgb);
     if (fe) vk.vkDestroyFence(V.dev, fe, NULL);
     if (buf) vk.vkDestroyBuffer(V.dev, buf, NULL);
     if (mem) vk.vkFreeMemory(V.dev, mem, NULL);

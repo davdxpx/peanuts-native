@@ -79,7 +79,7 @@
       "exception": "statvfs free-bytes helper"
     },
     "engine/gfx/vk_android/vka_fpenv.h": 52,
-    "engine/gfx/vk_android/vka_framegen.c": 513,
+    "engine/gfx/vk_android/vka_framegen.c": 497,
     "engine/gfx/vk_android/vka_gkey.h": 20,
     "engine/gfx/vk_android/vka_gl.c": 568,
     "engine/gfx/vk_android/vka_guest.c": {
@@ -106,7 +106,7 @@
     "engine/gfx/vk_android/vka_shlib.h": 38,
     "engine/gfx/vk_android/vka_sparse.c": 319,
     "engine/gfx/vk_android/vka_sparse_plain.h": 11,
-    "engine/gfx/vk_android/vka_tex.c": 3189,
+    "engine/gfx/vk_android/vka_tex.c": 3187,
     "engine/gfx/vk_android/vka_tf.h": 23,
     "engine/gfx/vk_android/zerofg/zerofg_c.cc": {
       "ceiling": 70,
