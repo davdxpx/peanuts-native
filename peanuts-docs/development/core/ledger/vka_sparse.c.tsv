@@ -1,2 +1,2 @@
 line	ref	note	disposition	proof	phase	function
-65	driver	Sparse address space (sparseAddressSpaceSize: 4095 MiB on the Adreno 840, less than Mario Kart World's arrays span at full size), taken by each image's virtual size	open			vks_va_take
+65	driver	Sparse address space (sparseAddressSpaceSize: 4095 MiB on the Adreno 840, less than Mario Kart World's arrays span at full size), taken by each image's virtual size	test	tests/native/t_sparse.c::main		vks_va_take

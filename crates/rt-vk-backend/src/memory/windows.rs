@@ -15,6 +15,7 @@ use rt_memory::vwin::{
     PN_MEM_VW_GRAN, PN_MEM_VW_MIRROR, PN_MEM_VW_SPARSE, PnVwAutoIn, PnVwCopy, PnVwMirrorPlan,
     PnVwPiece, Refusal, Window, Windows, decide_mirror, gran_up, rw_window_cap_for_tier,
 };
+use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
 use std::ptr::null;
@@ -24,12 +25,35 @@ use std::sync::atomic::{
 };
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The table; and how many windows there are, how many hold writes of the GPU's that the memory has not, and how many mirrors are as
-/// the memory is, for those who only ask that.
+/// The table; and how many windows there are, how many of them are sparse, how many hold writes of the GPU's that the memory has
+/// not, and how many mirrors are as the memory is, for those who only ask that.
 static TABLE: Mutex<Option<Windows>> = Mutex::new(None);
 static OPEN: AtomicU32 = AtomicU32::new(0);
+static SPARSE: AtomicU32 = AtomicU32::new(0);
 static DIRTY: AtomicU32 = AtomicU32::new(0);
 static GATHERED: AtomicU32 = AtomicU32::new(0);
+
+/// Memory freed since the last lookup of a window's pieces. Not in the table, whose lock who frees it may hold. Held over a change
+/// of the queued binds too: memory is either freed before they are queued, and looked up again, or after, and dropped from them.
+static FREED: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
+
+fn freed() -> MutexGuard<'static, BTreeSet<u64>> {
+    FREED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Memory of a segment is about to be freed: nothing queued binds it any more, and no window takes new memory with the same handle for it.
+pub(super) fn memory_gone(memory: u64) {
+    if OPEN.load(Acquire) == 0 {
+        return;
+    }
+    let mut freed = freed();
+    if SPARSE.load(Acquire) != 0 {
+        freed.insert(memory);
+    }
+    // Without a sparse window too: one that became a mirror may have left binds.
+    #[cfg(any(target_os = "android", feature = "c-host"))]
+    crate::diag::host::sparse::forget_memory(memory);
+}
 
 struct Table(MutexGuard<'static, Option<Windows>>);
 
@@ -56,6 +80,7 @@ impl DerefMut for Table {
 impl Drop for Table {
     fn drop(&mut self) {
         OPEN.store(self.wins.len() as u32, Release);
+        SPARSE.store(self.sparse_count(), Release);
         DIRTY.store(self.dirty_count(), Release);
         GATHERED.store(self.gathered_count(), Release);
     }
@@ -160,16 +185,36 @@ impl Gpu {
     fn sync(&self, t: &mut Windows, w: usize) -> Result<(), Stopped> {
         static REFUSED: AtomicU32 = AtomicU32::new(0);
         static SAID: AtomicU32 = AtomicU32::new(0);
-        let mut generation = (0, 0);
-        // Read before the pieces: a change while they are looked up makes the next call look again.
-        // SAFETY: room for both.
-        unsafe { (self.mem.generations)(&mut generation.0, &mut generation.1) };
-        if !t.stale(w, generation) {
-            return Ok(());
-        }
         let (lo, hi) = (t.wins[w].lo, t.wins[w].hi);
-        self.pieces(t, lo, hi);
-        if let Err(why) = t.commit(w, generation) {
+        let (generation, freed) = loop {
+            let mut generation = (0, 0);
+            // Read before the pieces: a change while they are looked up makes the next call look again.
+            // SAFETY: room for both.
+            unsafe { (self.mem.generations)(&mut generation.0, &mut generation.1) };
+            if !t.stale(w, generation) {
+                return Ok(());
+            }
+            t.forget(&std::mem::take(&mut *freed()));
+            self.pieces(t, lo, hi);
+            let freed = freed();
+            // A piece's memory freed meanwhile may be gone, or new memory with the same handle: only another look tells.
+            if !t.staged.iter().any(|p| freed.contains(&p.mem)) {
+                break (generation, freed);
+            }
+        };
+        let committed = t.commit_with(w, generation, |buf, binds| {
+            #[cfg(any(target_os = "android", feature = "c-host"))]
+            {
+                crate::diag::host::sparse::queue_window(buf, binds)
+            }
+            #[cfg(not(any(target_os = "android", feature = "c-host")))]
+            binds.iter().all(|b| {
+                // SAFETY: the window's buffer, and a segment's memory or none.
+                unsafe { (self.mem.sparse_bind)(buf, b.off, b.size, b.mem, b.moff) != 0 }
+            })
+        });
+        drop(freed);
+        if let Err(why) = committed {
             let granule = matches!(why, Refusal::Granule(_));
             if REFUSED.fetch_add(1, Relaxed) < 6 {
                 let then = if granule {
@@ -190,10 +235,6 @@ impl Gpu {
             });
         }
         let win = &t.wins[w];
-        for b in &t.binds {
-            // SAFETY: the window's buffer, and a segment's memory or none.
-            unsafe { (self.mem.sparse_bind)(win.buf, b.off, b.size, b.mem, b.moff) };
-        }
         if (!t.binds.is_empty() || win.mirror) && SAID.fetch_add(1, Relaxed) < 16 {
             self.log(format!(
                 "virtual window {lo:#x}+{:#x}: its pieces of physical memory {} ({} binds)",
@@ -354,6 +395,9 @@ impl Gpu {
                     let needs = self.requirements(buffer);
                     let aligned = needs.alignment != 0 && PN_MEM_VW_GRAN % needs.alignment == 0;
                     if aligned && self.guest_type(needs.types).is_some() {
+                        // Counted before its first lookup, for `memory_gone`.
+                        OPEN.fetch_add(1, Release);
+                        SPARSE.fetch_add(1, Release);
                         return Some(t.add(lo, hi, PN_MEM_VW_SPARSE, buffer));
                     }
                     self.red_once(&ALIGNMENT, || {
@@ -508,8 +552,38 @@ struct Retired {
 }
 
 unsafe extern "C" fn retired(it: *mut c_void) {
+    #[cfg(any(target_os = "android", feature = "c-host"))]
+    {
+        // SAFETY: made by `Gpu::demote`, alive until `destroyed` takes it.
+        let gone = unsafe { &*it.cast::<Retired>() };
+        let host = gone.gpu.host;
+        // A retried batch may have bound the buffer after its fence. While one still runs, the next submission waits for
+        // every batch before it (not a fence completed on the CPU after a failed allocation).
+        // Waiting here instead would hold up the completion thread.
+        // SAFETY: passes on what this callback was given, once.
+        unsafe {
+            if crate::diag::host::sparse::forget_buffer(gone.buffer) {
+                destroyed(it);
+            } else {
+                (host.after)((host.images.fence_last)() + 1, Some(destroyed), it);
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "android", feature = "c-host")))]
+    // SAFETY: as given.
+    unsafe {
+        destroyed(it)
+    }
+}
+
+unsafe extern "C" fn destroyed(it: *mut c_void) {
     // SAFETY: made by `Gpu::demote`, given once.
     let it = unsafe { Box::from_raw(it.cast::<Retired>()) };
+    // After a hang every fence reads as done: the buffer stays for device teardown.
+    #[cfg(any(target_os = "android", feature = "c-host"))]
+    if crate::diag::host::sparse::stopped() {
+        return;
+    }
     let (buffer, memory) = (it.buffer, 0);
     it.gpu.destroy(Mirror { buffer, memory }, false);
 }

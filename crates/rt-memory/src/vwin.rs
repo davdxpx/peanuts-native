@@ -27,6 +27,7 @@
 
 use crate::pool_policy::PnRamTier;
 use crate::strategy::PnMemChoice;
+use std::collections::BTreeSet;
 
 /// The sparse binding granule the windows use (the pools are 2 MiB aligned).
 pub const PN_MEM_VW_GRAN: u64 = 65536;
@@ -273,11 +274,14 @@ pub enum Refusal {
     /// A piece a sparse window cannot bind: its virtual start, its memory offset, or its rounded-up
     /// end past its segment (index of the piece).
     Granule(usize),
+    /// The replay could not queue all binds for this generation.
+    BindQueue,
 }
 
 impl Refusal {
     pub fn text(&self, w: &Window, pieces: &[PnVwPiece]) -> String {
         match *self {
+            Refusal::BindQueue => "sparse bind queue out of memory".into(),
             Refusal::Full => format!("all {PN_MEM_VW_MAX} windows are in use"),
             Refusal::MirrorCap(cap) => {
                 format!("the mirrors would hold more than {} MiB", cap >> 20)
@@ -426,6 +430,11 @@ impl Windows {
         Ok(())
     }
 
+    /// Number of windows that are sparse buffers, not mirrors.
+    pub fn sparse_count(&self) -> u32 {
+        self.wins.iter().filter(|w| !w.mirror).count() as u32
+    }
+
     /// Number of mirror windows currently marked dirty.
     pub fn dirty_count(&self) -> u32 {
         self.wins.iter().filter(|w| w.dirty).count() as u32
@@ -507,11 +516,30 @@ impl Windows {
         self.staged_phys.push(phys);
     }
 
+    /// Memory that was freed: a sparse window's pieces of it count as changed, since new memory can have the same handle.
+    pub fn forget(&mut self, freed: &BTreeSet<u64>) {
+        for win in self.wins.iter_mut().filter(|win| !win.mirror) {
+            for p in win.pieces.iter_mut().filter(|p| freed.contains(&p.mem)) {
+                p.mem = 0;
+            }
+        }
+    }
+
     /// The staged pieces become window `w`'s, as of `generation`: for a sparse window the binds of what
     /// changed are planned (`binds`: unbinds of the pieces that went, then binds of the new
     /// ones), for a mirror the next `copies` / `plan_gather` call copies again. On a refusal the window
     /// keeps what it had and is looked up again next time.
     pub fn commit(&mut self, w: usize, generation: (u64, u64)) -> Result<(), Refusal> {
+        self.commit_with(w, generation, |_, _| true)
+    }
+
+    /// Publish the generation only after the replay accepts the entire change.
+    pub fn commit_with(
+        &mut self,
+        w: usize,
+        generation: (u64, u64),
+        enqueue: impl FnOnce(u64, &[PnVwBind]) -> bool,
+    ) -> Result<(), Refusal> {
         self.binds.clear();
         let new = core::mem::take(&mut self.staged);
         let mut new_phys = core::mem::take(&mut self.staged_phys);
@@ -545,6 +573,12 @@ impl Windows {
                     mem: p.mem,
                     moff: p.moff,
                 });
+            }
+            if !self.binds.is_empty() && !enqueue(win.buf, &self.binds) {
+                self.staged = new;
+                self.staged_phys = new_phys;
+                self.binds.clear();
+                return Err(Refusal::BindQueue);
             }
         }
         win.pieces = new;

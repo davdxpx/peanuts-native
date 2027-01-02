@@ -104,8 +104,10 @@ static uint64_t vka_gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkD
     *buf = g->buf, *off = physical - g->lo + g->boff;
     return g->hi - physical < n ? g->hi - physical : n;
 }
+static void (*in_lookup)(uint64_t addr);   // what another thread does while a window's pieces are looked up
 static void gpb_pool_need(const void *addr, uint64_t len, const char *why) {
     EVENT(why, U(addr), len);
+    if (in_lookup) in_lookup(U(addr));
     for (uint64_t at = U(addr) / SEGMENT * SEGMENT; at < U(addr) + len; at += SEGMENT) if (below(16)) place(at);
 }
 typedef struct { uint64_t seg, sparse; } vka_gmem_gen_t;
@@ -115,7 +117,8 @@ static int vka_shadow_on(void) { return shadow; }
 static int vks_timeline(void) { return 1; }
 static void vka_shadow_note_read(uint64_t addr, uint64_t len) { EVENT("read", addr, len); }
 static void vka_shadow_note_write(uint64_t addr, uint64_t len) { EVENT("written", addr, len); }
-static int vks_buf_bind(VkBuffer b, VkDeviceSize at, VkDeviceSize n, VkDeviceMemory m, VkDeviceSize o) { EVENT("bind", U(b), at, n, U(m), o); return 1; }
+static VkDeviceMemory bound[2];   // behind the first granules of the last scene's window
+static int vks_buf_bind(VkBuffer b, VkDeviceSize at, VkDeviceSize n, VkDeviceMemory m, VkDeviceSize o) { if (at < 2 * GRANULE) bound[at / GRANULE] = m; EVENT("bind", U(b), at, n, U(m), o); return 1; }
 static _Thread_local int vka_scr_up;
 static void vka_enc_sync(void) { EVENT("sync", 0ull); }
 static VkCommandBuffer vka_up_begin(void) { EVENT("batch", batches); return batch_refused ? NULL : (VkCommandBuffer)0xba7c; }
@@ -314,6 +317,31 @@ static void scene(int number) {   // a range of 4 granules, each mapped to a seg
         vka_vwin_prep(cb, at, all, 1, &need), expect("and then", run(1), all);
     }
 }
+#ifdef NEW
+static int frees, same_handle;
+static void free_first(uint64_t addr) {   // once the first piece is found
+    if (frees || addr < PHYSICAL + 2 * SEGMENT) return;
+    const PnVkbSegDevice d = {.device = V.dev, .fns = {.create_buffer = FN(vkCreateBuffer), .destroy_buffer = FN(vkDestroyBuffer), .buffer_requirements = FN(vkGetBufferMemoryRequirements),
+        .allocate_memory = FN(vkAllocateMemory), .free_memory = FN(vkFreeMemory), .bind_buffer_memory = FN(vkBindBufferMemory), .map_memory = (PnVkbFn)never, .unmap_memory = (PnVkbFn)never}};
+    const VkDeviceMemory old = seg[0].mem;
+    frees++, seg[0].lo = 0, gen_segments++;
+    pn_vkb_seg_free(&d, 0, U(old));
+    place(PHYSICAL), seg[0].boff = 0;
+    if (same_handle) seg[0].mem = old;
+}
+static void freed_in_a_lookup(int reused) {   // a sparse window takes the memory there is after it, also with the handle of what was freed
+    VkBuffer b;
+    VkDeviceSize o;
+    seed = 5, live = calloc(1, sizeof *live), tier = 1;
+    atomic_store(&live->vmirror, -1);
+    device();
+    for (int i = 0; i < 2; i++) place(PHYSICAL + 2 * i * SEGMENT), seg[2 * i].boff = 0, to[i] = PHYSICAL + 2 * i * SEGMENT;
+    same_handle = reused, in_lookup = free_first;
+    expect("a sparse window", vka_vwin_run(VIRTUAL, 2 * GRANULE, 0, &b, &o), 2 * GRANULE);
+    expect("memory was freed in its lookup", frees, 1);
+    for (int i = 0; i < 2; i++) expect("the memory there is now is bound", U(bound[i]), U(seg[2 * i].mem));
+}
+#endif
 int main(int argc, char **argv) {
     if (argc > 2) { loud = 1; world(strtoull(argv[1], NULL, 10), atoi(argv[2])); return 0; }
     enum { SCENES = 3 };
@@ -325,5 +353,15 @@ int main(int argc, char **argv) {
         waitpid(child, &status, 0);
         if (status) { printf("%llu stopped: %#x\n", (unsigned long long)i, status); fflush(stdout); return 1; }
     }
+#ifdef NEW
+    for (int reused = 0; reused < 2; reused++) {
+        fflush(stdout);
+        pid_t child = fork();
+        if (!child) { freed_in_a_lookup(reused); _exit(0); }
+        int status;
+        waitpid(child, &status, 0);
+        if (status) return 1;
+    }
+#endif
     return 0;
 }

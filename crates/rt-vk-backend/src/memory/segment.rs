@@ -204,6 +204,9 @@ impl<'a> Device<'a> {
     }
 
     pub fn destroy(&self, buffer: u64, memory: u64) {
+        if memory != 0 {
+            super::windows::memory_gone(memory);
+        }
         // SAFETY: the caller's own, which nothing uses any more.
         unsafe {
             if buffer != 0 {

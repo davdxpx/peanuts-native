@@ -145,8 +145,8 @@ void vka_up_flush(void) { EVENT("upload flush", 0ull); }
 void vka_mem_grew(uint64_t n) { EVENT("grew", n); }
 void vka_tex_drop_pool(const void *p) { EVENT("drop pool", U(p)); }
 void vka_tex_join_mem(uint64_t *avail, uint64_t *reserve, int *pressed) { *avail = 4096ull << 20; *reserve = 512ull << 20; *pressed = 0; }
-int vks_timeline(void) { return 0; }
-int vks_buf_bind(VkBuffer b, VkDeviceSize at, VkDeviceSize n, VkDeviceMemory m, VkDeviceSize o) { (void)b, (void)at, (void)n, (void)m, (void)o; return 0; }
+__attribute__((weak)) int vks_timeline(void) { return 0; }
+__attribute__((weak)) int vks_buf_bind(VkBuffer b, VkDeviceSize at, VkDeviceSize n, VkDeviceMemory m, VkDeviceSize o) { (void)b, (void)at, (void)n, (void)m, (void)o; return 0; }
 const struct PnEngineConfig *vka_rt_cfg(void) { return &cfg; }
 struct PnLiveControls *vka_rt_live(void) { return live; }
 size_t vka_rt_live_str(uint32_t id, char *out, size_t cap) { (void)id; if (cap) *out = 0; return 0; }

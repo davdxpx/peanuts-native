@@ -46,6 +46,8 @@ mod peek;
 #[cfg(test)]
 mod reference;
 mod replay;
+#[cfg(any(target_os = "android", feature = "c-host", test))]
+mod sparse_binds;
 mod tail;
 #[cfg(test)]
 pub(crate) mod testhost;

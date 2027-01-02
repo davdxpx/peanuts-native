@@ -645,8 +645,10 @@ fn demote_to_mirror_converts_sparse_slot_in_place() {
     assert_eq!(t.wins[w].generation, Some((1, 1)));
 
     // Demote returns old sparse VkBuffer and resets pieces/gen/copied while preserving [lo, hi)
+    assert_eq!(t.sparse_count(), 1);
     assert_eq!(t.demote_to_mirror(w, 0x222), Some(0x111));
     assert!(t.wins[w].mirror);
+    assert_eq!(t.sparse_count(), 0);
     assert_eq!(
         (t.wins[w].lo, t.wins[w].hi, t.wins[w].buf),
         (lo, lo + 8 * MIB, 0x222)
@@ -665,4 +667,44 @@ fn demote_to_mirror_converts_sparse_slot_in_place() {
     t.piece(piece(lo, 4 * MIB, 0, 0x8000));
     assert_eq!(t.commit(w, (1, 1)), Ok(()));
     assert_eq!(t.plan_copies(w, 7), 2);
+}
+
+#[test]
+fn refused_queue_does_not_publish_a_window_generation() {
+    let mut t = Windows::default();
+    let w = t.add(0, G, PN_MEM_VW_SPARSE, 9);
+    t.piece(piece(0, G, 1, 0));
+    t.commit(w, (1, 1)).unwrap();
+    assert!(t.stale(w, (2, 1)));
+    t.piece(piece(0, G, 2, 0));
+    assert_eq!(
+        t.commit_with(w, (2, 1), |buf, b| {
+            assert_eq!((buf, b.len()), (9, 2));
+            false
+        }),
+        Err(Refusal::BindQueue)
+    );
+    assert_eq!(t.wins[w].generation, Some((1, 1)));
+    assert_eq!(t.wins[w].pieces[0].mem, 101);
+    assert!(t.stale(w, (2, 1)));
+    t.piece(piece(0, G, 2, 0));
+    t.commit(w, (2, 1)).unwrap();
+    assert_eq!(t.binds.len(), 2);
+    assert_eq!(t.wins[w].pieces[0].mem, 102);
+}
+
+#[test]
+fn new_memory_with_a_freed_handle_is_bound_again() {
+    let mut t = Windows::default();
+    let w = t.add(0, 2 * G, PN_MEM_VW_SPARSE, 9);
+    t.piece(piece(0, G, 1, 0));
+    t.piece(piece(G, G, 2, 0));
+    t.commit(w, (1, 1)).unwrap();
+    t.forget(&[101].into());
+    assert!(t.stale(w, (2, 1)));
+    t.piece(piece(0, G, 1, 0));
+    t.piece(piece(G, G, 2, 0));
+    t.commit(w, (2, 1)).unwrap();
+    let last = t.binds.last().unwrap();
+    assert_eq!((t.binds.len(), last.off, last.mem), (2, 0, 101));
 }
