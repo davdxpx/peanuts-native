@@ -121,6 +121,77 @@
 #define PN_DEVICE_FEAT_AHB_ALIAS (1 << 5)
 
 /**
+ * Sentinel handle returned by `nvn_gl_sync_from_gl` when `EGL_KHR_fence_sync` is absent and the
+ * layer falls back to `glFinish`.
+ */
+#define GL_SYNC_DONE 1
+
+/**
+ * `EGL_CONDITION_SATISFIED_KHR`.
+ */
+#define GL_EGL_CONDITION_SATISFIED_KHR 12534
+
+/**
+ * `EGL_FOREVER_KHR`.
+ */
+#define GL_EGL_FOREVER_KHR UINT64_MAX
+
+/**
+ * `GL_RGBA8`.
+ */
+#define GL_INTERNAL_RGBA8 32856
+
+/**
+ * `GL_RENDERBUFFER`.
+ */
+#define GL_TARGET_RENDERBUFFER 36161
+
+/**
+ * `GL_ALREADY_SIGNALED`.
+ */
+#define GL_SYNC_ALREADY_SIGNALED 37146
+
+/**
+ * `GL_TIMEOUT_EXPIRED`.
+ */
+#define GL_SYNC_TIMEOUT_EXPIRED 37147
+
+/**
+ * `GL_CONDITION_SATISFIED`.
+ */
+#define GL_SYNC_CONDITION_SATISFIED 37148
+
+/**
+ * `NVN_TEXTURE_TARGET_2D`.
+ */
+#define GL_NVN_TEXTURE_TARGET_2D 1
+
+/**
+ * `NVN_FORMAT_RGBA8`.
+ */
+#define GL_NVN_FORMAT_RGBA8 37
+
+/**
+ * `AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM`.
+ */
+#define GL_AHB_FORMAT_R8G8B8A8_UNORM 1
+
+/**
+ * `AHARDWAREBUFFER_USAGE_CPU_READ_RARELY` (forces linear allocation across Qualcomm/Turnip).
+ */
+#define GL_AHB_USAGE_CPU_READ_RARELY 2
+
+/**
+ * `AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE`.
+ */
+#define GL_AHB_USAGE_GPU_SAMPLED_IMAGE (1 << 8)
+
+/**
+ * `AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT` (`AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER`).
+ */
+#define GL_AHB_USAGE_GPU_COLOR_OUTPUT (1 << 9)
+
+/**
  * `EGL_NONE`.
  */
 #define PN_GLATTR_NONE 12344
