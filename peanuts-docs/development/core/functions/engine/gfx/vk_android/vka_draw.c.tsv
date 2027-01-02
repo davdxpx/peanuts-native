@@ -100,3 +100,7 @@ function	vka_stamp			moved	crates/rt-vk-backend/src/state.rs::stamp	crates/rt-vk
 function	vstate_put			moved	crates/rt-vk-backend/src/state.rs::replace_counted	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
 function	walk_has_rw_img			gone			replaced by direct g_wk.has_rw_img access in rp_begin
 function	zero_src1			moved	crates/rt-vk-backend/src/key.rs::without_second_source	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
+function	bcrt_region			moved	crates/rt-vk-backend/src/diag/host/draw_filters.rs::vka_draw_bcrt_copy	crates/rt-vk-backend/src/diag/host/draw_filters.rs::bcrt_image_copy_handles_2d_3d_and_direction	
+function	tbs_note			moved	crates/rt-vk-backend/src/diag/host/draw_filters.rs::vka_draw_tbs_log	crates/rt-vk-backend/src/diag/host/draw_filters.rs::mesh_cut_enabled_and_tbs_messages_match_rules	
+branch	if (!DRAW_LIVE_BOOL(bc_rt, 1) || !(rt->has_cview[i] && rt->cview[i].set_format) || (!bc_fmt(&im->f) && !sw_bcn) || f->kind >= 3 || bc_fmt(f) || f->bpb != nbpb)	bcrt_attach		moved	crates/rt-vk-backend/src/diag/host/draw_filters.rs::vka_draw_bcrt_eligible	crates/rt-vk-backend/src/diag/host/draw_filters.rs::bcrt_and_zrt_eligibility_and_sw_sizes_guard_limits	
+branch	if (m < 0 ? V.memu || !vka_hal_defaults()->mesh_prepass_skip : !m)	mesh_cut		moved	crates/rt-vk-backend/src/diag/host/draw_filters.rs::vka_draw_mesh_cut_enabled	crates/rt-vk-backend/src/diag/host/draw_filters.rs::mesh_cut_enabled_and_tbs_messages_match_rules	

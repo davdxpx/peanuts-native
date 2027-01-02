@@ -643,14 +643,21 @@ static vka_img *bcrt_shadow(int fmt, uint32_t w, uint32_t h, uint32_t nl) {
     }
     return vka_tex_get(&g_bcsh[k], g_cb);   // (looked up each time: the image may have been let go and made again)
 }
-static VkImageCopy bcrt_region(const vka_img *im, uint32_t lv, uint32_t l0, uint32_t nl, uint32_t bw, uint32_t bh, int back) {
-    int is3d = im->d.target == NVN_TEXTURE_TARGET_3D;
-    VkImageSubresourceLayers bc = {VK_IMAGE_ASPECT_COLOR_BIT, lv, is3d ? 0 : l0, is3d ? 1 : nl}, sh = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, nl};
-    VkOffset3D bo = {0, 0, is3d ? (int32_t)l0 : 0}, so = {0, 0, 0};
-    // The extent is in the source's texels: the compressed level's size copying in, the shadow's blocks copying back; a 3D texture's depth planes are the shadow's layers
-    VkExtent3D ex = back ? (VkExtent3D){bw, bh, is3d ? nl : 1} : (VkExtent3D){bw * 4, bh * 4, is3d ? nl : 1};
-    return back ? (VkImageCopy){sh, so, bc, bo, ex} : (VkImageCopy){bc, bo, sh, so, ex};
-}
+bool vka_draw_bcrt_eligible(bool bc_rt_on, bool has_cview_fmt, bool is_bc_or_sw, int f_kind, bool f_is_bc, int f_bpb, int nbpb, uint32_t lv, uint32_t levels, uint32_t nl, uint32_t nbc);
+bool vka_draw_zrt_eligible(bool has_cview_fmt, int im_vkfmt, int f_kind, bool f_is_bc, int f_bpb, int im_bpb, uint32_t im_samples, bool is_3d, uint32_t lv, uint32_t levels, uint32_t nl, uint32_t nbc);
+bool vka_draw_bcrt_sw_sizes(uint32_t bw, uint32_t bh, uint32_t nl, uint32_t nbpb, uint32_t mw, uint32_t mh, uint32_t im_bpb, uint64_t *out_rb, uint64_t *out_up);
+void vka_draw_bcrt_copy(VkCommandBuffer cb, VkImage src_img, VkImage dst_img, uint32_t lv, uint32_t l0, uint32_t nl, uint32_t bw, uint32_t bh, bool is3d, bool back, bool barrier_around);
+void vka_draw_zrt_copy(VkCommandBuffer cb, VkImage im_img, VkImage sh_img, VkBuffer buf, uint64_t off, uint32_t lv, uint32_t l0, uint32_t nl, uint32_t mw, uint32_t mh, bool back);
+void vka_draw_bcrt_log(bool sw_bcn, uint64_t serial, uint32_t fmt, uint32_t mw, uint32_t mh, uint32_t lv, uint32_t l0, uint32_t nl, uint32_t bw, uint32_t bh, uint32_t view_fmt);
+void vka_draw_zrt_new_log(uint32_t mw, uint32_t mh, uint32_t nl, uint32_t fmt, int slot, uint64_t serial, uint64_t bytes);
+void vka_draw_zrt_pass_log(uint64_t pass_n, uint64_t frame, uint64_t im_serial, int im_vkfmt, uint32_t im_w, uint32_t im_h, uint32_t lv, uint32_t l0, uint32_t nl, int slot, uint32_t mw, uint32_t mh, uint64_t sh_serial, int sh_vkfmt, uint64_t bytes);
+bool vka_draw_mesh_cut_enabled(int skip_cfg, bool memu, bool hal_default, bool fs_sub, bool pp_side);
+void vka_draw_prepass_unlisted_emit(uint32_t matches, const PnRgPrepassLog *log, uint64_t key, uint64_t fs_key);
+void vka_draw_prepass_draw_log(uint64_t cut0, uint64_t cut1, uint64_t fs_key);
+void vka_draw_prepass_side_log(uint64_t mesh_key);
+void vka_draw_tbs_log(uint64_t frame, uint64_t addr, uint64_t n, int was_state, int new_state, bool gpu);
+void vka_draw_tbuf_view_miss_log(uint64_t shader_key, uint32_t binding, int tid, bool storage, const char *why);
+void vka_draw_tbuf_unview_log(uint64_t shader_key, uint32_t binding, uint64_t addr, uint64_t bytes, bool not_placed);
 // The shadow's view for colour target i of a pass, or VK_NULL_HANDLE (not this case, or it cannot: logged); *f the view's format, *shp the shadow
 static VkImageView bcrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka_fmt *f, uint32_t *w, uint32_t *h, uint32_t *nlo, vka_img **shp) {
     if (im->astc_transcode) {
@@ -666,9 +673,12 @@ static VkImageView bcrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka
         if (nbw <= 1 || nbh <= 1 || nbpb <= 0 || im->f.bpb == 0) return VK_NULL_HANDLE;
         if (!(im->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return VK_NULL_HANDLE;
     }
-    if (!DRAW_LIVE_BOOL(bc_rt, 1) || !(rt->has_cview[i] && rt->cview[i].set_format) || (!bc_fmt(&im->f) && !sw_bcn) || f->kind >= 3 || bc_fmt(f) || f->bpb != nbpb) return VK_NULL_HANDLE;
-    uint32_t lv, l0, nl; vka_img_rt_range(im, &rt->cview[i], rt->has_cview[i], &lv, &l0, &nl);
-    if (lv >= im->levels || !nl || R.nbc == 8) return VK_NULL_HANDLE;
+    uint32_t lv, l0, nl;
+    vka_img_rt_range(im, &rt->cview[i], rt->has_cview[i], &lv, &l0, &nl);
+    bool elig = vka_draw_bcrt_eligible(DRAW_LIVE_BOOL(bc_rt, 1), rt->has_cview[i] && rt->cview[i].set_format, bc_fmt(&im->f) || sw_bcn,
+        f->kind, bc_fmt(f), f->bpb, nbpb, lv, im->levels, nl, (uint32_t)R.nbc);
+    if (!elig)
+        return VK_NULL_HANDLE;
     uint32_t mw = im->w >> lv ? im->w >> lv : 1, mh = im->h >> lv ? im->h >> lv : 1;
     // PEANUTS(upstream-candidate): a tail mip smaller than one block (2x2, 1x1, ...) still occupies exactly one whole block in a BC texture's real storage, on the Switch as on desktop GPUs -- a compressed mip chain is always padded up to block granularity, never truncated. Rounding up here (instead of refusing the level outright) lets the BC render-target shadow path cover a game's full mip chain, down to 1x1, matching that padding; general fix, not Peanuts-specific (MK8D's attract-mode race replay regenerates such a chain and went almost entirely black for ~20s with the old all-or-nothing check: issue #6).
     uint32_t bw = 0, bh = 0;
@@ -680,20 +690,13 @@ static VkImageView bcrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka
     VkImageView v = vka_view(sh, f->view, nl > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, nl, NULL);
     if (!v) return VK_NULL_HANDLE;
     if (!sw_bcn) {
-        VkImageCopy rc = bcrt_region(im, lv, l0, nl, bw, bh, 0);   // what the texture holds, for a pass that loads it or covers only part of it
-        vka_barrier(g_cb); vk.vkCmdCopyImage(g_cb, im->img, VK_IMAGE_LAYOUT_GENERAL, sh->img, VK_IMAGE_LAYOUT_GENERAL, 1, &rc); vka_barrier(g_cb);
+        vka_draw_bcrt_copy(g_cb, im->img, sh->img, lv, l0, nl, bw, bh, im->d.target == NVN_TEXTURE_TARGET_3D, false, true);
     }
     R.bc[R.nbc].im = im; R.bc[R.nbc].sh = sh; R.bc[R.nbc].lv = lv; R.bc[R.nbc].l0 = l0; R.bc[R.nbc].nl = nl;
     R.bc[R.nbc].bw = bw; R.bc[R.nbc].bh = bh; R.bc[R.nbc].mw = mw; R.bc[R.nbc].mh = mh;
     R.bc[R.nbc].zb = VK_NULL_HANDLE; R.bc[R.nbc].zo = 0;
     R.bc[R.nbc].sw_bcn = (uint8_t)sw_bcn; R.bc[R.nbc++].nbpb = (uint8_t)nbpb;
-    if (sw_bcn) {
-        static _Atomic int n_sw; if (atomic_fetch_add(&n_sw, 1) < 4) VLOG("block-compressed render target (sw-bcn): texture serial %llu (NVN format %#x, %ux%u level %u, layers or planes %u+%u) drawn through a %ux%u shadow in NVN format %#x",
-            (unsigned long long)im->serial, im->d.format, mw, mh, lv, l0, nl, bw, bh, rt->cview[i].format);
-    } else {
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("block-compressed render target: texture serial %llu (NVN format %#x, %ux%u level %u, layers or planes %u+%u) drawn through a %ux%u shadow in NVN format %#x",
-            (unsigned long long)im->serial, im->d.format, mw, mh, lv, l0, nl, bw, bh, rt->cview[i].format);
-    }
+    vka_draw_bcrt_log(sw_bcn != 0, im->serial, im->d.format, mw, mh, lv, l0, nl, bw, bh, rt->cview[i].format);
     *w = bw; *h = bh; *nlo = nl; *shp = sh;
     return v;
 }
@@ -701,10 +704,12 @@ static VkImageView bcrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka
 static struct { tex_t t; vka_span buf; } g_zsh[16];
 static uint64_t g_zrt_n;   // passes drawn through a shadow (logged at milestones)
 static VkImageView zrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka_fmt *f, uint32_t *w, uint32_t *h, uint32_t *nlo, vka_img **shp) {
-    if (!(rt->has_cview[i] && rt->cview[i].set_format) || !(im->f.vk == VK_FORMAT_D16_UNORM || im->f.vk == VK_FORMAT_D32_SFLOAT) || f->kind >= 3 || bc_fmt(f) ||
-        f->bpb != im->f.bpb || im->samples != 1 || im->d.target == NVN_TEXTURE_TARGET_3D || R.nbc == 8) return VK_NULL_HANDLE;
-    uint32_t lv, l0, nl; vka_img_rt_range(im, &rt->cview[i], rt->has_cview[i], &lv, &l0, &nl);
-    if (lv >= im->levels || !nl) return VK_NULL_HANDLE;
+    uint32_t lv, l0, nl;
+    vka_img_rt_range(im, &rt->cview[i], rt->has_cview[i], &lv, &l0, &nl);
+    bool elig = vka_draw_zrt_eligible(rt->has_cview[i] && rt->cview[i].set_format, im->f.vk, f->kind, bc_fmt(f),
+        f->bpb, im->f.bpb, im->samples, im->d.target == NVN_TEXTURE_TARGET_3D, lv, im->levels, nl, (uint32_t)R.nbc);
+    if (!elig)
+        return VK_NULL_HANDLE;
     uint32_t mw = im->w >> lv ? im->w >> lv : 1, mh = im->h >> lv ? im->h >> lv : 1;
     int fmt = rt->cview[i].format;
     bool is_new = false;
@@ -716,8 +721,7 @@ static VkImageView zrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka_
         tex_t *t = &g_zsh[k].t; memset(t, 0, sizeof *t);
         t->d.target = nl > 1 ? NVN_TEXTURE_TARGET_2D_ARRAY : NVN_TEXTURE_TARGET_2D; t->d.format = (uint32_t)fmt; t->d.width = mw; t->d.height = mh; t->d.depth = nl; t->d.levels = 1;
         nvn_tex_layout(&t->d, 0, &t->L); t->serial = nvn_new_serial();
-        VLOG("depth texture drawn through a colour view: a %ux%u x%u colour shadow in NVN format %#x for colour slot %d (serial %llu) with %llu staging bytes", mw, mh, nl,
-             (unsigned)fmt, i, (unsigned long long)t->serial, (unsigned long long)bytes);
+        vka_draw_zrt_new_log(mw, mh, nl, (uint32_t)fmt, i, t->serial, bytes);
     }
     if (!g_zsh[k].buf.buf) return VK_NULL_HANDLE;
     vka_img *sh = vka_tex_get(&g_zsh[k].t, g_cb);   // looked up each time since the image may be made again
@@ -728,16 +732,13 @@ static VkImageView zrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka_
     vka_tex_own(im, g_cb); vka_tex_own(sh, g_cb);
     VkImageView v = vka_view(sh, f->view, nl > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, nl, NULL);
     if (!v) return VK_NULL_HANDLE;
-    const vka_span *b = &g_zsh[k].buf;   // copy the level in for a pass that loads it or draws only part of it
-    VkBufferImageCopy zc = {b->off, 0, 0, {VK_IMAGE_ASPECT_DEPTH_BIT, lv, l0, nl}, {0, 0, 0}, {mw, mh, 1}}, cc = {b->off, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, nl}, {0, 0, 0}, {mw, mh, 1}};
-    vka_barrier(g_cb); vk.vkCmdCopyImageToBuffer(g_cb, im->img, VK_IMAGE_LAYOUT_GENERAL, b->buf, 1, &zc);
-    vka_barrier(g_cb); vk.vkCmdCopyBufferToImage(g_cb, b->buf, sh->img, VK_IMAGE_LAYOUT_GENERAL, 1, &cc); vka_barrier(g_cb);
+    const vka_span *b = &g_zsh[k].buf;
+    vka_draw_zrt_copy(g_cb, im->img, sh->img, b->buf, b->off, lv, l0, nl, mw, mh, false);
     R.bc[R.nbc].im = im; R.bc[R.nbc].sh = sh; R.bc[R.nbc].lv = lv; R.bc[R.nbc].l0 = l0; R.bc[R.nbc].nl = nl; R.bc[R.nbc].bw = mw; R.bc[R.nbc].bh = mh;
     R.bc[R.nbc].zb = b->buf; R.bc[R.nbc++].zo = b->off;
     uint64_t n = ++g_zrt_n; uint64_t vka_frame(void);
-    if (pn_vkb_zrt_milestone(n)) VLOG("depth texture drawn through a colour view (pass %llu of them): frame %llu texture serial %llu (VkFormat %d %ux%u level %u layers %u+%u) "
-        "as colour slot %d through a %ux%u shadow (serial %llu VkFormat %d) copied in and back through %llu bytes", (unsigned long long)n, (unsigned long long)vka_frame(),
-        (unsigned long long)im->serial, im->f.vk, im->w, im->h, lv, l0, nl, i, mw, mh, (unsigned long long)sh->serial, sh->f.vk, (unsigned long long)((VkDeviceSize)mw * mh * nl * im->f.bpb));
+    if (pn_vkb_zrt_milestone(n))
+        vka_draw_zrt_pass_log(n, vka_frame(), im->serial, im->f.vk, im->w, im->h, lv, l0, nl, i, mw, mh, sh->serial, sh->f.vk, (uint64_t)((VkDeviceSize)mw * mh * nl * im->f.bpb));
     *w = mw; *h = mh; *nlo = nl; *shp = sh;
     return v;
 }
@@ -750,18 +751,17 @@ static void bcrt_flush(void) {   // the shadows' blocks into their textures (aft
     int n_sw = 0;
     for (int k = 0; k < R.nbc; k++) {
         if (R.bc[k].zb) {   // PEANUTS: copy a depth texture's colour shadow back through its staging buffer (zrt_attach)
-            VkBufferImageCopy cc = {R.bc[k].zo, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, R.bc[k].nl}, {0, 0, 0}, {R.bc[k].bw, R.bc[k].bh, 1}};
-            VkBufferImageCopy zc = {R.bc[k].zo, 0, 0, {VK_IMAGE_ASPECT_DEPTH_BIT, R.bc[k].lv, R.bc[k].l0, R.bc[k].nl}, {0, 0, 0}, {R.bc[k].bw, R.bc[k].bh, 1}};
-            vk.vkCmdCopyImageToBuffer(g_cb, R.bc[k].sh->img, VK_IMAGE_LAYOUT_GENERAL, R.bc[k].zb, 1, &cc); vka_barrier(g_cb);
-            vk.vkCmdCopyBufferToImage(g_cb, R.bc[k].zb, R.bc[k].im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &zc); vka_barrier(g_cb);
-            vka_img_written(R.bc[k].im); R.bc[k].zb = VK_NULL_HANDLE;
+            vka_draw_zrt_copy(g_cb, R.bc[k].im->img, R.bc[k].sh->img, R.bc[k].zb, R.bc[k].zo, R.bc[k].lv, R.bc[k].l0, R.bc[k].nl, R.bc[k].bw, R.bc[k].bh, true);
+            vka_img_written(R.bc[k].im);
+            R.bc[k].zb = VK_NULL_HANDLE;
             continue;
         }
         if (R.bc[k].sw_bcn) {
-            uint64_t rb_bytes = (uint64_t)R.bc[k].bw * R.bc[k].bh * R.bc[k].nl * R.bc[k].nbpb;
-            uint64_t up_bytes = (uint64_t)R.bc[k].mw * R.bc[k].mh * R.bc[k].nl * R.bc[k].im->f.bpb;
-            if (rb_bytes > 0 && rb_bytes <= (64ull << 20) && up_bytes > 0 && up_bytes <= (128ull << 20) &&
-                vka_scratch(rb_bytes, 16, &rb_span[k]) && rb_span[k].ptr) {
+            uint64_t rb_bytes = 0;
+            uint64_t up_bytes = 0;
+            bool ok = vka_draw_bcrt_sw_sizes(R.bc[k].bw, R.bc[k].bh, R.bc[k].nl, R.bc[k].nbpb, R.bc[k].mw, R.bc[k].mh, (uint32_t)R.bc[k].im->f.bpb, &rb_bytes, &up_bytes);
+            bool staged = ok && vka_scratch(rb_bytes, 16, &rb_span[k]) && rb_span[k].ptr;
+            if (staged) {
                 VkBufferImageCopy rb_copy = {rb_span[k].off, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, R.bc[k].nl}, {0, 0, 0}, {R.bc[k].bw, R.bc[k].bh, 1}};
                 vk.vkCmdCopyImageToBuffer(g_cb, R.bc[k].sh->img, VK_IMAGE_LAYOUT_GENERAL, rb_span[k].buf, 1, &rb_copy);
                 up_sz[k] = up_bytes;
@@ -772,8 +772,7 @@ static void bcrt_flush(void) {   // the shadows' blocks into their textures (aft
             }
             continue;
         }
-        VkImageCopy rc = bcrt_region(R.bc[k].im, R.bc[k].lv, R.bc[k].l0, R.bc[k].nl, R.bc[k].bw, R.bc[k].bh, 1);
-        vk.vkCmdCopyImage(g_cb, R.bc[k].sh->img, VK_IMAGE_LAYOUT_GENERAL, R.bc[k].im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &rc);
+        vka_draw_bcrt_copy(g_cb, R.bc[k].sh->img, R.bc[k].im->img, R.bc[k].lv, R.bc[k].l0, R.bc[k].nl, R.bc[k].bw, R.bc[k].bh, R.bc[k].im->d.target == NVN_TEXTURE_TARGET_3D, true, false);
         vka_img_written(R.bc[k].im);
     }
     if (n_sw > 0 && vka_rp_flush_wait()) {
@@ -1621,11 +1620,6 @@ void vka_tbuf_stats(char *b, size_t n, double frames) {
 // viewed in place is watched with the dirty tracker; once neither the CPU nor the GPU has written it for 8 submissions it is viewed in place, until a write sends
 // it back to copies for good. The table is the recording thread's (as g_tbc), rebuilt without stale and refilled ranges when full (pn_tex_tbuf_static_get)
 static void tbs_protect(PnTbufStatic *e) { e->stamp = nvn_dirty_now(); nvn_dirty_protect((const void *)(uintptr_t)e->addr, (size_t)e->n); }   // stamp, then protect (nvn_dirty.h)
-static void tbs_note(const PnTbufStatic *e, const char *what) {
-    static _Atomic int nl; if (atomic_fetch_add(&nl, 1) >= 24) return;
-    uint64_t vka_frame(void);
-    VLOG("tbuf static: frame %llu: the texel buffer at %#llx (%llu bytes) %s (DM_VK_TBUF_STATIC)", (unsigned long long)vka_frame(), (unsigned long long)e->addr, (unsigned long long)e->n, what);
-}
 static int tbuf_static(uint64_t addr, uint64_t n) {   // 1 = view it in place
     bool fresh = false;
     PnTbufStatic *e = pn_tex_tbuf_static_get(&g_tbs, addr, n, g_tbs_sub, &fresh);
@@ -1643,9 +1637,11 @@ static int tbuf_static(uint64_t addr, uint64_t n) {   // 1 = view it in place
     int place = pn_tex_tbuf_static_step(e, g_tbs_sub, wrote, gpu, &protect);
     if (protect) tbs_protect(e);
     if (e->state != was) {
-        if (e->state == PnTbufState_Static) { g_tbs_static++; tbs_note(e, "has not been written by the CPU or the GPU for 8 submissions: viewed in place"); }
-        else if (was == PnTbufState_Static) { g_tbs_back++; tbs_note(e, gpu ? "was written by the GPU after it was found static: copied again for good" : "was written by the CPU after it was found static: copied again for good"); }
-        else { g_tbs_dyn++; tbs_note(e, "is refilled: copied for good, no longer watched"); }
+        uint64_t vka_frame(void);
+        if (e->state == PnTbufState_Static) g_tbs_static++;
+        else if (was == PnTbufState_Static) g_tbs_back++;
+        else g_tbs_dyn++;
+        vka_draw_tbs_log(vka_frame(), e->addr, e->n, was, e->state, gpu != 0);
     }
     if (place) g_tbs_place++;
     return place;
@@ -1711,9 +1707,13 @@ static int tbuf_img_make(int tid, uint8_t dim, int dry) {
 static VkBufferView tbuf_view(const vka_shader *sh, int tid, const vka_res *r, int storage) {
     uint64_t addr, bytes; VkFormat f; uint32_t texel; int want = r->dim & DMSH_VK_DIM_SINT ? 2 : r->dim & DMSH_VK_DIM_UINT ? 1 : 0;
     if (!vka_tex_id_tbuf_rec(tid, want, storage, &addr, &bytes, &f, &texel)) {   // PEANUTS: recording-thread memo
-        static _Atomic int nm; if (!(r->flags & VKA_RF_DYN) && atomic_fetch_add(&nm, 1) < 8) { char why[320]; vka_tex_id_desc(tid, why, sizeof why);
-            VRED("shader %016llx binding %u: texture ID %d is not a buffer texture this device can bind as a %s texel buffer: it reads as an empty one (%s)", (unsigned long long)sh->key, r->binding, tid, storage ? "storage" : "uniform", why); }
-        return VK_NULL_HANDLE; }
+        if (!(r->flags & VKA_RF_DYN)) {
+            char why[320];
+            vka_tex_id_desc(tid, why, sizeof why);
+            vka_draw_tbuf_view_miss_log(sh->key, r->binding, tid, storage != 0, why);
+        }
+        return VK_NULL_HANDLE;
+    }
     VkBuffer b; VkDeviceSize o; uint64_t run = vka_gpu_addr_run(addr, bytes, &b, &o);   // PEANUTS: virtual pool texel buffers
     uint32_t al = (uint32_t)V.props.limits.minTexelBufferOffsetAlignment; if (!al) al = 1;
     if (DRAW_DBG(PN_DBG_TBUF_LOG)) {   // PEANUTS: DM_VK_TBUF_LOG=<lines> (diagnostic, live): each texel buffer binding as it is resolved: where, how large, its view format and texel size, in place or copied, its first words
@@ -1787,9 +1787,9 @@ static VkBufferView tbuf_view(const vka_shader *sh, int tid, const vka_res *r, i
         // PEANUTS end
     }
     if (run < bytes || (o % al)) {
-        static _Atomic int nm; if (atomic_fetch_add(&nm, 1) < 8) VRED("shader %016llx binding %u: the buffer texture at %#llx (%llu bytes) is %s: it reads as an empty texel buffer", (unsigned long long)sh->key, r->binding,
-            (unsigned long long)addr, (unsigned long long)bytes, run < bytes ? "not in placed guest memory" : "not aligned to the device's texel buffer offset");
-        return VK_NULL_HANDLE; }
+        vka_draw_tbuf_unview_log(sh->key, r->binding, addr, bytes, run < bytes);
+        return VK_NULL_HANDLE;
+    }
     uint64_t mx = (uint64_t)V.props.limits.maxTexelBufferElements; if (texel && bytes / texel > mx) bytes = mx * texel;
     if (storage && (r->flags & (DMSH_VK_BF_RW | DMSH_VK_BF_ATOMIC)) && DRAW_LIVE_BOOL(tbuf_gw, 1)) vka_tex_gw_tbuf(addr, bytes);   // PEANUTS: the shader may store into it: the CPU does not have those bytes until this submission is done
     uint64_t gen = vka_mem_gen();
@@ -2824,13 +2824,7 @@ static void prepass_unlisted(const vka_dstate *d, const p_set_rt *rt, int has_rt
     uint32_t matches = pn_rg_prepass_unlisted(&log, draw, depth_only(d, rt, has_rt),
                                                d->ds.df == NVN_DEPTH_FUNC_EQUAL,
                                                (const uint64_t *)cut, count);
-    while (matches) {
-        unsigned k = (unsigned)__builtin_ctz(matches);
-        matches &= matches - 1;
-        VRED("mesh_prepass_cut: a depth-only draw of mesh %016llx (pixel shader %016llx), then an EQUAL draw of mesh %016llx (pixel shader %016llx) from the same indirect record "
-             "and depth image, and no profile row lists the pair: its prepass is drawn as the game asks (packer/mesh_prepass_pairs.py; rendering.md \"Depth-only mesh "
-             "prepass drawn as spikes on Qualcomm's driver\")", (unsigned long long)log.recent[k].key, (unsigned long long)log.recent[k].fs, (unsigned long long)key, fs ? (unsigned long long)fs->key : 0ull);
-    }
+    vka_draw_prepass_unlisted_emit(matches, &log, key, fs ? fs->key : 0ull);
 }
 // -1: a prepass draw, not drawn; 1: a colour draw to test LEQUAL for EQUAL; 2 + i: a colour draw that prepass_draw gives its depth first (pair i); 0: neither
 static int mesh_cut(const vka_dstate *d, const p_set_rt *rt, int has_rt, uint64_t key, uint64_t ind, vka_shader *fs) {
@@ -2839,9 +2833,10 @@ static int mesh_cut(const vka_dstate *d, const p_set_rt *rt, int has_rt, uint64_
 #else
     static const uint64_t cut[][4] = DM_GAME_MESH_PREPASS_CUT;
 #endif
-    if (g_fs_sub || g_pp_side) return 0;
     int m = DRAW_LIVE_I32(mesh_prepass_skip, -1);
-    if (m < 0 ? V.memu || !vka_hal_defaults()->mesh_prepass_skip : !m) return 0;   // (through compute the driver's mesh stage, whose fault this is, is not used)
+    bool on = vka_draw_mesh_cut_enabled(m, V.memu != 0, vka_hal_defaults()->mesh_prepass_skip != 0, g_fs_sub != NULL, g_pp_side != 0);
+    if (!on)
+        return 0;   // (through compute the driver's mesh stage, whose fault this is, is not used)
     uint64_t vka_frame(void), f = vka_frame() + 1, dep = depth_id(rt, has_rt);
     prepass_unlisted(d, rt, has_rt, key, ind, fs, f, dep);
     for (int i = 0; i < DM_GAME_NMESH_PREPASS_CUT && i < 64; i++) {
@@ -2877,9 +2872,7 @@ static int prepass_draw(const vka_dstate *d, const p_set_rt *rt, int has_rt, con
     d2.ds = s->ds; memcpy(d2.st_vmask, s->st_vmask, sizeof d2.st_vmask); memcpy(d2.st_wmask, s->st_wmask, sizeof d2.st_wmask); memcpy(d2.st_ref, s->st_ref, sizeof d2.st_ref);
     d2.poly = s->poly; d2.po = s->po; d2.depth_clamp = s->depth_clamp; d2.color = s->color; d2.alpha_ref = s->alpha_ref; d2.ms = s->ms;
     d2.chmask.mask = 0;
-    static _Atomic int logged; if (atomic_fetch_add(&logged, 1) < 4)
-        VLOG("mesh_prepass_cut: the depth of prepass %016llx drawn with colour mesh %016llx and pixel shader %016llx (inputs moved), then the colour pass as asked",
-             (unsigned long long)cut[i][0], (unsigned long long)cut[i][1], (unsigned long long)s->fs->key);
+    vka_draw_prepass_draw_log(cut[i][0], cut[i][1], s->fs->key);
     g_fs_sub = fs; g_sub_drawn = 0; draw_body(&d2, rt, has_rt, sc, has_sc, dw, NULL); g_fs_sub = NULL;
     return g_sub_drawn;
 }
@@ -2896,8 +2889,7 @@ static int mesh_writes(vka_shader *const *sh) {
 static void prepass_side(const vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, vka_shader *const *sh) {
     if (!DRAW_LIVE_BOOL(mesh_prepass_side, 1) || !mesh_writes(sh)) return;
     static vka_dstate d2; d2 = *d; d2.rast_discard = 1;
-    static _Atomic int logged; if (atomic_fetch_add(&logged, 1) < 4)
-        VLOG("mesh_prepass_cut: prepass %016llx writes guest memory: run with rasterizer discard, so its writes happen and nothing is rasterized", (unsigned long long)sh[7]->key);
+    vka_draw_prepass_side_log(sh[7]->key);
     g_pp_side = 1; draw_body(&d2, rt, has_rt, sc, has_sc, dw, NULL); g_pp_side = 0;
 }
 // Indirect-count multi-draws (nvnCommandBufferMultiDraw*IndirectCount, hle_nvn.c: one record per draw, each naming the whole multi-draw). NVN's GPU reads the count when
