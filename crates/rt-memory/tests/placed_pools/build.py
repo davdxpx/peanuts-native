@@ -21,7 +21,7 @@ PARTS = [
     ('typedef struct { seg_t *s; int n, cap; } segvec;', '// Give a detached segment back'),
     ('static PnHoles *g_hole;', 'static int release_part('),
     ('static void holes_cut(', 'static int compact('),
-    ('static int compact(', '// DM_VK_DEFER_FREE'),
+    ('static int compact(', 'static int defer_free_on(void) {'),
     ('static void holes_gone(', '// Without placed maps'),
     ('static void lazy_release_note(uintptr_t lo, uintptr_t hi);', '// Diagnostics (DM_VK_NANSCAN): the segment'),
     ('typedef struct { uintptr_t mem; uint64_t size; seglist segs;', '// The default is'),
