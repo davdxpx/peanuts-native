@@ -5,24 +5,36 @@
 //! Under `diag::host` (`/// cbindgen:ignore`): no `pn_vk_backend.h` regeneration needed
 //! and zero FFI overhead on normal frame presents.
 
-use super::replay::{gpb_gpu_ms, now_ns, vka_rt_cfg};
+use super::replay::{gpb_gpu_ms, now_ns, vka_hung, vka_rt_cfg};
+use super::vk::DEVICE_LOST;
 use super::{red, say};
 use crate::present::{
-    PnVkbGuestWindow, PnVkbPanelLineInput, PnVkbPastTiming, PnVkbPresEntry, PnVkbScalerPlan,
-    pn_vkb_guest_window_enter, pn_vkb_guest_window_invalidate, pn_vkb_present_fill_fence_note,
-    pn_vkb_present_fps_target, pn_vkb_present_panel_line, pn_vkb_present_test_hang_fence,
-    pn_vkb_present_timing_poll,
+    PnVkbGuestWindow, PnVkbPanelLineInput, PnVkbPastTiming, PnVkbPresEntry, PnVkbPresent,
+    PnVkbScalerPlan, PnVkbSwapchain, pn_vkb_guest_window_enter, pn_vkb_guest_window_invalidate,
+    pn_vkb_present_fill_fence_note, pn_vkb_present_fps_target, pn_vkb_present_panel_line,
+    pn_vkb_present_rb_should_poll, pn_vkb_present_test_hang_fence, pn_vkb_present_timing_poll,
+    pn_vkb_swapchain_suboptimal,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::{Acquire, Relaxed, Release}};
+use core::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicU32,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use rt_config::PnEngineConfig;
 use rt_config::env_store::pn_rt_env_get;
 use rt_scheduler::PN_ACQ_TIMEOUTS;
 use rt_scheduler::latency::{
-    pn_sched_latency_acquired, pn_sched_latency_hold, pn_sched_latency_start,
+    pn_sched_latency_acquired, pn_sched_latency_hold, pn_sched_latency_on,
+    pn_sched_latency_present, pn_sched_latency_queued, pn_sched_latency_report,
+    pn_sched_latency_start,
+};
+use rt_scheduler::present_policy::{
+    pn_sched_acq_timeout, pn_sched_acq_wait_note, pn_sched_acq_wait_step,
 };
 use rt_scheduler::present_time::PnPresentClock;
+
+type WaitForFencesFn = unsafe extern "C" fn(*mut c_void, u32, *const u64, u32, u64) -> i32;
 
 unsafe extern "C" {
     fn pn_sched_panel_spread(iv_ms: *const f64, n: u32, refresh_ms: f64, out: *mut u32);
@@ -30,16 +42,25 @@ unsafe extern "C" {
     fn vka_fp_host(who: *const c_char) -> u64;
     fn vka_rt_selftest_frames() -> c_int;
     fn nxhost_vk_selftest(window: *mut c_void, frames: c_int) -> c_int;
+    fn vka_gpu_stuck(r: c_int, what: *const c_char);
     safe fn vka_fence_last() -> u64;
     safe fn vka_panel_tick(period_ns: u64) -> u64;
+    safe fn gpb_stats(passes: *mut u64, draws: *mut u64);
 }
 
 const NS_PER_SEC: i64 = 1_000_000_000;
 const SETTLE_SLACK_MS: f64 = 50.0;
 const LATENCY_HOLD_NS: i64 = 50_000_000;
+const SLOT_WAIT_STEP_NS: u64 = 100_000_000;
 const TEST_HANG_DEFAULT_AT: i32 = 600;
 const ERR_LOG_CAP: u32 = 8;
 const WAIT_CLAMP_LOG_CAP: u32 = 4;
+
+const VK_SUCCESS: i32 = 0;
+const VK_TIMEOUT: i32 = 2;
+const VK_ERROR_SURFACE_LOST_KHR: i32 = -1_000_000_000;
+const VK_SUBOPTIMAL_KHR: i32 = 1_000_001_003;
+const VK_ERROR_OUT_OF_DATE_KHR: i32 = -1_000_001_004;
 
 const ERR_ACQ_TIMEOUT: c_int = 0;
 const ERR_ACQ: c_int = 1;
@@ -50,6 +71,7 @@ static WARN_FSR_TOLD: AtomicBool = AtomicBool::new(false);
 static WARN_FSR_NO_VIEW_TOLD: AtomicBool = AtomicBool::new(false);
 static WARN_CRT_TOLD: AtomicBool = AtomicBool::new(false);
 static WARN_SGSR_TOLD: AtomicBool = AtomicBool::new(false);
+static HUNG_PRES_TOLD: AtomicBool = AtomicBool::new(false);
 static WAIT_CLAMP_LOGS: AtomicU32 = AtomicU32::new(0);
 static GATE_AFTER_PRESENT: AtomicI32 = AtomicI32::new(-1);
 static FPS_TARGET_CACHE: AtomicI32 = AtomicI32::new(-1);
@@ -892,6 +914,185 @@ pub unsafe extern "C" fn vka_pres_latency_frame(
     );
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AcquireOutcome {
+    RenewAndDrop,
+    SuboptimalContinue,
+    CheckTimeout,
+}
+
+fn classify_acquire_result(r: i32) -> AcquireOutcome {
+    if r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR {
+        AcquireOutcome::RenewAndDrop
+    } else if r == VK_SUBOPTIMAL_KHR {
+        AcquireOutcome::SuboptimalContinue
+    } else {
+        AcquireOutcome::CheckTimeout
+    }
+}
+
+/// Waits for a present slot's prior copy fence, handles hang/device loss, and polls readback.
+///
+/// Returns `1` when the slot is ready to reuse, or `0` to abort presenting this frame.
+///
+/// # Safety
+/// `dev` and `wait_fn` must be valid when `submitted != 0`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_pres_wait_slot_done(
+    dev: *mut c_void,
+    fence: u64,
+    submitted: c_int,
+    rb: c_int,
+    wait_fn: Option<WaitForFencesFn>,
+) -> c_int {
+    let mut rb_fw = VK_SUCCESS;
+    if submitted != 0 {
+        if let Some(wait) = wait_fn {
+            while vka_hung() == 0 {
+                // SAFETY: `dev`, `fence`, and `wait` are valid for the slot wait.
+                rb_fw = unsafe { wait(dev, 1, &fence, 1, SLOT_WAIT_STEP_NS) };
+                if rb_fw != VK_TIMEOUT {
+                    break;
+                }
+            }
+        }
+    }
+    if vka_hung() != 0 {
+        if !HUNG_PRES_TOLD.swap(true, Relaxed) {
+            red!("GPU hang: nothing more is presented");
+        }
+        return 0;
+    }
+    if rb_fw == DEVICE_LOST {
+        // SAFETY: static NUL-terminated reason string.
+        unsafe { vka_gpu_stuck(DEVICE_LOST, c"vkWaitForFences on a present".as_ptr()) };
+    }
+    if pn_vkb_present_rb_should_poll(rb, rb_fw) {
+        // SAFETY: slot fence wait completed with success or device loss.
+        unsafe { crate::texture::vka_rb_poll(fence, rb_fw) };
+    }
+    c_int::from(rb_fw == VK_SUCCESS)
+}
+
+/// Processes `vkAcquireNextImageKHR`'s result, renewing the swapchain or resetting `acq_to`.
+///
+/// Returns `1` when the acquired image may be presented, or `0` to drop it.
+///
+/// # Safety
+/// `acq_to`, `vkp`, `sc`, and `win` must match `vka_present.c`'s present-thread state.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_pres_handle_acquire_result(
+    r: i32,
+    acq_to: *mut i32,
+    vkp: *mut PnVkbPresent,
+    sc: *mut PnVkbSwapchain,
+    win: *mut c_void,
+) -> c_int {
+    match classify_acquire_result(r) {
+        AcquireOutcome::RenewAndDrop => {
+            if !sc.is_null() {
+                // SAFETY: caller supplies the present thread's swapchain.
+                unsafe { (*sc).renew = true };
+            }
+            return 0;
+        }
+        AcquireOutcome::SuboptimalContinue => {
+            // SAFETY: caller supplies the present thread's state.
+            unsafe { pn_vkb_swapchain_suboptimal(vkp, sc, win) };
+        }
+        AcquireOutcome::CheckTimeout => {}
+    }
+    // SAFETY: `acq_to` points to the present thread's consecutive timeout counter.
+    if !acq_to.is_null() && unsafe { pn_sched_acq_timeout(acq_to, r == VK_TIMEOUT) } {
+        vka_pres_err_log(ERR_ACQ_TIMEOUT, 0);
+        if !sc.is_null() {
+            // SAFETY: caller supplies the present thread's swapchain.
+            unsafe { (*sc).renew = true };
+        }
+    }
+    if r == DEVICE_LOST {
+        // SAFETY: static NUL-terminated reason string.
+        unsafe { vka_gpu_stuck(DEVICE_LOST, c"vkAcquireNextImageKHR".as_ptr()) };
+    }
+    if r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR {
+        vka_pres_err_log(ERR_ACQ, r);
+        return 0;
+    }
+    1
+}
+
+/// Waits on the acquire fence before taking the queue lock (`DM_VK_ACQ_CPU_WAIT`).
+///
+/// Returns the elapsed wait duration in nanoseconds.
+///
+/// # Safety
+/// `dev` and `wait_fn` must be valid for `vkWaitForFences`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_pres_acq_cpu_wait(
+    dev: *mut c_void,
+    af: u64,
+    wait_fn: Option<WaitForFencesFn>,
+) -> u64 {
+    let Some(wait) = wait_fn else {
+        return 0;
+    };
+    let mut ar = VK_TIMEOUT;
+    let at0 = now_ns();
+    let mut aw = 0u64;
+    loop {
+        let step = pn_sched_acq_wait_step(ar, aw, vka_hung() != 0);
+        if step == 0 {
+            break;
+        }
+        // SAFETY: `dev`, `af`, and `wait` are valid for the bounded fence wait.
+        ar = unsafe { wait(dev, 1, &af, 1, step) };
+        aw = now_ns().saturating_sub(at0);
+    }
+    if ar == DEVICE_LOST {
+        // SAFETY: static NUL-terminated reason string.
+        unsafe { vka_gpu_stuck(DEVICE_LOST, c"vkWaitForFences on the acquired image".as_ptr()) };
+    }
+    pn_sched_acq_wait_note(aw, ar != VK_SUCCESS);
+    aw
+}
+
+/// Records the submitted timestamp for a game frame when latency tracking is active.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_pres_latency_queued(ticket: u64, submitted: u64) {
+    if ticket != 0 && pn_sched_latency_on() {
+        pn_sched_latency_queued(ticket, submitted, now_ns());
+    }
+}
+
+/// Logs a pending latency pacing report line if latency tracking is active.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_pres_latency_report(ticket: u64) {
+    if !pn_sched_latency_on() {
+        return;
+    }
+    let mut line = [0 as c_char; 2048];
+    // SAFETY: `line` holds exact capacity for `pn_sched_latency_report`.
+    if unsafe { pn_sched_latency_report(ticket, line.as_mut_ptr(), line.len()) } {
+        // SAFETY: `pn_sched_latency_report` NUL-terminates `line` on `true`.
+        say!("{}", unsafe { super::text(line.as_ptr()) });
+    }
+}
+
+/// Records a reserved present ticket for latency pacing if latency tracking is active.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_pres_latency_present(
+    ticket: u64,
+    limit_fn: Option<extern "C" fn() -> c_int>,
+) {
+    if !pn_sched_latency_on() {
+        return;
+    }
+    let mut draws = 0u64;
+    gpb_stats(null_mut(), &mut draws);
+    let limit = limit_fn.map_or(0, |f| f());
+    pn_sched_latency_present(ticket, draws, limit, now_ns());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1046,5 +1247,47 @@ mod tests {
                 null_mut(),
             );
         }
+    }
+
+    #[test]
+    fn acquire_result_classification_matches_vulkan_contract() {
+        assert_eq!(
+            classify_acquire_result(VK_ERROR_OUT_OF_DATE_KHR),
+            AcquireOutcome::RenewAndDrop
+        );
+        assert_eq!(
+            classify_acquire_result(VK_ERROR_SURFACE_LOST_KHR),
+            AcquireOutcome::RenewAndDrop
+        );
+        assert_eq!(
+            classify_acquire_result(VK_SUBOPTIMAL_KHR),
+            AcquireOutcome::SuboptimalContinue
+        );
+        assert_eq!(
+            classify_acquire_result(VK_SUCCESS),
+            AcquireOutcome::CheckTimeout
+        );
+        assert_eq!(
+            classify_acquire_result(VK_TIMEOUT),
+            AcquireOutcome::CheckTimeout
+        );
+        assert_eq!(
+            classify_acquire_result(DEVICE_LOST),
+            AcquireOutcome::CheckTimeout
+        );
+        let mut sc = PnVkbSwapchain::default();
+        unsafe {
+            assert_eq!(
+                vka_pres_handle_acquire_result(
+                    VK_ERROR_OUT_OF_DATE_KHR,
+                    null_mut(),
+                    null_mut(),
+                    &mut sc,
+                    null_mut(),
+                ),
+                0
+            );
+        }
+        assert!(sc.renew);
     }
 }

@@ -204,6 +204,12 @@ void vka_pres_init_note(int pq_refused);
 void vka_pres_settle_wait(double ms, void *pmu, void *pcv, const int *thread_up, const uint64_t *pq_done, const uint64_t *pq_fill);
 void vka_pres_fill_fence_note(uint64_t ticket, uint64_t fence);
 void vka_pres_latency_frame(void *pmu, void *pcv, const uint64_t *pq_read, const uint64_t *pq_in, const uint64_t *pq_fill, const double *period_base, size_t pq_stride, size_t pq_len, int apart, uint64_t frame);
+int vka_pres_wait_slot_done(void *dev, uint64_t fence, int submitted, int rb, void *vk_wait_for_fences);
+int vka_pres_handle_acquire_result(int r, int *acq_to, void *vkp, void *sc, void *win);
+uint64_t vka_pres_acq_cpu_wait(void *dev, uint64_t af, void *vk_wait_for_fences);
+void vka_pres_latency_queued(uint64_t ticket, uint64_t submitted);
+void vka_pres_latency_report(uint64_t ticket);
+void vka_pres_latency_present(uint64_t ticket, int (*limit_fn)(void));
 static int present_one(const pq_item *it) {
     if (!g_sc.surface || vka_hung()) return 0;
     { static int rw = -1; int w = pn_vkb_present_pretransform(PRES_LIVE()); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_sc.renew = true; } rw = w; }
@@ -220,14 +226,10 @@ static int present_one(const pq_item *it) {
         vka_tex_drop(im);
         return 0;
     }
-    VkResult rb_fw = VK_SUCCESS;
-    for (; g_fr[k].submitted && !vka_hung() && (rb_fw = vk.vkWaitForFences(V.dev, 1, &g_fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT;) {}
-    if (vka_hung()) { VRED_ONCE("GPU hang: nothing more is presented"); vka_tex_drop(im); return 0; }
-    // texture readback for the companion runtime (vka_readback.inc): rb is 0 unless a companion's request is queued or its copy in flight, and then this present hands over the copies that rode on frame k's fence, records the queued ones below and notes their fence. After a wait that failed the copy may be in flight still: the slot stays as it is for the next one, unless the device is lost
+    // The frame's last copy done, bounded: after a GPU hang (vka_dev.c) nothing more is presented.
+    // texture readback (vka_readback.inc): rb is 0 unless a request is queued or in flight.
     int rb = atomic_load_explicit(&vka_rb_on, memory_order_relaxed);
-    if (rb_fw == VK_ERROR_DEVICE_LOST) vka_device_lost("vkWaitForFences on a present");
-    if (pn_vkb_present_rb_should_poll(rb, rb_fw)) vka_rb_poll(g_fr[k].fence, rb_fw);
-    if (rb_fw != VK_SUCCESS) { vka_tex_drop(im); return 0; }
+    if (!vka_pres_wait_slot_done(V.dev, (uint64_t)g_fr[k].fence, g_fr[k].submitted, rb, (void *)vk.vkWaitForFences)) { vka_tex_drop(im); return 0; }
     pn_vkb_pane_slot(k, g_fr[k].submitted);
     if (g_fr[k].held) { vka_tex_drop(g_fr[k].held); g_fr[k].held = NULL; }
     if (!pn_vkb_present_fsr_wanted(g_vkp, PRES_LIVE())) pn_vkb_present_fsr_free(g_vkp, k);   // FSR switched off live: frame k's fence is signalled, so its intermediate image is no longer read
@@ -244,14 +246,11 @@ static int present_one(const pq_item *it) {
     uint64_t acq_dt = now_ns() - t0;
     g_drawable_ns += acq_dt;
     g_fg_acq_ns += acq_dt;   // per-game-frame swapchain acquire wait
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) { g_sc.renew = true; vka_tex_drop(im); return 0; }
-    if (r == VK_SUBOPTIMAL_KHR) pn_vkb_swapchain_suboptimal(g_vkp, &g_sc, g_win);   // presented this once; the next present recreates when the size or the rotation changed
-    if (pn_sched_acq_timeout(&g_acq_to, r == VK_TIMEOUT)) {   // the presentation engine gives no image back: a new swapchain at the next present (pn_scheduler.h)
-        vka_pres_err_log(0, 0);
-        g_sc.renew = true;
-    }
-    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("vkAcquireNextImageKHR");
-    if (r && r != VK_SUBOPTIMAL_KHR) { vka_pres_err_log(1, r); vka_tex_drop(im); return 0; }
+    if (!vka_pres_handle_acquire_result(r, &g_acq_to, g_vkp, &g_sc, g_win)) { vka_tex_drop(im); return 0; }
+    vk.vkResetFences(V.dev, 1, &g_fr[k].fence);
+    VkCommandBuffer cb = g_fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
+    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    vk.vkBeginCommandBuffer(cb, &bi);
     // DM_RES_SCALE (vka_tex.c vka_resscale.inc): from here to the command buffer's end the window texture's size, scale and handle are read under vka_rs_mu,
     // which a change of its scale on the recording thread only tries to take (the present holds the texture across frames, so its holds cannot stand for "in use now")
     int rs_lock = vka_rs_on(); if (rs_lock) pthread_mutex_lock(&vka_rs_mu);
@@ -363,18 +362,10 @@ static int present_one(const pq_item *it) {
         VkResult vka_tl_wait(VkSemaphore s, uint64_t v, uint64_t timeout_ns); vka_tl_wait(V.tl, it->fence, vka_hang_ns());   // a timeout: the submission below waits as before, and the hang handling sees it
         g_fg_gpu_ns += now_ns() - gt0;   // game's GPU wait (excludes present's copy fence)
     }
-    // Wait outside the queue lock only when this acquire used a fence. The GPU still waits on the semaphore after a CPU timeout.
-    if (af) {
-        VkResult ar = VK_TIMEOUT;
-        uint64_t at0 = now_ns(), aw = 0, step;
-        while ((step = pn_sched_acq_wait_step(ar, aw, vka_hung()))) {
-            ar = vk.vkWaitForFences(V.dev, 1, &af, VK_TRUE, step);
-            aw = now_ns() - at0;
-        }
-        if (ar == VK_ERROR_DEVICE_LOST) vka_device_lost("vkWaitForFences on the acquired image");
-        pn_sched_acq_wait_note(aw, ar != VK_SUCCESS);
-        g_fg_acq_ns += aw;   // the display holding the image back, as a wait inside the acquire is
-    }
+    // The acquired image free before the queue lock is taken (DM_VK_ACQ_CPU_WAIT): with FIFO an acquire returns while the display still shows the image, and a copy submitted
+    // then holds the one queue, with everything the replay submits after it, until the image comes back. The copy cannot start before that anyway, so only this thread
+    // waits. The submission keeps the acquire's semaphore: after a wait that ran out it holds the queue as it does without the switch
+    if (af) g_fg_acq_ns += vka_pres_acq_cpu_wait(V.dev, (uint64_t)af, (void *)vk.vkWaitForFences);   // the display holding the image back, as a wait inside the acquire is
     // No gate pending when the copy goes to the queue (vka_dev.c vka_gate_drain_until): on Turnip the driver would hold the copy back behind the gated work while Android already shows the image. DM_VK_PRESENT_GATE_WAIT=<ms> (live; the HAL's present_gate_wait_ms: 30 on Turnip, 0 = off elsewhere): the longest wait, after which the present goes on as before
     double gw_ms = present_gate_wait_ms();
     uint64_t gw_ns = (uint64_t)(gw_ms * 1e6), gw_t0 = now_ns(), gw_until = gw_t0 + gw_ns; int gw_had = 0, gw_left = 0;   // (the deadline can pass while the queue lock is dropped)
@@ -426,8 +417,8 @@ static int present_one(const pq_item *it) {
         pthread_mutex_unlock(&V.qmu);
 complete:
     g_fr[k].held = im;
-    g_fr[k].submitted = !r;
-    if (!r && it->ticket && PN_SCHED(pn_sched_latency_on(), 0)) PN_SCHED(pn_sched_latency_queued(it->ticket, th1, now_ns()), (void)0);
+    g_fr[k].submitted = !r;   // a failed submission leaves the fence reset: nothing would ever signal it, and the wait for slot k would not end
+    if (!r) vka_pres_latency_queued(it->ticket, th1);
     vka_ctl_shot_done(r ? VK_NULL_HANDLE : g_fr[k].fence);
     if (rb) vka_rb_submitted(g_fr[k].fence, !r);   // texture readback: the copies recorded above are done when this fence signals
     if ((r ? r : pr) == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");
@@ -484,7 +475,7 @@ static void *present_main(void *arg) {
         if (shown && peanuts_tick) peanuts_tick();   // the companion's per-frame tick (engine/peanuts)
         if (!shown || !V.display_timing || g_sc.mailbox) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);
         vka_fps_note(shown, 0);
-        if (PN_SCHED(pn_sched_latency_on(), 0)) { char line[2048]; if (PN_SCHED(pn_sched_latency_report(it.ticket, line, sizeof line), (line[0] = 0))) VLOG("%s", line); }
+        vka_pres_latency_report(it.ticket);
         pthread_mutex_lock(&g_pmu);
         if (it.ticket > g_pq_done) g_pq_done = it.ticket;
         pthread_cond_broadcast(&g_pcv);
@@ -515,7 +506,7 @@ uint64_t vka_present_reserve(void) {
     }
     uint64_t tk = ++g_pq_in;
     pthread_mutex_unlock(&g_pmu);
-    if (PN_SCHED(pn_sched_latency_on(), 0)) { int nxhost_fps_limit_get(void) __attribute__((weak)); uint64_t dr; gpb_stats(NULL, &dr); PN_SCHED(pn_sched_latency_present(tk, dr, &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0, now_ns()), (void)dr); }
+    { int nxhost_fps_limit_get(void) __attribute__((weak)); vka_pres_latency_present(tk, &nxhost_fps_limit_get); }
     return tk;
 }
 void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4], vka_img *pin) {   // pin, taken on the game's thread before it can finalize the texture
