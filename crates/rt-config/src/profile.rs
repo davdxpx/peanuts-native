@@ -6,9 +6,21 @@
 mod layout;
 use layout::{Profile, SCHEMA};
 use std::ffi::{CStr, c_char};
+use std::sync::Mutex;
 use std::{fs, ptr};
 
 static mut SEED: Option<Box<[u8]>> = None;
+static DRS_ROWS: Mutex<Vec<([u8; 48], [u64; 4])>> = Mutex::new(Vec::new());
+
+/// Looks up the `drs_ctl` offsets (`[params, pick, budget, preset]`) for `main`'s build ID
+/// from the runtime profile loaded by `pn_profile_load`.
+pub fn drs_ctl_for_build(build_id: &[u8]) -> Option<[u64; 4]> {
+    let rows = DRS_ROWS.lock().unwrap_or_else(|e| e.into_inner());
+    rows.iter().find_map(|(build, params)| {
+        let len = build.iter().position(|&b| b == 0).unwrap_or(build.len());
+        (&build[..len] == build_id).then_some(*params)
+    })
+}
 
 fn validate(p: &Profile) -> Result<(), &'static CStr> {
     if p.magic != 0x504e5052 {
@@ -119,7 +131,16 @@ unsafe extern "C" fn pn_profile_load(dst: *mut Profile, path: *const c_char) -> 
     // All fields are integers or arrays of integers. Copy padding too, as in the C loader.
     unsafe {
         ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast(), bytes.len());
-        validate(&*dst).err().map_or(ptr::null(), CStr::as_ptr)
+        if let Err(err) = validate(&*dst) {
+            return err.as_ptr();
+        }
+        let p = &*dst;
+        let mut rows = DRS_ROWS.lock().unwrap_or_else(|e| e.into_inner());
+        rows.clear();
+        for row in &p.drs_ctl[..p.ndrs_ctl as usize] {
+            rows.push((row.build, row.params));
+        }
+        ptr::null()
     }
 }
 
@@ -290,6 +311,20 @@ mod tests {
         assert_eq!(read(c"Cargo.toml", 4).unwrap(), b"[pac");
         #[cfg(unix)]
         assert!(read(c"/dev/zero", u64::MAX).unwrap().is_empty());
+    }
+
+    #[test]
+    fn drs_ctl_lookup_matches_nul_terminated_build_id() {
+        let mut build = [0u8; 48];
+        build[..8].copy_from_slice(b"e25c90c1");
+        let want = [0x38e100u64, 0x38de2c, 0x38dcbc, 0x38dbc8];
+        {
+            let mut rows = DRS_ROWS.lock().unwrap_or_else(|e| e.into_inner());
+            rows.clear();
+            rows.push((build, want));
+        }
+        assert_eq!(drs_ctl_for_build(b"e25c90c1"), Some(want));
+        assert_eq!(drs_ctl_for_build(b"deadbeef"), None);
     }
 
     #[test]

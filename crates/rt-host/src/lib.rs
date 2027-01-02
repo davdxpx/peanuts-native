@@ -10,6 +10,8 @@
 
 #[cfg(any(target_os = "android", test))]
 mod front_android;
+#[cfg(any(target_os = "android", test))]
+mod probe;
 
 #[cfg(target_os = "android")]
 #[global_allocator]

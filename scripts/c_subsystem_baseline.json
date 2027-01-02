@@ -144,10 +144,6 @@
     },
     "engine/host/plat/plat_android.c": 1039,
     "engine/host/plat/plat_guestmap.h": 8,
-    "engine/host/probe.c": {
-      "ceiling": 633,
-      "exception": "upstream/dev intake ba5eb6f58a"
-    },
     "engine/host/romfs_image.h": 19,
     "engine/host/tests/memory_profile/game_profile.h": 16,
     "engine/host/tests/memu/memu_fixtures.h": 105,

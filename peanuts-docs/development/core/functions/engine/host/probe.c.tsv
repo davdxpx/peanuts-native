@@ -1,0 +1,36 @@
+kind	name	function	commit	fate	where	test	why
+function	devtools_on			moved	crates/rt-host/src/probe/sys.rs::devtools_on	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	devtools_run			moved	crates/rt-host/src/probe/sys.rs::devtools_start	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	devtools_start			moved	crates/rt-host/src/probe/sys.rs::devtools_start	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	drs_apply			moved	crates/rt-host/src/probe/sys.rs::drs_apply	crates/rt-host/src/probe/drs.rs::clamp_applies_slack_backoff_and_decay	moved probe.c to rt-host::probe
+function	drs_auto			moved	crates/rt-host/src/probe/sys.rs::drs_auto	crates/rt-host/src/probe/drs.rs::clamp_applies_slack_backoff_and_decay	moved probe.c to rt-host::probe
+function	drs_budget			moved	crates/rt-host/src/probe/sys.rs::drs_budget	crates/rt-host/src/probe/drs.rs::cap_and_budget_scaling	moved probe.c to rt-host::probe
+function	drs_cap			moved	crates/rt-host/src/probe/sys.rs::drs_cap	crates/rt-host/src/probe/drs.rs::cap_and_budget_scaling	moved probe.c to rt-host::probe
+function	drs_clamp			moved	crates/rt-host/src/probe/sys.rs::drs_clamp	crates/rt-host/src/probe/drs.rs::clamp_applies_slack_backoff_and_decay	moved probe.c to rt-host::probe
+function	drs_hit			moved	crates/rt-host/src/probe/sys.rs::drs_hit	crates/rt-host/src/probe/drs.rs::clamp_applies_slack_backoff_and_decay	moved probe.c to rt-host::probe
+function	drs_install			moved	crates/rt-host/src/probe/sys.rs::drs_install	crates/rt-config/src/profile.rs::drs_ctl_lookup_matches_nul_terminated_build_id	moved probe.c to rt-host::probe
+function	live_env			moved	crates/rt-host/src/probe/sys.rs::live_env_buf	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	main_mod			moved	crates/rt-host/src/probe/sys.rs::find_module	crates/rt-host/src/probe/parse.rs::parses_probe_options_and_entries	moved probe.c to rt-host::probe
+function	nxhost_drs_set			moved	crates/rt-host/src/probe/sys.rs::nxhost_drs_set	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	poll_run			moved	crates/rt-host/src/probe/sys.rs::poll_run	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	poll_snap			moved	crates/rt-host/src/probe/sys.rs::poll_snap	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	probe_add			moved	crates/rt-host/src/probe/sys.rs::probe_add	crates/rt-host/src/probe/decode.rs::encodes_trampoline_slot	moved probe.c to rt-host::probe
+function	probe_dump_once			moved	crates/rt-host/src/probe/sys.rs::probe_dump_once	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	probe_heapcfg			moved	crates/rt-host/src/probe/parse.rs::parse_heap_cfg	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	probe_heapname			moved	crates/rt-host/src/probe/sys.rs::probe_heapname	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	probe_heapwalk			moved	crates/rt-host/src/probe/sys.rs::probe_heapwalk	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	probe_hit			moved	crates/rt-host/src/probe/sys.rs::probe_hit	crates/rt-host/src/probe/parse.rs::parses_probe_options_and_entries	moved probe.c to rt-host::probe
+function	probe_install			moved	crates/rt-host/src/probe/sys.rs::probe_install	crates/rt-host/src/probe/parse.rs::parses_probe_options_and_entries	moved probe.c to rt-host::probe
+function	probe_live			moved	crates/rt-host/src/probe/sys.rs::probe_live	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	probe_str			moved	crates/rt-host/src/probe/sys.rs::probe_str	crates/rt-host/src/probe/parse.rs::parses_probe_options_and_entries	moved probe.c to rt-host::probe
+function	probe_word			moved	crates/rt-host/src/probe/sys.rs::fmt_word	crates/rt-host/src/probe/parse.rs::parses_probe_options_and_entries	moved probe.c to rt-host::probe
+function	rd64			moved	crates/rt-host/src/probe/sys.rs::rd64	crates/rt-host/src/probe/parse.rs::parses_probe_options_and_entries	moved probe.c to rt-host::probe
+function	uc_sreg			moved	crates/rt-host/src/probe/sys.rs::uc_sreg_mut	crates/rt-host/src/probe/decode.rs::decodes_dc_zva_stp_str_and_rejects_ldp	moved probe.c to rt-host::probe
+function	watch_arm			moved	crates/rt-host/src/probe/sys.rs::watch_arm_loop	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	watch_decode			moved	crates/rt-host/src/probe/decode.rs::decode_store	crates/rt-host/src/probe/decode.rs::decodes_dc_zva_stp_str_and_rejects_ldp	moved probe.c to rt-host::probe
+function	watch_fault			moved	crates/rt-host/src/probe/sys.rs::watch_fault	crates/rt-host/src/probe/decode.rs::decodes_dc_zva_stp_str_and_rejects_ldp	moved probe.c to rt-host::probe
+function	watch_install			moved	crates/rt-host/src/probe/sys.rs::watch_install	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	watch_start			moved	crates/rt-host/src/probe/sys.rs::watch_start	crates/rt-host/src/probe/parse.rs::parses_live_watch_poll_dump_heap_and_drs	moved probe.c to rt-host::probe
+function	watch_val			moved	crates/rt-host/src/probe/sys.rs::watch_val	crates/rt-host/src/probe/decode.rs::decodes_dc_zva_stp_str_and_rejects_ldp	moved probe.c to rt-host::probe
+function	watch_where			moved	crates/rt-host/src/probe/sys.rs::fmt_sym_addr	crates/rt-host/src/probe/decode.rs::decodes_dc_zva_stp_str_and_rejects_ldp	moved probe.c to rt-host::probe
+branch	#ifdef DM_RUNTIME_PROFILE	drs_install		moved	crates/rt-config/src/profile.rs::drs_ctl_for_build	crates/rt-config/src/profile.rs::drs_ctl_lookup_matches_nul_terminated_build_id	runtime profile drs_ctl lookup moved into rt-config::profile

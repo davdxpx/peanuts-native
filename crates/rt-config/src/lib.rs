@@ -15,6 +15,8 @@ pub mod policy;
 // The existing profile_rt.h declares these legacy symbols separately.
 /// cbindgen:ignore
 mod profile;
+/// cbindgen:ignore
+pub use profile::drs_ctl_for_build;
 pub mod session;
 pub mod strings;
 pub mod temp_dir;
