@@ -40,7 +40,7 @@ line	ref	note	disposition	proof	phase	function
 354	#563	PEANUTS: #503 #505 #562 #563	obsolete	Same comment line listed once per reference; held by vka_draw.c "PEANUTS: #503 #505 #562 #563".	1	ub_flush
 364	PEANUTS	PEANUTS: resolve virtual pool buffers	obsolete	Inline call-site label on vka_gpu_addr_run in ub_flush (vka_draw.c:370).	w23	ub_flush
 365	PEANUTS	PEANUTS: counted	obsolete	Counter label; held by vka_draw.c "PEANUTS begin: the uses of guest memory that is not placed,...".	1	ub_flush
-370	#503	PEANUTS: #503 #505 #562 #563	open	plan: test - rt-rendergraph: overlapping inline updates in one flush get a transfer-to-transfer barrier so the later write wins.	1	ub_flush
+370	#503	PEANUTS: #503 #505 #562 #563	test	crates/rt-vk-backend/src/diag/host/draw_filters.rs::ub_flush_batch_size_and_overlap_barrier_rules (verifies 16-byte aligned batch sizing, 256 KiB cap, overflow checks, and overlap detection for transfer-to-transfer barriers).	1	ub_flush
 370	#505	PEANUTS: #503 #505 #562 #563	obsolete	Same comment line listed once per reference; held by vka_draw.c "PEANUTS: #503 #505 #562 #563".	1	ub_flush
 370	#562	PEANUTS: #503 #505 #562 #563	obsolete	Same comment line listed once per reference; held by vka_draw.c "PEANUTS: #503 #505 #562 #563".	1	ub_flush
 370	#563	PEANUTS: #503 #505 #562 #563	obsolete	Same comment line listed once per reference; held by vka_draw.c "PEANUTS: #503 #505 #562 #563".	1	ub_flush

@@ -321,13 +321,15 @@ int vka_vwin_any_dirty(void);
 int vka_vwin_prep(VkCommandBuffer cb, uint64_t addr, uint64_t len, int is_rw, int *need_gather);
 void vka_vwin_flush_dirty(VkCommandBuffer cb);
 void pn_mem_vw_invalidate_gathered(void);
+void vka_draw_ub_backoff_log(void);
+uint64_t vka_draw_ub_batch_size(const PnRgUbEntry *entries, size_t count);
+bool vka_draw_ub_overlaps_prior(const PnRgUbEntry *entries, size_t index);
 static void ub_flush(void) {
     if (!UB.q.n) return;
     if (g_diag & PN_VKB_DIAG_ACCESS) pn_vkb_overlap_op(PN_VKB_OP_UPDATE);
     // PEANUTS: deferred uniform updates keep several shadows (rt-rendergraph ub_defer.rs)
     uint32_t pre = pn_rg_ubtrk_prebar(&g_ub_trk, vka_bar_scoped(), UB.q.e, (uint32_t)UB.q.n, UB.q.lo, UB.q.hi);   // (ubtrk.rs) bit 0: a barrier first
-    static _Atomic int nbo;
-    if ((pre & 2) && !atomic_exchange(&nbo, 1)) VLOG("ub_flush: auto-backoff enabled (under a tenth of 256 copies could skip their barrier; re-probing every 4096 copies)");
+    if (pre & 2) vka_draw_ub_backoff_log();
     int need_pre = pre & 1;
     int n = UB.q.n; pn_rg_ub_reset(&UB.q);
     uint64_t last_d = 0, last_n = 0;
@@ -338,18 +340,15 @@ static void ub_flush(void) {
         ub_trk_reset_local();
     }
     vka_rw_pre(g_cb);
-    uint64_t total_sz = 0; vka_span batch = {0}; int batched = 0;
-    if (n > 1) {
-        for (int i = 0; i < n; i++) if (UB.q.e[i].n) total_sz += (UB.q.e[i].n + 15) & ~(uint64_t)15;
-        if (total_sz && total_sz <= 262144 && vka_scratch(total_sz, 16, &batch)) batched = 1;
-    }
+    uint64_t total_sz = vka_draw_ub_batch_size(UB.q.e, (size_t)n);
+    vka_span batch = {0};
+    int batched = total_sz && vka_scratch(total_sz, 16, &batch);
     uint64_t boff = 0;
     for (int i = 0; i < n; i++) {
         uint64_t dst = UB.q.e[i].dst, sz = UB.q.e[i].n; const uint8_t *data = UB.q.e[i].data;
         if (!sz) continue;
-        for (int j = 0; j < i; j++) if (UB.q.e[j].dst < dst + sz && dst < UB.q.e[j].dst + UB.q.e[j].n) {   // PEANUTS: #503 #505 #562 #563
+        if (vka_draw_ub_overlaps_prior(UB.q.e, (size_t)i)) {   // PEANUTS: #503 #505 #562 #563
             vka_barrier_stages(g_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-            break;
         }
         vka_span s;
         if (batched) { s = (vka_span){.buf = batch.buf, .off = batch.off + boff, .ptr = (uint8_t *)batch.ptr + boff}; boff += (sz + 15) & ~(uint64_t)15; }

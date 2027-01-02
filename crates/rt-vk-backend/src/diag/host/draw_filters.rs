@@ -12,6 +12,7 @@ use super::replay::vka_barrier_at;
 use super::vk::*;
 use super::{red, say};
 use rt_rendergraph::prepass::PnRgPrepassLog;
+use rt_rendergraph::ubtrk::PnRgUbEntry;
 use rt_texture::format::vk::{D16_UNORM, D32_SFLOAT};
 use rt_texture::texel_buffers::PnTbufState;
 use std::ffi::{CStr, c_char, c_int};
@@ -22,6 +23,7 @@ const ASPECT_DEPTH: u32 = 2;
 const BCRT_MAX_ATTACH: u32 = 8;
 const SW_BCN_MAX_RB_BYTES: u64 = 64 << 20;
 const SW_BCN_MAX_UP_BYTES: u64 = 128 << 20;
+const UB_BATCH_MAX_BYTES: u64 = 262_144;
 
 static BCRT_LOG_NORMAL: AtomicI32 = AtomicI32::new(0);
 static BCRT_LOG_SW: AtomicI32 = AtomicI32::new(0);
@@ -30,6 +32,7 @@ static PREPASS_SIDE_LOG: AtomicI32 = AtomicI32::new(0);
 static TBS_LOG: AtomicI32 = AtomicI32::new(0);
 static TBUF_MISS_LOG: AtomicI32 = AtomicI32::new(0);
 static TBUF_UNVIEW_LOG: AtomicI32 = AtomicI32::new(0);
+static UB_BACKOFF_LOGGED: AtomicI32 = AtomicI32::new(0);
 
 fn bcrt_image_copy(
     lv: u32,
@@ -539,6 +542,97 @@ pub extern "C" fn vka_draw_tbuf_unview_log(
     );
 }
 
+/// Logs the one-shot `ub_flush` auto-backoff message.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_draw_ub_backoff_log() {
+    if UB_BACKOFF_LOGGED.swap(1, Ordering::Relaxed) == 0 {
+        say!(
+            "ub_flush: auto-backoff enabled (under a tenth of 256 copies could skip their barrier; re-probing every 4096 copies)"
+        );
+    }
+}
+
+fn ub_batch_size(entries: &[PnRgUbEntry]) -> u64 {
+    if entries.len() <= 1 {
+        return 0;
+    }
+    let mut total = 0u64;
+    for entry in entries {
+        if entry.n == 0 {
+            continue;
+        }
+        let Some(aligned) = entry.n.checked_add(15).map(|v| v & !15u64) else {
+            return 0;
+        };
+        let Some(next) = total.checked_add(aligned) else {
+            return 0;
+        };
+        if next > UB_BATCH_MAX_BYTES {
+            return 0;
+        }
+        total = next;
+    }
+    total
+}
+
+/// Returns the 16-byte-aligned total staging size when `count > 1` inline
+/// uniform updates fit in one 256 KiB batch, or `0` to stage individually.
+///
+/// # Safety
+///
+/// `entries` must point to at least `count` readable `PnRgUbEntry` items.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_draw_ub_batch_size(
+    entries: *const PnRgUbEntry,
+    count: usize,
+) -> u64 {
+    if entries.is_null() || count <= 1 {
+        return 0;
+    }
+    // SAFETY: caller guarantees `count` readable entries for this call.
+    let slice = unsafe { std::slice::from_raw_parts(entries, count) };
+    ub_batch_size(slice)
+}
+
+fn ub_overlaps_prior(entries: &[PnRgUbEntry], index: usize) -> bool {
+    let Some(cur) = entries.get(index) else {
+        return false;
+    };
+    if cur.n == 0 {
+        return false;
+    }
+    let cur_end = cur.dst.saturating_add(cur.n);
+    for prev in &entries[..index] {
+        if prev.n == 0 {
+            continue;
+        }
+        let prev_end = prev.dst.saturating_add(prev.n);
+        if prev.dst < cur_end && cur.dst < prev_end {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns `true` when `entries[index]` overlaps any earlier non-empty inline
+/// uniform update in the same flush batch (requiring a transfer-to-transfer barrier).
+///
+/// # Safety
+///
+/// `entries` must point to at least `index + 1` readable `PnRgUbEntry` items.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_draw_ub_overlaps_prior(
+    entries: *const PnRgUbEntry,
+    index: usize,
+) -> bool {
+    if entries.is_null() || index == 0 {
+        return false;
+    }
+    // SAFETY: caller guarantees `index + 1` readable entries for this call.
+    let slice = unsafe { std::slice::from_raw_parts(entries, index + 1) };
+    ub_overlaps_prior(slice, index)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -660,5 +754,31 @@ mod tests {
         assert!(tbs_message(stat, dyn_s, true).contains("GPU"));
         assert!(tbs_message(stat, dyn_s, false).contains("CPU"));
         assert!(tbs_message(watch, dyn_s, false).contains("refilled"));
+    }
+
+    #[test]
+    fn ub_flush_batch_size_and_overlap_barrier_rules() {
+        let mk = |dst: u64, n: u64| PnRgUbEntry {
+            dst,
+            n,
+            cap: n,
+            data: std::ptr::null_mut(),
+        };
+        assert_eq!(ub_batch_size(&[mk(0x100, 16)]), 0);
+        assert_eq!(ub_batch_size(&[mk(0x100, 0), mk(0x200, 0)]), 0);
+        assert_eq!(ub_batch_size(&[mk(0x100, 1), mk(0x200, 17)]), 48);
+        assert_eq!(ub_batch_size(&[mk(0x100, UB_BATCH_MAX_BYTES), mk(0x200, 1)]), 0);
+        assert_eq!(ub_batch_size(&[mk(0x100, u64::MAX), mk(0x200, 1)]), 0);
+
+        let entries = [
+            mk(0x1000, 64),
+            mk(0x1040, 32), // adjacent: no overlap
+            mk(0x1020, 16), // overlaps entry 0
+            mk(0x1010, 0),  // empty: ignored
+        ];
+        assert!(!ub_overlaps_prior(&entries, 0));
+        assert!(!ub_overlaps_prior(&entries, 1));
+        assert!(ub_overlaps_prior(&entries, 2));
+        assert!(!ub_overlaps_prior(&entries, 3));
     }
 }
