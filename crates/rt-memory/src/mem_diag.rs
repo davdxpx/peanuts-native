@@ -847,6 +847,73 @@ pub unsafe extern "C" fn pn_mem_cpu_read_gpu(
     true
 }
 
+// ---------- Storage buffer tail action (BotW #731 Cause #9) ----------
+
+/// Action returned by [`decide_buf_tail_action`] when a storage buffer's first placed segment
+/// ends before its declared length.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PnBufTailAction {
+    None = 0,
+    PlacePool = 1,
+    CompactHole = 2,
+    QueueJoin = 3,
+}
+
+/// Decides what the cold `vka_mem_buf_join` fallback should do when a buffer `[addr, addr + len)`
+/// has its first placed run ending at `addr + run`.
+///
+/// Never widens past an actual pool end: `PlacePool` and `CompactHole` are returned only when a
+/// live pool overlaps `[addr + run, addr + len)`.
+pub fn decide_buf_tail_action(
+    addr: u64,
+    len: u64,
+    run: u64,
+    next_placed: bool,
+    hole_over_tail: bool,
+    pool_over_tail: bool,
+    has_lazy_pool: bool,
+) -> PnBufTailAction {
+    if run == 0 || run >= len || addr.checked_add(len).is_none() {
+        return PnBufTailAction::None;
+    }
+    if next_placed {
+        return PnBufTailAction::QueueJoin;
+    }
+    if !pool_over_tail {
+        return PnBufTailAction::None;
+    }
+    if hole_over_tail {
+        return PnBufTailAction::CompactHole;
+    }
+    if has_lazy_pool {
+        return PnBufTailAction::PlacePool;
+    }
+    PnBufTailAction::None
+}
+
+/// C ABI wrapper for [`decide_buf_tail_action`].
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_buf_tail_action(
+    addr: u64,
+    len: u64,
+    run: u64,
+    next_placed: bool,
+    hole_over_tail: bool,
+    pool_over_tail: bool,
+    has_lazy_pool: bool,
+) -> PnBufTailAction {
+    decide_buf_tail_action(
+        addr,
+        len,
+        run,
+        next_placed,
+        hole_over_tail,
+        pool_over_tail,
+        has_lazy_pool,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1149,6 +1216,45 @@ mod tests {
         };
         assert!(ok_sparse);
         assert_eq!(out, [50, 60, 70, 80, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn buf_tail_action_handles_botw_page_boundary_cases() {
+        let addr = 0x40cef4_6a00u64;
+        let len = 0x750u64;
+        let run = 0x600u64;
+        assert_eq!(
+            decide_buf_tail_action(addr, len, 0, true, true, true, true),
+            PnBufTailAction::None
+        );
+        assert_eq!(
+            decide_buf_tail_action(addr, len, len, true, true, true, true),
+            PnBufTailAction::None
+        );
+        assert_eq!(
+            decide_buf_tail_action(u64::MAX - 0x10, 0x20, 0x10, true, true, true, true),
+            PnBufTailAction::None
+        );
+        assert_eq!(
+            decide_buf_tail_action(addr, len, run, true, false, false, false),
+            PnBufTailAction::QueueJoin
+        );
+        assert_eq!(
+            decide_buf_tail_action(addr, len, run, false, true, false, true),
+            PnBufTailAction::None
+        );
+        assert_eq!(
+            decide_buf_tail_action(addr, len, run, false, true, true, false),
+            PnBufTailAction::CompactHole
+        );
+        assert_eq!(
+            decide_buf_tail_action(addr, len, run, false, false, true, true),
+            PnBufTailAction::PlacePool
+        );
+        assert_eq!(
+            decide_buf_tail_action(addr, len, run, false, false, true, false),
+            PnBufTailAction::None
+        );
     }
 
     #[cfg(unix)]

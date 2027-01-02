@@ -925,11 +925,37 @@ static void rjoin_contig(uintptr_t addr, uint64_t len, uint64_t run, const char 
     if (run && run < len && addr <= UINTPTR_MAX - len && lookup(addr + run, &tmp))
         rjoin_queue(addr, addr + len, why);
 }
+static bool has_lazy_pools(void);
 void vka_mem_buf_join(uint64_t addr, uint64_t len) {
     seg_t tmp;
     const seg_t *g = len ? lookup((uintptr_t)addr, &tmp) : NULL;
-    if (g)
-        rjoin_contig((uintptr_t)addr, len, g->hi - addr, "non-virtual buffer across segments");
+    if (!g) return;
+    uint64_t run = g->hi - addr;
+    if (!run || run >= len || addr > UINTPTR_MAX - len) return;
+    uintptr_t tail_lo = (uintptr_t)(addr + run);
+    uintptr_t tail_hi = (uintptr_t)(addr + len);
+    bool next_placed = lookup(tail_lo, &tmp) != NULL;
+    bool hole_over = !next_placed && atomic_load_explicit(&g_nhole, memory_order_relaxed) != 0;
+    if (hole_over) {
+        pthread_rwlock_rdlock(&g_rw);
+        hole_over = pn_mem_holes_over(g_hole, tail_lo, tail_hi);
+        pthread_rwlock_unlock(&g_rw);
+    }
+    bool has_lazy = has_lazy_pools();
+    bool pool_over = !next_placed && (hole_over || has_lazy) && pn_mem_pool_over(tail_lo, tail_hi, NULL, NULL);
+    enum PnBufTailAction act = pn_mem_buf_tail_action(addr, len, run, next_placed, hole_over, pool_over, has_lazy);
+    if (act == PnBufTailAction_PlacePool) {
+        gpb_pool_need((const void *)tail_lo, tail_hi - tail_lo, "a storage buffer across a pool boundary");
+        if (lookup(tail_lo, &tmp)) rjoin_queue((uintptr_t)addr, tail_hi, "non-virtual buffer across segments");
+    } else if (act == PnBufTailAction_CompactHole && !pn_mem_pend_busy(tail_lo, tail_hi)) {
+        pthread_mutex_lock(&g_pl);
+        int k = sg_find(tail_lo);
+        if (k >= 0 && tail_lo < g_sg[k].hi) compact(g_sg[k].lo, g_sg[k].hi);
+        pthread_mutex_unlock(&g_pl);
+        if (lookup(tail_lo, &tmp)) rjoin_queue((uintptr_t)addr, tail_hi, "non-virtual buffer across segments");
+    } else if (act == PnBufTailAction_QueueJoin) {
+        rjoin_queue((uintptr_t)addr, tail_hi, "non-virtual buffer across segments");
+    }
 }
 static uint64_t gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     uint64_t run = vka_addr_run(addr, len, buf, off);
@@ -1113,6 +1139,7 @@ static pool_ent *g_pool; static int g_npool, g_poolcap;
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER;   // g_lzcv: a placement by gpb_pool_need ended
 static _Atomic int g_nlazy; static uint64_t g_lazy_bytes, g_pool_id;   // pools not (wholly) placed yet and their bytes not placed (g_lazy_bytes, g_pool_id under g_pmu)
 static _Atomic uint64_t g_lzgen = 1;   // bumped when a pool not placed yet comes (gpb_pool_add): gpb_pool_need's per-thread record of ranges with nothing left to place holds while it stands
+static bool has_lazy_pools(void) { return atomic_load_explicit(&g_nlazy, memory_order_relaxed) != 0; }
 // The default is 1024
 static uint64_t part_min(void) {
     static int64_t v = -1;
