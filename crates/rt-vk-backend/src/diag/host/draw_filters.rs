@@ -583,10 +583,7 @@ fn ub_batch_size(entries: &[PnRgUbEntry]) -> u64 {
 ///
 /// `entries` must point to at least `count` readable `PnRgUbEntry` items.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vka_draw_ub_batch_size(
-    entries: *const PnRgUbEntry,
-    count: usize,
-) -> u64 {
+pub unsafe extern "C" fn vka_draw_ub_batch_size(entries: *const PnRgUbEntry, count: usize) -> u64 {
     if entries.is_null() || count <= 1 {
         return 0;
     }
@@ -792,7 +789,10 @@ mod tests {
         assert_eq!(ub_batch_size(&[mk(0x100, 16)]), 0);
         assert_eq!(ub_batch_size(&[mk(0x100, 0), mk(0x200, 0)]), 0);
         assert_eq!(ub_batch_size(&[mk(0x100, 1), mk(0x200, 17)]), 48);
-        assert_eq!(ub_batch_size(&[mk(0x100, UB_BATCH_MAX_BYTES), mk(0x200, 1)]), 0);
+        assert_eq!(
+            ub_batch_size(&[mk(0x100, UB_BATCH_MAX_BYTES), mk(0x200, 1)]),
+            0
+        );
         assert_eq!(ub_batch_size(&[mk(0x100, u64::MAX), mk(0x200, 1)]), 0);
 
         let entries = [

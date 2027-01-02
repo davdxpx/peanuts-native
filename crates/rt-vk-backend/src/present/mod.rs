@@ -46,9 +46,10 @@ pub use guest_proc::{
     pn_vkb_guest_import_resolve, pn_vkb_guest_proc_init,
 };
 pub use guest_wsi::{
-    PnVkbMemType, pn_vkb_guest_copy_images, pn_vkb_guest_frame_time, pn_vkb_guest_instance_log,
-    pn_vkb_guest_pick_mem_type, pn_vkb_guest_swapchain_caps_adjust,
-    pn_vkb_guest_swapchain_retry_min, pn_vkb_guest_wait_slice,
+    PnVkbGuestWindow, PnVkbMemType, pn_vkb_guest_copy_images, pn_vkb_guest_frame_time,
+    pn_vkb_guest_instance_log, pn_vkb_guest_pick_mem_type, pn_vkb_guest_swapchain_caps_adjust,
+    pn_vkb_guest_swapchain_retry_min, pn_vkb_guest_wait_slice, pn_vkb_guest_window_enter,
+    pn_vkb_guest_window_invalidate,
 };
 pub use options::{
     PnVkbPresentOptions, pn_vkb_present_fsr_wanted, pn_vkb_present_options,

@@ -4,6 +4,7 @@
 //! idle-clock gating (`L1173`), host-stall pause (`L1188`), ban list, and drain accounting (`L1248`).
 
 /// Maximum simultaneously pending gates in the ring.
+#[cfg_attr(not(any(target_os = "android", feature = "c-host")), allow(dead_code))]
 pub const NGATE: usize = 64;
 /// Maximum distinct guest event words that can be banned after timing out.
 pub const NGBAN: usize = 32;

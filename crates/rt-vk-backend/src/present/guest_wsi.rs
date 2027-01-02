@@ -496,8 +496,6 @@ type CmdPipelineBarrierFn = unsafe extern "C" fn(
     u32,
     *const c_void,
 );
-type CmdCopyImageFn =
-    unsafe extern "C" fn(*mut c_void, u64, i32, u64, i32, u32, *const c_void);
 
 #[allow(clippy::too_many_arguments)]
 fn emit_img_barrier(
@@ -560,8 +558,21 @@ pub unsafe extern "C" fn pn_vkb_guest_record_proxy_copy(
     real_img: u64,
     width: u32,
     height: u32,
-    cmd_barrier: Option<CmdPipelineBarrierFn>,
-    cmd_copy: Option<CmdCopyImageFn>,
+    cmd_barrier: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            u32,
+            u32,
+            u32,
+            *const c_void,
+            u32,
+            *const c_void,
+            u32,
+            *const c_void,
+        ),
+    >,
+    cmd_copy: Option<unsafe extern "C" fn(*mut c_void, u64, i32, u64, i32, u32, *const c_void)>,
 ) {
     let (Some(cmd_barrier), Some(cmd_copy)) = (cmd_barrier, cmd_copy) else {
         return;
@@ -977,7 +988,12 @@ fn vi_surface_and_swapchain_validation() {
         0,
         core::ptr::null()
     ));
-    assert!(!pn_vkb_guest_vi_surface_valid(0, 0x1234, 0, core::ptr::null()));
+    assert!(!pn_vkb_guest_vi_surface_valid(
+        0,
+        0x1234,
+        0,
+        core::ptr::null()
+    ));
     assert!(!pn_vkb_guest_vi_surface_valid(
         VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN,
         0,
@@ -994,12 +1010,21 @@ fn vi_surface_and_swapchain_validation() {
         VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN,
         0x1234,
         0,
-        0x1usize as *const c_void
+        std::ptr::dangling::<c_void>()
     ));
 
-    assert_eq!(pn_vkb_guest_swapchain_valid(false, 3), VK_ERROR_SURFACE_LOST_KHR);
-    assert_eq!(pn_vkb_guest_swapchain_valid(true, 0), VK_ERROR_OUT_OF_HOST_MEMORY);
-    assert_eq!(pn_vkb_guest_swapchain_valid(true, 9), VK_ERROR_OUT_OF_HOST_MEMORY);
+    assert_eq!(
+        pn_vkb_guest_swapchain_valid(false, 3),
+        VK_ERROR_SURFACE_LOST_KHR
+    );
+    assert_eq!(
+        pn_vkb_guest_swapchain_valid(true, 0),
+        VK_ERROR_OUT_OF_HOST_MEMORY
+    );
+    assert_eq!(
+        pn_vkb_guest_swapchain_valid(true, 9),
+        VK_ERROR_OUT_OF_HOST_MEMORY
+    );
     assert_eq!(pn_vkb_guest_swapchain_valid(true, 3), VK_SUCCESS);
 }
 
@@ -1016,11 +1041,20 @@ fn acquire_and_present_result_mapping() {
     let mut drop_real = false;
     let mut subopt = false;
     unsafe {
-        assert_eq!(pn_vkb_guest_acquire_result(VK_SUBOPTIMAL_KHR, &mut drop_real), VK_SUCCESS);
+        assert_eq!(
+            pn_vkb_guest_acquire_result(VK_SUBOPTIMAL_KHR, &mut drop_real),
+            VK_SUCCESS
+        );
         assert!(!drop_real);
-        assert_eq!(pn_vkb_guest_acquire_result(VK_ERROR_OUT_OF_DATE_KHR, &mut drop_real), VK_NOT_READY);
+        assert_eq!(
+            pn_vkb_guest_acquire_result(VK_ERROR_OUT_OF_DATE_KHR, &mut drop_real),
+            VK_NOT_READY
+        );
         assert!(drop_real);
-        assert_eq!(pn_vkb_guest_acquire_result(VK_ERROR_SURFACE_LOST_KHR, &mut drop_real), VK_NOT_READY);
+        assert_eq!(
+            pn_vkb_guest_acquire_result(VK_ERROR_SURFACE_LOST_KHR, &mut drop_real),
+            VK_NOT_READY
+        );
         assert!(drop_real);
         assert_eq!(pn_vkb_guest_acquire_result(-4, &mut drop_real), -4);
         assert!(!drop_real);
@@ -1040,7 +1074,10 @@ fn acquire_and_present_result_mapping() {
             VK_SUCCESS
         );
         assert!(drop_real && !subopt);
-        assert_eq!(pn_vkb_guest_present_result(-4, &mut drop_real, &mut subopt), -4);
+        assert_eq!(
+            pn_vkb_guest_present_result(-4, &mut drop_real, &mut subopt),
+            -4
+        );
         assert!(!drop_real && !subopt);
     }
     assert_eq!(pn_vkb_guest_present_waits_bytes(u32::MAX), 0);
@@ -1117,8 +1154,10 @@ fn pick_copy_queue_falls_back_from_present_only_family() {
 #[test]
 fn record_proxy_copy_and_fill_waits_emit_exact_sequence() {
     use std::sync::Mutex;
-    static BARRIERS: Mutex<Vec<(u64, i32, i32, u32, u32, u32, u32)>> = Mutex::new(Vec::new());
-    static COPIES: Mutex<Vec<(u64, i32, u64, i32, [u32; 3])>> = Mutex::new(Vec::new());
+    type BarrierRec = (u64, i32, i32, u32, u32, u32, u32);
+    type CopyRec = (u64, i32, u64, i32, [u32; 3]);
+    static BARRIERS: Mutex<Vec<BarrierRec>> = Mutex::new(Vec::new());
+    static COPIES: Mutex<Vec<CopyRec>> = Mutex::new(Vec::new());
 
     unsafe extern "C" fn mock_barrier(
         _cb: *mut c_void,
@@ -1167,7 +1206,7 @@ fn record_proxy_copy_and_fill_waits_emit_exact_sequence() {
     COPIES.lock().unwrap().clear();
     unsafe {
         pn_vkb_guest_record_proxy_copy(
-            0x1 as *mut c_void,
+            std::ptr::dangling_mut::<c_void>(),
             10,
             20,
             1280,
@@ -1232,13 +1271,8 @@ fn record_proxy_copy_and_fill_waits_emit_exact_sequence() {
     let mut out_w = [0u64; 3];
     let mut out_s = [0u32; 3];
     unsafe {
-        let total = pn_vkb_guest_fill_waits(
-            src.as_ptr(),
-            2,
-            200,
-            out_w.as_mut_ptr(),
-            out_s.as_mut_ptr(),
-        );
+        let total =
+            pn_vkb_guest_fill_waits(src.as_ptr(), 2, 200, out_w.as_mut_ptr(), out_s.as_mut_ptr());
         assert_eq!(total, 3);
         assert_eq!(out_w, [101, 102, 200]);
         assert_eq!(

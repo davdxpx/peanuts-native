@@ -749,7 +749,7 @@ mod tests {
             assert!(n > 0);
             let line = read_cstr(&buf);
             assert!(line.contains("panel up to frame 120:"));
-            assert!(line.contains("(measured)"));
+            assert!(line.contains("Hz, measured)"));
             assert!(line.contains("(DM_VK_PRESENT_GRID=0)"));
             assert!(line.contains("companion loaded, its page asked for 7 times"));
         }

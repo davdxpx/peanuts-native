@@ -45,7 +45,7 @@ unsafe extern "C" {
     fn vka_gpu_stuck(r: c_int, what: *const c_char);
     safe fn vka_fence_last() -> u64;
     safe fn vka_panel_tick(period_ns: u64) -> u64;
-    safe fn gpb_stats(passes: *mut u64, draws: *mut u64);
+    fn gpb_stats(passes: *mut u64, draws: *mut u64);
 }
 
 const NS_PER_SEC: i64 = 1_000_000_000;
@@ -170,7 +170,10 @@ pub unsafe extern "C" fn vka_pres_set_window(ctx: *const WindowCtx, w: *mut c_vo
             };
             libc::clock_gettime(libc::CLOCK_REALTIME, &mut dl);
             dl.tv_sec += 2;
-            while *c.win_ack < target_gen {
+            loop {
+                if *c.win_ack >= target_gen {
+                    break;
+                }
                 if libc::pthread_cond_timedwait(pcv, pmu, &dl) != 0 {
                     red!("the present thread did not let the window go within 2 s");
                     break;
@@ -619,7 +622,7 @@ fn add_ns_to_timespec(sec: i64, nsec: i64, delta_ns: i64) -> (i64, i64) {
 }
 
 fn add_settle_deadline(ms: f64, now_sec: i64, now_nsec: i64) -> Option<(i64, i64)> {
-    if !(ms > 0.0) || !ms.is_finite() {
+    if ms.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater) || !ms.is_finite() {
         return None;
     }
     let ns = ((ms + SETTLE_SLACK_MS) * 1e6) as i64;
@@ -783,7 +786,7 @@ pub unsafe extern "C" fn vka_pres_settle_wait(
     pq_done: *const u64,
     pq_fill: *const u64,
 ) {
-    if !(ms > 0.0)
+    if ms.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater)
         || !ms.is_finite()
         || !gate_after_present_enabled()
         || pmu.is_null()
@@ -814,7 +817,10 @@ pub unsafe extern "C" fn vka_pres_settle_wait(
     // SAFETY: `pmu` protects `thread_up`, `pq_done`, and `pq_fill`.
     unsafe {
         libc::pthread_mutex_lock(pmu);
-        while *thread_up != 0 && *pq_done < *pq_fill {
+        loop {
+            if *thread_up == 0 || *pq_done >= *pq_fill {
+                break;
+            }
             if libc::pthread_cond_timedwait(pcv, pmu, &dl) != 0 {
                 break;
             }
@@ -889,7 +895,10 @@ pub unsafe extern "C" fn vka_pres_latency_frame(
     // SAFETY: `pmu` protects `pq_read`, `pq_in`, `pq_fill`, and the queue ring entries.
     let period = unsafe {
         libc::pthread_mutex_lock(pmu);
-        while hold && *pq_read < *pq_in {
+        loop {
+            if !hold || *pq_read >= *pq_in {
+                break;
+            }
             let r = libc::pthread_cond_timedwait(pcv, pmu, &dl);
             held = true;
             if r != 0 {
@@ -1050,7 +1059,12 @@ pub unsafe extern "C" fn vka_pres_acq_cpu_wait(
     }
     if ar == DEVICE_LOST {
         // SAFETY: static NUL-terminated reason string.
-        unsafe { vka_gpu_stuck(DEVICE_LOST, c"vkWaitForFences on the acquired image".as_ptr()) };
+        unsafe {
+            vka_gpu_stuck(
+                DEVICE_LOST,
+                c"vkWaitForFences on the acquired image".as_ptr(),
+            )
+        };
     }
     pn_sched_acq_wait_note(aw, ar != VK_SUCCESS);
     aw
@@ -1088,7 +1102,7 @@ pub extern "C" fn vka_pres_latency_present(
         return;
     }
     let mut draws = 0u64;
-    gpb_stats(null_mut(), &mut draws);
+    unsafe { gpb_stats(null_mut(), &mut draws) };
     let limit = limit_fn.map_or(0, |f| f());
     pn_sched_latency_present(ticket, draws, limit, now_ns());
 }
@@ -1237,7 +1251,14 @@ mod tests {
         assert_eq!(period_to_ns(1.0 / 60.0), 16_666_666);
 
         unsafe {
-            vka_pres_settle_wait(0.0, null_mut(), null_mut(), null_mut(), null_mut(), null_mut());
+            vka_pres_settle_wait(
+                0.0,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            );
             vka_pres_settle_wait(
                 f64::NAN,
                 null_mut(),
@@ -1275,7 +1296,7 @@ mod tests {
             classify_acquire_result(DEVICE_LOST),
             AcquireOutcome::CheckTimeout
         );
-        let mut sc = PnVkbSwapchain::default();
+        let mut sc: PnVkbSwapchain = unsafe { core::mem::zeroed() };
         unsafe {
             assert_eq!(
                 vka_pres_handle_acquire_result(

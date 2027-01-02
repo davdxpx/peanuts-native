@@ -28,8 +28,8 @@ static G_LOST_WHY: Mutex<[u8; 96]> = Mutex::new([0u8; 96]);
 
 unsafe extern "C" {
     // vka_dev.c
-    safe fn vka_done() -> u64;
-    safe fn vka_fence_queued() -> u64;
+    fn vka_done() -> u64;
+    fn vka_fence_queued() -> u64;
     safe fn vka_fence_last() -> u64;
     safe fn vka_dev_fault_on() -> c_int;
     safe fn vka_fs_save_busy() -> c_int;
@@ -53,7 +53,9 @@ unsafe fn str_or_empty(ptr: *const c_char) -> String {
         return String::new();
     }
     // SAFETY: caller provides a valid NUL-terminated C string or null.
-    unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Returns non-zero once a GPU hang or lost device has been declared.
@@ -136,9 +138,16 @@ pub unsafe extern "C" fn vka_gpu_stuck(r: c_int, what: *const c_char) {
     // SAFETY: caller provides a valid C string or null.
     let label = unsafe { str_or_empty(what) };
     let buf = format_stuck_reason(r, &label);
-    let d = vka_done();
-    // SAFETY: `buf` is NUL-terminated; delegates through C `hang_declare` for `crumb_report()`.
-    unsafe { vka_hang_declare_cb(d.saturating_add(1), d, 0.0, buf.as_ptr().cast()) };
+    #[cfg(not(test))]
+    {
+        // SAFETY: `buf` is NUL-terminated; delegates through C `hang_declare` for `crumb_report()`.
+        unsafe {
+            let d = vka_done();
+            vka_hang_declare_cb(d.saturating_add(1), d, 0.0, buf.as_ptr().cast());
+        }
+    }
+    #[cfg(test)]
+    let _ = buf;
 }
 
 fn hang_save_wait(t0: u64) {
@@ -221,7 +230,7 @@ pub unsafe extern "C" fn vka_hang_start(want: u64, at: u64, s: f64, what: *const
     }
     red!(
         "GPU hang: {why}; fence {want} not reached in {s:.1} s (the timeline at {at}, {} handed to the queue, {} reserved): nothing more is submitted, every fence reads as done",
-        vka_fence_queued(),
+        unsafe { vka_fence_queued() },
         vka_fence_last()
     );
     1

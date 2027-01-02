@@ -724,7 +724,17 @@ pub unsafe extern "C" fn vka_ndsr_blit_run(
         );
         vka_barrier_at(cb, FILE.as_ptr(), line!() as c_int);
     }
-    pn_vkb_ndsr_blit_log(key, tin, tout, aw, ah, bw, bh, LAYOUT_GENERAL, LAYOUT_GENERAL);
+    pn_vkb_ndsr_blit_log(
+        key,
+        tin,
+        tout,
+        aw,
+        ah,
+        bw,
+        bh,
+        LAYOUT_GENERAL,
+        LAYOUT_GENERAL,
+    );
     1
 }
 

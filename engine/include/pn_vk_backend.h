@@ -562,6 +562,22 @@ extern int g_vattr_clear;
 #define PN_VKB_CLEAR_LOGGED 4
 
 /**
+ * Flag bits returned by [`pn_vkb_exec_frame_stats`].
+ * A 300-frame statistics window rolled over (per-window provider lines should print).
+ */
+#define PN_VKB_STATS_WINDOW 1
+
+/**
+ * `out` contains the formatted `"replay up to frame ..."` summary line.
+ */
+#define PN_VKB_STATS_LINE 2
+
+/**
+ * The 1,800-frame display census interval elapsed.
+ */
+#define PN_VKB_STATS_CENSUS 4
+
+/**
  * For the predicate pass (`VKA_RCF_*`): drawn if the counters are not equal, and which of them it reads from memory.
  */
 #define PN_VKB_PREDICATE_NOT_EQUAL 1
@@ -2901,6 +2917,39 @@ typedef struct PnVkbTargets {
 typedef uint64_t (*PnVkbUnmapped)(size_t at, size_t len);
 
 /**
+ * Snapshot of cumulative replay counters for one frame stats window.
+ */
+typedef struct PnVkbExecStats {
+    uint64_t frame;
+    uint64_t draws;
+    uint64_t rp;
+    uint64_t bar;
+    uint64_t sbar;
+    uint64_t ub;
+    uint64_t subs;
+    uint64_t rec_ns;
+    uint64_t ops;
+    uint64_t pclear;
+    uint64_t chunks;
+    uint64_t gate;
+    uint64_t fw;
+} PnVkbExecStats;
+
+/**
+ * Entry layout matching `g_hrec` in `engine/gfx/vk_android/vka_exec.c`.
+ */
+typedef struct PnVkbHangRec {
+    uint64_t fence;
+    uint64_t frame;
+    uint64_t queue;
+    uint64_t draws;
+    uint64_t ops;
+    uint64_t skipped;
+    uint64_t t_ns;
+    uint64_t sub_ns;
+} PnVkbHangRec;
+
+/**
  * What a condition needs of the replay beside the clears' and the copies' callbacks.
  */
 typedef struct PnVkbConditionHost {
@@ -4626,6 +4675,50 @@ typedef struct PnVkbPresentOptions {
 } PnVkbPresentOptions;
 
 /**
+ * Entry in `vka_present.c`'s `g_pres` ring matching `{ uint64_t n; double t; }`.
+ */
+typedef struct PnVkbPresEntry {
+    uint64_t n;
+    double t;
+} PnVkbPresEntry;
+
+/**
+ * Picture scaler selection computed once per presented frame.
+ */
+typedef struct PnVkbScalerPlan {
+    int32_t blit;
+    bool fsr;
+    bool crt;
+    bool sgsr;
+    bool linear;
+    bool fsr_needs_renew;
+    bool warn_fsr;
+    bool warn_crt;
+    bool warn_sgsr;
+    bool warn_fsr_no_view;
+} PnVkbScalerPlan;
+
+/**
+ * Inputs for `pn_vkb_present_panel_line`.
+ */
+typedef struct PnVkbPanelLineInput {
+    uint64_t frame;
+    uint64_t panel_ns;
+    uint64_t seed_ns;
+    uint64_t nominal_ns;
+    uint64_t tick_ns;
+    bool pace_panel;
+    bool local_play;
+    bool grid_on;
+    uint32_t grid_timed;
+    uint32_t grid_presents;
+    uint32_t grid_late;
+    uint32_t hist[6];
+    int32_t comp_state;
+    uint32_t comp_polls;
+} PnVkbPanelLineInput;
+
+/**
  * The surface and the swapchain of the launcher's window. Belongs to the present thread; all zero = there is none.
  */
 typedef struct PnVkbSwapchain {
@@ -4691,14 +4784,6 @@ typedef struct PnVkbSwapchain {
     bool scaled_reduced;
     PnWindowRate rate;
 } PnVkbSwapchain;
-
-/**
- * Entry in `vka_present.c`'s `g_pres` ring matching `{ uint64_t n; double t; }`.
- */
-typedef struct PnVkbPresEntry {
-    uint64_t n;
-    double t;
-} PnVkbPresEntry;
 
 /**
  * Mirror of `VkPastPresentationTimingGOOGLE` (40 bytes, align 8).
@@ -7552,6 +7637,146 @@ int pn_vkb_cmd_keep(const uint8_t **handles,
                     const uint8_t **value);
 
 /**
+ * Evaluates the 300-frame replay statistics window in `gpb_set_frame`.
+ *
+ * Returns a bitmask of `PN_VKB_STATS_*` flags (`0` when disabled or before the interval). When
+ * `PN_VKB_STATS_WINDOW` is set, writes the frame delta and draw delta into `out_frames` and
+ * `out_draws` when non-null.
+ *
+ * # Safety
+ * `cur` must be null or point to a valid [`PnVkbExecStats`]; `out` must be null or hold `cap`
+ * writable bytes; `out_frames` and `out_draws` must be null or writable.
+ */
+uint32_t pn_vkb_exec_frame_stats(bool enabled,
+                                 const struct PnVkbExecStats *cur,
+                                 char *out,
+                                 size_t cap,
+                                 double *out_frames,
+                                 double *out_draws);
+
+/**
+ * Formats the one-shot `[RED]` line emitted when `pn_vkb_skip_warn` fires.
+ *
+ * # Safety
+ * `causes` must be null or a valid NUL-terminated string; `out` must be null or hold `cap`
+ * writable bytes.
+ */
+void pn_vkb_exec_skip_warn_line(int pct, int largest, const char *causes, char *out, size_t cap);
+
+/**
+ * Selects the queue-state slot for `serial` directly from the `qstate` ring and bumps
+ * `*use_counter`.
+ *
+ * Sets `*reset_out` to `true` when an inactive slot is evicted and must be zeroed before setting
+ * its `serial`.
+ *
+ * # Safety
+ * `base` must be null or point to `len` entries of `stride` bytes (`stride >= 16`) with `u64`
+ * `serial` at offset `0` and `u64` `used` at offset `8`; `use_counter` and `reset_out` may be
+ * null or valid writable pointers.
+ */
+uint32_t pn_vkb_exec_qslot_activate(const void *base,
+                                    size_t stride,
+                                    size_t len,
+                                    uint32_t cur_idx,
+                                    uint64_t serial,
+                                    uint64_t *use_counter,
+                                    bool *reset_out);
+
+/**
+ * Zeroes the matching entry in the strided `qstate` ring (`base[0..len]`), returning its index
+ * or `-1` when absent.
+ *
+ * # Safety
+ * `base` must be null or point to `len` writable entries of `stride` bytes (`stride >= 8`) with
+ * `u64` `serial` at offset `0`.
+ */
+int pn_vkb_exec_qslot_forget(void *base, size_t stride, size_t len, uint64_t serial);
+
+/**
+ * Power-of-two diagnostic log gate for `vka_rp_prog_forget`.
+ *
+ * Returns the occurrence count (`1, 2, 3, 5, 9, ...`) when a log line should be emitted, or `0`
+ * when suppressed. Matches C's `if (!n++ || !(n & (n - 1)))` post-increment print value.
+ */
+uint32_t pn_vkb_exec_prog_forget_log(void);
+
+/**
+ * Walks the hang-record ring from `fence` through `fence + NHREC - 1` and emits one formatted
+ * line per matching entry via `emit`.
+ *
+ * # Safety
+ * `recs` must be null or hold `len` entries; `emit` must be safe to call with a NUL-terminated
+ * stack buffer.
+ */
+void pn_vkb_exec_hang_dump(const struct PnVkbHangRec *recs,
+                           size_t len,
+                           uint64_t fence,
+                           uint64_t now_ns,
+                           void (*emit)(const char*));
+
+/**
+ * Formats the software-BCn summary line from `_Atomic uint64_t` counters (`VKA_SWBCN_*`).
+ *
+ * # Safety
+ * `counts` must be null or hold `len` atomic `u64` values; `out` must be null or hold `cap`
+ * writable bytes.
+ */
+bool pn_vkb_exec_swbcn_line(uint64_t frame,
+                            const PN_ATOMIC(uint64_t) *counts,
+                            size_t len,
+                            char *out,
+                            size_t cap);
+
+/**
+ * Populates [`PnRgShadowSwitches`] for `vka_rg_switches`, resolving `DM_VK_CHUNK_PASS` override
+ * against `chunk_pass_default`. Returns `has_cb`.
+ *
+ * # Safety
+ * `out` must be null or point to a writable [`PnRgShadowSwitches`].
+ */
+bool pn_vkb_exec_rg_switches(PnRgShadowSwitches *out,
+                             bool has_cb,
+                             uint32_t chunk_draws,
+                             uint32_t chunk_first_draws,
+                             int chunk_pass_set,
+                             int chunk_pass_default,
+                             uint32_t max_parts,
+                             bool pass_keep,
+                             bool bar_keep,
+                             bool pass_clears,
+                             bool mdi_plain,
+                             bool mdi_indexed,
+                             uint32_t mdi_max_draws,
+                             bool tf_pass);
+
+/**
+ * Resolves the one-shot lazy `g_rcl` line budget for `rcl_op` and returns whether logging is on.
+ *
+ * # Safety
+ * `init` and `remaining` must be null or valid writable pointers.
+ */
+bool pn_vkb_exec_rcl_gate(int *init, int *remaining, int cfg_lines);
+
+/**
+ * Checks whether an indirect-mesh fallback address resolved and is 4-byte aligned.
+ */
+bool pn_vkb_exec_mdx_aligned(bool resolved, uint64_t offset);
+
+/**
+ * Counts `OP_TILED_CACHE` and `OP_DISCARD` replay hints in [`PnReplayStats`].
+ *
+ * # Safety
+ * `stats` must be null or point to a writable [`PnReplayStats`].
+ */
+void pn_vkb_exec_hint_count(PnReplayStats *stats,
+                            bool is_tiled,
+                            int action,
+                            bool is_discard_ds,
+                            int discard_index,
+                            bool pass_open);
+
+/**
  * Records an effect of the submission being recorded.
  *
  * # Safety
@@ -10041,6 +10266,146 @@ bool pn_vkb_guest_frame_time(uint64_t t, char *out, size_t cap);
 void pn_vkb_guest_window_invalidate(struct PnVkbGuestWindow *window);
 
 /**
+ * Validates `VkViSurfaceCreateInfoNN` fields before allocating a host `GSurf`.
+ */
+bool pn_vkb_guest_vi_surface_valid(uint32_t s_type,
+                                   uint64_t window,
+                                   uint32_t flags,
+                                   const void *p_next);
+
+/**
+ * Validates guest swapchain creation preconditions (`has_surface` and image count in `1..=8`).
+ */
+int32_t pn_vkb_guest_swapchain_valid(bool has_surface, uint32_t min_image_count);
+
+/**
+ * Caps the advertised `minImageCount` to 3 so guests sizing per-frame arrays for Android 13 do
+ * not index past them on Android 15+ surfaces reporting a minimum of 4 (Qualcomm and Turnip).
+ */
+uint32_t pn_vkb_guest_cap_min_images(uint32_t min_image_count);
+
+/**
+ * Translates `vkAcquireNextImageKHR` results for the proxy swapchain.
+ *
+ * Sets `*out_drop = true` and returns `VK_NOT_READY` on `OUT_OF_DATE` / `SURFACE_LOST`, and maps
+ * `SUBOPTIMAL` to `VK_SUCCESS`.
+ *
+ * # Safety
+ *
+ * `out_drop` must be null or writable.
+ */
+int32_t pn_vkb_guest_acquire_result(int32_t result, bool *out_drop);
+
+/**
+ * Translates `vkQueuePresentKHR` results for the proxy swapchain.
+ *
+ * Reports `SUBOPTIMAL` as `VK_SUCCESS` (Switch VI has no suboptimal state; returning it made
+ * Hades tear down live command pools and crash Turnip). Flags `out_drop` on `OUT_OF_DATE` or
+ * `SURFACE_LOST` and still returns `VK_SUCCESS` so the next acquire recreates the swapchain.
+ *
+ * # Safety
+ *
+ * `out_drop` and `out_subopt` must be null or writable.
+ */
+int32_t pn_vkb_guest_present_result(int32_t result, bool *out_drop, bool *out_subopt);
+
+/**
+ * Computes the byte size needed for `(wait_count + 1)` semaphore handles and stage masks, or `0`
+ * on overflow.
+ */
+size_t pn_vkb_guest_present_waits_bytes(uint32_t wait_count);
+
+/**
+ * Records the four layout transitions and full-extent color copy from the guest proxy image to
+ * the real Android swapchain image.
+ *
+ * # Safety
+ *
+ * `cb`, `cmd_barrier`, and `cmd_copy` must be valid Vulkan command buffer and driver callbacks.
+ */
+void pn_vkb_guest_record_proxy_copy(void *cb,
+                                    uint64_t proxy_img,
+                                    uint64_t real_img,
+                                    uint32_t width,
+                                    uint32_t height,
+                                    void (*cmd_barrier)(void*,
+                                                        uint32_t,
+                                                        uint32_t,
+                                                        uint32_t,
+                                                        uint32_t,
+                                                        const void*,
+                                                        uint32_t,
+                                                        const void*,
+                                                        uint32_t,
+                                                        const void*),
+                                    void (*cmd_copy)(void*,
+                                                     uint64_t,
+                                                     int32_t,
+                                                     uint64_t,
+                                                     int32_t,
+                                                     uint32_t,
+                                                     const void*));
+
+/**
+ * Copies the guest's wait semaphores with `ALL_COMMANDS` dst stage and appends the host's own
+ * acquire semaphore (if non-zero) with `TRANSFER` dst stage. Returns the total wait count.
+ *
+ * # Safety
+ *
+ * `out_waits` and `out_stages` must hold `n + usize::from(own_acq != 0)` elements; `src_waits`
+ * must hold `n` elements when `n > 0`.
+ */
+uint32_t pn_vkb_guest_fill_waits(const uint64_t *src_waits,
+                                 uint32_t n,
+                                 uint64_t own_acq,
+                                 uint64_t *out_waits,
+                                 uint32_t *out_stages);
+
+/**
+ * Registers `(q, family)` into parallel queue/family arrays if absent and within `cap`.
+ * Returns the new entry count.
+ *
+ * # Safety
+ *
+ * `queues` and `families` must be writable for `cap` elements when non-null.
+ */
+uint32_t pn_vkb_guest_queue_register(uint64_t *queues,
+                                     uint32_t *families,
+                                     uint32_t count,
+                                     uint32_t cap,
+                                     uint64_t q,
+                                     uint32_t family);
+
+/**
+ * Selects the queue and family used to copy proxy swapchain images to the real Android swapchain.
+ *
+ * Prefers `present_q` when its family supports graphics, compute, or transfer; otherwise falls
+ * back to the first registered queue whose family supports `VK_QUEUE_GRAPHICS_BIT` (needed when
+ * a game presents on a present-only family such as Turnip queue family 1).
+ *
+ * # Safety
+ *
+ * Pointer arguments must match their supplied counts and outputs must be writable.
+ */
+bool pn_vkb_guest_pick_copy_queue(uint64_t present_q,
+                                  const uint64_t *queues,
+                                  const uint32_t *families,
+                                  uint32_t nq,
+                                  const uint32_t *fam_flags,
+                                  uint32_t nf,
+                                  uint64_t *out_q,
+                                  uint32_t *out_fam);
+
+/**
+ * Formats the `guest vkResetCommandPool` diagnostic line into `out` (NUL-terminated).
+ *
+ * # Safety
+ *
+ * `out` must be null or writable for `cap` bytes.
+ */
+void pn_vkb_guest_reset_log_line(uint64_t handle, bool is_buffer, char *out, size_t cap);
+
+/**
  * A successful entry is paired with a leave under the same window mutex.
  */
 bool pn_vkb_guest_window_enter(struct PnVkbGuestWindow *window, uint64_t epoch);
@@ -10132,6 +10497,159 @@ void pn_vkb_pane_record(struct PnVkbPresent *present,
  * `px` must be null or point to at least `most_w.min(640) * most_h.min(640) * 4` writable bytes.
  */
 int nxhost_pane(float x, float y, float w, float h, int most_w, int most_h, int rate, void *px);
+
+/**
+ * Clamps normalized picture placement coordinates `(x, y)` to `[0, 1]` and scales to `0..=10000`.
+ *
+ * # Safety
+ *
+ * `out_x` and `out_y` must be non-null and writable when called.
+ */
+void pn_vkb_picture_place_quantize(float x, float y, int *out_x, int *out_y);
+
+/**
+ * Resolves `DM_VK_SWAP_RB` from live controls, falling back to the game profile default.
+ *
+ * # Safety
+ *
+ * `live` must be null or point to initialized live controls.
+ */
+int pn_vkb_present_swap_rb(const PnLiveControls *live, int game_default);
+
+/**
+ * Reads the live frame-rate hold window in milliseconds (default 5000 ms).
+ *
+ * # Safety
+ *
+ * `live` must be null or point to initialized live controls.
+ */
+uint32_t pn_vkb_present_rate_hold_ms(const PnLiveControls *live);
+
+/**
+ * Resolves the live `DM_VK_PRESENT_GATE_WAIT` duration in milliseconds from HAL default and live override.
+ *
+ * # Safety
+ *
+ * `live` must be null or point to initialized live controls.
+ */
+double pn_vkb_present_gate_wait_ms(double hal_default_ms,
+                                   const PnLiveControls *live);
+
+/**
+ * Returns whether companion texture readback should poll after a present fence wait.
+ */
+bool pn_vkb_present_rb_should_poll(int rb_on, int32_t wait_result);
+
+/**
+ * Returns whether `present_by_storage` pinning is enabled (default true).
+ *
+ * # Safety
+ *
+ * `live` must be null or point to initialized live controls.
+ */
+bool pn_vkb_present_by_storage(const PnLiveControls *live);
+
+/**
+ * Returns the timeline fence to attach to a generated frame under `DM_LSFG_GEN_PREWAIT`.
+ *
+ * # Safety
+ *
+ * `live` must be null or point to initialized live controls.
+ */
+uint64_t pn_vkb_present_gen_prewait_fence(int ng, uint64_t game_fence, const PnLiveControls *live);
+
+/**
+ * Returns the display refresh rate in whole Hz (`0` without a surface, `60` if unknown).
+ */
+int pn_vkb_present_display_hz(bool has_surface, uint64_t refresh_ns);
+
+/**
+ * Resolves the configured FPS target (`30` or `60`, defaulting to `60`).
+ *
+ * # Safety
+ *
+ * `cfg` must be null or point to initialized engine config.
+ */
+int pn_vkb_present_fps_target(const PnEngineConfig *cfg);
+
+/**
+ * Looks up the recorded presentation time for ticket `n` in `ring` (`0.0` if absent).
+ *
+ * # Safety
+ *
+ * When `len > 0`, `ring` must be readable for `len` entries.
+ */
+double pn_vkb_present_pres_lookup(const struct PnVkbPresEntry *ring, size_t len, uint64_t n);
+
+/**
+ * Decides blit, FSR, CRT, and SGSR eligibility and one-time warning flags for the current frame.
+ *
+ * # Safety
+ *
+ * `opts` and `out` must be non-null and valid for reads/writes respectively.
+ */
+void pn_vkb_present_scaler_decide(const struct PnVkbPresentOptions *opts,
+                                  bool has_image,
+                                  bool inited,
+                                  uint32_t aspect,
+                                  int kind,
+                                  uint32_t samples,
+                                  uint32_t usage,
+                                  uint32_t optimal_features,
+                                  bool has_view,
+                                  bool sc_fsr,
+                                  bool sgsr_failed,
+                                  int cw,
+                                  int ch,
+                                  int dw,
+                                  int dh,
+                                  struct PnVkbScalerPlan *out);
+
+/**
+ * Formats the rate-limited warning emitted when a present waits on `vka_fence_queued()` behind an
+ * in-flight recording (`reserved > queued && !worker_on`). Returns `true` when `out` should be logged.
+ *
+ * # Safety
+ *
+ * `counter` must be valid for reads and writes; `out` must be writable for `cap` bytes.
+ */
+bool pn_vkb_present_fill_fence_note(uint64_t ticket,
+                                    uint64_t queued,
+                                    uint64_t reserved,
+                                    bool worker_on,
+                                    uint64_t *counter,
+                                    char *out,
+                                    size_t cap);
+
+/**
+ * Computes the `DM_VK_TEST_HANG` injected wait fence when triggered on `ticket`.
+ * Returns `true` when `out_fence` was overridden and `out_msg` contains the diagnostic line.
+ *
+ * # Safety
+ *
+ * Output pointers must be valid when non-null.
+ */
+bool pn_vkb_present_test_hang_fence(int mode,
+                                    int at,
+                                    uint64_t ticket,
+                                    uint64_t fence,
+                                    uint64_t last,
+                                    uint64_t queued,
+                                    uint64_t *out_fence,
+                                    char *out_msg,
+                                    size_t cap);
+
+/**
+ * Formats the periodic `panel up to frame ...` statistics line.
+ *
+ * # Safety
+ *
+ * `input` must be non-null; `acq_text` must be null or NUL-terminated; `out` must have `cap` writable bytes.
+ */
+size_t pn_vkb_present_panel_line(const struct PnVkbPanelLineInput *input,
+                                 const char *acq_text,
+                                 char *out,
+                                 size_t cap);
 
 /**
  * Computes aspect-preserving target dimensions capped at `(surface_w, surface_h)` when

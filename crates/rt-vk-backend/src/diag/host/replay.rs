@@ -2,8 +2,8 @@
 // Copyright (C) 2026 davdxpx
 //! The C replay's functions this part calls (`engine/gfx/vk_android`), and what they share.
 
-pub use super::hang::{vka_hang_ns, vka_hung};
 use super::super::PnVkbReplayDevice;
+pub use super::hang::{vka_hang_ns, vka_hung};
 use super::vk::{DEVICE_LOST, Handle};
 use crate::exec::copies::PnVkbScratch;
 use crate::pipeline::shaders::{PnVkbProgramShaders, PnVkbReplayShader};

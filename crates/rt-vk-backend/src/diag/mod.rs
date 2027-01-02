@@ -34,11 +34,11 @@ mod fault;
 mod fg_dump;
 #[cfg(any(target_os = "android", feature = "c-host", test))]
 mod fsr3_shaders;
-mod gpu_marks;
-mod gpu_profile;
 /// cbindgen:ignore
 #[cfg(any(target_os = "android", feature = "c-host", test))]
 pub(crate) mod gate_policy;
+mod gpu_marks;
+mod gpu_profile;
 /// cbindgen:ignore
 #[cfg(any(target_os = "android", feature = "c-host"))]
 pub(crate) mod host;

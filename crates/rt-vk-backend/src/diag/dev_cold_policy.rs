@@ -18,7 +18,7 @@ pub const VK_ERROR_DEVICE_LOST: i32 = -4;
 /// Computes the hang timeout in nanoseconds from `hang_s_bits` (`f32::to_bits`).
 pub fn hang_ns_from_bits(bits: u32) -> u64 {
     let mut s = f32::from_bits(bits) as f64;
-    if !(s > 0.5) {
+    if s.partial_cmp(&0.5) != Some(std::cmp::Ordering::Greater) {
         s = DEFAULT_HANG_S;
     }
     (s * 1e9) as u64
@@ -237,8 +237,14 @@ mod tests {
         assert_eq!(scratch_align_up(100, 64), 128);
         assert_eq!(scratch_alloc_size(1024, false), SCRATCH_BASE_CAP);
         assert_eq!(scratch_alloc_size(1024, true), SCRATCH_RETRY_CAP);
-        assert_eq!(scratch_alloc_size(SCRATCH_BASE_CAP + 1, false), SCRATCH_BASE_CAP + 0x10000);
-        assert_eq!(scratch_alloc_size(SCRATCH_RETRY_CAP + 1, true), SCRATCH_RETRY_CAP + 0x10000);
+        assert_eq!(
+            scratch_alloc_size(SCRATCH_BASE_CAP + 1, false),
+            SCRATCH_BASE_CAP + 0x10000
+        );
+        assert_eq!(
+            scratch_alloc_size(SCRATCH_RETRY_CAP + 1, true),
+            SCRATCH_RETRY_CAP + 0x10000
+        );
     }
 
     #[test]
@@ -253,8 +259,16 @@ mod tests {
         assert!(!sblk_is_idle(4, true, 99, 3));
 
         assert!(should_evict_idle_block(SCRATCH_BASE_CAP + 1, 0, u64::MAX));
-        assert!(!should_evict_idle_block(SCRATCH_BASE_CAP, 0, SCRATCH_BASE_CAP));
-        assert!(should_evict_idle_block(1, SCRATCH_BASE_CAP, SCRATCH_BASE_CAP));
+        assert!(!should_evict_idle_block(
+            SCRATCH_BASE_CAP,
+            0,
+            SCRATCH_BASE_CAP
+        ));
+        assert!(should_evict_idle_block(
+            1,
+            SCRATCH_BASE_CAP,
+            SCRATCH_BASE_CAP
+        ));
 
         assert_eq!(tail_never_mask(false, false, false, false, false, false), 0);
         let all = tail_never_mask(true, true, true, true, true, true);

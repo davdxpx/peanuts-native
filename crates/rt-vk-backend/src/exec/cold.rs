@@ -718,7 +718,10 @@ mod tests {
 
         // Initial empty active slot takes serial without reset.
         let slots = make([(0, 0); 8]);
-        assert_eq!(qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 10), (0, false));
+        assert_eq!(
+            qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 10),
+            (0, false)
+        );
 
         // Exact active hit keeps slot.
         let slots = make([
@@ -731,13 +734,22 @@ mod tests {
             (0, 0),
             (0, 0),
         ]);
-        assert_eq!(qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 10), (0, false));
+        assert_eq!(
+            qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 10),
+            (0, false)
+        );
 
         // Inactive cache hit switches without reset.
-        assert_eq!(qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 30), (2, false));
+        assert_eq!(
+            qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 30),
+            (2, false)
+        );
 
         // Miss picks first empty inactive slot and requests reset.
-        assert_eq!(qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 99), (3, true));
+        assert_eq!(
+            qslot_activate(slots.as_ptr().cast(), stride, 8, 0, 99),
+            (3, true)
+        );
 
         // Full ring evicts lowest `used` slot, never the active slot.
         let full = make([
@@ -750,16 +762,28 @@ mod tests {
             (70, 50),
             (80, 40),
         ]);
-        assert_eq!(qslot_activate(full.as_ptr().cast(), stride, 8, 0, 999), (3, true));
+        assert_eq!(
+            qslot_activate(full.as_ptr().cast(), stride, 8, 0, 999),
+            (3, true)
+        );
 
         // Forget helper zeroes the matching slot and returns -1 on miss or null.
         let mut copy = full;
         unsafe {
-            assert_eq!(pn_vkb_exec_qslot_forget(copy.as_mut_ptr().cast(), stride, 8, 50), 4);
+            assert_eq!(
+                pn_vkb_exec_qslot_forget(copy.as_mut_ptr().cast(), stride, 8, 50),
+                4
+            );
             assert_eq!(copy[4].serial, 0);
             assert_eq!(copy[4].used, 0);
-            assert_eq!(pn_vkb_exec_qslot_forget(copy.as_mut_ptr().cast(), stride, 8, 777), -1);
-            assert_eq!(pn_vkb_exec_qslot_forget(core::ptr::null_mut(), stride, 8, 10), -1);
+            assert_eq!(
+                pn_vkb_exec_qslot_forget(copy.as_mut_ptr().cast(), stride, 8, 777),
+                -1
+            );
+            assert_eq!(
+                pn_vkb_exec_qslot_forget(core::ptr::null_mut(), stride, 8, 10),
+                -1
+            );
         }
     }
 
@@ -821,8 +845,8 @@ mod tests {
         HANG_LINES.with(|v| {
             let lines = v.borrow();
             assert_eq!(lines.len(), 2);
-            assert!(lines[0].contains("fence 19"));
-            assert!(lines[1].contains("fence 21"));
+            assert!(lines[0].contains("submission 19"));
+            assert!(lines[1].contains("submission 21"));
         });
     }
 
@@ -864,9 +888,27 @@ mod tests {
         ];
         let mut buf = [0 as c_char; 320];
         unsafe {
-            assert!(!pn_vkb_exec_swbcn_line(10, core::ptr::null(), 6, buf.as_mut_ptr(), 320));
-            assert!(!pn_vkb_exec_swbcn_line(10, counters.as_ptr(), 5, buf.as_mut_ptr(), 320));
-            assert!(pn_vkb_exec_swbcn_line(10, counters.as_ptr(), 6, buf.as_mut_ptr(), 320));
+            assert!(!pn_vkb_exec_swbcn_line(
+                10,
+                core::ptr::null(),
+                6,
+                buf.as_mut_ptr(),
+                320
+            ));
+            assert!(!pn_vkb_exec_swbcn_line(
+                10,
+                counters.as_ptr(),
+                5,
+                buf.as_mut_ptr(),
+                320
+            ));
+            assert!(pn_vkb_exec_swbcn_line(
+                10,
+                counters.as_ptr(),
+                6,
+                buf.as_mut_ptr(),
+                320
+            ));
             let s = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
             assert!(s.contains("software BCn copies up to frame 10:"));
         }
@@ -897,6 +939,9 @@ mod tests {
             pn_vkb_exec_hint_count(&mut stats, false, 0, false, 9, true);
         }
         assert_eq!((stats.tiled[3], stats.tiled[0]), (1, 1));
-        assert_eq!((stats.discard[8], stats.discard[2], stats.in_pass), (1, 1, 1));
+        assert_eq!(
+            (stats.discard[8], stats.discard[2], stats.in_pass),
+            (1, 1, 1)
+        );
     }
 }

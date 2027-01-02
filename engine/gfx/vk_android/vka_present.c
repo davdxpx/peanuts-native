@@ -43,9 +43,18 @@ static pres_win_ctx win_ctx(void) { return (pres_win_ctx){&g_pmu, &g_pcv, (void 
 // thread starts with it and takes the window from g_win_new (window_take), so a window that came first waits there.
 void nxhost_set_window(ANativeWindow *w) { pres_win_ctx c = win_ctx(); vka_pres_set_window(&c, w); }
 // guest WSI borrows the window only while NVN does not own presentation.
-ANativeWindow *vka_guest_acquire_window(uint64_t *epoch) { pres_win_ctx c = win_ctx(); return (ANativeWindow *)vka_pres_guest_acquire(&c, epoch); }
-ANativeWindow *vka_guest_begin_wsi(uint64_t epoch) { pres_win_ctx c = win_ctx(); return (ANativeWindow *)vka_pres_guest_begin(&c, epoch); }
-void vka_guest_end_wsi(void) { pres_win_ctx c = win_ctx(); vka_pres_guest_end(&c); }
+ANativeWindow *vka_guest_acquire_window(uint64_t *epoch) {
+    pres_win_ctx c = win_ctx();
+    return (ANativeWindow *)vka_pres_guest_acquire(&c, epoch);
+}
+ANativeWindow *vka_guest_begin_wsi(uint64_t epoch) {
+    pres_win_ctx c = win_ctx();
+    return (ANativeWindow *)vka_pres_guest_begin(&c, epoch);
+}
+void vka_guest_end_wsi(void) {
+    pres_win_ctx c = win_ctx();
+    vka_pres_guest_end(&c);
+}
 
 // ---------- Swapchain ----------
 enum { NFRAME = 6, PQ = 8, PRING = 512 };
@@ -151,6 +160,7 @@ static uint64_t g_pq_in, g_pq_read, g_pq_done, g_pq_fill;   // tickets: reserved
 static _Atomic uint64_t g_panel_ns, g_panel_seed;
 static _Atomic uint32_t g_grid_timed, g_grid_late, g_grid_presents;
 static void pres_note(uint64_t n, double t) { pn_vkb_pres_note((PnVkbPresEntry *)g_pres, PRING, n, t); }
+void vka_pres_timing_poll(const PnVkbPastTiming *timings, size_t n, PnPresentClock *clock, uint64_t refresh_ns, int trace, uint64_t poll_ns, PnVkbPresEntry *pres_ring, size_t pres_len, uint32_t *reads, uint64_t *out_panel_ns, uint64_t *out_panel_seed);
 static void timing_poll(void) {
     if (!V.display_timing || g_sc.mailbox || !g_sc.handle || !vk.vkGetPastPresentationTimingGOOGLE) return;
     VkPastPresentationTimingGOOGLE pt[16]; uint32_t n = 16;
@@ -198,7 +208,6 @@ static double present_gate_wait_ms(void) {
 void vka_pres_scaler_warn_log(const PnVkbScalerPlan *sp, uint32_t idx, int cw, int ch, int dw, int dh, uint32_t usage, int has_view);
 uint64_t vka_pres_clamp_wait_fence(uint64_t ticket, uint64_t want, uint64_t tl_queued);
 void vka_pres_err_log(int kind, int code);
-void vka_pres_timing_poll(const PnVkbPastTiming *timings, size_t n, PnPresentClock *clock, uint64_t refresh_ns, int trace, uint64_t poll_ns, PnVkbPresEntry *pres_ring, size_t pres_len, uint32_t *reads, uint64_t *out_panel_ns, uint64_t *out_panel_seed);
 void vka_pres_test_hang_fence(uint64_t ticket, uint64_t fence, uint64_t queued, uint64_t *out_fence);
 void vka_pres_init_note(int pq_refused);
 void vka_pres_settle_wait(double ms, void *pmu, void *pcv, const int *thread_up, const uint64_t *pq_done, const uint64_t *pq_fill);
@@ -247,10 +256,6 @@ static int present_one(const pq_item *it) {
     g_drawable_ns += acq_dt;
     g_fg_acq_ns += acq_dt;   // per-game-frame swapchain acquire wait
     if (!vka_pres_handle_acquire_result(r, &g_acq_to, g_vkp, &g_sc, g_win)) { vka_tex_drop(im); return 0; }
-    vk.vkResetFences(V.dev, 1, &g_fr[k].fence);
-    VkCommandBuffer cb = g_fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
-    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    vk.vkBeginCommandBuffer(cb, &bi);
     // DM_RES_SCALE (vka_tex.c vka_resscale.inc): from here to the command buffer's end the window texture's size, scale and handle are read under vka_rs_mu,
     // which a change of its scale on the recording thread only tries to take (the present holds the texture across frames, so its holds cannot stand for "in use now")
     int rs_lock = vka_rs_on(); if (rs_lock) pthread_mutex_lock(&vka_rs_mu);

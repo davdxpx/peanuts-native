@@ -116,7 +116,7 @@ const _: () = {
 
 unsafe extern "C" {
     fn vka_fp_host(who: *const c_char) -> u64;
-    safe fn vka_perf_thread(nice: c_int);
+    fn vka_perf_thread(nice: c_int);
     safe fn vka_dev_tl_host() -> c_int;
 }
 
@@ -180,7 +180,8 @@ pub unsafe extern "C" fn vka_tl_zero_query_waits(out_ms: *mut f64) -> c_int {
         // SAFETY: caller guarantees null or writable.
         unsafe { *out_ms = 0.0 };
     }
-    type CreateEvent = unsafe extern "C" fn(*mut c_void, *const EventInfo, *const c_void, *mut u64) -> c_int;
+    type CreateEvent =
+        unsafe extern "C" fn(*mut c_void, *const EventInfo, *const c_void, *mut u64) -> c_int;
     type DestroyHandle = unsafe extern "C" fn(*mut c_void, u64, *const c_void);
     type SetEvent = unsafe extern "C" fn(*mut c_void, u64) -> c_int;
     type CmdWaitEvents = unsafe extern "C" fn(
@@ -197,9 +198,12 @@ pub unsafe extern "C" fn vka_tl_zero_query_waits(out_ms: *mut f64) -> c_int {
         *const c_void,
     );
     type GetFenceStatus = unsafe extern "C" fn(*mut c_void, u64) -> c_int;
-    type CreatePool = unsafe extern "C" fn(*mut c_void, *const CommandPoolInfo, *const c_void, *mut u64) -> c_int;
-    type AllocCbs = unsafe extern "C" fn(*mut c_void, *const CommandBufferInfo, *mut *mut c_void) -> c_int;
-    type CreateFence = unsafe extern "C" fn(*mut c_void, *const FenceInfo, *const c_void, *mut u64) -> c_int;
+    type CreatePool =
+        unsafe extern "C" fn(*mut c_void, *const CommandPoolInfo, *const c_void, *mut u64) -> c_int;
+    type AllocCbs =
+        unsafe extern "C" fn(*mut c_void, *const CommandBufferInfo, *mut *mut c_void) -> c_int;
+    type CreateFence =
+        unsafe extern "C" fn(*mut c_void, *const FenceInfo, *const c_void, *mut u64) -> c_int;
     type BeginCb = unsafe extern "C" fn(*mut c_void, *const BeginInfo) -> c_int;
     type EndCb = unsafe extern "C" fn(*mut c_void) -> c_int;
     type QueueSubmit = unsafe extern "C" fn(*mut c_void, u32, *const SubmitInfo, u64) -> c_int;
@@ -341,7 +345,7 @@ pub unsafe extern "C" fn vka_tl_zero_query_waits(out_ms: *mut f64) -> c_int {
                         let join = std::thread::Builder::new().spawn(move || {
                             std::thread::sleep(Duration::from_millis(20));
                             // SAFETY: `dev_addr` and `ev` remain valid until `handle.join()` below.
-                            unsafe { set_ev(core::ptr::with_exposed_provenance_mut(dev_addr), ev) };
+                            set_ev(core::ptr::with_exposed_provenance_mut(dev_addr), ev);
                         });
                         match join {
                             Ok(handle) => {
@@ -390,7 +394,7 @@ fn tls_main() {
 
     // SAFETY: thread name is static NUL-terminated.
     unsafe { vka_fp_host(c"vk-tlsig".as_ptr()) };
-    vka_perf_thread(-8);
+    unsafe { vka_perf_thread(-8) };
 
     static WAIT_ERR: AtomicI32 = AtomicI32::new(0);
     static SIG_ERR: AtomicI32 = AtomicI32::new(0);
@@ -449,10 +453,7 @@ fn tls_main() {
                 let sr = unsafe { signal_sem(dev.device, &si) };
                 if sr != VK_SUCCESS {
                     log_once(&SIG_ERR, || {
-                        format!(
-                            "timeline signal thread: vkSignalSemaphore of {}: {sr}",
-                            e.v
-                        )
+                        format!("timeline signal thread: vkSignalSemaphore of {}: {sr}", e.v)
                     });
                 }
             }
@@ -493,7 +494,8 @@ pub extern "C" fn vka_tls_start() -> c_int {
 /// Returns a reset fence for a host-signalled timeline submission (waits if the ring is full).
 #[unsafe(no_mangle)]
 pub extern "C" fn vka_tls_fence() -> *mut c_void {
-    type CreateFence = unsafe extern "C" fn(*mut c_void, *const FenceInfo, *const c_void, *mut u64) -> c_int;
+    type CreateFence =
+        unsafe extern "C" fn(*mut c_void, *const FenceInfo, *const c_void, *mut u64) -> c_int;
     static FENCE_ERR: AtomicI32 = AtomicI32::new(0);
 
     let reused = {

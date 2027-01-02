@@ -58,8 +58,8 @@ unsafe extern "C" {
     // vka_dev.c
     fn vka_fp_host(who: *const c_char) -> u64;
     safe fn vka_fp_restore(was: u64);
-    safe fn vka_done() -> u64;
-    safe fn vka_fence_queued() -> u64;
+    fn vka_done() -> u64;
+    fn vka_fence_queued() -> u64;
     safe fn vka_gate_cw_get() -> u64;
     // vka_present.c
     safe fn vka_present_settle();
@@ -242,7 +242,7 @@ fn gate_poll_locked(st: &mut GateState) {
         // SAFETY: `word_ptr` references a live guest synchronization word.
         let cur = unsafe { word_ptr.read_volatile() };
         let now = now_ns();
-        let done = vka_done();
+        let done = unsafe { vka_done() };
         let cw = vka_gate_cw_get();
         let hold = GATE_HOLD.load(Relaxed);
         let action = evaluate_gate(&mut st.slots[idx].timing, cur, now, done, cw, cpu_ns, hold);
@@ -414,7 +414,7 @@ pub unsafe extern "C" fn vka_gate_add(
     st.gate_val += 1;
     let g = st.gate_val;
     let mut e = 0u64;
-    if st.ev_on != 0 && !ev.is_null() && fence > vka_done() {
+    if st.ev_on != 0 && !ev.is_null() && fence > unsafe { vka_done() } {
         let ei = EventInfo {
             s_type: S_TYPE_EVENT_CREATE_INFO,
             p_next: null(),
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn vka_gate_add(
             fence,
             t0: now_ns(),
             park_ns,
-            pre: vka_fence_queued(),
+            pre: unsafe { vka_fence_queued() },
             t_idle: 0,
             t_cpu: 0,
         },

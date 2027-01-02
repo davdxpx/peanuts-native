@@ -146,8 +146,8 @@ static FLUSH_ERR_COUNT: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "C" {
     // vka_dev.c
-    safe fn vka_done() -> u64;
-    safe fn vka_fence_queued() -> u64;
+    fn vka_done() -> u64;
+    fn vka_fence_queued() -> u64;
     safe fn vka_fence_last() -> u64;
     safe fn vka_dev_tl_host() -> c_int;
     safe fn vka_scr_set_up(on: c_int);
@@ -457,11 +457,7 @@ pub extern "C" fn vka_up_cur(cb: *mut c_void) -> *mut c_void {
         return ptr_from_cb(cur);
     }
     let next = vka_up_begin();
-    if next.is_null() {
-        up_fallback()
-    } else {
-        next
-    }
+    if next.is_null() { up_fallback() } else { next }
 }
 
 /// Returns non-zero if `cb` is the currently open upload batch command buffer.
@@ -483,11 +479,7 @@ pub extern "C" fn vka_up_point(cb: *mut c_void) -> *mut c_void {
     }
     vka_up_flush();
     let next = vka_up_begin();
-    if next.is_null() {
-        up_fallback()
-    } else {
-        next
-    }
+    if next.is_null() { up_fallback() } else { next }
 }
 
 /// Submits the open upload batch and retires its staging against the upload timeline.
@@ -554,6 +546,7 @@ pub extern "C" fn vka_up_flush() {
             vks_queue_locked(&mut nw, ws.as_mut_ptr(), wv.as_mut_ptr(), wst.as_mut_ptr());
             ti.wait_value_count = nw;
             ti.wait_values = wv.as_ptr();
+            si.p_next = (&raw const ti).cast();
             si.wait_count = nw;
             si.wait_semaphores = ws.as_ptr();
             si.wait_dst_stage_mask = wst.as_ptr();
@@ -571,7 +564,12 @@ pub extern "C" fn vka_up_flush() {
     }
     if r == VK_ERROR_DEVICE_LOST {
         // SAFETY: static ASCII reason string.
-        unsafe { vka_gpu_stuck(VK_ERROR_DEVICE_LOST, c"an upload batch's submission".as_ptr()) };
+        unsafe {
+            vka_gpu_stuck(
+                VK_ERROR_DEVICE_LOST,
+                c"an upload batch's submission".as_ptr(),
+            )
+        };
     }
     if r != VK_SUCCESS && vka_hung() == 0 && (v == 1 || up_wait(v - 1)) {
         vka_host_signal(ptr_from_cb(utl as usize), v);

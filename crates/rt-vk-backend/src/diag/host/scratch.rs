@@ -26,7 +26,8 @@ const VK_SUCCESS: c_int = 0;
 const VK_WHOLE_SIZE: u64 = u64::MAX;
 const S_TYPE_MEMORY_ALLOCATE_INFO: c_int = 5;
 const S_TYPE_BUFFER_CREATE_INFO: c_int = 12;
-const VK_BUFFER_USAGE_SCRATCH: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0100;
+const VK_BUFFER_USAGE_SCRATCH: u32 =
+    0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0100;
 const VK_MEM_HOST_VISIBLE: u32 = 0x0002;
 const VK_MEM_HOST_COHERENT: u32 = 0x0004;
 const VK_MEM_HOST_CACHED: u32 = 0x0008;
@@ -106,7 +107,7 @@ static G_MEM_STEP: AtomicU64 = AtomicU64::new(1);
 
 unsafe extern "C" {
     // vka_dev.c
-    safe fn vka_done() -> u64;
+    fn vka_done() -> u64;
     safe fn vka_scr_is_up() -> c_int;
     safe fn vka_dev_tail_raw() -> u32;
     // vka_tex.c / vka_mem.c / vka_sparse.c
@@ -163,8 +164,12 @@ fn destroy_blocks(evicted: Vec<Sblk>) {
 }
 
 fn sblk_new(n: u64) -> Option<Sblk> {
-    type CreateBuf =
-        unsafe extern "C" fn(*mut c_void, *const BufferCreateInfo, *const c_void, *mut u64) -> c_int;
+    type CreateBuf = unsafe extern "C" fn(
+        *mut c_void,
+        *const BufferCreateInfo,
+        *const c_void,
+        *mut u64,
+    ) -> c_int;
     type GetReqs = unsafe extern "C" fn(*mut c_void, u64, *mut MemoryRequirements);
     type AllocMem = unsafe extern "C" fn(
         *mut c_void,
@@ -173,8 +178,7 @@ fn sblk_new(n: u64) -> Option<Sblk> {
         *mut u64,
     ) -> c_int;
     type BindBuf = unsafe extern "C" fn(*mut c_void, u64, u64, u64) -> c_int;
-    type MapMem =
-        unsafe extern "C" fn(*mut c_void, u64, u64, u64, u32, *mut *mut c_void) -> c_int;
+    type MapMem = unsafe extern "C" fn(*mut c_void, u64, u64, u64, u32, *mut *mut c_void) -> c_int;
     type DestroyBuf = unsafe extern "C" fn(*mut c_void, u64, *const c_void);
     type FreeMem = unsafe extern "C" fn(*mut c_void, u64, *const c_void);
 
@@ -348,7 +352,12 @@ pub extern "C" fn vka_mem_grew(bytes: u64) {
 pub extern "C" fn vka_scratch_trim_urgent(idle_cap_bytes: u64) {
     let evicted = {
         let mut st = lock(&SCRATCH);
-        trim_cap_locked(&mut st, vka_done(), vka_up_done(), idle_cap_bytes)
+        trim_cap_locked(
+            &mut st,
+            unsafe { vka_done() },
+            vka_up_done(),
+            idle_cap_bytes,
+        )
     };
     destroy_blocks(evicted);
 }
@@ -383,7 +392,7 @@ pub unsafe extern "C" fn vka_scratch(n: u64, align: u64, out: *mut VkaSpan) -> c
             }
         }
     }
-    let done = vka_done();
+    let done = unsafe { vka_done() };
     let udone = vka_up_done();
     let mut best_idx: Option<usize> = None;
     for (i, blk) in st.busy.iter().enumerate().rev() {
@@ -412,7 +421,7 @@ pub unsafe extern "C" fn vka_scratch(n: u64, align: u64, out: *mut VkaSpan) -> c
         }
         let urgent = {
             let mut st = lock(&SCRATCH);
-            trim_cap_locked(&mut st, vka_done(), vka_up_done(), 0)
+            trim_cap_locked(&mut st, unsafe { vka_done() }, vka_up_done(), 0)
         };
         destroy_blocks(urgent);
         chosen = sblk_new(scratch_alloc_size(n, true));
@@ -465,7 +474,7 @@ fn retire_class(c: usize, value: u64) {
         }
         if c != 0 {
             st.ubytes = 0;
-            trim_locked(&mut st, vka_done(), vka_up_done(), 0)
+            trim_locked(&mut st, unsafe { vka_done() }, vka_up_done(), 0)
         } else {
             Vec::new()
         }
