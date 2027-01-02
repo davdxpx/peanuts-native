@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 NXLAUNCH = ROOT / 'app/src/main/cpp/nxlaunch.c'
 CONTROL = ROOT / 'crates/rt-horizon/src/host_os/hid/control.rs'
-MAIN = ROOT / 'engine/host/main.c'
+BOOT = ROOT / 'crates/rt-horizon/src/host_os/boot.rs'
 READINESS = ROOT / 'app/src/main/java/dev/peanuts/app/Readiness.java'
 
 
@@ -39,10 +39,13 @@ class Wiring(unittest.TestCase):
         self.assertEqual(t.count('dm_gfx_ctl_env('), 2, 'and there is no other: its declaration and this')
 
     def test_fastboot_refuses_them(self):
-        t = MAIN.read_text(encoding='utf-8')
-        body = t[t.index('static void fastboot_apply(void) {'):]
+        t = BOOT.read_text(encoding='utf-8')
+        body = t[t.index('pub(crate) fn parse_fastboot_pairs('):]
         body = body[:body.index('\n}\n')]
-        self.assertLess(body.index('!strncmp(kv, "PN_NEXTENDO_", 12)) {'), body.index('setenv(kv, eq + 1, 0)'))
+        self.assertIn('k.starts_with("PN_ONLINE") || k.starts_with("PN_NEXTENDO_")', body)
+        apply_body = t[t.index('fn fastboot_apply('):]
+        apply_body = apply_body[:apply_body.index('\n    }\n')]
+        self.assertLess(apply_body.index('if refused {'), apply_body.index('libc::setenv('))
 
 
 class DropOnlineEnv(unittest.TestCase):

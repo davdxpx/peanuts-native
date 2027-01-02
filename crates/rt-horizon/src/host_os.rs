@@ -26,6 +26,9 @@ mod audio_out;
 #[cfg(any(target_os = "android", feature = "c-media"))]
 mod audio_renderer;
 /// cbindgen:ignore
+#[cfg(any(target_os = "android", test))]
+mod boot;
+/// cbindgen:ignore
 #[cfg(any(target_os = "android", feature = "c-services"))]
 mod cheats;
 /// cbindgen:ignore
@@ -34,6 +37,9 @@ mod codec_video;
 /// cbindgen:ignore
 #[cfg(any(target_os = "android", feature = "c-services"))]
 mod coop;
+/// cbindgen:ignore
+#[cfg(any(target_os = "android", test))]
+mod crash;
 mod entropy;
 /// cbindgen:ignore
 #[cfg(any(target_os = "android", feature = "c-services"))]

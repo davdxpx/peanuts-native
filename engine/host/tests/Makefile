@@ -227,8 +227,8 @@ $(B)/t_ue_heap_alignment: t_ue_heap_alignment.c ../hle.h ../dm.h ../../include/p
 	$(CLANG) -O1 -g -Wno-unused-function -ffunction-sections -Wl,--gc-sections $(GINC) -o $@ t_ue_heap_alignment.c $(call RT_LINK,horizon) $(PLAT_LIB)
 $(B)/t_bigstack: t_bigstack.c ../hle.h ../dm.h $(GAME_H) $(RT_LIB) $(filter %.a,$(PLAT_LIB)) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_bigstack.c $(call RT_LINK,scheduler) $(PLAT_LIB)
-$(B)/t_altstack: t_altstack.c t_altstack_stub.c ../crash.c ../dm.h $(GAME_H) $(filter %.a,$(PLAT_LIB)) | $(B)
-	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_altstack.c t_altstack_stub.c ../crash.c $(PLAT_LIB)
+$(B)/t_altstack: t_altstack.c t_altstack_stub.c ../../../archive/c-reference/engine/host/crash.c ../dm.h $(GAME_H) $(filter %.a,$(PLAT_LIB)) | $(B)
+	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_altstack.c t_altstack_stub.c ../../../archive/c-reference/engine/host/crash.c $(PLAT_LIB)
 $(B)/t_pctl: t_pctl.c ../../../tests/native/host_hooks.h ../hle.h ../dm.h ../../include/pn_horizon.h $(GAME_H) $(SVC_LIB) $(filter %.a,$(PLAT_LIB)) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function $(ASIF) -I.. $(GINC) -o $@ t_pctl.c $(call SVC_LINK,horizon) $(PLAT_LIB)
 .PHONY: pctl

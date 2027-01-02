@@ -116,10 +116,6 @@
       "ceiling": 45,
       "exception": "upstream/dev intake ba5eb6f58a"
     },
-    "engine/host/crash.c": {
-      "ceiling": 339,
-      "exception": "upstream/dev intake ba5eb6f58a"
-    },
     "engine/host/dm.h": 203,
     "engine/host/dm_input.h": 45,
     "engine/host/dm_mod.h": {
@@ -134,7 +130,7 @@
     "engine/host/hle_svc.c": 1038,
     "engine/host/hle_thread.c": 1908,
     "engine/host/loader.c": 1129,
-    "engine/host/main.c": 182,
+    "engine/host/main.c": 179,
     "engine/host/nup_image.h": 80,
     "engine/host/plat/plat.h": {
       "ceiling": 180,
