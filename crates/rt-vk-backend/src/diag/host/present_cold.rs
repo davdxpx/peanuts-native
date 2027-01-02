@@ -5,17 +5,24 @@
 //! Under `diag::host` (`/// cbindgen:ignore`): no `pn_vk_backend.h` regeneration needed
 //! and zero FFI overhead on normal frame presents.
 
-use super::replay::vka_rt_cfg;
+use super::replay::{gpb_gpu_ms, now_ns, vka_rt_cfg};
 use super::{red, say};
 use crate::present::{
-    PnVkbGuestWindow, PnVkbPanelLineInput, PnVkbScalerPlan, pn_vkb_guest_window_enter,
-    pn_vkb_guest_window_invalidate, pn_vkb_present_fps_target, pn_vkb_present_panel_line,
+    PnVkbGuestWindow, PnVkbPanelLineInput, PnVkbPastTiming, PnVkbPresEntry, PnVkbScalerPlan,
+    pn_vkb_guest_window_enter, pn_vkb_guest_window_invalidate, pn_vkb_present_fill_fence_note,
+    pn_vkb_present_fps_target, pn_vkb_present_panel_line, pn_vkb_present_test_hang_fence,
+    pn_vkb_present_timing_poll,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::{Acquire, Relaxed, Release}};
+use rt_config::PnEngineConfig;
 use rt_config::env_store::pn_rt_env_get;
 use rt_scheduler::PN_ACQ_TIMEOUTS;
+use rt_scheduler::latency::{
+    pn_sched_latency_acquired, pn_sched_latency_hold, pn_sched_latency_start,
+};
+use rt_scheduler::present_time::PnPresentClock;
 
 unsafe extern "C" {
     fn pn_sched_panel_spread(iv_ms: *const f64, n: u32, refresh_ms: f64, out: *mut u32);
@@ -23,10 +30,14 @@ unsafe extern "C" {
     fn vka_fp_host(who: *const c_char) -> u64;
     fn vka_rt_selftest_frames() -> c_int;
     fn nxhost_vk_selftest(window: *mut c_void, frames: c_int) -> c_int;
+    safe fn vka_fence_last() -> u64;
+    safe fn vka_panel_tick(period_ns: u64) -> u64;
 }
 
 const NS_PER_SEC: i64 = 1_000_000_000;
 const SETTLE_SLACK_MS: f64 = 50.0;
+const LATENCY_HOLD_NS: i64 = 50_000_000;
+const TEST_HANG_DEFAULT_AT: i32 = 600;
 const ERR_LOG_CAP: u32 = 8;
 const WAIT_CLAMP_LOG_CAP: u32 = 4;
 
@@ -42,6 +53,9 @@ static WARN_SGSR_TOLD: AtomicBool = AtomicBool::new(false);
 static WAIT_CLAMP_LOGS: AtomicU32 = AtomicU32::new(0);
 static GATE_AFTER_PRESENT: AtomicI32 = AtomicI32::new(-1);
 static FPS_TARGET_CACHE: AtomicI32 = AtomicI32::new(-1);
+static TEST_HANG_MODE: AtomicI32 = AtomicI32::new(-1);
+static TEST_HANG_AT: AtomicI32 = AtomicI32::new(TEST_HANG_DEFAULT_AT);
+static FILL_NOTE_COUNT: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
 static FIRST_WINDOW: AtomicBool = AtomicBool::new(true);
 static GUEST_WIN: std::sync::Mutex<PnVkbGuestWindow> = std::sync::Mutex::new(PnVkbGuestWindow {
     epoch: 0,
@@ -571,45 +585,311 @@ fn gate_after_present_enabled() -> bool {
     on
 }
 
+fn add_ns_to_timespec(sec: i64, nsec: i64, delta_ns: i64) -> (i64, i64) {
+    let total_ns = nsec.saturating_add(delta_ns % NS_PER_SEC);
+    let carry = total_ns / NS_PER_SEC;
+    let rem_ns = total_ns % NS_PER_SEC;
+    (
+        sec.saturating_add(delta_ns / NS_PER_SEC)
+            .saturating_add(carry),
+        rem_ns,
+    )
+}
+
 fn add_settle_deadline(ms: f64, now_sec: i64, now_nsec: i64) -> Option<(i64, i64)> {
     if !(ms > 0.0) || !ms.is_finite() {
         return None;
     }
     let ns = ((ms + SETTLE_SLACK_MS) * 1e6) as i64;
-    let total_ns = now_nsec.saturating_add(ns % NS_PER_SEC);
-    let carry = total_ns / NS_PER_SEC;
-    let rem_ns = total_ns % NS_PER_SEC;
-    Some((
-        now_sec.saturating_add(ns / NS_PER_SEC).saturating_add(carry),
-        rem_ns,
-    ))
+    Some(add_ns_to_timespec(now_sec, now_nsec, ns))
 }
 
-/// Checks `DM_VK_GATE_AFTER_PRESENT` (latched once) and computes the absolute settle deadline.
+fn period_to_ns(period_s: f64) -> u64 {
+    if period_s > 0.0 && period_s.is_finite() {
+        (period_s * 1e9) as u64
+    } else {
+        0
+    }
+}
+
+fn resolve_test_hang_config(cfg: Option<&PnEngineConfig>) -> (i32, i32) {
+    let Some(c) = cfg else {
+        return (0, TEST_HANG_DEFAULT_AT);
+    };
+    let at = if c.present.test_hang_at > 0 {
+        c.present.test_hang_at
+    } else {
+        TEST_HANG_DEFAULT_AT
+    };
+    (c.present.test_hang_mode, at)
+}
+
+fn test_hang_should_check(mode: i32, at: i32, ticket: u64, fence: u64) -> bool {
+    mode != 0 && at > 0 && ticket == at as u64 && fence != 0
+}
+
+/// Processes past presentation timings, pauses when pacing asks, and updates panel figures.
 ///
 /// # Safety
-/// `out_sec` and `out_nsec` must be valid writable pointers when returning `1`.
+/// `clock` must be valid; `timings` must hold `n` items when `n > 0`; `pres_ring` must hold
+/// `pres_len` writable items; non-null output pointers must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vka_pres_settle_deadline(
-    ms: f64,
-    hung: c_int,
-    now_sec: i64,
-    now_nsec: i64,
-    out_sec: *mut i64,
-    out_nsec: *mut i64,
-) -> c_int {
-    if hung != 0 || !gate_after_present_enabled() || out_sec.is_null() || out_nsec.is_null() {
-        return 0;
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn vka_pres_timing_poll(
+    timings: *const PnVkbPastTiming,
+    n: usize,
+    clock: *mut PnPresentClock,
+    refresh_ns: u64,
+    trace: c_int,
+    poll_ns: u64,
+    pres_ring: *mut PnVkbPresEntry,
+    pres_len: usize,
+    reads: *mut u32,
+    out_panel_ns: *mut u64,
+    out_panel_seed: *mut u64,
+) {
+    if clock.is_null() {
+        return;
     }
-    let Some((sec, nsec)) = add_settle_deadline(ms, now_sec, now_nsec) else {
-        return 0;
+    let mut reads_reset = false;
+    // SAFETY: caller supplies valid pointers/lengths for the present-thread batch.
+    let pause_ns = unsafe {
+        pn_vkb_present_timing_poll(
+            timings,
+            n,
+            clock,
+            refresh_ns,
+            trace != 0,
+            poll_ns,
+            pres_ring,
+            pres_len,
+            &mut reads_reset,
+        )
     };
-    // SAFETY: caller guarantees valid writable output pointers.
-    unsafe {
-        *out_sec = sec;
-        *out_nsec = nsec;
+    if reads_reset && !reads.is_null() {
+        // SAFETY: per contract.
+        unsafe {
+            if *reads == 0 {
+                *reads = 1;
+            }
+        }
     }
-    1
+    if pause_ns != 0 {
+        std::thread::sleep(std::time::Duration::from_nanos(pause_ns));
+    }
+    // SAFETY: `clock` is non-null; output pointers are checked before writing.
+    unsafe {
+        if !out_panel_ns.is_null() {
+            *out_panel_ns = (*clock).panel.period;
+        }
+        if !out_panel_seed.is_null() {
+            *out_panel_seed = (*clock).panel.seed;
+        }
+    }
+}
+
+/// Applies the `DM_VK_TEST_HANG` injected wait fence when triggered on `ticket`.
+///
+/// # Safety
+/// `out_fence` must be null or point to a writable `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_pres_test_hang_fence(
+    ticket: u64,
+    fence: u64,
+    queued: u64,
+    out_fence: *mut u64,
+) {
+    let mut mode = TEST_HANG_MODE.load(Acquire);
+    let at = if mode < 0 {
+        // SAFETY: `vka_rt_cfg` returns null or the process config pointer.
+        let (m, a) = resolve_test_hang_config(unsafe { vka_rt_cfg().as_ref() });
+        TEST_HANG_AT.store(a, Relaxed);
+        TEST_HANG_MODE.store(m, Release);
+        mode = m;
+        a
+    } else {
+        TEST_HANG_AT.load(Relaxed)
+    };
+    if !test_hang_should_check(mode, at, ticket, fence) {
+        return;
+    }
+    let mut msg = [0 as c_char; 256];
+    // SAFETY: `msg` holds exact capacity; `out_fence` is validated by caller.
+    let fired = unsafe {
+        pn_vkb_present_test_hang_fence(
+            mode,
+            at,
+            ticket,
+            fence,
+            vka_fence_last(),
+            queued,
+            out_fence,
+            msg.as_mut_ptr(),
+            msg.len(),
+        )
+    };
+    if fired {
+        // SAFETY: `pn_vkb_present_test_hang_fence` NUL-terminates `msg` on success.
+        red!("{}", unsafe { super::text(msg.as_ptr()) });
+    }
+}
+
+/// Logs a refused dedicated present queue and starts latency tracking if configured.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_pres_init_note(pq_refused: c_int) {
+    if pq_refused != 0 {
+        red!("vkCreateDevice with a queue for presents alone: {pq_refused}; made without it");
+    }
+    // SAFETY: `vka_rt_cfg` returns null or the process config pointer.
+    if let Some(cfg) = unsafe { vka_rt_cfg().as_ref() } {
+        pn_sched_latency_start(cfg.present.latency, cfg.present.pacing, now_ns());
+    }
+}
+
+/// Waits for queued presents to drain when `DM_VK_GATE_AFTER_PRESENT` is enabled.
+///
+/// Checks the latched env flag before reading `CLOCK_REALTIME`.
+///
+/// # Safety
+/// Pointers must refer to the live present-queue mutex, condvar, and counters.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vka_pres_settle_wait(
+    ms: f64,
+    pmu: *mut c_void,
+    pcv: *mut c_void,
+    thread_up: *const c_int,
+    pq_done: *const u64,
+    pq_fill: *const u64,
+) {
+    if !(ms > 0.0)
+        || !ms.is_finite()
+        || !gate_after_present_enabled()
+        || pmu.is_null()
+        || pcv.is_null()
+        || thread_up.is_null()
+        || pq_done.is_null()
+        || pq_fill.is_null()
+    {
+        return;
+    }
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: valid writable timespec pointer.
+    unsafe {
+        libc::clock_gettime(libc::CLOCK_REALTIME, &mut now);
+    }
+    let Some((sec, nsec)) = add_settle_deadline(ms, now.tv_sec, now.tv_nsec) else {
+        return;
+    };
+    let dl = libc::timespec {
+        tv_sec: sec,
+        tv_nsec: nsec,
+    };
+    let pmu = pmu.cast::<libc::pthread_mutex_t>();
+    let pcv = pcv.cast::<libc::pthread_cond_t>();
+    // SAFETY: `pmu` protects `thread_up`, `pq_done`, and `pq_fill`.
+    unsafe {
+        libc::pthread_mutex_lock(pmu);
+        while *thread_up != 0 && *pq_done < *pq_fill {
+            if libc::pthread_cond_timedwait(pcv, pmu, &dl) != 0 {
+                break;
+            }
+        }
+        libc::pthread_mutex_unlock(pmu);
+    }
+}
+
+/// Logs the rate-limited note when a present waits behind an in-flight recording.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_pres_fill_fence_note(ticket: u64, fence: u64) {
+    let res = vka_fence_last();
+    let worker_on = super::replay_worker::vka_worker_on() != 0;
+    if res <= fence || worker_on {
+        return;
+    }
+    let mut note = [0 as c_char; 256];
+    let fired = {
+        let mut count = FILL_NOTE_COUNT.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: `count` is uniquely locked and `note` holds exact capacity.
+        unsafe {
+            pn_vkb_present_fill_fence_note(
+                ticket,
+                fence,
+                res,
+                false,
+                &mut *count,
+                note.as_mut_ptr(),
+                note.len(),
+            )
+        }
+    };
+    if fired {
+        // SAFETY: `pn_vkb_present_fill_fence_note` NUL-terminates `note` on success.
+        say!("{}", unsafe { super::text(note.as_ptr()) });
+    }
+}
+
+/// Holds the game thread briefly for the present thread and records latency pacing data.
+///
+/// # Safety
+/// Pointers must reference the live present-queue mutex, condvar, counters, and `pq[0].period`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn vka_pres_latency_frame(
+    pmu: *mut c_void,
+    pcv: *mut c_void,
+    pq_read: *const u64,
+    pq_in: *const u64,
+    pq_fill: *const u64,
+    period_base: *const f64,
+    pq_stride: usize,
+    pq_len: usize,
+    apart: c_int,
+    frame: u64,
+) {
+    let hold = pn_sched_latency_hold(apart != 0);
+    let mut held = false;
+    let mut dl = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: valid writable timespec pointer.
+    unsafe {
+        libc::clock_gettime(libc::CLOCK_REALTIME, &mut dl);
+    }
+    let (sec, nsec) = add_ns_to_timespec(dl.tv_sec, dl.tv_nsec, LATENCY_HOLD_NS);
+    dl.tv_sec = sec;
+    dl.tv_nsec = nsec;
+    let pmu = pmu.cast::<libc::pthread_mutex_t>();
+    let pcv = pcv.cast::<libc::pthread_cond_t>();
+    // SAFETY: `pmu` protects `pq_read`, `pq_in`, `pq_fill`, and the queue ring entries.
+    let period = unsafe {
+        libc::pthread_mutex_lock(pmu);
+        while hold && *pq_read < *pq_in {
+            let r = libc::pthread_cond_timedwait(pcv, pmu, &dl);
+            held = true;
+            if r != 0 {
+                break;
+            }
+        }
+        let p = if *pq_fill != 0 && pq_len != 0 && !period_base.is_null() {
+            let idx = ((*pq_fill - 1) as usize) % pq_len;
+            *period_base.cast::<u8>().add(idx * pq_stride).cast::<f64>()
+        } else {
+            0.0
+        };
+        libc::pthread_mutex_unlock(pmu);
+        p
+    };
+    pn_sched_latency_acquired(
+        now_ns(),
+        vka_panel_tick(period_to_ns(period)),
+        frame,
+        Some(gpb_gpu_ms),
+        held,
+    );
 }
 
 #[cfg(test)]
@@ -724,5 +1004,47 @@ mod tests {
         assert!((panel_ref_ms(8_333_333, 16_666_667) - 8.333333).abs() < 1e-5);
         assert!((panel_ref_ms(0, 16_666_667) - 16.666667).abs() < 1e-5);
         assert!((panel_ref_ms(0, 0) - 1000.0 / 60.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_hang_config_and_latency_time_helpers() {
+        assert_eq!(resolve_test_hang_config(None), (0, TEST_HANG_DEFAULT_AT));
+        let mut cfg = PnEngineConfig::default();
+        cfg.present.test_hang_mode = 2;
+        cfg.present.test_hang_at = 0;
+        assert_eq!(
+            resolve_test_hang_config(Some(&cfg)),
+            (2, TEST_HANG_DEFAULT_AT)
+        );
+        cfg.present.test_hang_mode = 1;
+        cfg.present.test_hang_at = 42;
+        assert_eq!(resolve_test_hang_config(Some(&cfg)), (1, 42));
+
+        assert!(!test_hang_should_check(0, 42, 42, 9));
+        assert!(!test_hang_should_check(1, 0, 0, 9));
+        assert!(!test_hang_should_check(1, 42, 41, 9));
+        assert!(!test_hang_should_check(1, 42, 42, 0));
+        assert!(test_hang_should_check(1, 42, 42, 9));
+
+        assert_eq!(
+            add_ns_to_timespec(10, 980_000_000, LATENCY_HOLD_NS),
+            (11, 30_000_000)
+        );
+        assert_eq!(period_to_ns(0.0), 0);
+        assert_eq!(period_to_ns(-1.0), 0);
+        assert_eq!(period_to_ns(f64::NAN), 0);
+        assert_eq!(period_to_ns(1.0 / 60.0), 16_666_666);
+
+        unsafe {
+            vka_pres_settle_wait(0.0, null_mut(), null_mut(), null_mut(), null_mut(), null_mut());
+            vka_pres_settle_wait(
+                f64::NAN,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            );
+        }
     }
 }

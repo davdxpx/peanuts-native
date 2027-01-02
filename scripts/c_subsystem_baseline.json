@@ -94,7 +94,7 @@
     "engine/gfx/vk_android/vka_memu_spv.h": 9,
     "engine/gfx/vk_android/vka_ndsr_fsr.h": 3528,
     "engine/gfx/vk_android/vka_ndsr_sgsr.h": 1726,
-    "engine/gfx/vk_android/vka_present.c": 613,
+    "engine/gfx/vk_android/vka_present.c": 576,
     "engine/gfx/vk_android/vka_presentpin.h": 9,
     "engine/gfx/vk_android/vka_qsched.h": 91,
     "engine/gfx/vk_android/vka_rcgpu.h": 33,

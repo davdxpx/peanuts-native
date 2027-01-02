@@ -18,7 +18,6 @@
 #endif
 #include <dlfcn.h>
 #include <math.h>
-#include <time.h>
 __attribute__((weak)) void dm_guest_frame_tick(void) {}   // rt-nvn host/frame.rs's present calls it; the host's is in hle_os.c
 __attribute__((weak)) void peanuts_tick(void);   // absent in a build without engine/peanuts
 __attribute__((weak)) int peanuts_ovl_corner(int slot, int dflt);   // the stats block's corner chosen in the launcher (crates/rt-companion/src/graph.rs); absent in a build without engine/peanuts
@@ -156,11 +155,9 @@ static void timing_poll(void) {
     if (!V.display_timing || g_sc.mailbox || !g_sc.handle || !vk.vkGetPastPresentationTimingGOOGLE) return;
     VkPastPresentationTimingGOOGLE pt[16]; uint32_t n = 16;
     if (vk.vkGetPastPresentationTimingGOOGLE(V.dev, (VkSwapchainKHR)g_sc.handle, &n, pt) < 0) return;
-    bool reads_reset = false;
-    uint64_t pause_ns = pn_vkb_present_timing_poll((const PnVkbPastTiming *)pt, n, &g_clock, g_sc.rate.refresh, present_trace_on() != 0, now_ns(), (PnVkbPresEntry *)g_pres, PRING, &reads_reset);
-    if (reads_reset && !g_sc.rate.reads) g_sc.rate.reads = 1;
-    if (pause_ns) { struct timespec pause = {(time_t)(pause_ns / 1000000000ull), (long)(pause_ns % 1000000000ull)}; nanosleep(&pause, NULL); }
-    atomic_store_explicit(&g_panel_ns, g_clock.panel.period, memory_order_relaxed); atomic_store_explicit(&g_panel_seed, g_clock.panel.seed, memory_order_relaxed);
+    uint64_t pn = 0, ps = 0;
+    vka_pres_timing_poll((const PnVkbPastTiming *)pt, n, &g_clock, g_sc.rate.refresh, present_trace_on() != 0, now_ns(), (PnVkbPresEntry *)g_pres, PRING, &g_sc.rate.reads, &pn, &ps);
+    atomic_store_explicit(&g_panel_ns, pn, memory_order_relaxed); atomic_store_explicit(&g_panel_seed, ps, memory_order_relaxed);
 }
 
 // The game's frame rate as the window's (ANativeWindow_setFrameRate; rt-scheduler, window_rate.rs)
@@ -201,7 +198,12 @@ static double present_gate_wait_ms(void) {
 void vka_pres_scaler_warn_log(const PnVkbScalerPlan *sp, uint32_t idx, int cw, int ch, int dw, int dh, uint32_t usage, int has_view);
 uint64_t vka_pres_clamp_wait_fence(uint64_t ticket, uint64_t want, uint64_t tl_queued);
 void vka_pres_err_log(int kind, int code);
-int vka_pres_settle_deadline(double ms, int hung, int64_t now_sec, int64_t now_nsec, int64_t *out_sec, int64_t *out_nsec);
+void vka_pres_timing_poll(const PnVkbPastTiming *timings, size_t n, PnPresentClock *clock, uint64_t refresh_ns, int trace, uint64_t poll_ns, PnVkbPresEntry *pres_ring, size_t pres_len, uint32_t *reads, uint64_t *out_panel_ns, uint64_t *out_panel_seed);
+void vka_pres_test_hang_fence(uint64_t ticket, uint64_t fence, uint64_t queued, uint64_t *out_fence);
+void vka_pres_init_note(int pq_refused);
+void vka_pres_settle_wait(double ms, void *pmu, void *pcv, const int *thread_up, const uint64_t *pq_done, const uint64_t *pq_fill);
+void vka_pres_fill_fence_note(uint64_t ticket, uint64_t fence);
+void vka_pres_latency_frame(void *pmu, void *pcv, const uint64_t *pq_read, const uint64_t *pq_in, const uint64_t *pq_fill, const double *period_base, size_t pq_stride, size_t pq_len, int apart, uint64_t frame);
 static int present_one(const pq_item *it) {
     if (!g_sc.surface || vka_hung()) return 0;
     { static int rw = -1; int w = pn_vkb_present_pretransform(PRES_LIVE()); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_sc.renew = true; } rw = w; }
@@ -388,23 +390,7 @@ static int present_one(const pq_item *it) {
     // Never a wait for a value no earlier submission signals: the queue runs its batches in order, so the copy would wait for a submission queued behind it, and neither ever runs (gpb_present takes vka_fence_queued for that; this holds it under the queue lock)
     if (wv[1] > V.tl_queued) wv[1] = vka_pres_clamp_wait_fence(it->ticket, wv[1], V.tl_queued);
     si.waitSemaphoreCount = ti.waitSemaphoreValueCount = pn_sched_present_waits(order, pw, gw_left != 0, it->fence, V.tl_queued);
-    // Test switch DM_VK_TEST_HANG=<mode>,<ticket>: at that present the copy waits for a timeline value no earlier batch signals, as the present did before it took
-    // vka_fence_queued. Mode 1: the next fence (a later submission signals it: the wait-before-signal on one queue); mode 2: a value nothing ever signals (a sure stall, for
-    // the hang handling). Not set in the product
-    {
-        static int mode = -1, at = 600;
-        if (mode < 0) {
-#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
-            const struct PnEngineConfig *cfg = vka_rt_cfg();
-            mode = cfg ? cfg->present.test_hang_mode : 0;
-            at = cfg && cfg->present.test_hang_at > 0 ? cfg->present.test_hang_at : 600;
-#else
-            mode = 0; at = 600;
-#endif
-        }
-        char msg[256];
-        if (pn_vkb_present_test_hang_fence(mode, at, it->ticket, it->fence, vka_fence_last(), V.tl_queued, &wv[1], msg, sizeof msg)) VRED("%s", msg);
-    }
+    vka_pres_test_hang_fence(it->ticket, it->fence, V.tl_queued, &wv[1]);
     void vka_qhold_add(int k, uint64_t ns); uint64_t th0 = now_ns();
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
     uint64_t th1 = now_ns();
@@ -507,10 +493,7 @@ static void *present_main(void *arg) {
 }
 void vka_present_init(void) {
     pthread_t th;
-    if (V.pq_refused) VRED("vkCreateDevice with a queue for presents alone: %d; made without it", V.pq_refused);
-#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
-    if (vka_rt_cfg()) PN_SCHED(pn_sched_latency_start(vka_rt_cfg()->present.latency, vka_rt_cfg()->present.pacing, now_ns()), (void)0);
-#endif
+    vka_pres_init_note(V.pq_refused);
     if (pthread_create(&th, NULL, present_main, NULL)) { VRED("cannot start the present thread"); return; }
     pthread_detach(th);
     pthread_mutex_lock(&g_pmu); g_thread_up = 1; pthread_mutex_unlock(&g_pmu);
@@ -518,14 +501,7 @@ void vka_present_init(void) {
 
 void vka_present_settle(void) {
     double ms = present_gate_wait_ms();
-    if (!(ms > 0) || vka_hung()) return;
-    struct timespec now; clock_gettime(CLOCK_REALTIME, &now);
-    int64_t sec = 0, nsec = 0;
-    if (!vka_pres_settle_deadline(ms, 0, now.tv_sec, now.tv_nsec, &sec, &nsec)) return;
-    struct timespec dl = {(time_t)sec, (long)nsec};
-    pthread_mutex_lock(&g_pmu);
-    while (g_thread_up && g_pq_done < g_pq_fill) if (pthread_cond_timedwait(&g_pcv, &g_pmu, &dl)) break;
-    pthread_mutex_unlock(&g_pmu);
+    if (ms > 0 && !vka_hung()) vka_pres_settle_wait(ms, &g_pmu, &g_pcv, &g_thread_up, &g_pq_done, &g_pq_fill);
 }
 void vka_floor_present(uint64_t dt_ns);   // actual game-frame present interval for host-DCVS floor_auto
 uint64_t vka_present_reserve(void) {
@@ -551,10 +527,7 @@ void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int cr
     it->t = *t; it->period = period_s; it->has_crop = crop != NULL; if (crop) memcpy(it->crop, crop, sizeof it->crop);
     // The last submission handed to the queue, not the last fence reserved: a submission another thread is still recording (its fence taken at the top of gpb_sub_commit) would be queued after this copy, which then waits for it forever (a wait-before-signal on one queue). On the Adreno 840 phone that froze the queue while the first level loaded (fence N+2 never reached at N, android-perf c1ff15fa, three runs), and the compositor waiting on the frame restarted the system server
     it->ticket = tk; it->fence = vka_fence_queued(); it->src = NULL; it->hold = 0; it->pin = pin;   // it->pin
-    uint64_t res = vka_fence_last();
-    static uint64_t fill_n;
-    char note[256];
-    if (pn_vkb_present_fill_fence_note(tk, it->fence, res, vka_worker_on() != 0, &fill_n, note, sizeof note)) VLOG("%s", note);
+    vka_pres_fill_fence_note(tk, it->fence);
     if (PN_SCHED(pn_sched_latency_on(), 0)) PN_SCHED(pn_sched_latency_recorded(tk, it->fence), (void)0);
     g_pq_fill = tk;
     pthread_cond_broadcast(&g_pcv);
@@ -582,20 +555,10 @@ uint64_t gpb_drawable_ns_take(void) { uint64_t v = g_drawable_ns; g_drawable_ns 
 uint64_t vka_panel_tick(uint64_t period_ns) {
     return pn_sched_panel_tick(period_ns, atomic_load_explicit(&g_panel_ns, memory_order_relaxed), pace_panel_on(), local_play());
 }
-// The game's next frame (rt-scheduler's pacing.rs): held for the present thread, at most 50 ms (the replay may itself wait for the game), then put off for later input
-static void latency_frame(void) {
-    int hold = PN_SCHED(pn_sched_latency_hold(g_fg_on || local_play()), 0), held = 0;
-    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
-    dl.tv_nsec += 50000000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
-    pthread_mutex_lock(&g_pmu);
-    for (int r = 0; hold && !r && g_pq_read < g_pq_in; held = 1) r = pthread_cond_timedwait(&g_pcv, &g_pmu, &dl);
-    double period = g_pq_fill ? g_pq[(g_pq_fill - 1) % PQ].period : 0;
-    pthread_mutex_unlock(&g_pmu);
-    PN_SCHED(pn_sched_latency_acquired(now_ns(), vka_panel_tick((uint64_t)(period * 1e9)), dm_nvn_frame_count(), gpb_gpu_ms, held), (void)period);
-}
 void gpb_present_wait(uint64_t tk) {
     present_wait(tk);
-    if (PN_SCHED(pn_sched_latency_on(), 0)) latency_frame();
+    if (PN_SCHED(pn_sched_latency_on(), 0))
+        vka_pres_latency_frame(&g_pmu, &g_pcv, &g_pq_read, &g_pq_in, &g_pq_fill, &g_pq[0].period, sizeof(pq_item), PQ, g_fg_on || local_play(), dm_nvn_frame_count());
 }
 // One line per statistics window of the game's thread (rt-nvn host/frame.rs summary, after its on-screen line): the panel's period, what the acquire pacer ticks on, and how
 // many refreshes each game frame stayed on screen. iv_ms: the window's on-screen intervals (-1 discarded, 0 no reading); nominal_ns / tick_ns: the pacer's period on

@@ -294,7 +294,7 @@ fn start() -> bool {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn vka_worker_on() -> c_int {
+pub(super) extern "C" fn vka_worker_on() -> c_int {
     (settings().0 && RUNS.get() != Some(&false)).into()
 }
 
