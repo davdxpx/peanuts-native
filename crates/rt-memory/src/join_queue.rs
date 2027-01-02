@@ -571,7 +571,7 @@ pub unsafe extern "C" fn pn_mem_rjoin_drain(host: *const PnJoinDrainHost) {
                     None => false,
                 };
             }
-            let gen = match h.sg_gen {
+            let sg_gen = match h.sg_gen {
                 Some(f) => f(h.ctx),
                 None => 0,
             };
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn pn_mem_rjoin_drain(host: *const PnJoinDrainHost) {
                     f(h.ctx);
                 }
                 if let Some(f) = h.refuse {
-                    f(h.ctx, gen, rq.a, rq.e);
+                    f(h.ctx, sg_gen, rq.a, rq.e);
                 }
                 if let Some(f) = h.unlock_pmu {
                     f(h.ctx);
@@ -724,9 +724,9 @@ pub unsafe extern "C" fn pn_mem_rjoin_queue(
         if skip {
             return;
         }
-        let mut gen = gen0;
+        let mut sg_gen = gen0;
         let plan = match plan_locked {
-            Some(f) => f(h.ctx, a, e, cap, &mut gen),
+            Some(f) => f(h.ctx, a, e, cap, &mut sg_gen),
             None => 0,
         };
         if plan == 0 {
@@ -737,7 +737,7 @@ pub unsafe extern "C" fn pn_mem_rjoin_queue(
                 f(h.ctx);
             }
             if let Some(f) = h.refuse {
-                f(h.ctx, gen, a, e);
+                f(h.ctx, sg_gen, a, e);
             }
             if let Some(f) = h.unlock_pmu {
                 f(h.ctx);

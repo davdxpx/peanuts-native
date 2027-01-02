@@ -1404,7 +1404,7 @@ mod tests {
 
     #[test]
     fn buf_tail_action_handles_botw_page_boundary_cases() {
-        let addr = 0x40cef4_6a00u64;
+        let addr = 0x0040_cef4_6a00_u64;
         let len = 0x750u64;
         let run = 0x600u64;
         assert_eq!(
