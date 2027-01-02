@@ -260,6 +260,7 @@ public final class OfficialTurnipStore {
                 OfficialTurnipState state = loadState(c);
                 state.swapTo(dest.getName(), tag, entry.target, entry.sha256);
                 saveState(c, state);
+                Prefs.dismissOfficialTurnipTag(c, "");
                 return new GpuDriver.Info(dest, meta);
             } finally {
                 zipTmp.delete();
@@ -379,8 +380,11 @@ public final class OfficialTurnipStore {
         public final boolean hasVariant;
         public final boolean canRollback;
         public final boolean shouldPromptUpdate;
+        public final boolean demoted;
         public final String chip;
         public final String activeTag;
+        public final String activeTarget;
+        public final String activeSha256;
         public final String previousTag;
         public final String updateTag;
         final String remoteTag;
@@ -395,8 +399,11 @@ public final class OfficialTurnipStore {
                 boolean hasVariant,
                 boolean canRollback,
                 boolean shouldPromptUpdate,
+                boolean demoted,
                 String chip,
                 String activeTag,
+                String activeTarget,
+                String activeSha256,
                 String previousTag,
                 String updateTag,
                 String remoteTag,
@@ -409,8 +416,11 @@ public final class OfficialTurnipStore {
             this.hasVariant = hasVariant;
             this.canRollback = canRollback;
             this.shouldPromptUpdate = shouldPromptUpdate;
+            this.demoted = demoted;
             this.chip = chip;
             this.activeTag = activeTag == null ? "" : activeTag;
+            this.activeTarget = activeTarget == null ? "" : activeTarget;
+            this.activeSha256 = activeSha256 == null ? "" : activeSha256;
             this.previousTag = previousTag == null ? "" : previousTag;
             this.updateTag = updateTag == null ? "" : updateTag;
             this.remoteTag = remoteTag;
@@ -418,6 +428,32 @@ public final class OfficialTurnipStore {
             this.remoteEntry = remoteEntry;
             this.remoteUrl = remoteUrl;
         }
+
+        public Status withPrompt(boolean prompt) {
+            return new Status(
+                    eligible,
+                    installed,
+                    remoteChecked,
+                    hasVariant,
+                    canRollback,
+                    prompt,
+                    demoted,
+                    chip,
+                    activeTag,
+                    activeTarget,
+                    activeSha256,
+                    previousTag,
+                    updateTag,
+                    remoteTag,
+                    remoteManifest,
+                    remoteEntry,
+                    remoteUrl);
+        }
+    }
+
+    public static String shortSha(String sha256) {
+        if (sha256 == null || sha256.isEmpty()) return "";
+        return sha256.length() > 12 ? sha256.substring(0, 12) : sha256;
     }
 
     public static String displayTag(String raw) {
@@ -448,12 +484,13 @@ public final class OfficialTurnipStore {
     public static Status status(Context c, boolean checkRemoteNow) {
         boolean eligible = isEligible(c);
         if (!eligible) {
-            return new Status(false, false, false, false, false, false, null, "", "", "", null, null, null, null);
+            return new Status(false, false, false, false, false, false, false, null, "", "", "", "", "", null, null, null, null);
         }
         String chip = currentChip(c);
         OfficialTurnipState state = loadState(c);
         boolean installed = infoForDir(c, state.activeDir) != null;
         boolean canRollback = infoForDir(c, state.previousDir) != null && !state.previousTag.isEmpty();
+        boolean demoted = installed && state.isDemoted(state.tag, state.target);
         boolean remoteChecked = false;
         boolean hasVariant = false;
         boolean shouldPrompt = false;
@@ -491,8 +528,11 @@ public final class OfficialTurnipStore {
                 hasVariant,
                 canRollback,
                 shouldPrompt,
+                demoted,
                 chip,
                 state.tag,
+                state.target,
+                state.sha256,
                 state.previousTag,
                 updateTag,
                 remoteTag,

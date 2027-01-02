@@ -156,6 +156,7 @@ public final class OfficialTurnipJvmTest {
         // 12. update_prompt_respects_skip_tag_and_reprompts_on_next_tag
         check("T15 prompts", state.shouldPromptUpdate("T15", ""));
         check("T15 skipped silent", !state.shouldPromptUpdate("T15", "T15"));
+        check("T15 prompts after skip cleared", state.shouldPromptUpdate("T15", ""));
         check("T16 reprompts", state.shouldPromptUpdate("T16", "T15"));
         check("same tag silent", !state.shouldPromptUpdate("T14", ""));
         check("older tag silent", !state.shouldPromptUpdate("T13", ""));
@@ -200,6 +201,12 @@ public final class OfficialTurnipJvmTest {
         check("displayTag strips underscore", !cleanTag.contains("_"));
         check("displayTag strips pgo", !cleanTag.toLowerCase(java.util.Locale.ROOT).contains("pgo"));
         check("displayTag strips zip", !cleanTag.toLowerCase(java.util.Locale.ROOT).contains(".zip"));
+        String cleanAlias = OfficialTurnipSelect.displayTag("a7xx-pgo-pgo-use");
+        check("displayTag strips double pgo", !cleanAlias.toLowerCase(java.util.Locale.ROOT).contains("pgo"));
+        check("displayTag strips double pgo underscore", !cleanAlias.contains("_"));
+        String cleanZip = OfficialTurnipSelect.displayTag("Peanuts-T15-a7xx-pgo.zip");
+        check("displayTag strips zip name pgo", !cleanZip.toLowerCase(java.util.Locale.ROOT).contains("pgo"));
+        check("displayTag strips zip ext", !cleanZip.toLowerCase(java.util.Locale.ROOT).contains(".zip"));
         eq("displayTag keeps version", OfficialTurnipSelect.displayTag("T14"), "T14");
         check("card hidden when ineligible", !OfficialTurnipSelect.showOfficialCard(false, true, true, true));
         check("card hidden when remote checked and no variant", !OfficialTurnipSelect.showOfficialCard(true, true, false, false));

@@ -295,9 +295,11 @@ public final class DriverActivity extends Activity {
     private LinearLayout officialCard(OfficialTurnipStore.Status s, boolean on) {
         String tagLabel = DriverPort.officialDisplayTag(s.activeTag);
         String updateLabel = DriverPort.officialDisplayTag(s.updateTag);
+        boolean showUpdate = s.installed && s.shouldPromptUpdate && !updateLabel.isEmpty();
         String line = s.installed
                 ? (!tagLabel.isEmpty() ? tagLabel + ", by davdxpx." : "By davdxpx.")
-                        + (!updateLabel.isEmpty() ? " Update " + updateLabel + " available." : "")
+                        + (showUpdate ? " Update " + updateLabel + " available." : "")
+                        + (s.demoted ? " Switched after crash." : "")
                 : "Not installed, by davdxpx.";
         LinearLayout r = row("", line, s.installed ? v -> pickOfficial() : null);
         LinearLayout col = (LinearLayout) r.getChildAt(0);
@@ -314,22 +316,36 @@ public final class DriverActivity extends Activity {
             }
         };
         badge.addView(peanut, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (s.installed) {
+            bLp.rightMargin = PUi.dp(this, 8);
+            titleRow.addView(badge, bLp);
+        }
         titleRow.addView(PUi.text(this, "Peanuts Turnip", 16, R.color.pn_text, 600));
         TextView chip = PUi.chip(this, "Official");
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cLp.leftMargin = PUi.dp(this, 8);
         titleRow.addView(chip, cLp);
+        if (showUpdate) {
+            TextView updChip = PUi.chip(this, "Update available");
+            LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            uLp.leftMargin = PUi.dp(this, 6);
+            titleRow.addView(updChip, uLp);
+        }
         col.addView(titleRow, 0);
         if (s.installed) {
-            bLp.leftMargin = PUi.dp(this, 8);
-            titleRow.addView(badge, bLp);
             RadioButton radio = new RadioButton(this);
             radio.setChecked(on);
             radio.setClickable(false);
             radio.setFocusable(false);
             radio.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             r.addView(radio, 0);
-            r.setContentDescription("Peanuts Turnip Official" + (tagLabel.isEmpty() ? "" : " " + tagLabel) + (on ? ", in use" : ""));
+            r.setContentDescription("Peanuts Turnip Official" + (tagLabel.isEmpty() ? "" : " " + tagLabel)
+                    + (showUpdate ? ", update " + updateLabel + " available" : "") + (on ? ", in use" : ""));
+            if (showUpdate) {
+                Button update = PUi.button(this, "Update", PUi.Kind.TONAL, v -> showOfficialUpdateDialog(s));
+                update.setEnabled(!installing);
+                r.addView(update);
+            }
             Button details = PUi.button(this, "Details", PUi.Kind.QUIET, v -> showOfficialDetails(s));
             details.setEnabled(!installing);
             r.addView(details);
@@ -362,13 +378,17 @@ public final class DriverActivity extends Activity {
         StringBuilder msg = new StringBuilder("Official build by davdxpx.");
         if (!activeLabel.isEmpty()) msg.append("\nInstalled: ").append(activeLabel).append('.');
         if (!updateLabel.isEmpty()) msg.append("\nUpdate available: ").append(updateLabel).append('.');
+        if (!s.activeTarget.isEmpty()) msg.append("\nTarget: ").append(s.activeTarget);
+        String shaPrefix = OfficialTurnipStore.shortSha(s.activeSha256);
+        if (!shaPrefix.isEmpty()) msg.append("\nSHA-256: ").append(shaPrefix);
+        if (s.demoted) msg.append("\nStatus: Switched to fallback after crashes.");
         Sheet sheet = new Sheet(this).setTitle("Peanuts Turnip").setMessage(msg.toString());
         if (s.canRollback && !s.previousTag.isEmpty()) {
             String prevLabel = DriverPort.officialDisplayTag(s.previousTag);
             sheet.setPositiveButton("Roll back to " + prevLabel, (d, w) -> rollbackOfficial());
         }
         if (!updateLabel.isEmpty() && s.hasVariant) {
-            sheet.setNeutralButton("Update now", (d, w) -> installOfficial(s));
+            sheet.setNeutralButton("Update", (d, w) -> showOfficialUpdateDialog(s));
         }
         sheet.setNegativeButton("Close", null).show();
     }
@@ -443,6 +463,11 @@ public final class DriverActivity extends Activity {
         if (visiblePage != this || isFinishing() || isDestroyed() || installing || s == null) return;
         if (!s.shouldPromptUpdate || s.updateTag.isEmpty() || s.updateTag.equals(promptedOfficialTag)) return;
         promptedOfficialTag = s.updateTag;
+        showOfficialUpdateDialog(s);
+    }
+
+    private void showOfficialUpdateDialog(OfficialTurnipStore.Status s) {
+        if (visiblePage != this || isFinishing() || isDestroyed() || installing || s == null || s.updateTag.isEmpty()) return;
         String updateLabel = DriverPort.officialDisplayTag(s.updateTag);
         String activeLabel = DriverPort.officialDisplayTag(s.activeTag);
         StringBuilder msg = new StringBuilder();
@@ -453,7 +478,11 @@ public final class DriverActivity extends Activity {
                 .setMessage(msg.toString())
                 .setPositiveButton("Update now", (d, w) -> installOfficial(s))
                 .setNegativeButton("Later", null)
-                .setNeutralButton("Skip " + updateLabel, (d, w) -> DriverPort.dismissOfficialUpdate(this, s.updateTag))
+                .setNeutralButton("Skip " + updateLabel, (d, w) -> {
+                    DriverPort.dismissOfficialUpdate(this, s.updateTag);
+                    officialStatus = s.withPrompt(false);
+                    if (source == null && !isFinishing() && !isDestroyed()) render();
+                })
                 .show();
     }
 
