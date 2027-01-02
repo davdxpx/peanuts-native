@@ -38,9 +38,13 @@ Every check compares the local save hash, the remote copy, and the last synced b
 | **Synced** | Local save and cloud copy match the last synced baseline |
 | **Local is newer** | Only the local save changed since the last sync |
 | **Cloud is newer** | Only the cloud copy changed since the last sync |
-| **Conflict** | Both local and cloud saves changed since the last sync |
+| **Conflict** | Both saves changed or Peanuts cannot verify the cloud copy |
 
-When both sides changed, Peanuts never overwrites either save silently. It opens **Both saves changed** and lets you choose
+If your WebDAV server returns a weak ETag or none at all, **Conflict** can persist after a successful upload.
+Manual and automatic uploads warn you when this happens. **Upload newer** counts unverified copies in the upload total and shows how many it could not verify. These uploads leave the last sync time unchanged.
+For [unquoted WebDAV listing tags](../reference/services.md#unquoted-webdav-listing-tags), Peanuts also needs the server to support HEAD requests on the save ZIP.
+
+Automatic uploads skip saves in conflict. On the game's **Cloud saves** screen, you can choose
 **Keep local (upload)** or **Use cloud (download)**.
 
 ## Automatic sync and batch actions
@@ -55,6 +59,8 @@ When both sides changed, Peanuts never overwrites either save silently. It opens
 
 ## Safety guarantees
 
+- While **Downloading save** is on screen, tap **Cancel** or go back to leave the local save unchanged.
+  Once **Restoring save** appears, let the restore finish.
 - **Automatic local backup before download**: Restoring a cloud save runs through `SaveStore.restore`, which backs up your
   current local save first (`-before-restore`) and rejects zip-slip archives.
 - **Game lock check**: Uploads and downloads are refused while a game runs and holds its save lock (**Stop the game before
