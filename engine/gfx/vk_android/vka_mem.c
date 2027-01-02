@@ -487,7 +487,6 @@ static void holes_cut(uintptr_t lo, uintptr_t hi) {   // no address of [lo, hi) 
     pthread_rwlock_unlock(&g_rw);
 }
 static int compact(uintptr_t lo, uintptr_t hi);
-// DM_VK_DEFER_FREE policy (rt-memory mem_diag.rs).
 static int defer_free_on(void) {
     static int v = -1;
     if (v < 0) {
@@ -526,7 +525,8 @@ static void unplace(const seg_t *sp) {
         seg_free(&s, waited, fence);
         return;
     }
-    int defer = pn_mem_should_defer_free(gb_later(), t_needs, s.drop_pages != 0, s.fd_alias != 0, defer_free_on() != 0, frees_late(), vka_hung() != 0);
+    bool want_defer_cfg = !(gb_later() && !t_needs) && !s.drop_pages && !s.fd_alias && defer_free_on() != 0;
+    int defer = pn_mem_should_defer_free(gb_later(), t_needs, s.drop_pages != 0, s.fd_alias != 0, want_defer_cfg, frees_late(), vka_hung() != 0);
     uint64_t fw0 = mono_ns();
     int waited = defer ? 0 : (vka_wait_done(fence, vka_hang_ns()) && !vka_hung());
     atomic_fetch_add_explicit(&g_gb_fence_ns, mono_ns() - fw0, memory_order_relaxed);
