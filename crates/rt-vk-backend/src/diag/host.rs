@@ -37,7 +37,6 @@ mod scene;
 mod scratch;
 mod screenshot;
 mod selftest;
-mod tex_cold;
 mod tf;
 mod tls;
 mod upload;
