@@ -47,3 +47,9 @@ branch	if (!MEM_LIVE_BOOL(maps_cache, 1))	prot_runs		gone			replaced by the same
 function	in_block			moved	crates/rt-memory/src/ffi.rs::pn_mem_prot_cached_runs	crates/rt-memory/src/prot_cache_tests.rs::pages_outside_the_block_that_went_away_unseen_are_not_mapped	
 function	prot_runs_placed			gone			replaced by prot_runs of vka_mem.c: placed memory outside the guest block is no longer answered from the cache, so there is one way to ask
 branch	if (!MEM_LIVE_BOOL(maps_cache, 1) || !gb || !gs)	prot_runs_placed		moved	crates/rt-memory/src/ffi.rs::pn_mem_prot_cached_runs	crates/rt-memory/src/prot_cache_tests.rs::pages_outside_the_block_that_went_away_unseen_are_not_mapped	
+function	fb_line			moved	crates/rt-memory/src/fileback_ctl.rs::fb_format_line	crates/rt-memory/src/fileback_ctl.rs::fb_state_starts_closed_and_formats_only_after_activity	
+function	fb_punch_or_defer			moved	crates/rt-memory/src/fileback_ctl.rs::fb_punch_or_defer	crates/rt-memory/src/fileback_ctl.rs::posix_file_roundtrip_skips_zero_pages_and_preserves_data	
+function	fb_runs			gone			replaced by fb_cb_runs callback passed to crates/rt-memory/src/fileback_ctl.rs
+function	fb_take			moved	crates/rt-memory/src/fileback_ctl.rs::fb_take	crates/rt-memory/src/fileback_ctl.rs::posix_file_roundtrip_skips_zero_pages_and_preserves_data	
+function	maps_line_of			moved	crates/rt-memory/src/stats.rs::pn_mem_maps_line_of	crates/rt-memory/src/mem_diag.rs::resv_learner_transitions_match_driver_rules	
+function	proc_write_bytes			gone			replaced by direct call of crates/rt-memory/src/stats.rs::pn_mem_proc_write_bytes inside fileback_ctl.rs

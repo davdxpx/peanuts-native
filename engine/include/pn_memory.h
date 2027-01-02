@@ -1243,6 +1243,29 @@ typedef struct PnFilePiece {
 } PnFilePiece;
 
 /**
+ * Host callbacks used by the file-backed pool controller to coordinate with `vka_mem.c`'s
+ * segment lock, dirty-tracker hold, and swap window without exporting internal globals.
+ */
+typedef struct PnFbHost {
+    void *ctx;
+    void (*lock_pl)(void*);
+    void (*unlock_pl)(void*);
+    bool (*range_placed)(void*, uint64_t, uint64_t);
+    bool (*fb_runs)(void*, uint64_t, uint64_t, struct PnMemProtRun*, int32_t*, int32_t);
+    void (*dirty_hold)(void*, uint64_t, uint64_t);
+    void (*dirty_unhold)(void*);
+    void (*swap_begin)(void*, uint64_t, uint64_t);
+    void (*prot_readonly)(void*, const struct PnMemProtRun*, int32_t);
+    void (*prot_apply)(void*, const struct PnMemProtRun*, int32_t);
+    void (*prot_restore)(void*, const struct PnMemProtRun*, int32_t);
+    void (*swap_end)(void*, bool, const struct PnMemProtRun*, int32_t);
+    void (*name_guest)(void*, uint64_t, uint64_t);
+    uint64_t (*mono_ns)(void*);
+    int32_t (*trim_level)(void*);
+    void (*log)(void*, int32_t, const char*);
+} PnFbHost;
+
+/**
  * What is called for each table entry, and for each page's address.
  */
 typedef void (*PnMemGmemLogEntry)(void *arg, int entry);
@@ -1330,6 +1353,53 @@ typedef struct PnJoinHost {
 } PnJoinHost;
 
 /**
+ * One queued same-pool part join request.
+ */
+typedef struct PnJoinReq {
+    uint64_t id;
+    uint64_t a;
+    uint64_t e;
+    /**
+     * Borrowed static literal pointer passed through from C without dereferencing in Rust.
+     */
+    const char *why;
+} PnJoinReq;
+
+/**
+ * Result of popping one ready same-pool join request together with an optional peeked neighbor.
+ */
+typedef struct PnJoinPop {
+    struct PnJoinReq req;
+    struct PnJoinReq next;
+    bool has_next;
+    int32_t pool_idx;
+} PnJoinPop;
+
+/**
+ * One queued cross-pool virtual-pool join request.
+ */
+typedef struct PnRjoinReq {
+    uint64_t a;
+    uint64_t e;
+    /**
+     * Borrowed static literal pointer passed through from C without dereferencing in Rust.
+     */
+    const char *why;
+} PnRjoinReq;
+
+/**
+ * Decision summary for a candidate same-pool segment join.
+ */
+typedef struct PnJoinEval {
+    bool alias_mixed;
+    bool fits;
+    bool use_shadow;
+    bool use_alias;
+    bool shared;
+    bool big_measured_notice;
+} PnJoinEval;
+
+/**
  * One fixed-size group entry in [`PnMemMbHist`].
  */
 typedef struct PnMemMbHent {
@@ -1353,6 +1423,26 @@ typedef struct PnMemMbHist {
     int64_t dropped;
     uint64_t bytes;
 } PnMemMbHist;
+
+/**
+ * Counts collected by one streaming pass over `/proc/self/maps`.
+ */
+typedef struct PnMemMbScan {
+    int64_t total;
+    int64_t guest;
+    int64_t placed;
+    int64_t out_kgsl;
+} PnMemMbScan;
+
+/**
+ * Compact description of one placed segment for [`pn_mem_format_describe`].
+ */
+typedef struct PnMemDescSeg {
+    uint64_t lo;
+    uint64_t hi;
+    int32_t refs;
+    uint64_t mem;
+} PnMemDescSeg;
 
 /**
  * The caller's pools (`vka_mem.c` `g_pool`), `stride` bytes apart. Each has two `int`s: at `lazy_off`, not 0 while it is not
@@ -2938,6 +3028,59 @@ int32_t pn_mem_pieces_count(void);
 uint64_t pn_mem_pieces_bytes(void);
 
 /**
+ * Drains aged unmapped file-backed extents (or all extents under critical OS trim).
+ *
+ * # Safety
+ * `host` must be null or point to a valid [`PnFbHost`].
+ */
+void pn_mem_fb_sweep_aged_holes(const struct PnFbHost *host);
+
+/**
+ * Formats the cumulative file-backed totals line into `out[..cap]`. Returns `false` when no
+ * pool has been moved or failed.
+ *
+ * # Safety
+ * `out` must be null or writable for `cap` bytes.
+ */
+bool pn_mem_fb_stats_line(char *out, size_t cap);
+
+/**
+ * Non-blocking snapshot of file-backed pool bytes for the texture cache RAM rule.
+ */
+uint64_t pn_mem_fb_active_bytes(void);
+
+/**
+ * Moves an eligible unplaced pool `[mem, mem + size)` into the unlinked backing file.
+ *
+ * # Safety
+ * `host` must be null or valid; `dir` must be null or a NUL-terminated directory path.
+ */
+void pn_mem_fb_pool_move(const struct PnFbHost *host,
+                         uint64_t mem,
+                         uint64_t size,
+                         int32_t kind,
+                         int32_t cfg_kinds,
+                         const char *dir);
+
+/**
+ * Drops file-backed pieces replaced by a placement over `[lo, hi)` and queues their file ranges
+ * for hole punching. Caller holds `g_pl`.
+ *
+ * # Safety
+ * `host` must be null or valid.
+ */
+void pn_mem_fb_placed(const struct PnFbHost *host, uint64_t lo, uint64_t hi);
+
+/**
+ * Handles finalize (`back = true`: restore anonymous pages) or release (`back = false`: drop)
+ * for file-backed pieces overlapping `[lo, hi)`.
+ *
+ * # Safety
+ * `host` must be null or valid.
+ */
+void pn_mem_fb_gone(const struct PnFbHost *host, uint64_t lo, uint64_t hi, bool back);
+
+/**
  * The pool is finalized.
  */
 void pn_mem_flushed_drop(const PnNvnMemoryPool *pool);
@@ -3199,6 +3342,114 @@ int32_t pn_mem_if_heap_use(struct PnMemIfHeaps *t, uint64_t h, uint64_t size, in
 struct PnJoinCap pn_mem_join_cap_now(const struct PnJoinHost *host);
 
 /**
+ * Lock-free count of queued same-pool part joins.
+ */
+int32_t pn_mem_joinq_count(void);
+
+/**
+ * Queues a same-pool part join request; deduplicates exact `(id, a, e)` matches.
+ */
+bool pn_mem_joinq_push(uint64_t id, uint64_t a, uint64_t e, const char *why, uint64_t join_cap);
+
+/**
+ * Drops gone/whole entries if no queued request is ready (`state == 1`). Returns `true` when at
+ * least one ready request exists.
+ *
+ * # Safety
+ * `state_fn` must inspect caller pool state without re-entering this queue.
+ */
+bool pn_mem_joinq_prune(int32_t (*state_fn)(void*, uint64_t), void *ctx);
+
+/**
+ * Pops one ready same-pool join request (`state == 1`) into `out`.
+ *
+ * # Safety
+ * `find_fn` must inspect caller pool state without re-entering this queue; `out` must be writable.
+ */
+bool pn_mem_joinq_pop_ready(int32_t (*find_fn)(void*, uint64_t, int32_t*),
+                            void *ctx,
+                            struct PnJoinPop *out);
+
+/**
+ * Lock-free count of queued cross-pool virtual-pool joins.
+ */
+int32_t pn_mem_rjoinq_count(void);
+
+/**
+ * Returns `true` if a queued cross-pool join already covers `[a, e)`.
+ */
+bool pn_mem_rjoinq_covered(uint64_t a, uint64_t e);
+
+/**
+ * Queues a cross-pool join if not already covered and under capacity.
+ */
+bool pn_mem_rjoinq_push(uint64_t a, uint64_t e, const char *why);
+
+/**
+ * Pops one queued cross-pool join request into `out` (LIFO, matching `vka_mem.c`).
+ *
+ * # Safety
+ * `out` must be null or writable.
+ */
+bool pn_mem_rjoinq_pop(struct PnRjoinReq *out);
+
+/**
+ * Returns whether two same-pool join requests overlap the same middle segment and can combine.
+ */
+bool pn_mem_join_can_combine(uint64_t q_id,
+                             uint64_t next_id,
+                             uint64_t next_a,
+                             uint64_t next_e,
+                             uint64_t mid_lo,
+                             uint64_t mid_hi);
+
+/**
+ * Evaluates whether a range of `count` segments can be joined under `cap` / `max_alloc`.
+ */
+struct PnJoinEval pn_mem_join_eval(uint64_t lo,
+                                   uint64_t hi,
+                                   uint64_t cap,
+                                   uint64_t max_alloc,
+                                   bool measured,
+                                   int32_t nalias,
+                                   int32_t nshadow,
+                                   int32_t count,
+                                   bool fa_mix,
+                                   bool any_shared);
+
+/**
+ * Returns the human-readable reason string for a refused/failed same-pool join.
+ */
+const char *pn_mem_join_reason(bool alias_mixed,
+                               bool over_cap,
+                               bool over_max_alloc,
+                               bool measured,
+                               bool pressed,
+                               uint64_t cap);
+
+/**
+ * Formats up to 8 notices when a measured join exceeds the old fixed 256 MiB cap.
+ *
+ * # Safety
+ * `out` must be null or writable for `cap` bytes.
+ */
+bool pn_mem_join_big_note(uint64_t pool_mem,
+                          uint64_t pool_size,
+                          uint64_t join_bytes,
+                          uint64_t avail,
+                          uint64_t reserve,
+                          char *out,
+                          size_t cap);
+
+/**
+ * Formats periodic log lines for background contiguous-segment coalescing.
+ *
+ * # Safety
+ * `out` must be null or writable for `cap` bytes.
+ */
+bool pn_mem_cjoin_log_line(int32_t count, uint64_t clo, uint64_t len, char *out, size_t cap);
+
+/**
  * `nvnMemoryPoolFinalize`, before anything of the pool is released: whether it was live. One finalized already has nothing left to
  * release, and what lies at its start may be a new pool's.
  */
@@ -3345,6 +3596,221 @@ void pn_mem_mb_hist_add(struct PnMemMbHist *h, const char *ln, size_t len);
  * writable for `k` `i32`s.
  */
 int32_t pn_mem_mb_hist_top(const struct PnMemMbHist *h, int32_t *idx, int32_t k);
+
+/**
+ * Scans `/proc/self/maps` without heap allocation using a static 128 KiB buffer.
+ *
+ * # Safety
+ * - `out` must be writable.
+ * - When `nseg > 0`, `seg_lo`, `seg_hi`, and `seg_pc` must cover `nseg` elements.
+ * - `hist` must be null or point to a valid [`PnMemMbHist`].
+ */
+bool pn_mem_mb_scan(struct PnMemMbScan *out,
+                    const uint64_t *seg_lo,
+                    const uint64_t *seg_hi,
+                    int32_t *seg_pc,
+                    int32_t nseg,
+                    uint64_t glo,
+                    uint64_t ghi,
+                    struct PnMemMbHist *hist);
+
+/**
+ * Emits the outside-guest maps histogram report through `emit` when due.
+ * Returns `true` when lines were emitted.
+ *
+ * # Safety
+ * `h` and `scan` must be null or valid pointers.
+ */
+bool pn_mem_mb_hist_emit(const struct PnMemMbHist *h,
+                         const struct PnMemMbScan *scan,
+                         int32_t pct,
+                         int32_t step,
+                         int32_t hist_pct,
+                         uint64_t now_ns,
+                         void (*emit)(const char*));
+
+/**
+ * Counts how many segments are split into more than one mapping and their extra mapping count.
+ *
+ * # Safety
+ * When `nseg > 0`, `pc` must be readable for `nseg` entries; outputs must be null or writable.
+ */
+void pn_mem_mb_count_pieced(const int32_t *pc,
+                            int32_t nseg,
+                            int32_t *npieced_out,
+                            int64_t *inseg_out);
+
+/**
+ * Logs compaction progress/shortfall diagnostics and returns `true` when the caller should call
+ * `nvn_dirty_release_all()` to merge excess guest anonymous maps.
+ *
+ * # Safety
+ * `log_cb` may be null.
+ */
+bool pn_mem_mb_compact_report(int64_t total,
+                              int32_t mx,
+                              int32_t pct,
+                              int32_t done,
+                              uint64_t bytes,
+                              int64_t shed_done,
+                              uint64_t dt_ns,
+                              int64_t shed,
+                              int64_t covered,
+                              int64_t placed,
+                              int64_t guest,
+                              void (*log_cb)(int32_t, const char*));
+
+/**
+ * Appends one line (without taking `stderr`'s lock or allocating) to the calling thread's
+ * deferred log queue. Lines are emitted later by [`pn_mem_logq_flush`] after `nvn_dirty_unhold`.
+ *
+ * # Safety
+ * When `len > 0`, `msg` must be readable for `len` bytes.
+ */
+void pn_mem_logq_push(const char *msg, size_t len);
+
+/**
+ * Returns `true` when the calling thread has deferred log lines waiting to flush.
+ */
+bool pn_mem_logq_has(void);
+
+/**
+ * Emits every queued line for the calling thread through `emit(ptr, len)` (without trailing
+ * newline) and resets the queue.
+ *
+ * # Safety
+ * When provided, `emit` must not re-enter `pn_mem_logq_push` or `pn_mem_logq_flush`.
+ */
+void pn_mem_logq_flush(void (*emit)(const char*, size_t));
+
+/**
+ * Records whether the first page of `p` is still mapped after `vkUnmapMemory`.
+ * Null pointers are ignored.
+ */
+void pn_mem_unmap_note(const void *p);
+
+/**
+ * Writes cumulative unmap diagnostic counters (`total`, `kept`) into non-null outputs.
+ *
+ * # Safety
+ * Non-null output pointers must be valid writable `u64` locations.
+ */
+void pn_mem_unmap_stats(uint64_t *total, uint64_t *kept);
+
+/**
+ * Faults every page of `[lo, hi)` in while the placed mapping is still a single VMA.
+ * Never logs directly because callers run inside `nvn_dirty_hold`; call
+ * [`pn_mem_prefault_lines`] after releasing the hold.
+ *
+ * # Safety
+ * `[lo, hi)` must be mapped and readable when `hi > lo`.
+ */
+void pn_mem_prefault(uint64_t lo, uint64_t hi, uint64_t (*mono_ns)(void));
+
+/**
+ * Emits deferred prefault diagnostic lines via `emit` (outside `nvn_dirty_hold`).
+ *
+ * # Safety
+ * When provided, `emit` must accept a valid NUL-terminated C string pointer.
+ */
+void pn_mem_prefault_lines(void (*emit)(const char*));
+
+/**
+ * Returns whether Vulkan memory may be freed after its guest range holds new pages: true for
+ * exported aliases or once the driver is learned to keep its `PROT_NONE` reservations.
+ */
+bool pn_mem_frees_late(bool fd_alias);
+
+/**
+ * Verifies that `[lo, lo + n)` is either free or still holds the driver's expected reservation
+ * before a swap maps anonymous pages over it. Returns `true` when `g_sw_fail` should be set.
+ *
+ * Uses raw `SYS_mmap` / `SYS_munmap` so it bypasses `vka_mem.c`'s protection-cache wrappers.
+ *
+ * # Safety
+ * `what` must be null or a NUL-terminated C string; `maps_lines` must be null or writable.
+ */
+bool pn_mem_sw_hole_check(uint64_t lo,
+                          size_t n,
+                          bool freed,
+                          const char *what,
+                          uint64_t *maps_lines,
+                          void (*log_cb)(int32_t, const char*));
+
+/**
+ * C ABI wrapper for [`should_defer_free`].
+ */
+bool pn_mem_should_defer_free(bool gb_later,
+                              bool t_needs,
+                              bool drop_pages,
+                              bool fd_alias,
+                              bool defer_cfg,
+                              bool frees_late,
+                              bool hung);
+
+/**
+ * Returns `true` the first time `DM_VK_DEFER_FREE=1` is observed so the caller logs it once.
+ */
+bool pn_mem_defer_free_first_log(bool enabled);
+
+/**
+ * C ABI wrapper around [`assemble_hole_runs`]. Caller frees non-null return with
+ * [`pn_mem_hole_runs_free`].
+ *
+ * # Safety
+ * `holes` must be readable for `nh` items when `nh > 0`; `out_n` and `out_bad` must be null or
+ * writable.
+ */
+struct PnMemProtRun *pn_mem_hole_runs_build(const struct PnMemRange *holes,
+                                            size_t nh,
+                                            uint64_t lo,
+                                            uint64_t hi,
+                                            bool gaps,
+                                            size_t (*read_fn)(void*,
+                                                              uint64_t,
+                                                              uint64_t,
+                                                              struct PnMemProtRun*,
+                                                              size_t),
+                                            void *ctx,
+                                            size_t *out_n,
+                                            bool *out_bad);
+
+/**
+ * Frees a buffer returned by [`pn_mem_hole_runs_build`].
+ *
+ * # Safety
+ * `(ptr, len)` must come from a single call to [`pn_mem_hole_runs_build`] or be null.
+ */
+void pn_mem_hole_runs_free(struct PnMemProtRun *ptr, size_t len);
+
+/**
+ * Formats `nsg` and up to 3 neighbor segments around `hit_idx` into `out[..cap]`.
+ *
+ * # Safety
+ * `segs` must be null or readable for `seg_count` entries; `out` must be null or hold `cap` bytes.
+ */
+void pn_mem_format_describe(int32_t nsg,
+                            int32_t hit_idx,
+                            const struct PnMemDescSeg *segs,
+                            size_t seg_count,
+                            char *out,
+                            size_t cap);
+
+/**
+ * Reads `n` bytes from guest GPU address `addr` (either direct placed memory or split across
+ * virtual-pool sparse mappings) into `out` (or probes readability when `out` is null).
+ *
+ * # Safety
+ * When `out` is non-null, it must be writable for `n` bytes.
+ */
+bool pn_mem_cpu_read_gpu(uint64_t addr,
+                         uint64_t n,
+                         uint8_t *out,
+                         bool (*is_placed)(void*, uint64_t, uint64_t),
+                         uint64_t (*sparse_run)(void*, uint64_t, uint64_t, uint64_t*),
+                         int32_t (*read_plat)(void*, uint64_t, uint8_t*, size_t),
+                         bool (*is_unmapped)(void*, uint64_t, uint64_t),
+                         void *ctx);
 
 /**
  * Whether a give-back over some byte of `[lo, hi)` has not ended.

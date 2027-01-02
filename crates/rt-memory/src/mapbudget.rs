@@ -551,3 +551,414 @@ pub unsafe extern "C" fn pn_mem_mb_hist_top(h: *const PnMemMbHist, idx: *mut i32
     }
     n
 }
+
+/// Counts collected by one streaming pass over `/proc/self/maps`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnMemMbScan {
+    pub total: i64,
+    pub guest: i64,
+    pub placed: i64,
+    pub out_kgsl: i64,
+}
+
+const SCAN_BUF_LEN: usize = 131_072;
+static SCAN_BUF: std::sync::Mutex<[u8; SCAN_BUF_LEN]> = std::sync::Mutex::new([0u8; SCAN_BUF_LEN]);
+
+/// Streams `reader` through the fixed scratch buffer `buf`, populating `out`, per-segment piece
+/// counts `seg_pc`, and optional outside-guest histogram `hist`. Returns `false` if a single line
+/// exceeds `buf.len()` or reading fails.
+#[allow(clippy::too_many_arguments)]
+pub fn scan_maps_reader(
+    mut reader: impl std::io::Read,
+    buf: &mut [u8],
+    out: &mut PnMemMbScan,
+    seg_lo: &[u64],
+    seg_hi: &[u64],
+    seg_pc: &mut [i32],
+    glo: u64,
+    ghi: u64,
+    mut hist: Option<&mut PnMemMbHist>,
+) -> bool {
+    *out = PnMemMbScan::default();
+    seg_pc.fill(0);
+    if let Some(h) = hist.as_deref_mut() {
+        unsafe { pn_mem_mb_hist_reset(h) };
+    }
+    let nseg = seg_lo.len().min(seg_hi.len()).min(seg_pc.len()) as i32;
+    let mut have = 0usize;
+    loop {
+        if have == buf.len() {
+            return false;
+        }
+        let k = match reader.read(&mut buf[have..]) {
+            Ok(0) => return true,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return false,
+        };
+        have += k;
+        let mut s = 0usize;
+        let mut i = 0usize;
+        while i < have {
+            if buf[i] == b'\n' {
+                let line_ptr = buf[s..i].as_ptr().cast::<c_char>();
+                let line_len = i - s;
+                let mut a = 0u64;
+                let mut kg = 0i32;
+                let ok = unsafe { pn_mem_mb_line(line_ptr, line_len, &mut a, &mut kg) };
+                if ok != 0 {
+                    out.total += 1;
+                    if a >= glo && a < ghi {
+                        out.guest += 1;
+                        let g = unsafe { pn_mem_mb_seg(seg_lo.as_ptr(), seg_hi.as_ptr(), nseg, a) };
+                        if g >= 0 {
+                            out.placed += 1;
+                            seg_pc[g as usize] += 1;
+                        }
+                    } else {
+                        out.out_kgsl += i64::from(kg);
+                        if let Some(h) = hist.as_deref_mut() {
+                            unsafe { pn_mem_mb_hist_add(h, line_ptr, line_len) };
+                        }
+                    }
+                }
+                s = i + 1;
+            }
+            i += 1;
+        }
+        if s > 0 {
+            buf.copy_within(s..have, 0);
+            have -= s;
+        }
+    }
+}
+
+/// Scans `/proc/self/maps` without heap allocation using a static 128 KiB buffer.
+///
+/// # Safety
+/// - `out` must be writable.
+/// - When `nseg > 0`, `seg_lo`, `seg_hi`, and `seg_pc` must cover `nseg` elements.
+/// - `hist` must be null or point to a valid [`PnMemMbHist`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_mb_scan(
+    out: *mut PnMemMbScan,
+    seg_lo: *const u64,
+    seg_hi: *const u64,
+    seg_pc: *mut i32,
+    nseg: i32,
+    glo: u64,
+    ghi: u64,
+    hist: *mut PnMemMbHist,
+) -> bool {
+    if out.is_null() {
+        return false;
+    }
+    let Ok(file) = std::fs::File::open("/proc/self/maps") else {
+        unsafe { *out = PnMemMbScan::default() };
+        return false;
+    };
+    let Ok(mut buf) = SCAN_BUF.lock() else {
+        return false;
+    };
+    let n = if nseg > 0 && !seg_lo.is_null() && !seg_hi.is_null() && !seg_pc.is_null() {
+        nseg as usize
+    } else {
+        0
+    };
+    let lo_s = if n > 0 {
+        unsafe { core::slice::from_raw_parts(seg_lo, n) }
+    } else {
+        &[]
+    };
+    let hi_s = if n > 0 {
+        unsafe { core::slice::from_raw_parts(seg_hi, n) }
+    } else {
+        &[]
+    };
+    let pc_s = if n > 0 {
+        unsafe { core::slice::from_raw_parts_mut(seg_pc, n) }
+    } else {
+        &mut []
+    };
+    let hist_opt = if hist.is_null() {
+        None
+    } else {
+        Some(unsafe { &mut *hist })
+    };
+    scan_maps_reader(
+        file,
+        &mut *buf,
+        unsafe { &mut *out },
+        lo_s,
+        hi_s,
+        pc_s,
+        glo,
+        ghi,
+        hist_opt,
+    )
+}
+
+/// Emits the outside-guest maps histogram report through `emit` when due.
+/// Returns `true` when lines were emitted.
+///
+/// # Safety
+/// `h` and `scan` must be null or valid pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_mb_hist_emit(
+    h: *const PnMemMbHist,
+    scan: *const PnMemMbScan,
+    pct: i32,
+    step: i32,
+    hist_pct: i32,
+    now_ns: u64,
+    emit: Option<extern "C" fn(*const c_char)>,
+) -> bool {
+    if h.is_null() || scan.is_null() {
+        return false;
+    }
+    if !crate::stats::pn_mem_maps_hist_due(pct, step, hist_pct, now_ns) {
+        return false;
+    }
+    let Some(cb) = emit else {
+        return true;
+    };
+    let hist = unsafe { &*h };
+    let sc = unsafe { &*scan };
+    let mut idx = [0i32; 10];
+    let n = unsafe { pn_mem_mb_hist_top(hist, idx.as_mut_ptr(), 10) };
+    let mut groups = 0i32;
+    for entry in hist.e.iter().take(PN_MEM_MB_HCAP) {
+        groups += i32::from(entry.used);
+    }
+    let mut msg = [0 as c_char; 512];
+    unsafe {
+        crate::stats::pn_mem_format_maps_hist_hdr(
+            sc.total - sc.guest,
+            sc.total,
+            pct,
+            hist.bytes,
+            groups,
+            hist.dropped,
+            msg.as_mut_ptr(),
+            msg.len(),
+        );
+    }
+    cb(msg.as_ptr());
+    for j in 0..(n.max(0) as usize) {
+        let e = &hist.e[idx[j] as usize];
+        let bname = pn_mem_mb_bucket_name(i32::from(e.bucket));
+        unsafe {
+            crate::stats::pn_mem_format_maps_hist_row(
+                (j as i32) + 1,
+                e.n,
+                hist.lines,
+                e.bytes,
+                e.perms.as_ptr(),
+                bname,
+                e.name.as_ptr(),
+                msg.as_mut_ptr(),
+                msg.len(),
+            );
+        }
+        cb(msg.as_ptr());
+    }
+    if hist.dropped > 0 {
+        let drop_line = format!(
+            "  maps outside: {} maps not sorted (more than {} groups)",
+            hist.dropped, PN_MEM_MB_HCAP
+        );
+        if let Ok(cs) = std::ffi::CString::new(drop_line) {
+            cb(cs.as_ptr());
+        }
+    }
+    true
+}
+
+static COMPACT_COVER_REDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Counts how many segments are split into more than one mapping and their extra mapping count.
+///
+/// # Safety
+/// When `nseg > 0`, `pc` must be readable for `nseg` entries; outputs must be null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_mb_count_pieced(
+    pc: *const i32,
+    nseg: i32,
+    npieced_out: *mut i32,
+    inseg_out: *mut i64,
+) {
+    let mut npieced = 0i32;
+    let mut inseg = 0i64;
+    if !pc.is_null() && nseg > 0 {
+        let slice = unsafe { core::slice::from_raw_parts(pc, nseg as usize) };
+        for &count in slice {
+            if count > 1 {
+                npieced += 1;
+                inseg += i64::from(count - 1);
+            }
+        }
+    }
+    if let Some(o) = unsafe { npieced_out.as_mut() } {
+        *o = npieced;
+    }
+    if let Some(o) = unsafe { inseg_out.as_mut() } {
+        *o = inseg;
+    }
+}
+
+/// Logs compaction progress/shortfall diagnostics and returns `true` when the caller should call
+/// `nvn_dirty_release_all()` to merge excess guest anonymous maps.
+///
+/// # Safety
+/// `log_cb` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_mb_compact_report(
+    total: i64,
+    mx: i32,
+    pct: i32,
+    done: i32,
+    bytes: u64,
+    shed_done: i64,
+    dt_ns: u64,
+    shed: i64,
+    covered: i64,
+    placed: i64,
+    guest: i64,
+    log_cb: Option<extern "C" fn(i32, *const c_char)>,
+) -> bool {
+    let emit = |lvl: i32, msg: &str| {
+        if let Some(cb) = log_cb {
+            if let Ok(cs) = std::ffi::CString::new(msg) {
+                cb(lvl, cs.as_ptr());
+            }
+        }
+    };
+    emit(
+        1,
+        &format!(
+            "memory maps: {total} of {mx} ({pct} %), over the budget: {done} placed segments ({:.0} MiB) made one piece each again, about {shed_done} maps fewer, {:.1} ms (their textures upload again)",
+            bytes as f64 / 1_048_576.0,
+            dt_ns as f64 / 1e6
+        ),
+    );
+    if covered < shed && COMPACT_COVER_REDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 4 {
+        emit(
+            2,
+            &format!(
+                "memory maps: {total} of {mx}, {shed} over the target: placed memory's pieces cover only {covered} of them ({placed} maps in placed memory, {} more in the guest block, {} outside it)",
+                guest - placed,
+                total - guest
+            ),
+        );
+    }
+    if covered < shed && (guest - placed) > 2000 {
+        emit(
+            1,
+            &format!(
+                "memory maps: released dirty tracking protections across all pools to merge {} guest anonymous maps",
+                guest - placed
+            ),
+        );
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+
+    #[test]
+    fn scan_maps_reader_counts_guest_placed_kgsl_and_hist() {
+        let text = b"\
+1000-2000 rw-p 00000000 00:00 0 [anon:guest]\n\
+2000-3000 rw-p 00000000 00:00 0 [anon:guest]\n\
+4000-5000 rw-p 00000000 00:00 0 [anon:guest]\n\
+9000-b000 rw-s 00000000 00:00 0 /dev/kgsl-3d0\n\
+c000-d000 r--p 00000000 00:00 0 /system/lib64/libc.so\n";
+        let mut buf = [0u8; 256];
+        let mut out = PnMemMbScan::default();
+        let seg_lo = [0x1000u64, 0x6000u64];
+        let seg_hi = [0x3000u64, 0x7000u64];
+        let mut seg_pc = [0i32; 2];
+        let mut hist = core::mem::MaybeUninit::<PnMemMbHist>::zeroed();
+        let hist_ref = unsafe { hist.assume_init_mut() };
+        assert!(scan_maps_reader(
+            &text[..],
+            &mut buf,
+            &mut out,
+            &seg_lo,
+            &seg_hi,
+            &mut seg_pc,
+            0x1000,
+            0x8000,
+            Some(hist_ref),
+        ));
+        assert_eq!(out.total, 5);
+        assert_eq!(out.guest, 3);
+        assert_eq!(out.placed, 2);
+        assert_eq!(out.out_kgsl, 1);
+        assert_eq!(seg_pc, [2, 0]);
+        assert_eq!(hist_ref.lines, 2);
+
+        // Buffer smaller than one line fails cleanly.
+        let mut tiny = [0u8; 16];
+        assert!(!scan_maps_reader(
+            &text[..],
+            &mut tiny,
+            &mut out,
+            &seg_lo,
+            &seg_hi,
+            &mut seg_pc,
+            0x1000,
+            0x8000,
+            None,
+        ));
+    }
+
+    #[test]
+    fn count_pieced_and_compact_report_signal_dirty_release() {
+        let pc = [1, 4, 0, 17, 2];
+        let mut np = 0;
+        let mut extra = 0;
+        unsafe { pn_mem_mb_count_pieced(pc.as_ptr(), pc.len() as i32, &mut np, &mut extra) };
+        assert_eq!(np, 3);
+        assert_eq!(extra, 20);
+
+        let rel_no = unsafe {
+            pn_mem_mb_compact_report(
+                50000,
+                65530,
+                76,
+                2,
+                32 << 20,
+                1000,
+                5_000_000,
+                5000,
+                6000,
+                7000,
+                10000,
+                None,
+            )
+        };
+        assert!(!rel_no);
+        let rel_yes = unsafe {
+            pn_mem_mb_compact_report(
+                50000,
+                65530,
+                76,
+                2,
+                32 << 20,
+                1000,
+                5_000_000,
+                5000,
+                1000,
+                2000,
+                5000,
+                None,
+            )
+        };
+        assert!(rel_yes);
+    }
+}

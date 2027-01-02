@@ -86,6 +86,7 @@ pub mod fb_set;
 pub mod fd_log;
 pub mod ffi;
 pub mod file_pieces;
+pub mod fileback_ctl;
 pub mod flushed;
 pub mod gident;
 pub mod gmem_log;
@@ -96,9 +97,11 @@ pub mod guest;
 pub mod guest_layout;
 pub mod imgfam;
 pub mod join_cap;
+pub mod join_queue;
 pub mod lifetime;
 pub mod live_pools;
 pub mod mapbudget;
+pub mod mem_diag;
 pub mod pending_givebacks;
 pub mod place_diag;
 pub mod pool_heir;
@@ -161,7 +164,10 @@ pub use guest::{GuestMap, PnChunksExport, PnHoles, PnMemRange};
 pub use guest_layout::{PnGuestAlias, PnGuestAliasFrom, pn_mem_guest_alias, pn_mem_legacy_stack};
 pub use imgfam::*;
 pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
+pub use fileback_ctl::*;
+pub use join_queue::*;
 pub use mapbudget::*;
+pub use mem_diag::*;
 pub use pool_policy::{
     HIGH_MEM_FLOOR_MB, LOW_MEM_CEIL_MB, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState,
     PnRamTier, effective_part_min_bytes, low_mem_join_floor_mb,
