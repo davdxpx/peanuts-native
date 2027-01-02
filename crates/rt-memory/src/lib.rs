@@ -102,6 +102,7 @@ pub mod lifetime;
 pub mod live_pools;
 pub mod mapbudget;
 pub mod mem_diag;
+pub mod mem_ops;
 pub mod pending_givebacks;
 pub mod place_diag;
 pub mod pool_heir;
@@ -168,6 +169,7 @@ pub use join_queue::*;
 pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
 pub use mapbudget::*;
 pub use mem_diag::*;
+pub use mem_ops::*;
 pub use pool_policy::{
     HIGH_MEM_FLOOR_MB, LOW_MEM_CEIL_MB, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState,
     PnRamTier, effective_part_min_bytes, low_mem_join_floor_mb,

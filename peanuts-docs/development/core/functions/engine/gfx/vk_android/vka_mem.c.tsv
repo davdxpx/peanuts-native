@@ -53,3 +53,8 @@ function	fb_runs			gone			replaced by fb_cb_runs callback passed to crates/rt-me
 function	fb_take			moved	crates/rt-memory/src/fileback_ctl.rs::fb_take	crates/rt-memory/src/fileback_ctl.rs::posix_file_roundtrip_skips_zero_pages_and_preserves_data	
 function	maps_line_of			moved	crates/rt-memory/src/stats.rs::pn_mem_maps_line_of	crates/rt-memory/src/mem_diag.rs::resv_learner_transitions_match_driver_rules	
 function	proc_write_bytes			gone			replaced by direct call of crates/rt-memory/src/stats.rs::pn_mem_proc_write_bytes inside fileback_ctl.rs
+function	chunks_walk			moved	crates/rt-memory/src/mem_ops.rs::pn_mem_chunks_get	crates/rt-memory/src/mem_ops.rs::chunks_cache_returns_cached_entries_and_invalidates_on_gen	
+function	maps_hist_emit_line			gone			replaced by mb_hist_trampoline inside crates/rt-memory/src/mem_ops.rs::pn_mem_mb_tick_step
+function	maps_hist_log			moved	crates/rt-memory/src/mapbudget.rs::pn_mem_mb_hist_emit	crates/rt-memory/src/mapbudget.rs::scan_maps_reader_counts_guest_placed_kgsl_and_hist	
+function	maps_scan			moved	crates/rt-memory/src/mapbudget.rs::pn_mem_mb_scan	crates/rt-memory/src/mapbudget.rs::scan_maps_reader_counts_guest_placed_kgsl_and_hist	
+branch	if (shed > 0 && MEM_LIVE_I32(maps_mode, 1) < 2 && mono_ns() - last_compact_ns >= 20000000000ull)	maps_tick		moved	crates/rt-memory/src/mem_ops.rs::pn_mem_mb_tick_step	crates/rt-memory/src/mapbudget.rs::count_pieced_and_compact_report_signal_dirty_release	

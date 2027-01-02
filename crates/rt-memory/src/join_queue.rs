@@ -504,6 +504,172 @@ pub unsafe extern "C" fn pn_mem_cjoin_log_line(
     true
 }
 
+/// Host callbacks used by [`pn_mem_rjoin_drain`] and [`pn_mem_contig_drain`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PnJoinDrainHost {
+    pub ctx: *mut c_void,
+    pub lock_pl: Option<extern "C" fn(*mut c_void)>,
+    pub unlock_pl: Option<extern "C" fn(*mut c_void)>,
+    pub lock_pmu: Option<extern "C" fn(*mut c_void)>,
+    pub unlock_pmu: Option<extern "C" fn(*mut c_void)>,
+    pub sg_gen: Option<extern "C" fn(*mut c_void) -> u64>,
+    pub join_cap: Option<extern "C" fn(*mut c_void, *mut bool, *mut bool) -> u64>,
+    pub plan_rjoin: Option<
+        extern "C" fn(*mut c_void, u64, u64, u64, *mut i32, *mut i32, *mut u64, *mut u64, *mut bool, *mut bool) -> i32,
+    >,
+    pub exec_join: Option<extern "C" fn(*mut c_void, i32, i32, i32) -> bool>,
+    pub refuse: Option<extern "C" fn(*mut c_void, u64, u64, u64)>,
+    pub plan_contig: Option<extern "C" fn(*mut c_void, u64, *mut i32, *mut i32, *mut u64, *mut u64) -> bool>,
+    pub log: Option<extern "C" fn(*mut c_void, i32, *const c_char)>,
+}
+
+/// Drains all queued cross-pool virtual-pool join requests.
+///
+/// # Safety
+/// `host` must be null or point to a valid [`PnJoinDrainHost`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_rjoin_drain(host: *const PnJoinDrainHost) {
+    if host.is_null() {
+        return;
+    }
+    let h = unsafe { &*host };
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let mut rq = PnRjoinReq::default();
+        while unsafe { pn_mem_rjoinq_pop(&mut rq) } {
+            if let Some(f) = h.lock_pl {
+                f(h.ctx);
+            }
+            let mut measured = false;
+            let mut pressed = false;
+            let cap = match h.join_cap {
+                Some(f) => f(h.ctx, &mut measured, &mut pressed),
+                None => 0,
+            };
+            let mut k0 = 0i32;
+            let mut k1 = 0i32;
+            let mut clo = 0u64;
+            let mut chi = 0u64;
+            let mut all_shadow = false;
+            let mut neg = false;
+            let plan = match h.plan_rjoin {
+                Some(f) => f(h.ctx, rq.a, rq.e, cap, &mut k0, &mut k1, &mut clo, &mut chi, &mut all_shadow, &mut neg),
+                None => 0,
+            };
+            let mut done = false;
+            let cnt = if plan > 0 { k1 - k0 + 1 } else { 0 };
+            if plan > 0 {
+                let kind = if plan == 2 {
+                    1
+                } else if all_shadow {
+                    2
+                } else {
+                    0
+                };
+                done = match h.exec_join {
+                    Some(f) => f(h.ctx, kind, k0, k1),
+                    None => false,
+                };
+            }
+            let gen = match h.sg_gen {
+                Some(f) => f(h.ctx),
+                None => 0,
+            };
+            if let Some(f) = h.unlock_pl {
+                f(h.ctx);
+            }
+            if neg || (!done && plan != 0) {
+                if let Some(f) = h.lock_pmu {
+                    f(h.ctx);
+                }
+                if let Some(f) = h.refuse {
+                    f(h.ctx, gen, rq.a, rq.e);
+                }
+                if let Some(f) = h.unlock_pmu {
+                    f(h.ctx);
+                }
+            }
+            if done || plan != 0 {
+                let reason = crate::stats::pn_mem_rjoin_reason(plan, measured, pressed, cap);
+                let mut msg = [0 as c_char; 512];
+                let lvl = unsafe {
+                    crate::stats::pn_mem_format_rjoin_result(
+                        done,
+                        cnt,
+                        clo,
+                        chi.saturating_sub(clo),
+                        rq.a,
+                        rq.e.saturating_sub(rq.a),
+                        rq.why,
+                        reason,
+                        msg.as_mut_ptr(),
+                        msg.len(),
+                    )
+                };
+                if lvl != 0 {
+                    if let Some(f) = h.log {
+                        f(h.ctx, lvl, msg.as_ptr());
+                    }
+                }
+            }
+        }
+    }));
+}
+
+/// Coalesces up to 32 contiguous segments while pressure holds.
+///
+/// # Safety
+/// `host` must be null or point to a valid [`PnJoinDrainHost`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_contig_drain(host: *const PnJoinDrainHost) {
+    if host.is_null() {
+        return;
+    }
+    let h = unsafe { &*host };
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(f) = h.lock_pl {
+            f(h.ctx);
+        }
+        let mut msg = [0 as c_char; 512];
+        for _ in 0..32 {
+            let mut measured = false;
+            let mut pressed = false;
+            let cap = match h.join_cap {
+                Some(f) => f(h.ctx, &mut measured, &mut pressed),
+                None => 0,
+            };
+            let mut k0 = -1i32;
+            let mut k1 = -1i32;
+            let mut clo = 0u64;
+            let mut chi = 0u64;
+            let found = match h.plan_contig {
+                Some(f) => f(h.ctx, cap, &mut k0, &mut k1, &mut clo, &mut chi),
+                None => false,
+            };
+            if !found {
+                break;
+            }
+            let ok = match h.exec_join {
+                Some(f) => f(h.ctx, 0, k0, k1),
+                None => false,
+            };
+            if !ok {
+                break;
+            }
+            if unsafe {
+                pn_mem_cjoin_log_line(k1 - k0 + 1, clo, chi.saturating_sub(clo), msg.as_mut_ptr(), msg.len())
+            } {
+                if let Some(f) = h.log {
+                    f(h.ctx, 1, msg.as_ptr());
+                }
+            }
+        }
+        if let Some(f) = h.unlock_pl {
+            f(h.ctx);
+        }
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
