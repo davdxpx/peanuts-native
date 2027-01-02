@@ -5,6 +5,7 @@
 //! path (FSR 3.1 records a few dozen a frame).
 #![allow(non_snake_case, clippy::too_many_arguments)] // Vulkan's names and signatures
 
+use super::sparse::{BindInfo, Requirements, SemaphoreInfo, WaitInfo};
 use crate::memory::vk::SubmitInfo;
 pub(crate) use crate::texture::vk::*;
 use std::ffi::{CStr, c_char, c_void};
@@ -109,6 +110,14 @@ functions! {
     vkCmdDispatch(cmd: Handle, x: u32, y: u32, z: u32);
     vkCmdDispatchIndirect(cmd: Handle, buffer: u64, offset: u64);
     vkCmdCopyBuffer(cmd: Handle, src: u64, dst: u64, n: u32, regions: *const BufferCopy);
+    vkGetPhysicalDeviceProperties(physical: Handle, properties: *mut c_void);
+    vkGetPhysicalDeviceFeatures(physical: Handle, features: *mut c_void);
+    vkGetPhysicalDeviceQueueFamilyProperties(physical: Handle, count: *mut u32, families: *mut [u32; 6]);
+    vkGetImageSparseMemoryRequirements(device: Handle, image: u64, count: *mut u32, out: *mut Requirements);
+    vkCreateSemaphore(device: Handle, info: *const SemaphoreInfo, a: Alloc, semaphore: *mut u64) -> i32;
+    vkGetSemaphoreCounterValue(device: Handle, semaphore: u64, value: *mut u64) -> i32;
+    vkWaitSemaphores(device: Handle, info: *const WaitInfo, timeout: u64) -> i32;
+    vkQueueBindSparse(queue: Handle, n: u32, binds: *const BindInfo, fence: u64) -> i32;
 }
 
 /// What was written by then is there for the CPU to read.

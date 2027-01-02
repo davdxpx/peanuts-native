@@ -27,6 +27,7 @@ mod rg_facts;
 mod scene;
 mod screenshot;
 mod selftest;
+mod sparse;
 mod tf;
 mod vk;
 
