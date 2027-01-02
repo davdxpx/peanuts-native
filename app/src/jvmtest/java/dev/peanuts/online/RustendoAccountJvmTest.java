@@ -263,6 +263,7 @@ public final class RustendoAccountJvmTest {
         AtomicInteger presenceStatus = new AtomicInteger(-1);
         AtomicInteger allowOnline = new AtomicInteger(1);
         java.util.concurrent.atomic.AtomicBoolean unverified = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<String> saveReply = new java.util.concurrent.atomic.AtomicReference<>();
         Map<String, byte[]> savedBlobs = new java.util.concurrent.ConcurrentHashMap<>();
         Map<String, String> savedInfos = new java.util.concurrent.ConcurrentHashMap<>();
         AtomicInteger lobbyActive = new AtomicInteger(0);
@@ -404,6 +405,8 @@ public final class RustendoAccountJvmTest {
                 send(ex, 200, "{\"pins\":[{\"host\":\"mk8dx.rustendo.network\",\"spki_sha256\":\"" + B64_PIN + "\"}]}");
             } else if ("/api/saves".equals(path)) {
                 check(auth != null && auth.startsWith("Bearer at"), "saves list requires bearer");
+                String override = saveReply.get();
+                if (override != null) { send(ex, 200, override); return; }
                 StringBuilder sb = new StringBuilder("{\"saves\":[");
                 boolean first = true;
                 for (Map.Entry<String, byte[]> e : savedBlobs.entrySet()) {
@@ -419,6 +422,10 @@ public final class RustendoAccountJvmTest {
             } else if (path.startsWith("/api/saves/")) {
                 check(auth != null && auth.startsWith("Bearer at"), "save route requires bearer");
                 String appId = path.substring("/api/saves/".length());
+                if (saves403Mode.get() == 2) {
+                    send(ex, 403, "{\"error\":\"insufficient_scope\",\"required_scope\":\"saves\"}");
+                    return;
+                }
                 if ("PUT".equals(ex.getRequestMethod())) {
                     savedBlobs.put(appId, rawBody);
                     String info = ex.getRequestHeaders().getFirst("x-save-info");
@@ -618,18 +625,29 @@ public final class RustendoAccountJvmTest {
             check(RustendoCatalog.verify(Collections.singletonMap("signature", catJws), jwksMap, clock.get(), catIat * 1000L + 1000L, (w, t) -> {}) == null, "rollback catalog rejected");
 
             // Cloud saves (/api/saves, scsi.rs contract)
+            java.io.File stagedZip = java.io.File.createTempFile("save-", ".zip");
+            stagedZip.deleteOnExit();
             byte[] fakeZip = "PK-fake-cloud-save".getBytes(java.nio.charset.StandardCharsets.UTF_8);
             String saveId = "0100152000022000";
-            check(acct.uploadSave(uid, "bad-id", fakeZip, null) == NextendoAccount.Outcome.REFUSED, "invalid save title id rejected");
-            NextendoAccount.Outcome up = acct.uploadSave(uid, saveId, fakeZip, "pn1:1700000000:abc:3:Thor");
+            java.nio.file.Files.write(stagedZip.toPath(), fakeZip);
+            check(acct.uploadSave(uid, "bad-id", stagedZip, null) == NextendoAccount.Outcome.REFUSED, "invalid save title id rejected");
+            NextendoAccount.Outcome up = acct.uploadSave(uid, saveId, stagedZip, "pn1:1700000000:abc:3:Thor");
             check(up == NextendoAccount.Outcome.OK, "upload save: " + up);
+            for (String bad : new String[]{"", "{}", "{\"saves\":null}", "{\"saves\":{}}",
+                    "{\"saves\":[1]}", "{\"saves\":[{}]}", "{\"saves\":[{\"application_id\":\"bad\"}]}"}) {
+                saveReply.set(bad);
+                NextendoAccount.Answer invalid = acct.listSaves(uid);
+                check(!invalid.ok() || RustendoAccount.parseSavesList(invalid.reply.json) == null, "unknown saves: " + bad);
+            }
+            saveReply.set(null);
             NextendoAccount.Answer listAns = acct.listSaves(uid);
             check(listAns.ok(), "list saves ok");
             List<RustendoAccount.SaveMeta> metas = RustendoAccount.parseSavesList(listAns.reply.json);
             check(metas.size() == 1 && saveId.equals(metas.get(0).titleId) && "pn1:1700000000:abc:3:Thor".equals(metas.get(0).info), "save meta parsed");
             RustendoAccount.BinaryResult dl = acct.downloadSave(uid, saveId);
             check(dl.ok() && java.util.Arrays.equals(fakeZip, dl.data), "download save roundtrip");
-            check(acct.deleteSave(uid, saveId) == NextendoAccount.Outcome.OK, "delete save");
+            RustendoAccount.BinaryResult deleted = acct.deleteSaveResult(uid, saveId);
+            check(deleted.outcome == NextendoAccount.Outcome.OK && deleted.httpCode == 204, "delete preserves HTTP 204");
             check(RustendoAccount.parseSavesList(acct.listSaves(uid).reply.json).isEmpty(), "save deleted from list");
 
             // Network config & TLS pins (including 404 fallback for unknown game slug)
@@ -669,6 +687,18 @@ public final class RustendoAccountJvmTest {
             check(missingAct.outcome == NextendoAccount.Outcome.MISSING_PERMISSION && "activity".equals(missingAct.requiredScope), "missing activity: " + missingAct);
             check(!acct.granted(uid, "activity") && acct.granted(uid, "friends"), "cached activity removed only");
             check("rt2".equals(RustendoAccount.refreshToken(acct.read(uid))), "missing scope never signs out");
+
+            // Both writes must preserve the server's scope challenge, even with a streamed PUT.
+            saves403Mode.set(2);
+            for (boolean upload : new boolean[]{true, false}) {
+                RustendoAccount.BinaryResult denied = upload
+                        ? acct.uploadSaveResult(uid, saveId, stagedZip, null)
+                        : acct.deleteSaveResult(uid, saveId);
+                check(denied.outcome == NextendoAccount.Outcome.MISSING_PERMISSION && denied.httpCode == 403
+                        && "saves".equals(denied.requiredScope), upload ? "PUT scope challenge" : "DELETE scope challenge");
+                check(!acct.granted(uid, "saves"), "write drops cached saves scope");
+                acct.update(uid, false, rec -> rec.put(RustendoAccount.SCOPE, RustendoAccount.DEFAULT_SCOPES));
+            }
 
             // Binary /api/saves 403 with WWW-Authenticate fallback
             saves403Mode.set(1);

@@ -33,6 +33,35 @@ class CloudSavesJvm(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
+    def test_failed_listing_offers_consent_before_loading_save_rows(self):
+        hub = (CLOUD / 'CloudSavesHubPage.java').read_text(encoding='utf-8')
+        load = hub[hub.index('    private static void loadSaves('):]
+        guard = load.index('if (remotes == null)')
+        missing = load.index('"MISSING_PERMISSION".equals(lr.errorCode)', guard)
+        card = load.index('permissionCard(a, backend, uid, redraw)', missing)
+        self.assertLess(card, load.index('CloudSaveText.LIST_FAILED', guard))
+        self.assertLess(card, load.index('CloudSaveLedger.load('))
+
+    def test_bulk_upload_exits_before_ledger_or_put_on_unknown_listing(self):
+        hub = (CLOUD / 'CloudSavesHubPage.java').read_text(encoding='utf-8')
+        bulk = hub[hub.index('    private static void uploadAllNewer('):]
+        listing = bulk.index('CloudSaveState.listed(lr.ok, lr.value)')
+        guard = bulk.index('if (remotes == null)', listing)
+        stop = bulk.index('return;', guard)
+        for action in ('CloudSaveLedger.load(', 'SaveCloudBridge.exportZip(', 'backend.upload('):
+            self.assertLess(stop, bulk.index(action))
+
+    def test_secondary_saves_use_the_game_lock(self):
+        bridge = (CLOUD.parent / 'app/SaveCloudBridge.java').read_text(encoding='utf-8')
+        self.assertIn('SaveStore.inUse(base)', bridge)
+        self.assertLess(bridge.index('if (running || busy)'), bridge.index('SaveStore.parts(save)'))
+        for call in ('SaveCloudArchive.stage', 'SaveStore.restore'):
+            self.assertRegex(bridge, r'UserSaves\.locked\(base, save,\s*\(\) -> ' + call.replace('.', r'\.') + r'\(')
+
+    def test_rustendo_rejects_unknown_listing(self):
+        provider = (CLOUD.parent / 'online/RustendoProvider.java').read_text(encoding='utf-8')
+        self.assertIn('if (saves == null) return new CloudResult<>(false,', provider)
+
     def test_provider_scoped_view_does_not_change_global_default(self):
         acc = (ROOT / 'app/src/main/java/dev/peanuts/online/AccountPage.java').read_text(encoding='utf-8')
         self.assertIn('CloudSavesHubPage.openProvider(a, provider.id(), uid, u.name)', acc)

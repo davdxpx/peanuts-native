@@ -1040,14 +1040,14 @@ final class RustendoAccount {
 
     static List<SaveMeta> parseSavesList(Map<String, Object> json) {
         List<SaveMeta> out = new ArrayList<>();
-        if (json == null) return out;
-        Object raw = json.get("saves");
-        if (!(raw instanceof List<?>)) return out;
+        // A missing or malformed listing cannot establish that a save is absent.
+        Object raw = json == null ? null : json.get("saves");
+        if (!(raw instanceof List<?>)) return null;
         for (Object item : (List<?>) raw) {
-            if (!(item instanceof Map<?, ?>)) continue;
+            if (!(item instanceof Map<?, ?>)) return null;
             Map<String, Object> m = NextendoJson.asObj(item);
             String appId = NextendoJson.str(m, "application_id", 16);
-            if (!validSaveTitleId(appId)) continue;
+            if (!validSaveTitleId(appId)) return null;
             long size = Math.max(0, NextendoJson.num(m, "size", 0));
             long mod = Math.max(0, NextendoJson.num(m, "modified", 0));
             String info = NextendoJson.str(m, "info", 4096);
@@ -1056,7 +1056,7 @@ final class RustendoAccount {
         return out;
     }
 
-    private BinaryResult callSaveBytes(String uid, String method, String titleId, byte[] body, String infoHeader) {
+    private BinaryResult callSaveBytes(String uid, String method, String titleId, java.io.File body, String infoHeader) {
         if (!granted(uid, SCOPE_SAVES)) return new BinaryResult(NextendoAccount.Outcome.NOT_GRANTED, 403, null, null);
         if (!validSaveTitleId(titleId)) return new BinaryResult(NextendoAccount.Outcome.REFUSED, 400, null, null);
         String path = SAVES_PATH + "/" + titleId.toLowerCase(Locale.ROOT);
@@ -1103,15 +1103,15 @@ final class RustendoAccount {
         return callSaveBytes(uid, "GET", titleId, null, null);
     }
 
-    BinaryResult uploadSaveResult(String uid, String titleId, byte[] zipBytes, String infoHeader) {
-        if (zipBytes == null || zipBytes.length == 0 || zipBytes.length > MAX_SAVE_BYTES) {
+    BinaryResult uploadSaveResult(String uid, String titleId, java.io.File archive, String infoHeader) {
+        if (archive == null || archive.length() == 0 || archive.length() > MAX_SAVE_BYTES) {
             return new BinaryResult(NextendoAccount.Outcome.REFUSED, 400, null, null);
         }
-        return callSaveBytes(uid, "PUT", titleId, zipBytes, infoHeader);
+        return callSaveBytes(uid, "PUT", titleId, archive, infoHeader);
     }
 
-    NextendoAccount.Outcome uploadSave(String uid, String titleId, byte[] zipBytes, String infoHeader) {
-        return uploadSaveResult(uid, titleId, zipBytes, infoHeader).outcome;
+    NextendoAccount.Outcome uploadSave(String uid, String titleId, java.io.File archive, String infoHeader) {
+        return uploadSaveResult(uid, titleId, archive, infoHeader).outcome;
     }
 
     BinaryResult deleteSaveResult(String uid, String titleId) {

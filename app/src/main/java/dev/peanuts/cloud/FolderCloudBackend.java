@@ -41,8 +41,12 @@ public final class FolderCloudBackend implements CloudSaveBackend {
     }
 
     @Override public Result<List<CloudSaveEntry>> list(Context c, String uid) {
+        return listForTitle(c, uid, null);
+    }
+
+    @Override public Result<List<CloudSaveEntry>> listForTitle(Context c, String uid, String titleId) {
         if (!configured(c, uid)) return Result.fail("not_configured", 0, "Synced folder is not set.");
-        try { return Result.ok(client(c).list(uid)); }
+        try { return Result.ok(client(c).list(uid, titleId)); }
         catch (IOException | RuntimeException e) { return Result.fail("io", 0, "Could not read the synced folder."); }
     }
 
@@ -52,9 +56,9 @@ public final class FolderCloudBackend implements CloudSaveBackend {
         catch (IOException | RuntimeException e) { return Result.fail("io", 0, "Could not read the cloud save file."); }
     }
 
-    @Override public Result<Void> upload(Context c, String uid, String titleId, byte[] zipBytes, CloudSaveEntry meta) {
+    @Override public Result<Void> upload(Context c, String uid, String titleId, java.io.File archive, CloudSaveEntry meta) {
         if (!configured(c, uid)) return Result.fail("not_configured", 0, "Synced folder is not set.");
-        try { client(c).upload(uid, titleId, zipBytes, meta); return Result.ok(null); }
+        try { client(c).upload(uid, titleId, archive, meta); return Result.ok(null); }
         catch (IOException | RuntimeException e) { return Result.fail("io", 0, "Could not write to the synced folder."); }
     }
 
