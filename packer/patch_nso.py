@@ -2073,25 +2073,64 @@ def jump_masked_pred(insl, j):
     return t if all(x in addresses for x in t) else None
 def tail_call_at_end(insl, j):
     """The br x18 is an indirect tail call, not a jump table: the last write of x18 before it is a plain pointer load and the br ends the function. Ace Attorney Investigations Collection
-    (Unity 2022.3 IL2CPP) main+0x1d271bc: ldr x18,[x0,#0x18]; ...; ldr x16,[sp]; ...; br x18, a thunk that moves stack arguments and jumps to the method pointer at +0x18"""
+    (Unity 2022.3 IL2CPP) main+0x1d271bc: ldr x18,[x0,#0x18]; ...; ldr x16,[sp]; ...; br x18, a thunk that moves stack arguments and jumps to the method pointer at +0x18.
+    Also accepts an unframed ldp x18, x17, [x17, #imm] followed only by straight-line code and [sp, #>=0] argument stores (THEATRHYTHM)."""
     if j + 1 != len(insl): return False
-    for p in reversed(insl[:j]):
-        if 'x18' not in [p.reg_name(r) for r in p.regs_access()[1]]: continue
-        return p.mnemonic == 'ldr' and bool(re.fullmatch(r'x18, \[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]', p.op_str))
+    writes = lambda p: {p.reg_name(r) for r in p.regs_access()[1]}
+    cond = lambda p: p.mnemonic in ('cbz', 'cbnz', 'tbz', 'tbnz') or p.mnemonic.startswith('b.')
+    for k in range(j - 1, -1, -1):
+        p = insl[k]
+        if not (writes(p) & {'x18', 'w18'}): continue
+        if p.mnemonic == 'ldr':
+            return bool(re.fullmatch(r'x18, \[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]', p.op_str))
+        if p.mnemonic != 'ldp' or not re.fullmatch(r'x18, x17, \[x17(, #(0x[0-9a-f]+|\d+))?\]', p.op_str): return False
+        if any(b.address != a.address + 4 for a, b in zip(insl[k:j], insl[k + 1:j + 1])): return False
+        for q in insl[k + 1:j]:
+            if cond(q) or q.mnemonic in ('b', 'bl', 'blr', 'br', 'ret', 'udf', 'brk', 'hlt', 'svc', 'hvc', 'smc', 'msr', 'sys', 'dc', 'ic'): return False
+            if writes(q) & {'sp', 'wsp', 'fp', 'x29', 'w29', 'lr', 'x30', 'w30', 'x18', 'w18'}: return False
+            if '[' not in q.op_str or q.mnemonic.startswith(('ldr', 'ldur', 'ldp', 'ldar', 'prfm')): continue
+            if q.mnemonic not in ('str', 'strb', 'strh', 'stur', 'sturb', 'sturh', 'stp') or q.writeback: return False
+            mem = q.operands[-1].mem
+            if q.reg_name(mem.base) != 'sp' or mem.index or mem.disp < 0: return False
+        return True
     return False
 def tail_call(insl, j):
     """Keep the terminal rule, which proves no frame. A br x18 with code after it is a tail call only when the frame is provably gone: a jump inside a function needs that function's frame.
     A wrong accept is silent, where a rejection stops at `jump table <addr>`, so anything not proven here is rejected. Two forms (Warm Snow and Ori and the Blind Forest, Unity IL2CPP):
     a 16-byte thunk, stp x29,x30,[sp,#-0x10]!; mov x29,sp, only guards and argument moves, its error blocks after the br; or an ordinary function, sub sp,sp,#N first and add sp,sp,#N right
     before the br, the pair saved to and restored from one slot, whose body may branch and call (lazy init, loops) and whose other paths may follow the br. Either way nothing writes sp, x29
-    or x30 on the way, no stack store touches the pair, and from the restore to the br every path runs straight"""
+    or x30 on the way, no stack store touches the pair, and from the restore to the br every path runs straight.
+    Also accepts an unframed ldp x18, x17, [x17, #imm] tail call followed only by straight-line code and [sp, #>=0] argument stores when trailing code cannot branch back into [0, j] (THEATRHYTHM)."""
     if j + 1 == len(insl): return tail_call_at_end(insl, j)
-    if j < 4 or any(b.address != a.address + 4 for a, b in zip(insl, insl[1:])): return False
+    if j < 1 or any(b.address != a.address + 4 for a, b in zip(insl, insl[1:])): return False
     writes = lambda p: {p.reg_name(r) for r in p.regs_access()[1]}
     cond = lambda p: p.mnemonic in ('cbz', 'cbnz', 'tbz', 'tbnz') or p.mnemonic.startswith('b.')
     # The last write of x18 is a plain pointer load
     load = next((k for k in range(j - 1, -1, -1) if writes(insl[k]) & {'x18', 'w18'}), None)
     if load is None or insl[load].mnemonic not in ('ldr', 'ldp') or not re.fullmatch(r'x18, (x\d+, )?\[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]', insl[load].op_str): return False
+    # Unframed ldp x18, x17, [x17, #imm] indirect call thunk (may have j in 1..3 or trailing cold code)
+    if insl[load].mnemonic == 'ldp' and re.fullmatch(r'x18, x17, \[x17(, #(0x[0-9a-f]+|\d+))?\]', insl[load].op_str):
+        after_br = insl[j].address
+        load_addr = insl[load].address
+        unframed = True
+        for k in range(0, load):
+            p = insl[k]
+            if p.mnemonic in ('br', 'ret', 'udf', 'brk', 'hlt', 'svc', 'hvc', 'smc', 'msr', 'sys', 'dc', 'ic'): unframed = False; break
+            if writes(p) & {'sp', 'wsp', 'fp', 'x29', 'w29', 'lr', 'x30', 'w30'}: unframed = False; break
+            if (cond(p) or p.mnemonic == 'b') and load_addr < p.operands[-1].imm <= after_br: unframed = False; break
+        if unframed:
+            for q in insl[load + 1:j]:
+                if cond(q) or q.mnemonic in ('b', 'bl', 'blr', 'br', 'ret', 'udf', 'brk', 'hlt', 'svc', 'hvc', 'smc', 'msr', 'sys', 'dc', 'ic'): unframed = False; break
+                if writes(q) & {'sp', 'wsp', 'fp', 'x29', 'w29', 'lr', 'x30', 'w30', 'x18', 'w18'}: unframed = False; break
+                if '[' not in q.op_str or q.mnemonic.startswith(('ldr', 'ldur', 'ldp', 'ldar', 'prfm')): continue
+                if q.mnemonic not in ('str', 'strb', 'strh', 'stur', 'sturb', 'sturh', 'stp') or q.writeback: unframed = False; break
+                mem = q.operands[-1].mem
+                if q.reg_name(mem.base) != 'sp' or mem.index or mem.disp < 0: unframed = False; break
+        if unframed:
+            for p in insl[j + 1:]:
+                if (cond(p) or p.mnemonic in ('b', 'bl')) and insl[0].address <= p.operands[-1].imm <= after_br: unframed = False; break
+        if unframed: return True
+    if j < 4: return False
     # The frame. disp is the saved pair's offset from sp
     thunk = insl[0].mnemonic == 'stp' and insl[0].op_str == 'x29, x30, [sp, #-0x10]!'
     if thunk:

@@ -1114,16 +1114,54 @@ pub fn jump_masked_pred(cx: &Ctx, insl: &[Ins], j: usize) -> Option<Vec<i64>> {
     }
 }
 
+fn is_ldp_x18_x17(p: &Ins) -> bool {
+    p.mnemonic == "ldp" && fm(r"x18, x17, \[x17(, #(0x[0-9a-f]+|\d+))?\]", &p.op_str).is_some()
+}
+
+fn unframed_ldp_post_ok(insl: &[Ins], load: usize, j: usize) -> bool {
+    let cond = |p: &Ins| matches!(p.mnemonic.as_str(), "cbz" | "cbnz" | "tbz" | "tbnz") || p.mnemonic.starts_with("b.");
+    for q in &insl[load + 1..j] {
+        let m = q.mnemonic.as_str();
+        if cond(q) || matches!(m, "b" | "bl" | "blr" | "br" | "ret" | "udf" | "brk" | "hlt" | "svc" | "hvc" | "smc" | "msr" | "sys" | "dc" | "ic") {
+            return false;
+        }
+        if wnames(q).any(|r| matches!(r, "sp" | "wsp" | "fp" | "x29" | "w29" | "lr" | "x30" | "w30" | "x18" | "w18")) {
+            return false;
+        }
+        if !q.op_str.contains('[') || m.starts_with("ldr") || m.starts_with("ldur") || m.starts_with("ldp") || m.starts_with("ldar") || m.starts_with("prfm") {
+            continue;
+        }
+        if !matches!(m, "str" | "strb" | "strh" | "stur" | "sturb" | "sturh" | "stp") || q.writeback {
+            return false;
+        }
+        let Some(mem) = q.ops.last() else { return false };
+        if mem.base.as_deref() != Some("sp") || mem.index.is_some() || mem.disp < 0 {
+            return false;
+        }
+    }
+    true
+}
+
 /// `tail_call_at_end(insl, j)`
 pub fn tail_call_at_end(insl: &[Ins], j: usize) -> bool {
     if j + 1 != insl.len() {
         return false;
     }
-    for p in insl[..j].iter().rev() {
-        if !wnames(p).any(|n| n == "x18") {
+    for k in (0..j).rev() {
+        let p = &insl[k];
+        if !wnames(p).any(|n| n == "x18" || n == "w18") {
             continue;
         }
-        return p.mnemonic == "ldr" && fm(r"x18, \[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]", &p.op_str).is_some();
+        if p.mnemonic == "ldr" {
+            return fm(r"x18, \[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]", &p.op_str).is_some();
+        }
+        if !is_ldp_x18_x17(p) {
+            return false;
+        }
+        if insl[k..=j].windows(2).any(|w| w[1].address != w[0].address + 4) {
+            return false;
+        }
+        return unframed_ldp_post_ok(insl, k, j);
     }
     false
 }
@@ -1133,7 +1171,7 @@ pub fn tail_call(insl: &[Ins], j: usize) -> bool {
     if j + 1 == insl.len() {
         return tail_call_at_end(insl, j);
     }
-    if j < 4 || insl.windows(2).any(|w| w[1].address != w[0].address + 4) {
+    if j < 1 || insl.windows(2).any(|w| w[1].address != w[0].address + 4) {
         return false;
     }
     let writes = |p: &Ins| -> HashSet<String> { wnames(p).map(String::from).collect() };
@@ -1144,6 +1182,42 @@ pub fn tail_call(insl: &[Ins], j: usize) -> bool {
     });
     let Some(load) = load else { return false };
     if !matches!(insl[load].mnemonic.as_str(), "ldr" | "ldp") || fm(r"x18, (x\d+, )?\[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]", &insl[load].op_str).is_none() {
+        return false;
+    }
+    if is_ldp_x18_x17(&insl[load]) {
+        let after_br = insl[j].address as i64;
+        let load_addr = insl[load].address as i64;
+        let start_addr = insl[0].address as i64;
+        let pre_ok = insl[..load].iter().all(|p| {
+            let m = p.mnemonic.as_str();
+            if matches!(m, "br" | "ret" | "udf" | "brk" | "hlt" | "svc" | "hvc" | "smc" | "msr" | "sys" | "dc" | "ic") {
+                return false;
+            }
+            if wnames(p).any(|r| matches!(r, "sp" | "wsp" | "fp" | "x29" | "w29" | "lr" | "x30" | "w30")) {
+                return false;
+            }
+            if cond(p) || m == "b" {
+                let t = p.last_imm();
+                if load_addr < t && t <= after_br {
+                    return false;
+                }
+            }
+            true
+        });
+        let suf_ok = insl[j + 1..].iter().all(|p| {
+            if cond(p) || matches!(p.mnemonic.as_str(), "b" | "bl") {
+                let t = p.last_imm();
+                if start_addr <= t && t <= after_br {
+                    return false;
+                }
+            }
+            true
+        });
+        if pre_ok && unframed_ldp_post_ok(insl, load, j) && suf_ok {
+            return true;
+        }
+    }
+    if j < 4 {
         return false;
     }
     let thunk = insl[0].mnemonic == "stp" && insl[0].op_str == "x29, x30, [sp, #-0x10]!";
@@ -1389,5 +1463,84 @@ pub fn half_count(cx: &Ctx, insl: &[Ins], ld: usize, base: i64) -> Option<i64> {
         e.map(|e| e.into_iter().max().unwrap_or(0) + 1)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jumptab::{Op, OpKind};
+
+    fn mk_ins(address: usize, mnemonic: &str, op_str: &str, writes: &[&str], ops: Vec<Op>, writeback: bool) -> Ins {
+        Ins {
+            address,
+            mnemonic: mnemonic.to_owned(),
+            op_str: op_str.to_owned(),
+            writes: writes.iter().map(|&s| Some(s.to_owned())).collect(),
+            reads: Vec::new(),
+            groups: Vec::new(),
+            ops,
+            writeback,
+        }
+    }
+
+    fn mem_op(base: &str, index: Option<&str>, disp: i64) -> Op {
+        Op {
+            kind: OpKind::Mem,
+            reg: None,
+            imm: 0,
+            base: Some(base.to_owned()),
+            index: index.map(str::to_owned),
+            disp,
+        }
+    }
+
+    fn imm_op(imm: i64) -> Op {
+        Op {
+            kind: OpKind::Imm,
+            reg: None,
+            imm,
+            base: None,
+            index: None,
+            disp: 0,
+        }
+    }
+
+    #[test]
+    fn unframed_ldp_x18_x17_tail_call_cases() {
+        let ldp = mk_ins(0, "ldp", "x18, x17, [x17, #0x138]", &["x18", "x17"], vec![mem_op("x17", None, 0x138)], false);
+        let st_sp = mk_ins(4, "str", "x9, [sp]", &[], vec![mem_op("sp", None, 0)], false);
+        let br = mk_ins(8, "br", "x18", &[], Vec::new(), false);
+        let seq = vec![ldp.clone(), st_sp.clone(), br.clone()];
+        assert!(tail_call_at_end(&seq, 2));
+        assert!(tail_call(&seq, 2));
+
+        let mut with_tail = seq.clone();
+        with_tail.push(mk_ins(12, "bl", "#0x1000", &["lr"], vec![imm_op(0x1000)], false));
+        assert!(tail_call(&with_tail, 2));
+
+        let mut back_branch = seq.clone();
+        back_branch.push(mk_ins(12, "b", "#0x0", &[], vec![imm_op(0)], false));
+        assert!(!tail_call(&back_branch, 2));
+
+        let bad_clobber = vec![
+            ldp.clone(),
+            mk_ins(4, "mov", "w18, w0", &["w18"], Vec::new(), false),
+            br.clone(),
+        ];
+        assert!(!tail_call_at_end(&bad_clobber, 2));
+
+        let bad_store = vec![
+            ldp.clone(),
+            mk_ins(4, "str", "x9, [x29]", &[], vec![mem_op("fp", None, 0)], false),
+            br.clone(),
+        ];
+        assert!(!tail_call_at_end(&bad_store, 2));
+
+        let other_pair = vec![
+            mk_ins(0, "ldp", "x18, x1, [x0]", &["x18", "x1"], vec![mem_op("x0", None, 0)], false),
+            br,
+        ];
+        assert!(!tail_call_at_end(&other_pair, 1));
     }
 }

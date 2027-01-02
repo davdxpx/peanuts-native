@@ -295,6 +295,42 @@ class TailCall(unittest.TestCase):
         # The ldp load belongs to the framed rule's proof, not to the terminal one, which proves no frame
         self.assertFalse(self.check([0xa9400412, 0xd61f0240], 1))
 
+    def test_unframed_ldp_x18_x17_tail_call(self):
+        # THEATRHYTHM-style unframed indirect tail call:
+        # ldp x18, x17, [x17, #0x138]; str x9, [sp, #0x0]; br x18
+        seq = [0xa953c632,  # ldp x18, x17, [x17, #0x138]
+               0xf90003e9,  # str x9, [sp]
+               0xd61f0240]  # br x18
+        # At end of function (tail_call_at_end)
+        ins = decode(seq)
+        self.assertEqual(len(ins), len(seq))
+        self.assertTrue(scope['tail_call_at_end'](ins, 2))
+        self.assertTrue(scope['tail_call'](ins, 2))
+        # With trailing unrelated code (unframed mid-function thunk)
+        self.assertTrue(self.check(seq + [0x94000400, 0], 2))
+        # Clobber of x18 or w18 after ldp is rejected
+        self.assertFalse(self.check([0xa953c632, 0xaa0003f2, 0xd61f0240], 2))
+        self.assertFalse(self.check([0xa953c632, 0x2a0003f2, 0xd61f0240], 2))
+        # Call / branch / sp write / non-sp store / writeback after ldp are rejected
+        for bad in (0x94000400,   # bl
+                    0xd63f0000,   # blr x0
+                    0x14000001,   # b +4
+                    0xb4000020,   # cbz x0, +4
+                    0x910043ff,   # add sp, sp, #0x10
+                    0xaa0003fd,   # mov x29, x0
+                    0xaa0003fe,   # mov x30, x0
+                    STRX(9, 29, 0),   # str x9, [x29]
+                    0xf81f0fe9,   # str x9, [sp, #-0x10]!
+                    0xf8206be9):  # str x9, [sp, x0]
+            with self.subTest(bad=hex(bad)):
+                self.assertFalse(self.check([0xa953c632, bad, 0xd61f0240], 2))
+                self.assertFalse(self.check([0xa953c632, bad, 0xd61f0240, 0x94000400], 2))
+        # Trailing code branching back into the tail call sequence is rejected
+        self.assertFalse(self.check(seq + [0x17fffffd], 2))  # b #0
+        self.assertFalse(self.check(seq + [0x97ffffff], 2))  # bl #0x08
+        # Different pair (ldp x18, x1, [x0]) stays rejected
+        self.assertFalse(self.check([0xa9400412, 0xf90003e9, 0xd61f0240, 0x94000400], 2))
+
 
 if __name__ == '__main__':
     unittest.main()
