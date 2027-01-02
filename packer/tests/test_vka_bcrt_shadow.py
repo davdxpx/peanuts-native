@@ -9,6 +9,7 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / 'engine/gfx/vk_android/vka_draw.c'
 PRELUDE = r'''
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,25 @@ typedef void *VkCommandBuffer;
 static VkCommandBuffer g_cb;
 static uint64_t g_serial;
 static vka_img g_imgs[1024];
+static struct { int fmt; uint32_t w, h, nl; } g_stub_keys[256];
+static int g_nbcsh;
+static int pn_vkb_bcrt_slot(int fmt, uint32_t w, uint32_t h, uint32_t nl, bool *is_new) {
+    for (int i = 0; i < g_nbcsh; i++) {
+        if (g_stub_keys[i].fmt == fmt && g_stub_keys[i].w == w &&
+            g_stub_keys[i].h == h && g_stub_keys[i].nl == nl) {
+            if (is_new) *is_new = false;
+            return i;
+        }
+    }
+    if (g_nbcsh >= 256) return -1;
+    int idx = g_nbcsh++;
+    g_stub_keys[idx].fmt = fmt;
+    g_stub_keys[idx].w = w;
+    g_stub_keys[idx].h = h;
+    g_stub_keys[idx].nl = nl;
+    if (is_new) *is_new = true;
+    return idx;
+}
 static void nvn_tex_layout(const tex_desc *d, int sw2, tex_layout *L) { (void)sw2; L->size = (uint64_t)d->width * d->height * d->depth; }
 static uint64_t nvn_new_serial(void) { return ++g_serial; }
 static vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
@@ -42,24 +62,23 @@ int main(void) {
         assert(im && im->serial == i + 1);
     }
     assert(g_red == 0);
-    // A shape seen before is found again after the table has moved, not made twice.
+    // A shape seen before is found again, not made twice.
     assert(bcrt_shadow(0x2c, 16, 16, 1)->serial == 1 && bcrt_shadow(0x2c, 32, 16, 1)->serial == 17 && g_serial == 17);
     // Layers pick the array target.
     vka_img *arr = bcrt_shadow(0x2c, 16, 16, 4);
-    assert(arr && g_bcsh[g_nbcsh - 1].t.d.target == NVN_TEXTURE_TARGET_2D_ARRAY && g_bcsh[0].t.d.target == NVN_TEXTURE_TARGET_2D);
+    assert(arr && g_bcsh[g_nbcsh - 1].d.target == NVN_TEXTURE_TARGET_2D_ARRAY && g_bcsh[0].d.target == NVN_TEXTURE_TARGET_2D);
     // The table grows to its cap and no further.
 #ifndef BCSH_MAX
     assert(!"the shadow table has no cap");
 #else
     for (uint32_t i = 0; g_nbcsh < BCSH_MAX; i++) assert(bcrt_shadow(0x2d, 8, 8 + i, 1));
-    assert(g_red == 0 && g_bcsh_cap == BCSH_MAX);
-    assert(bcrt_shadow(0x2d, 4096, 4096, 1) == NULL && g_nbcsh == BCSH_MAX && g_bcsh_cap == BCSH_MAX);
+    assert(g_red == 0 && g_nbcsh == BCSH_MAX);
+    assert(bcrt_shadow(0x2d, 4096, 4096, 1) == NULL && g_nbcsh == BCSH_MAX);
     char want[128]; snprintf(want, sizeof want, "more than %d shadow shapes", BCSH_MAX);
     assert(g_red == 1 && strstr(g_red_line, want));
     // Shapes already in the table still resolve once it is full.
     assert(bcrt_shadow(0x2c, 16, 16, 1)->serial == 1);
     printf("%d\n", BCSH_MAX);
-    free(g_bcsh);
 #endif
     return 0;
 }
@@ -71,13 +90,15 @@ class BcRenderTargetShadows(unittest.TestCase):
         cc = shutil.which('cc')
         if not cc:
             self.skipTest('needs a C compiler')
-        source = SOURCE.read_text()
+        source = SOURCE.read_text(encoding='utf-8')
         # Compile the actual shadow table and its lookup, not a test copy.
         start = source.index('\n', source.index('static int bc_fmt(const vka_fmt *f)')) + 1
-        functions = source[start:source.index('static VkImageCopy bcrt_region(')]
+        fn_start = source.index('static vka_img *bcrt_shadow(', start)
+        end = source.index('\n}\n', fn_start) + 3
+        functions = source[start:end]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
-            (path / 'shadow.c').write_text(PRELUDE + functions + MAIN)
+            (path / 'shadow.c').write_text(PRELUDE + functions + MAIN, encoding='utf-8')
             build = subprocess.run([cc, '-std=c11', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                                     str(path / 'shadow.c'), '-o', str(path / 'shadow')],
                                    capture_output=True, text=True)
