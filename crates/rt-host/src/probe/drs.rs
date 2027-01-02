@@ -47,8 +47,8 @@ pub(crate) struct DrsClampState {
     pub nlog: u32,
 }
 
-impl Default for DrsClampState {
-    fn default() -> Self {
+impl DrsClampState {
+    pub(crate) const fn new() -> Self {
         Self {
             base: 1.0,
             wait_s: 1.0,
@@ -58,6 +58,12 @@ impl Default for DrsClampState {
             last_out: 0.0,
             nlog: 0,
         }
+    }
+}
+
+impl Default for DrsClampState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

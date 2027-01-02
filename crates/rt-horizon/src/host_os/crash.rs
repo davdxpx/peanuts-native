@@ -271,10 +271,13 @@ impl WatchState {
 
 #[cfg(target_os = "android")]
 fn fault_code_name(sig: c_int, code: c_int) -> &'static str {
+    // From Android NDK <asm-generic/siginfo.h>; libc-0.2.191 omits these on Android.
+    const SEGV_MAPERR: c_int = 1;
+    const SEGV_ACCERR: c_int = 2;
     if sig == libc::SIGSEGV {
         match code {
-            libc::SEGV_MAPERR => "SEGV_MAPERR: nothing mapped there",
-            libc::SEGV_ACCERR => "SEGV_ACCERR: mapped, no permission",
+            SEGV_MAPERR => "SEGV_MAPERR: nothing mapped there",
+            SEGV_ACCERR => "SEGV_ACCERR: mapped, no permission",
             _ => "other",
         }
     } else {

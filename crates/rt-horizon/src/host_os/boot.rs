@@ -21,10 +21,11 @@ pub(crate) fn parse_fastboot_pairs(spec: &str) -> Vec<(&str, &str, bool)> {
 #[cfg(target_os = "android")]
 mod android {
     use super::parse_fastboot_pairs;
-    use core::ffi::{CStr, CString, c_char, c_int, c_void};
+    use core::ffi::{CStr, c_char, c_int, c_void};
     use core::ptr::{null, null_mut};
     use core::sync::atomic::{AtomicBool, Ordering::*};
     use rt_config::log::log;
+    use std::ffi::CString;
 
     /// Matches `struct dm_flags` in `engine/host/dm.h`.
     #[repr(C)]
@@ -224,7 +225,7 @@ mod android {
         p
     }
 
-    unsafe extern "C" fn keyrace_thread(_unused: *mut c_void) -> *mut c_void {
+    extern "C" fn keyrace_thread(_unused: *mut c_void) -> *mut c_void {
         let want = unsafe { G_RACE_WANT };
         for _ in 0..want {
             let n = unsafe { G_RACE_N };
@@ -562,10 +563,8 @@ mod android {
         }
     }
 
-    unsafe extern "C" fn preload_thread(_arg: *mut c_void) -> *mut c_void {
-        host_preload(unsafe { PRE_ARGC }, unsafe { PRE_ARGV }, unsafe {
-            PRE_PROFILE
-        });
+    extern "C" fn preload_thread(_arg: *mut c_void) -> *mut c_void {
+        unsafe { host_preload(PRE_ARGC, PRE_ARGV, PRE_PROFILE) };
         null_mut()
     }
 
@@ -588,7 +587,7 @@ mod android {
             let mut attr: libc::pthread_attr_t = core::mem::zeroed();
             libc::pthread_attr_init(&mut attr);
             libc::pthread_attr_setstacksize(&mut attr, 8 << 20);
-            if libc::pthread_create(&mut PRE_TH, &attr, preload_thread, null_mut()) != 0 {
+            if libc::pthread_create(&raw mut PRE_TH, &attr, preload_thread, null_mut()) != 0 {
                 die("dm_host_preload_start: cannot start the thread");
             }
         }

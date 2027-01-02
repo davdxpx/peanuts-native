@@ -276,15 +276,7 @@ static DRS_ORIG_MAX: AtomicU32 = AtomicU32::new(0);
 static DRS_CLAMP_ON: AtomicBool = AtomicBool::new(false);
 static DRS_ENV_GEN: AtomicU32 = AtomicU32::new(0);
 static DRS_CLAMP_BUSY: AtomicBool = AtomicBool::new(false);
-static DRS_CLAMP: SyncCell<DrsClampState> = SyncCell(UnsafeCell::new(DrsClampState {
-    base: 1.0,
-    wait_s: 1.0,
-    last_down: 0.0,
-    last_up: 0.0,
-    calm_since: 0.0,
-    last_out: 0.0,
-    nlog: 0,
-}));
+static DRS_CLAMP: SyncCell<DrsClampState> = SyncCell(UnsafeCell::new(DrsClampState::new()));
 static DRS_BUDGET_NOTED: AtomicBool = AtomicBool::new(false);
 static DRS_BUDGET_LAST: AtomicI32 = AtomicI32::new(0);
 static DRS_PRESET_LOGS: AtomicU32 = AtomicU32::new(0);
@@ -396,7 +388,7 @@ fn heap_want_bytes() -> &'static [u8] {
         return &[];
     }
     // SAFETY: written once at startup before `crash_set_trap_hook`.
-    unsafe { &(*HEAP_WANT_BUF.0.get())[..len] }
+    unsafe { core::slice::from_raw_parts(HEAP_WANT_BUF.0.get().cast::<u8>(), len) }
 }
 
 fn bytes_contain(hay: &[u8], needle: &[u8]) -> bool {
@@ -1820,7 +1812,10 @@ pub extern "C" fn probe_install() {
                 let bytes = want.as_bytes();
                 let take = bytes.len().min(128);
                 // SAFETY: written once before `crash_set_trap_hook` and `probe_add`.
-                unsafe { (*HEAP_WANT_BUF.0.get())[..take].copy_from_slice(&bytes[..take]) };
+                unsafe {
+                    core::slice::from_raw_parts_mut(HEAP_WANT_BUF.0.get().cast::<u8>(), take)
+                        .copy_from_slice(&bytes[..take]);
+                }
                 HEAP_WANT_LEN.store(take, Release);
             }
         }

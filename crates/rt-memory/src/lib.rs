@@ -146,6 +146,7 @@ pub use fb_set::{
 
 pub use extents::*;
 pub use ffi::*;
+pub use fileback_ctl::*;
 pub use gmem_log::{
     PN_MEM_GMEM_LOG_MAX_BYTES, PnMemGmemLogEntry, PnMemGmemLogPage, pn_mem_gmem_log_bytes,
     pn_mem_gmem_log_walk,
@@ -163,9 +164,8 @@ pub use gml_coalesce::{
 pub use guest::{GuestMap, PnChunksExport, PnHoles, PnMemRange};
 pub use guest_layout::{PnGuestAlias, PnGuestAliasFrom, pn_mem_guest_alias, pn_mem_legacy_stack};
 pub use imgfam::*;
-pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
-pub use fileback_ctl::*;
 pub use join_queue::*;
+pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
 pub use mapbudget::*;
 pub use mem_diag::*;
 pub use pool_policy::{
