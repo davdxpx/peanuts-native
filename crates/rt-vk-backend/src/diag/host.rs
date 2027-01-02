@@ -24,6 +24,7 @@ mod nanscan;
 mod ndsr_vk;
 pub(crate) mod perf;
 mod png;
+mod present_cold;
 pub(crate) mod readiness;
 pub(crate) mod replay;
 mod replay_pipelines;

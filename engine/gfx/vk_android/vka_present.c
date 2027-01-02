@@ -232,6 +232,10 @@ static int local_play(void) {
 static double present_gate_wait_ms(void) {
     return pn_vkb_present_gate_wait_ms((double)vka_hal_defaults()->present_gate_wait_ms, PRES_LIVE());
 }
+void vka_pres_scaler_warn_log(const PnVkbScalerPlan *sp, uint32_t idx, int cw, int ch, int dw, int dh, uint32_t usage, int has_view);
+uint64_t vka_pres_clamp_wait_fence(uint64_t ticket, uint64_t want, uint64_t tl_queued);
+void vka_pres_err_log(int kind, int code);
+int vka_pres_settle_deadline(double ms, int hung, int64_t now_sec, int64_t now_nsec, int64_t *out_sec, int64_t *out_nsec);
 static int present_one(const pq_item *it) {
     if (!g_sc.surface || vka_hung()) return 0;
     { static int rw = -1; int w = pn_vkb_present_pretransform(PRES_LIVE()); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_sc.renew = true; } rw = w; }
@@ -275,11 +279,11 @@ static int present_one(const pq_item *it) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) { g_sc.renew = true; vka_tex_drop(im); return 0; }
     if (r == VK_SUBOPTIMAL_KHR) pn_vkb_swapchain_suboptimal(g_vkp, &g_sc, g_win);   // presented this once; the next present recreates when the size or the rotation changed
     if (pn_sched_acq_timeout(&g_acq_to, r == VK_TIMEOUT)) {   // the presentation engine gives no image back: a new swapchain at the next present (pn_scheduler.h)
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkAcquireNextImageKHR timed out %d times in a row: a new swapchain", PN_ACQ_TIMEOUTS);
+        vka_pres_err_log(0, 0);
         g_sc.renew = true;
     }
     if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("vkAcquireNextImageKHR");
-    if (r && r != VK_SUBOPTIMAL_KHR) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkAcquireNextImageKHR %d", r); vka_tex_drop(im); return 0; }
+    if (r && r != VK_SUBOPTIMAL_KHR) { vka_pres_err_log(1, r); vka_tex_drop(im); return 0; }
     // DM_RES_SCALE (vka_tex.c vka_resscale.inc): from here to the command buffer's end the window texture's size, scale and handle are read under vka_rs_mu,
     // which a change of its scale on the recording thread only tries to take (the present holds the texture across frames, so its holds cannot stand for "in use now")
     int rs_lock = vka_rs_on(); if (rs_lock) pthread_mutex_lock(&vka_rs_mu);
@@ -313,23 +317,9 @@ static int present_one(const pq_item *it) {
                                  im ? im->usage : 0, fp.optimalTilingFeatures, g_sc.views[idx] != 0, g_sc.fsr,
                                  pn_vkb_present_sgsr_failed(g_vkp), cw, ch, dw, dh, &sp);
     int blit = sp.blit, fsr = sp.fsr, crt = sp.crt, sgsr = sp.sgsr;
-    if (sp.warn_fsr) {
-        static int told;
-        if (!told++) VLOG("FSR wanted but not used: blit %d, picture %dx%d -> %dx%d, usage %#x, linear filter %d", blit, cw, ch, dw, dh, (unsigned)im->usage, sp.linear);
-    }
-    if (sp.fsr_needs_renew) {
-        g_sc.renew = true;
-    } else if (sp.warn_fsr_no_view) {
-        VRED_ONCE("FSR: swapchain image %u has no attachment view: blitted", idx);
-    }
-    if (sp.warn_crt) {
-        static int told;
-        if (!told++) VLOG("CRT wanted but not used: usage %#x, linear filter %d, attachment view %d", (unsigned)im->usage, sp.linear, g_sc.views[idx] != 0);
-    }
-    if (sp.warn_sgsr) {
-        static int told;
-        if (!told++) VLOG("SGSR 1 wanted but not used: picture %dx%d -> %dx%d, usage %#x, linear filter %d, attachment view %d", cw, ch, dw, dh, (unsigned)im->usage, sp.linear, g_sc.views[idx] != 0);
-    }
+    if (sp.fsr_needs_renew) g_sc.renew = true;
+    if (sp.warn_fsr || sp.warn_fsr_no_view || sp.warn_crt || sp.warn_sgsr)
+        vka_pres_scaler_warn_log(&sp, idx, cw, ch, dw, dh, im ? im->usage : 0, g_sc.views[idx] != 0);
     const PnVkbPresentTarget to = {cb, k, g_sc.images[idx], g_sc.views[idx], g_sc.format, g_sc.width, g_sc.height, g_sc.turn};
     PnVkbPresentPicture pic = {.part = {cx, cy, cw, ch}, .place = {dx, dy, dw, dh}, .bottom_up = vka_present_origin_ll(), .swap_rb = vka_swap_rb(),
         .linear = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) && !opts.nearest};   // DM_VK_PRESENT_NEAREST: the launcher's Upscaler, nearest neighbor
@@ -430,7 +420,7 @@ static int present_one(const pq_item *it) {
     char gw_line[256];   // (noted under the queue lock)
     if (pn_sched_gate_wait_note(gw_had ? now_ns() - gw_t0 : 0, gw_had, gw_left > 0, gw_ns != 0, gw_line, sizeof gw_line)) VLOG("%s", gw_line);
     // Never a wait for a value no earlier submission signals: the queue runs its batches in order, so the copy would wait for a submission queued behind it, and neither ever runs (gpb_present takes vka_fence_queued for that; this holds it under the queue lock)
-    if (wv[1] > V.tl_queued) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("present ticket %llu waited for fence %llu, %llu is the last handed to the queue: waits for that", (unsigned long long)it->ticket, (unsigned long long)wv[1], (unsigned long long)V.tl_queued); wv[1] = V.tl_queued; }
+    if (wv[1] > V.tl_queued) wv[1] = vka_pres_clamp_wait_fence(it->ticket, wv[1], V.tl_queued);
     si.waitSemaphoreCount = ti.waitSemaphoreValueCount = pn_sched_present_waits(order, pw, gw_left != 0, it->fence, V.tl_queued);
     // Test switch DM_VK_TEST_HANG=<mode>,<ticket>: at that present the copy waits for a timeline value no earlier batch signals, as the present did before it took
     // vka_fence_queued. Mode 1: the next fence (a later submission signals it: the wait-before-signal on one queue); mode 2: a value nothing ever signals (a sure stall, for
@@ -490,7 +480,7 @@ complete:
     if (rb) vka_rb_submitted(g_fr[k].fence, !r);   // texture readback: the copies recorded above are done when this fence signals
     if ((r ? r : pr) == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");
     if (r) {
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d", r);
+        vka_pres_err_log(2, r);
         if (r == VK_ERROR_DEVICE_LOST) return 0;
         swap_destroy(false);   // A failed submit may already have consumed the acquire payload on Mesa.
         vk.vkDestroySemaphore(V.dev, g_fr[k].acq, NULL);
@@ -502,7 +492,7 @@ complete:
     else if (pr == VK_SUBOPTIMAL_KHR) pn_vkb_swapchain_suboptimal(g_vkp, &g_sc, g_win);
     else if (pr) {
         g_sc.renew = true;   // no guarantee the presentation engine consumed its semaphore
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkQueuePresentKHR %d", pr); }
+        vka_pres_err_log(3, pr); }
     timing_poll();
     return 1;
 }
@@ -561,18 +551,14 @@ void vka_present_init(void) {
 }
 
 void vka_present_settle(void) {
-    static _Atomic int on = -1;
-    int en = atomic_load_explicit(&on, memory_order_relaxed);
-    if (en < 0) { const char *e = pn_env_get("DM_VK_GATE_AFTER_PRESENT"); en = e && *e == '1'; atomic_store_explicit(&on, en, memory_order_relaxed); }
     double ms = present_gate_wait_ms();
-    if (!(ms > 0) || vka_hung() || !en) return;
+    if (!(ms > 0) || vka_hung()) return;
+    struct timespec now; clock_gettime(CLOCK_REALTIME, &now);
+    int64_t sec = 0, nsec = 0;
+    if (!vka_pres_settle_deadline(ms, 0, now.tv_sec, now.tv_nsec, &sec, &nsec)) return;
+    struct timespec dl = {(time_t)sec, (long)nsec};
     pthread_mutex_lock(&g_pmu);
-    if (g_thread_up && g_pq_done < g_pq_fill) {
-        uint64_t ns = (uint64_t)((ms + 50.0) * 1e6); struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
-        dl.tv_sec += (time_t)(ns / 1000000000u); dl.tv_nsec += (long)(ns % 1000000000u);
-        if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
-        while (g_thread_up && g_pq_done < g_pq_fill) if (pthread_cond_timedwait(&g_pcv, &g_pmu, &dl)) break;
-    }
+    while (g_thread_up && g_pq_done < g_pq_fill) if (pthread_cond_timedwait(&g_pcv, &g_pmu, &dl)) break;
     pthread_mutex_unlock(&g_pmu);
 }
 void vka_floor_present(uint64_t dt_ns);   // actual game-frame present interval for host-DCVS floor_auto
