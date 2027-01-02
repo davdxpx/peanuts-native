@@ -522,6 +522,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private String saveHow = "new", saveNote;
+    private String startUid;
+
+    // Resolve once so the save, guest environment, program relay and upload agree.
+    private String startUser() {
+        if (startUid == null) startUid = dev.peanuts.users.WhoPlaysActivity.startUser(this, getIntent(), Users.defaultUid(this));
+        return startUid;
+    }
 
     /**
      * The game's save folder: the one picked in Folders, else the app's own saves/&lt;id&gt; (AppStorage.save; the device save beside it). An older version's save in
@@ -540,7 +547,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (testSave == null && chosen != null && !dir.isDirectory()) throw new IOException(GameFile.saveGoneText(dir.getName()));
         // The save's lock first (kept while the game runs), then a restore (Restore saves…) or swap stopped part way is finished (SaveStore's journal, the host's
         // rules); one that cannot be finished stops the start: never a half save
-        File played = Users.saveDir(dir, dev.peanuts.users.WhoPlaysActivity.startUser(this, getIntent(), Users.defaultUid(this)));   // the save of the user this start plays as (DM_USER)
+        File played = Users.saveDir(dir, startUser());   // the save of the user this start plays as (DM_USER)
         String back = SaveBack.apply(this, dir, played);   // the Save timeline's way back to an earlier save, asked for just before this start
         if (back != null) dev.peanuts.ui.Toasts.makeText(this, back, Toast.LENGTH_LONG).show();
         holdLock(dir, played);
@@ -839,7 +846,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (lang != null) env.add(lang);
         langNote = lang != null && !lang.equals(GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag()))   // #639
                 ? "[nxlaunch] game language: " + lang + " (the game's NACP languages 0x" + Integer.toHexString(langs) + " lack the one asked for)" : null;
-        env.addAll(Users.env(Users.list(this), dev.peanuts.users.WhoPlaysActivity.startUser(this, getIntent(), Users.defaultUid(this))));   // Settings › Users: the users the game's account calls list and its user selector offers (host_os/account.rs), and the one it starts with: the one Who's playing? picked
+        env.addAll(Users.env(Users.list(this), startUser()));   // Settings › Users: the users the game's account calls list and its user selector offers (host_os/account.rs), and the one it starts with: the one Who's playing? picked
         return gpuNote;
     }
     private String readinessLine;
@@ -935,27 +942,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String maliAdvice = !android12 && placed && dev.peanuts.ui.MaliDriver.arm(f) ? dev.peanuts.ui.MaliDriver.advice(driverLabel, f) : null;
             String tooOld = GameLaunchPolicy.vulkanTooOld(f.get("vk.api"));
             String msg = GameLaunchPolicy.readinessFailureMessage(failTitles, android12, placed, custom, driverLabel, maliAdvice, tooOld, noDevice ? Readiness.noDeviceNote(f, ownPick ? picked.label() : null, custom || dev.peanuts.ui.MaliDriver.arm(f)) : null);
-            readinessDialog("Not ready for this game", msg, details(fails, warns, gpu), report, tooOld != null ? null : placed || noDevice ? "Start anyway (black screen)" : "Try anyway", true);
+            readinessDialog("Not ready for this game", msg, LaunchReadiness.details(fails, warns, gpu), report, tooOld != null ? null : placed || noDevice ? "Start anyway (black screen)" : "Try anyway", true);
         } else {   // warnings only ("Ready, with limits"): no notice at the start, it stopped every start; the log has the line (readinessLine) and Settings › Readiness check the details
             start();
         }
     }
 
     static String android12Note(boolean adreno) { return GameLaunchPolicy.android12Note(adreno); }   // Android 12 start-up notice
-    private static String details(List<Readiness.Check> fails, List<Readiness.Check> warns, String gpu) {
-        StringBuilder m = new StringBuilder();
-        for (Readiness.Check c : fails) GameLaunchPolicy.appendCheckEntry(m, "\u2715", c.title, c.message);
-        for (Readiness.Check c : warns) GameLaunchPolicy.appendCheckEntry(m, "!", c.title, c.message);
-        return m.append(gpu).toString();
-    }
-
-    /** What the notice was about (the warnings, the GPU and driver): "Don't show again" holds until one of them changes */
-    private static String warnKey(Map<String, String> f, List<Readiness.Check> warns) {
-        List<String> titles = new ArrayList<>(warns.size());
-        for (Readiness.Check c : warns) titles.add(c.title);
-        return GameLaunchPolicy.readinessWarnKey(Readiness.gpu(f), titles);
-    }
-
     /**
      * The start-up notice. Required items missing: Try anyway, Back, Details (go null, a GPU driver below Vulkan 1.2: Back and Details only). Only degraded items: Continue (one tap), with "Don't show this again" (until the GPU,
      * the driver or the warnings change), Back and Details; Settings › Readiness check shows the details again at any time.
@@ -974,7 +967,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         if (go != null) b.setPositiveButton(go, (d, w) -> {   // (null: no start offered, Back only)
             if (again != null && again.isChecked())
-                Prefs.of(this).edit().putString(Prefs.gameKey("readiness_seen", id), warnKey(rFacts, Readiness.of(rChecks, Readiness.Status.WARNING))).apply();
+                Prefs.of(this).edit().putString(Prefs.gameKey("readiness_seen", id), LaunchReadiness.warnKey(rFacts, Readiness.of(rChecks, Readiness.Status.WARNING))).apply();
             triedAnyway = required;
             start();
         });
@@ -1199,7 +1192,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             hostRunning = true;
             ProgramRelay.ranWith = new android.content.Intent(getIntent());
             ProgramRelay.ranWith.putExtra(dev.peanuts.users.WhoPlays.EXTRA,
-                    dev.peanuts.users.WhoPlaysActivity.startUser(this, getIntent(), Users.defaultUid(this)));   // by name: another user may be the default by then
+                    startUser());   // by name: another user may be the default by then
+            if (savePlayed != null && testSave == null && !dev.peanuts.build.ShaderCapture.active(this)) {
+                GameLaunchPolicy.optional("cloud save", () -> dev.peanuts.cloud.CloudSaveAutoSync.started(
+                        getIntent(), startUser(), savePlayed), Native::note);
+            }
             GameLaunchPolicy.optional("rumble", () -> { if (Prefs.rumble(this, id)) startRumble(); }, Native::note);   // Rumble: after Native.start, when DM_RUMBLE / DM_RUMBLE_GAIN are read and setup lines reach the game's log; earlier pads get their vibrator now
             GameLaunchPolicy.optional("rate detection", () -> ui.postDelayed(this::noteOwnRate, 30000), Native::note);
             GameLaunchPolicy.optional("companion display", () -> dev.peanuts.companion.Companion.hostUp(this), Native::note);

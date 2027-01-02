@@ -20,6 +20,7 @@ public final class CloudSaveText {
     public static final String AUTO_UPLOAD_LINE = "Uploads only when the local save is newer and has no conflict. Off by default.";
     public static final String WIFI_ONLY = "Wi-Fi only";
     public static final String WIFI_ONLY_LINE = "Skip automatic uploads on mobile data.";
+    public static final String LIST_FAILED = "Could not check cloud saves. Try again.";
     public static final String CHECK_ALL = "Check all";
     public static final String UPLOAD_ALL_NEWER = "Upload newer";
     public static final String CONFIGURE = "Configure";
@@ -32,6 +33,11 @@ public final class CloudSaveText {
     public static final String DOWNLOAD_SAVE = "Download save";
     public static final String KEEP_LOCAL = "Keep local (upload)";
     public static final String USE_CLOUD = "Use cloud (download)";
+    public static final String REPLACE_TITLE = "Replace cloud save?";
+    public static final String DIFFERENT_SAVES = "The local and cloud saves differ";
+    public static final String NEWER_CLOUD = "The cloud save is newer";
+    public static final String REPLACE_BODY = "Upload this device's save instead? You can recover the previous cloud copy on this device under Restore saves.";
+    public static final String REPLACE = "Replace cloud save";
     public static final String DELETE_CLOUD = "Delete from cloud";
     public static final String DELETE_CLOUD_TITLE = "Delete cloud save?";
     public static final String DELETE_CLOUD_BODY = "Removes only the cloud copy. Your local save on this device stays untouched.";
@@ -42,14 +48,18 @@ public final class CloudSaveText {
     public static final String CHECKING = "Checking cloud saves";
     public static final String UPLOADING = "Uploading save";
     public static final String DOWNLOADING = "Downloading save";
+    public static final String RESTORING = "Restoring save";
     public static final String DELETING = "Deleting cloud save";
     public static final String NO_SAVES_FOUND = "No local or cloud saves found yet.";
     public static final String LOCAL_LABEL = "On this device";
     public static final String CLOUD_LABEL = "In cloud";
     public static final String NO_LOCAL = "No local save yet";
     public static final String NO_CLOUD = "Not backed up yet";
+    public static final String SAVE_BUSY = "A save operation is in progress. Try again when it finishes.";
     public static final String GAME_RUNNING = "Stop the game before uploading or downloading its save.";
     public static final String WEBDAV_TITLE = "WebDAV / Nextcloud";
+    public static final String WEBDAV_UPLOAD_UNVERIFIED = "Uploaded to WebDAV. The unverified copy may still show a conflict.";
+    public static final String WEBDAV_CONFLICT_NOTE = "Peanuts could not verify this save. Some WebDAV servers omit reliable version tags. Automatic uploads skip this save.";
     public static final String WEBDAV_URL_HINT = "https://cloud.example.org/remote.php/dav/files/name";
     public static final String WEBDAV_PREFIX_HINT = "Folder (default peanuts-saves)";
     public static final String WEBDAV_USER_HINT = "Username";
@@ -76,6 +86,13 @@ public final class CloudSaveText {
             case CONFLICT: return "Conflict";
             default: return "Unknown";
         }
+    }
+
+    static String uploadSummary(int uploaded, int unverified, int conflicts, int failed) {
+        if (unverified == 0) return "Uploaded " + uploaded + ", conflicts " + conflicts + ", failed " + failed + ".";
+        String count = "Uploaded " + uploaded + " (" + unverified + " unverified)";
+        if (conflicts == 0 && failed == 0) return count + ". Check for conflicts.";
+        return count + ", skipped " + conflicts + ", failed " + failed + ".";
     }
 
     public static String formatSize(long bytes) {
