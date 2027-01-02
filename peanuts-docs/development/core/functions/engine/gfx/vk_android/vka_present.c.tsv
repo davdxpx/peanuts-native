@@ -52,3 +52,4 @@ function	sgsr_wanted			moved	crates/rt-vk-backend/src/present/options.rs::scaler
 function	fsr_wanted			moved	crates/rt-vk-backend/src/present/options.rs::pn_vkb_present_fsr_wanted	crates/rt-vk-backend/src/present/options.rs::device_scaling_and_sgsr_failure
 function	crt_mode			moved	crates/rt-vk-backend/src/present/passes.rs::crt_mode	crates/rt-vk-backend/src/present/options.rs::live_picture_changes
 function	ovl_wanted			moved	crates/rt-vk-backend/src/present/options.rs::pn_vkb_present_overlay_visible	crates/rt-vk-backend/src/present/options.rs::live_picture_changes
+function	pres_live_f32			moved	crates/rt-vk-backend/src/present/policy.rs::pn_vkb_present_gate_wait_ms	crates/rt-vk-backend/src/present/policy.rs::placement_swap_rb_gate_wait_and_gen_prewait_policies	moved present_gate_wait_ms float decode into rt-vk-backend::present::policy

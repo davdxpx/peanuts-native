@@ -17,6 +17,7 @@ mod options;
 mod overlay;
 mod pane;
 mod passes;
+mod policy;
 mod scale;
 /// cbindgen:ignore
 pub(crate) mod shaders;
@@ -55,6 +56,7 @@ pub use options::{
 };
 pub use overlay::{pn_vkb_present_overlay_set, pn_vkb_present_overlay_state};
 pub use pane::{nxhost_pane, pn_vkb_pane_record, pn_vkb_pane_slot};
+pub use policy::*;
 pub use scale::{clamp_present_scale, pn_vkb_present_scale_clamp};
 pub use swapchain::{
     PN_VKB_SWAPCHAIN_IMAGES, PnVkbSwapchain, pn_vkb_swapchain_destroy, pn_vkb_swapchain_make,
