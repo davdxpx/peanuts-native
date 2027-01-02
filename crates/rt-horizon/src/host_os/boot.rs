@@ -146,7 +146,7 @@ mod android {
             max: usize,
         ) -> c_int;
         fn load_modules(dir: *const c_char, names: *const *const c_char, n: c_int);
-        fn dm_main_build() -> *const c_char;
+        fn dm_main_build_id() -> *const c_char;
         fn pn_pnk_tune_init_from_env(build_id: *const c_char);
         fn dm_cheats_init(program_id: u64);
         fn dm_sdk_major() -> c_int;
@@ -533,7 +533,7 @@ mod android {
         }
         unsafe {
             load_modules(dir, names.as_ptr(), names.len() as c_int);
-            pn_pnk_tune_init_from_env(dm_main_build());
+            pn_pnk_tune_init_from_env(dm_main_build_id());
             if let Some(f) = p.ue_cvar_install {
                 f();
             }

@@ -310,7 +310,7 @@ type CompileNoteFn = unsafe extern "C" fn(c_int, u64, u64);
 #[cfg(target_os = "android")]
 unsafe extern "C" {
     fn module_of(p: *const c_void) -> *const super::module::Module;
-    fn dm_main_build() -> *const c_char;
+    fn dm_main_build_id() -> *const c_char;
     fn plat_mem_read(addr: u64, out: *mut c_void, len: usize) -> c_int;
     fn plat_uc_esr(uc: *mut libc::ucontext_t) -> u64;
     fn ftrylockfile(stream: *mut libc::FILE) -> c_int;
@@ -772,7 +772,7 @@ unsafe extern "C" fn on_crash(sig: c_int, si: *mut libc::siginfo_t, uc_raw: *mut
     } else {
         b"not a guest thread"
     };
-    let mb_ptr = unsafe { dm_main_build() };
+    let mb_ptr = unsafe { dm_main_build_id() };
     let mb_bytes = if !mb_ptr.is_null() {
         let b = unsafe { CStr::from_ptr(mb_ptr) }.to_bytes();
         if b.is_empty() { b"-" } else { b }
