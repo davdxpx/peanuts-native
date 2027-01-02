@@ -15,3 +15,6 @@ function	yield_sleep_ns			moved	crates/rt-scheduler/src/yield_wait.rs::sleep	cra
 function	yield_wait			moved	crates/rt-scheduler/src/yield_wait.rs::paced	crates/rt-scheduler/src/yield_wait.rs::a_frame_limiter_ends_on_time_once_its_period_is_learned	
 function	dm_guest_work_qos			gone			dead: nothing called it
 function	dm_yield_top			gone			dead: nothing called it
+function	se_find			moved	crates/rt-horizon/src/thread_diag/se_table.rs::find	crates/rt-horizon/src/thread_diag/se_table.rs::bind_find_unbind_and_monotonic_ids	
+function	se_unbind			moved	crates/rt-horizon/src/thread_diag/se_table.rs::unbind_by_wh	crates/rt-horizon/src/thread_diag/se_table.rs::unbind_removes_multiple_entries_with_same_handle	
+function	hist_svc			moved	crates/rt-horizon/src/thread_diag/fmt.rs::hist_svc	crates/rt-horizon/src/thread_diag/fmt.rs::hist_svc_matches_exact_sync_set	

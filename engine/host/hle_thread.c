@@ -13,6 +13,32 @@
 #include <unistd.h>
 #include <stdatomic.h>
 
+// Cold thread helpers in crates/rt-horizon/src/thread_diag (match cbindgen output for pn_horizon.h).
+uint32_t pn_hz_thr_se_find(size_t ev);
+bool pn_hz_thr_se_bind(size_t ev, uint32_t wh);
+void pn_hz_thr_se_unbind(uint32_t wh);
+uint64_t pn_hz_thr_se_binding_of(size_t ev);
+uint32_t pn_hz_thr_se_wh_for_binding(uint64_t binding);
+bool pn_hz_thr_hist_svc(int num);
+bool pn_hz_thr_parse_hitch_env(const char *spec, uint64_t *out_lim_ns, uint64_t *out_skip_ns);
+uint64_t pn_hz_thr_stack_scan_bounds(uint64_t sp, uint64_t top, uint64_t *out_end);
+bool pn_hz_thr_has_u64_in_range(const uint8_t *bytes, size_t len, uint64_t lo, uint64_t hi);
+uint32_t pn_hz_thr_create_core(int raw_core, bool ounce, int *out_core);
+uint32_t pn_hz_thr_core_mask_validate(int raw_core, uint64_t mask, bool ounce, int cur_core, int *out_core, uint64_t *out_mask);
+bool pn_hz_thr_lockspin_report(uint64_t now_ns, const uint64_t *counts, char *out, size_t cap);
+void pn_hz_thr_fmt_describe(const char *name, int prio, int core, uint64_t mask, char *out, size_t cap);
+void pn_hz_thr_fmt_wait_what(int kind, uint64_t max_ns, uint32_t by_handle, const char *by_name, bool has_by, uint32_t raw_by, char *out, size_t cap);
+void pn_hz_thr_fmt_crashed(uint32_t handle, const char *name, int last_svc, const char *mod_name, uint64_t mod_off, uint64_t last_lr, const uint8_t *svcs, uint32_t nsvcs, char *out, size_t cap);
+void pn_hz_thr_fmt_life(bool exited, uint64_t born_ns, uint32_t born_tick, uint64_t exit_ns, uint32_t exit_tick, uint64_t now_ns, char *out, size_t cap);
+void pn_hz_thr_fmt_hex_words(const uint8_t *raw, size_t len, char *out, size_t cap);
+void pn_hz_thr_fmt_dump_wait_head(uint64_t wait_ns, int64_t timeout_ns, char *out, size_t cap);
+void pn_hz_thr_fmt_dump_sched_flags(bool runnable, bool sleeping, int native_wait, bool pause_req, bool world, bool paused, bool host_work, bool cancel_no_wait, char *out, size_t cap);
+void pn_hz_thr_fmt_dump_hist_item(uint64_t age_ns, uint16_t svc, uint64_t a0, uint64_t a1, uint32_t res, uint64_t dur_ns, uint32_t by, uint16_t nmade, char *out, size_t cap);
+void pn_hz_thr_hitch_log(uint32_t handle, const char *name, int prio, int core, uint64_t mask, int wkind, uint64_t waddr, uint64_t wkey, uint32_t flags, int rs, uint32_t svc, uint64_t lr, const uint64_t *regs_x, const uint64_t *pcs, size_t npc, bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t), bool (*dl_sym)(uint64_t, char *, size_t));
+void pn_hz_thr_dump_guest_bt(uint32_t handle, int wkind, uint64_t pc, uint64_t sp, uint64_t fp, uint64_t lr, const uint64_t *x19_28, int (*read_mem)(uint64_t, uint8_t *, size_t), bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t));
+void pn_hz_thr_dump_guest_stack(uint32_t handle, const uint8_t *stk_bytes, size_t stk_len, const uint64_t *x19_28, bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t));
+void pn_hz_thr_dump_host_bt(uint32_t tid, const char *tname, uint64_t pc, uint64_t fp, int (*read_mem)(uint64_t, uint8_t *, size_t), bool (*resolve_mod)(uint64_t, uint64_t *, uint64_t *, char *, size_t), bool (*dl_sym)(uint64_t, char *, size_t));
+
 #define R_TIMEOUT     0xEA01u   // Kernel module 1, description 117
 #define R_CANCELLED   0xEC01u   // 118
 #define R_BAD_HANDLE  0xE401u   // 114
@@ -26,23 +52,8 @@
 #define H_CUR_THREAD  0xFFFF8000u
 
 enum { O_FREE, O_THREAD, O_EVENT_R, O_EVENT_W };
-// Service-layer SystemEvent bindings (see hle_bind_system_event): guest SystemEventType address → the write-end handle of its kernel event.
-// An entry lives as long as that handle: CloseHandle on it removes the entry (se_unbind), so a SystemEvent destroyed and created again at the same address gets a new kernel event.
-// Entries used to stay forever: the second bind returned early, the new event was never created and signals went to the closed handle (or to whatever event reused its number).
-// Lock order: G, then g_se_lock (nothing takes G while holding g_se_lock)
-static struct { void *ev; uint32_t wh; uint64_t id; } g_se[512];
-static int g_nse;
-static uint64_t g_next_se_id = 1;   // g_se_lock: binding identity survives neither address nor handle reuse
-static pthread_mutex_t g_se_lock = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t se_find(void *ev) {   // caller holds g_se_lock
-    for (int i = 0; i < g_nse; i++) if (g_se[i].ev == ev) return g_se[i].wh;
-    return 0;
-}
-static void se_unbind(uint32_t wh) {   // caller holds G
-    pthread_mutex_lock(&g_se_lock);
-    for (int i = 0; i < g_nse; ) if (g_se[i].wh == wh) g_se[i] = g_se[--g_nse]; else i++;
-    pthread_mutex_unlock(&g_se_lock);
-}
+// Service-layer SystemEvent bindings live in crates/rt-horizon/src/thread_diag/se_table.rs (leaf mutex).
+// Lock order: G, then SE_TABLE (nothing takes G while holding SE_TABLE).
 typedef struct event { int signaled; int refs; } event_t;
 typedef struct thr {
     uint32_t handle; uint64_t id;
@@ -597,15 +608,12 @@ static int lock_spin_stats(uint64_t spin) {
     return v || spin;
 }
 static void lock_spin_report(uint64_t now) {
-    static _Atomic uint64_t next; static uint64_t last[LS_N];
-    uint64_t n = atomic_load(&next);
-    if (!n) { atomic_compare_exchange_strong(&next, &n, now + 10000000000ull); return; }
-    if (now < n || !atomic_compare_exchange_strong(&next, &n, now + 10000000000ull)) return;   // one thread writes each line
-    uint64_t c[LS_N], d[LS_N]; peanuts_lock_spin_counts(c);
-    for (int i = 0; i < LS_N; i++) { d[i] = c[i] - last[i]; last[i] = c[i]; }
-    LOG("[lockspin] %.1f s: ArbitrateLock %llu calls, %llu slept; spins %llu: %llu ended by the unlock, %llu by the owner stopping, %llu timed out; %.1f ms spinning",
-        (now - n + 10000000000ull) / 1e9, (unsigned long long)d[LS_CALLS], (unsigned long long)d[LS_SLEPT], (unsigned long long)d[LS_SPINS], (unsigned long long)d[LS_HITS],
-        (unsigned long long)d[LS_STOPPED], (unsigned long long)d[LS_TIMEOUTS], d[LS_NS] / 1e6);
+    uint64_t c[LS_N];
+    peanuts_lock_spin_counts(c);
+    char line[320];
+    if (pn_hz_thr_lockspin_report(now, c, line, sizeof line)) {
+        LOG("%s", line);
+    }
 }
 static inline void cpu_relax(void) {   // the unit tests build this file on x86 with __aarch64__ defined (Makefile PN_ASIF)
 #if defined(__aarch64__) && !defined(__x86_64__)
@@ -899,14 +907,20 @@ void dm_guest_resume_all(void) { world_release(); pthread_mutex_unlock(&G); pthr
 // looked at). A thread of which none of these is known counts as inside. Threads the host made for itself run on and are not looked at
 static int in_range(uint64_t v, uint64_t lo, uint64_t hi) { return v >= lo && v < hi; }
 static int stack_in_range(uint64_t sp, uint64_t top, uint64_t lo, uint64_t hi) {
-    // Read through the kernel, page by page, and ended by the first page that cannot be read: the thread may stand on a stack that is not the one it was created with
-    // (a game's fibers), so nothing is assumed mapped between sp and a top. To the thread's own top when sp lies under it within 8 MB, else 1 MB up from sp
-    sp &= ~7ull;
-    uint64_t end = top > sp && top - sp <= (8ull << 20) ? top : sp + (1ull << 20), buf[512];
-    for (uint64_t p = sp; p < end; ) {
-        size_t n = 4096 - (size_t)(p & 4095); if (n > end - p) n = (size_t)(end - p);
-        if (plat_mem_read(p, buf, n)) break;
-        for (size_t i = 0; i + 8 <= n; i += 8) if (in_range(buf[i / 8], lo, hi)) return 1;
+    uint64_t end = 0;
+    uint64_t p = pn_hz_thr_stack_scan_bounds(sp, top, &end);
+    uint64_t buf[512];
+    while (p < end) {
+        size_t n = 4096 - (size_t)(p & 4095);
+        if (n > end - p) {
+            n = (size_t)(end - p);
+        }
+        if (plat_mem_read(p, buf, n)) {
+            break;
+        }
+        if (pn_hz_thr_has_u64_in_range((const uint8_t *)buf, n, lo, hi)) {
+            return 1;
+        }
         p += n;
     }
     return 0;
@@ -981,30 +995,50 @@ static void hitch_grab(thr_t *t, hitch_t *h) {
     }
     plat_thread_resume(t->mport);
 }
-static void hitch_log(const hitch_t *h) {
-    static const char *kinds[] = {"run", "mutex", "condvar", "address", "sync"};
-    char w[900]; size_t q = 0, n = sizeof w; w[0] = 0;
-    if (h->have) {
-        if (h->guest) { q += (size_t)snprintf(w + q, n - q, " [x0=%#llx x1=%#llx x2=%#llx", (unsigned long long)h->x[0], (unsigned long long)h->x[1], (unsigned long long)h->x[2]);
-            for (int i = 0; i < 7; i++) q += (size_t)snprintf(w + q, n - q, " x%d=%#llx", 19 + i, (unsigned long long)h->x[3 + i]);
-            q += (size_t)snprintf(w + q, n - q, "]"); }
-        for (int k = 0, g = 0; k < h->npc && g < 8 && q < n - 80; k++) {
-            uint64_t a = h->pc[k]; module_t *m = module_of((void *)a); Dl_info di;
-            if (m) { q += (size_t)snprintf(w + q, n - q, " %s+%#llx", m->name, (unsigned long long)(a - (uint64_t)m->base)); g++; }
-            else if (k > 5) continue;
-            else if (dladdr((void *)a, &di) && di.dli_sname) q += (size_t)snprintf(w + q, n - q, " %s", di.dli_sname);
-            else q += (size_t)snprintf(w + q, n - q, " %#llx", (unsigned long long)a);
-        }
+static int dump_read_mem_cb(uint64_t addr, uint8_t *out, size_t len) {
+    return plat_mem_read(addr, out, len);
+}
+static bool dump_resolve_mod_cb(uint64_t addr, uint64_t *base, uint64_t *text_end, char *name, size_t cap) {
+    module_t *m = module_of((void *)addr);
+    if (!m) {
+        return false;
     }
-    module_t *m = module_of((void *)h->lr);
-    LOG("  %#x '%s' prio %d core %d mask %#llx %s %#llx/%#llx%s%s state %d svc %#x lr=%s+%#llx at:%s", h->handle, h->name, h->prio, h->core, (unsigned long long)h->mask,
-        kinds[h->wkind], (unsigned long long)h->waddr, (unsigned long long)h->wkey, h->sleeping ? " sleeping" : "", h->host_work ? " host-work" : "", h->rs, h->svc, m ? m->name : "?",
-        (unsigned long long)(m ? h->lr - (uint64_t)m->base : h->lr), w);
+    *base = (uint64_t)m->base;
+    *text_end = m->text_end;
+    snprintf(name, cap, "%s", m->name);
+    return true;
+}
+static bool dump_dl_sym_cb(uint64_t addr, char *out, size_t cap) {
+    Dl_info di;
+    if (!dladdr((void *)addr, &di)) {
+        return false;
+    }
+    if (di.dli_sname) {
+        snprintf(out, cap, "%s+%#lx", di.dli_sname, (unsigned long)(addr - (uint64_t)di.dli_saddr));
+        return true;
+    }
+    if (di.dli_fname && di.dli_fbase) {
+        const char *b = strrchr(di.dli_fname, '/');
+        snprintf(out, cap, "%s+%#lx", b ? b + 1 : di.dli_fname, (unsigned long)(addr - (uint64_t)di.dli_fbase));
+        return true;
+    }
+    return false;
+}
+static void hitch_log(const hitch_t *h) {
+    uint32_t flags = (h->sleeping ? 1u : 0u) | (h->host_work ? 2u : 0u) | (h->have ? 4u : 0u) | (h->guest ? 8u : 0u);
+    pn_hz_thr_hitch_log(h->handle, h->name, h->prio, h->core, h->mask, h->wkind, h->waddr, h->wkey,
+                        flags, h->rs, h->svc, h->lr, h->x, h->pc, (size_t)h->npc,
+                        dump_resolve_mod_cb, dump_dl_sym_cb);
 }
 static void *hitch_main(void *arg) {
     plat_thread_set_name("dm hitch dump");
-    const char *e = arg; uint64_t lim = (uint64_t)atoi(e) * 1000000ull, seen = 0, skip = 0; int n = 0;
-    if (strchr(e, ':')) skip = (uint64_t)atoi(strchr(e, ':') + 1) * 1000000000ull;
+    uint64_t lim = 0;
+    uint64_t skip = 0;
+    if (!pn_hz_thr_parse_hitch_env((const char *)arg, &lim, &skip)) {
+        return NULL;
+    }
+    uint64_t seen = 0;
+    int n = 0;
     extern uint64_t g_t0_ns;
     static hitch_t hs[256];
     while (n < 24) {
@@ -1115,26 +1149,30 @@ int dm_thread_core_excl_wait(uint64_t owner) {
 }
 void dm_thread_describe(uint64_t id, char *buf, size_t n) {
     snprintf(buf, n, "a host thread");
-    if (!id) return;
+    if (!id) {
+        return;
+    }
     pthread_mutex_lock(&G);
-    for (thr_t *t = g_all; t; t = t->all) if (t->id == id) {
-        char nb[32]; snprintf(buf, n, "'%s' (priority %d, core %d, mask %#llx)", thr_name(t, nb, sizeof nb), t->prio, t->core, (unsigned long long)t->mask); break; }
+    for (thr_t *t = g_all; t; t = t->all) {
+        if (t->id == id) {
+            char nb[32];
+            pn_hz_thr_fmt_describe(thr_name(t, nb, sizeof nb), t->prio, t->core, t->mask, buf, n);
+            break;
+        }
+    }
     pthread_mutex_unlock(&G);
 }
 
 // The calling thread's time in guest waits since its last call (rt-nvn host/frame.rs's [longframe] attribution): in all, the longest one, its kind and the name of the thread
 // that ended it ("host" for a host thread's signal, "timeout" when none did); SleepThread's sleeps; native HLE waits (a service's blocking call). 0 = not a guest thread
-static const char *const g_wkname[] = {"", "mutex", "condvar", "address", "sync"};
 int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns, uint64_t *native_ns, char *what, size_t n) {
     thr_t *t = pthread_getspecific(g_keythr); if (!t) return 0;
     pthread_mutex_lock(&G);
     *total_ns = t->gw_ns; *max_ns = t->gw_max_ns; *sleep_ns = t->gsl_ns; *native_ns = t->gnat_ns; t->gsl_ns = t->gnat_ns = 0;
-    if (n && t->gw_max_ns < 20000000ull) what[0] = 0;   // (only a long wait is named: the presenting thread calls this every frame)
-    else if (n) {
-        thr_t *by = t->gw_max_by ? h_peek(t->gw_max_by, O_THREAD) : NULL; char nb[48]; int k = t->gw_max_kind >= 0 && t->gw_max_kind <= 4 ? t->gw_max_kind : 0;
-        if (!t->gw_max_ns) what[0] = 0;
-        else if (by) snprintf(what, n, "%s, ended by %#x '%s'", g_wkname[k], by->handle, thr_name(by, nb, sizeof nb));
-        else snprintf(what, n, "%s, ended by %s", g_wkname[k], t->gw_max_by ? "an exited thread" : "a host thread or its timeout");
+    if (n) {
+        thr_t *by = t->gw_max_by ? h_peek(t->gw_max_by, O_THREAD) : NULL;
+        char nb[48];
+        pn_hz_thr_fmt_wait_what(t->gw_max_kind, t->gw_max_ns, by ? by->handle : 0, by ? thr_name(by, nb, sizeof nb) : "", by != NULL, t->gw_max_by, what, n);
     }
     t->gw_ns = t->gw_max_ns = 0; t->gw_max_by = 0; t->gw_max_kind = 0;
     pthread_mutex_unlock(&G);
@@ -1166,32 +1204,10 @@ static void thr_bt(thr_t *t) {
     if (plat_thread_suspend(t->mport)) return;
     plat_regs_t st;
     if (!plat_thread_get_regs(t->mport, &st)) {
-        // Threads not waiting in a system call (running guest code, possibly spinning on a condition): print the callee-saved registers x19–x28, plus 128 bytes of the memory pointed to by each of x19 / x20.
-        // A thread spinning on a condition is told apart by its callee-saved registers (often the object it waits on) and the memory they point to
-        if (t->wkind == 0) { char rl[400]; int q = snprintf(rl, sizeof rl, "[dm]   %#x registers pc=", t->handle); uint64_t pc = st.pc; module_t *pm = module_of((void *)pc);
-            q += pm ? snprintf(rl + q, sizeof rl - q, "%s+%#llx", pm->name, pc - (uint64_t)pm->base) : snprintf(rl + q, sizeof rl - q, "%#llx", pc);
-            for (int i = 19; i <= 28; i++) q += snprintf(rl + q, sizeof rl - q, " x%d=%#llx", i, st.x[i]);
-            fprintf(stderr, "%s\n", rl);
-            for (int i = 19; i <= 20; i++) { uint8_t raw[128]; uint64_t a = st.x[i];
-                if (a < 0x100000000ull || plat_mem_read(a, raw, sizeof raw)) continue;
-                char hx[420]; int h = 0; for (int k = 0; k < 128; k += 4) h += snprintf(hx + h, sizeof hx - h, "%08x ", *(uint32_t *)(raw + k));
-                uint64_t vt = *(uint64_t *)raw; module_t *vm_ = module_of((void *)vt); char vs[64] = ""; if (vm_) snprintf(vs, sizeof vs, " (first 8 bytes = %s+%#llx)", vm_->name, vt - (uint64_t)vm_->base);
-                fprintf(stderr, "[dm]   %#x x%d → 128 bytes from %#llx%s: %s\n", t->handle, i, a, vs, hx); } }
-        uint64_t fp = st.fp, lr = st.lr;
-        // Threads running guest code: print the 1 KiB above the stack top as is (the registers saved by the outer frames are in there, so the wait object and resource address can be recovered afterwards)
-        if (t->wkind == 0 && module_of((void *)st.pc)) { uint64_t sp = st.sp, stk[128];   // Printed only if pc is inside a guest module: a thread in sleep / yield has its pc in a system library, and the stack is not worth looking at
-            if (sp > 0x100000000ull && !plat_mem_read(sp, stk, sizeof stk))
-                for (int r = 0; r < 128; r += 8) fprintf(stderr, "[dm]   %#x stack sp+%#05x: %016llx %016llx %016llx %016llx %016llx %016llx %016llx %016llx\n", t->handle, r * 8,
-                        stk[r], stk[r + 1], stk[r + 2], stk[r + 3], stk[r + 4], stk[r + 5], stk[r + 6], stk[r + 7]); }
-        char line[1024]; int p = snprintf(line, sizeof line, "[dm]   %#x backtrace:", t->handle), nf = 0;
-        for (int k = 0; k < 64 && fp && nf < 20 && p < (int)sizeof line - 40; k++) {
-            module_t *m = module_of((void *)lr);
-            if (m) { p += snprintf(line + p, sizeof line - p, " %s+%#llx", m->name, lr - (uint64_t)m->base); nf++; }
-            uint64_t fr[2];
-            if (plat_mem_read(fp, fr, 16) || fr[0] <= fp) break;
-            fp = fr[0]; lr = fr[1];
-        }
-        fprintf(stderr, "%s\n", line);
+        uint64_t x[10];
+        for (int i = 0; i < 10; i++) x[i] = st.x[19 + i];
+        pn_hz_thr_dump_guest_bt(t->handle, t->wkind, st.pc, st.sp, st.fp, st.lr, x,
+                                dump_read_mem_cb, dump_resolve_mod_cb);
     }
     plat_thread_resume(t->mport);
 }
@@ -1200,12 +1216,14 @@ __attribute__((weak)) void dm_audren_dump(void);   // rt-horizon host_os/audio_r
 // address as module+offset: with pc in the host or a driver, the nearest game code) and its last eight SVCs, oldest first. 0 on a thread that is no guest thread
 int svc_thread_crashed(char *b, size_t n) {
     thr_t *t = pthread_getspecific(g_keythr);
-    if (!t) return 0;
-    char nb[32]; module_t *m = module_of((void *)t->last_lr);
-    int q = m ? snprintf(b, n, "thread %#x '%s', last svc %#x from %s+%#llx, last svcs", t->handle, thr_name(t, nb, sizeof nb), t->last_svc, m->name, (unsigned long long)(t->last_lr - (uint64_t)m->base))
-              : snprintf(b, n, "thread %#x '%s', last svc %#x from %#llx, last svcs", t->handle, thr_name(t, nb, sizeof nb), t->last_svc, (unsigned long long)t->last_lr);
-    for (unsigned i = t->nsvcs > 8 ? t->nsvcs - 8 : 0; i < t->nsvcs && q > 0 && q < (int)n - 6; i++) q += snprintf(b + q, n - q, " %#x", t->svcs[i & 7]);
-    if (!t->nsvcs && q > 0 && q < (int)n - 6) snprintf(b + q, n - q, " none");
+    if (!t) {
+        return 0;
+    }
+    char nb[32];
+    module_t *m = module_of((void *)t->last_lr);
+    pn_hz_thr_fmt_crashed(t->handle, thr_name(t, nb, sizeof nb), t->last_svc,
+                          m ? m->name : NULL, m ? (uint64_t)(t->last_lr - (uint64_t)m->base) : 0,
+                          t->last_lr, t->svcs, t->nsvcs, b, n);
     return 1;
 }
 
@@ -1228,13 +1246,17 @@ void svc_thread_dump(void) {
             snprintf(own, sizeof own, " lock word %#x condvar key %#llx=%#x wait #%llu", w, t->wkey, k, (unsigned long long)t->wseq); }   // wait #: the order the waiters arrived in, which SignalProcessWideKey wakes them in at equal priority
         uint8_t raw[64];                                                   // Raw 64 bytes of the object being waited on (the structure holding the read-write lock / condition variable): to see the counts and the owner
         int have_raw = (t->wkind == 1 || t->wkind == 2 || t->wkind == 3) && t->waddr && !plat_mem_read(t->waddr & ~0xfull, raw, 64);
-        char life[96]; uint64_t nowns = now_ns();
-        if (t->exited) snprintf(life, sizeof life, " created at tick %u, exited at tick %u (%.1f s ago)", t->born_tick, t->exit_tick, (nowns - t->exit_ns) / 1e9); else if (!t->born_ns) snprintf(life, sizeof life, " present since process start"); else snprintf(life, sizeof life, " created at tick %u (%.1f s ago)", t->born_tick, (nowns - t->born_ns) / 1e9);
+        char life[96];
+        uint64_t nowns = now_ns();
+        pn_hz_thr_fmt_life(t->exited != 0, t->born_ns, t->born_tick, t->exit_ns, t->exit_tick, nowns, life, sizeof life);
         fprintf(stderr, "[dm] thread %#x '%s'%s priority %d core %d mask %#llx CPU %.2fs svc %llu %s%s%s waits:%s addr=%#llx%s last svc %#x lr=%s+%#llx\n", t->handle, nm, t->host_owned ? " (host-created)" : "", t->prio, t->core, (unsigned long long)t->mask,   // host-created marked
                 cpu, t->nsvc, t->exited ? "exited" : "", t->started ? "" : "not started", life, kinds[t->wkind & 7], t->waddr, own, t->last_svc,
                 m ? m->name : "?", m ? t->last_lr - (uint64_t)m->base : t->last_lr);
-        if (have_raw) { char hx[200]; int q = 0; for (int i = 0; i < 64; i += 4) q += snprintf(hx + q, sizeof hx - q, "%08x ", *(uint32_t *)(raw + i));
-                        fprintf(stderr, "[dm]   %#x waited-for object, 64 bytes from %#llx: %s\n", t->handle, t->waddr & ~0xfull, hx); }
+        if (have_raw) {
+            char hx[200];
+            pn_hz_thr_fmt_hex_words(raw, sizeof raw, hx, sizeof hx);
+            fprintf(stderr, "[dm]   %#x waited-for object, 64 bytes from %#llx: %s\n", t->handle, t->waddr & ~0xfull, hx);
+        }
         // what a frozen game's dump did not say (a hunt for a lost wake-up had only "waits: condvar" and "sync object addr=0" to go on).
         //   wait:    how long the thread has waited and with what timeout; for WaitSynchronization each handle, its kind and whether it is signalled now (a waiter
         //            parked on a signalled object is a lost wake-up, there on the page), and a cancel left pending;
@@ -1245,8 +1267,8 @@ void svc_thread_dump(void) {
         if (!t->exited && t->started) {
             char ln[1500]; int q = 0;
             if (t->wkind) {
-                q = snprintf(ln, sizeof ln, "waiting %.3f s, timeout ", (nowns - t->w_t0) / 1e9);
-                q += t->w_ns < 0 ? snprintf(ln + q, sizeof ln - q, "none") : snprintf(ln + q, sizeof ln - q, "%.3f ms", t->w_ns / 1e6);
+                pn_hz_thr_fmt_dump_wait_head(nowns - t->w_t0, t->w_ns, ln, sizeof ln);
+                q = (int)strlen(ln);
                 if (t->wkind == 4) { const uint32_t *whs = t->whs; int whn = t->whn; uint32_t hv[16];
                     if (whn > 16) whn = 16;
                     if (whs && whn > 0 && !plat_mem_read((uint64_t)(uintptr_t)whs, hv, (size_t)whn * 4)) for (int i = 0; i < whn && q < (int)sizeof ln - 80; i++) {
@@ -1256,22 +1278,24 @@ void svc_thread_dump(void) {
                         else q += snprintf(ln + q, sizeof ln - q, "; handle %#x of no waitable kind (%d)", hv[i], ty); } }
                 fprintf(stderr, "[dm]   %#x wait: %s%s\n", t->handle, ln, t->cancel ? "; a cancel is pending" : "");
             }
-            q = snprintf(ln, sizeof ln, "%s", thr_runnable(t) ? "runnable" : "not runnable");
-            if (t->sleeping) q += snprintf(ln + q, sizeof ln - q, ", sleeping");
-            if (t->native_wait) q += snprintf(ln + q, sizeof ln - q, ", in a native wait (depth %d)", t->native_wait);
-            if (t->pause_req) q += snprintf(ln + q, sizeof ln - q, ", pause asked for by %s (%s)", t->world ? "a stop of all threads" : "the game", t->paused ? "stopped" : "not stopped yet");
-            if (t->host_work && *t->host_work) q += snprintf(ln + q, sizeof ln - q, ", in host GPU work");
-            if (t->cancel && !t->wkind) q += snprintf(ln + q, sizeof ln - q, ", a cancel is pending");
+            pn_hz_thr_fmt_dump_sched_flags(thr_runnable(t) != 0, t->sleeping != 0, t->native_wait,
+                                           t->pause_req != 0, t->world != 0, t->paused != 0,
+                                           t->host_work && *t->host_work, t->cancel && !t->wkind,
+                                           ln, sizeof ln);
+            q = (int)strlen(ln);
             for (int i = 0; i < t->nhand && i < 4; i++) { thr_t *by = t->hand[i].by; int live = 0; uint32_t bh = 0;
                 for (thr_t *u = g_all; u; u = u->all) if (u == by) { bh = u->handle; live = atomic_load(&u->hand_epoch) == t->hand[i].epoch; break; }
                 q += snprintf(ln + q, sizeof ln - q, ", in the handoff of %#x (%s)", bh, live ? "under way" : "over"); }
             if (t->yield_pending || t->held_by) q += snprintf(ln + q, sizeof ln - q, ", its own handoff %s %#x", t->held_by ? "waits for" : "is pending, last waited for", t->held_by);
             if (t->wkind || !thr_runnable(t) || t->nhand || t->yield_pending || t->held_by || t->cancel) fprintf(stderr, "[dm]   %#x sched: %s\n", t->handle, ln);
             q = 0; ln[0] = 0;
-            for (unsigned i = 0; i < 8 && i < t->nhist && q < (int)sizeof ln - 160; i++) { unsigned k = (t->nhist - 1 - i) & 7;
-                q += snprintf(ln + q, sizeof ln - q, " | -%.3fs %#x(%#llx, %#llx) = %#x", (nowns - t->hist[k].t) / 1e9, t->hist[k].svc, (unsigned long long)t->hist[k].a0, (unsigned long long)t->hist[k].a1, t->hist[k].res);
-                if (t->hist[k].dur) q += snprintf(ln + q, sizeof ln - q, " blocked %.3f ms ended by %#x", t->hist[k].dur / 1e6, t->hist[k].by);
-                if (t->hist[k].svc == 0x11 || t->hist[k].svc == 0x1B || t->hist[k].svc == 0x1C || t->hist[k].svc == 0x1D || t->hist[k].svc == 0x35 || t->hist[k].n) q += snprintf(ln + q, sizeof ln - q, " made %u", t->hist[k].n); }
+            for (unsigned i = 0; i < 8 && i < t->nhist && q < (int)sizeof ln - 160; i++) {
+                unsigned k = (t->nhist - 1 - i) & 7;
+                pn_hz_thr_fmt_dump_hist_item(nowns - t->hist[k].t, t->hist[k].svc, t->hist[k].a0,
+                                             t->hist[k].a1, t->hist[k].res, t->hist[k].dur,
+                                             t->hist[k].by, t->hist[k].n, ln + q, sizeof ln - (size_t)q);
+                q += (int)strlen(ln + q);
+            }
             if (q) fprintf(stderr, "[dm]   %#x history (age, svc(x0, x1) = result; of %u):%s\n", t->handle, t->nhist, ln);
         }
 
@@ -1285,11 +1309,8 @@ void svc_thread_dump(void) {
                 if (plat_mem_read(sa + got, (uint8_t *)stk + got, n)) break;
                 got += n; }
             if (got >= 16 && atomic_load(&t->svc_regs) == sr) {   // still in that SVC: the words are its stack, not a later frame's
-                char sl[1100]; int q = snprintf(sl, sizeof sl, "[dm]   %#x guest stack:", t->handle), nfr = 0;
-                for (int i = 0; i < (int)(got / 8) && nfr < 16 && q < (int)sizeof sl - 40; i++) { module_t *m2 = module_of((void *)stk[i]);
-                    if (m2 && stk[i] - (uint64_t)m2->base < m2->text_end) { q += snprintf(sl + q, sizeof sl - q, " [%d]%s+%#llx", i * 8, m2->name, stk[i] - (uint64_t)m2->base); nfr++; } }
-                q += snprintf(sl + q, sizeof sl - q, " | x19=%#llx x20=%#llx x21=%#llx x22=%#llx x23=%#llx x24=%#llx x25=%#llx x26=%#llx x27=%#llx x28=%#llx", sr[19], sr[20], sr[21], sr[22], sr[23], sr[24], sr[25], sr[26], sr[27], sr[28]);
-                fprintf(stderr, "%s\n", sl); } }
+                pn_hz_thr_dump_guest_stack(t->handle, (const uint8_t *)stk, got, sr + 19, dump_resolve_mod_cb);
+            } }
         thr_bt(t);
     }
     // Threads created by the host itself (graphics present, audio, movie decoding, etc.): not in the guest thread table, enumerated as mach threads, the first 12 frames symbolized with dladdr
@@ -1303,21 +1324,8 @@ void svc_thread_dump(void) {
             if (!guest && ths[i] != plat_thread_self() && !plat_thread_suspend(ths[i])) {
                 plat_regs_t st;
                 if (!plat_thread_get_regs(ths[i], &st)) {
-                    char line[1200]; int p = snprintf(line, sizeof line, "[dm] host thread %#x:", (unsigned)ths[i]);
-                    p += snprintf(line + p, sizeof line - p, "%s", tname);
-                    uint64_t fp = st.fp, pc = st.pc;
-                    for (int k = 0; k < 12 && p < (int)sizeof line - 80; k++) {
-                        Dl_info di; module_t *m = module_of((void *)pc);
-                        if (!m && pc >> 39) pc &= (1ull << 39) - 1;   // a return address signed by pointer authentication: its high bits are the code, not the address (39-bit user addresses)
-                        if (m) p += snprintf(line + p, sizeof line - p, " %s+%#llx", m->name, pc - (uint64_t)m->base);
-                        else if (dladdr((void *)pc, &di) && di.dli_sname) p += snprintf(line + p, sizeof line - p, " %s+%#lx", di.dli_sname, (unsigned long)(pc - (uint64_t)di.dli_saddr));
-                        else if (dladdr((void *)pc, &di) && di.dli_fname && di.dli_fbase) { const char *b = strrchr(di.dli_fname, '/'); p += snprintf(line + p, sizeof line - p, " %s+%#lx", b ? b + 1 : di.dli_fname, (unsigned long)(pc - (uint64_t)di.dli_fbase)); }   // a stripped library: its offset, for addr2line on the unstripped one
-                        else p += snprintf(line + p, sizeof line - p, " %#llx", pc);
-                        uint64_t fr[2];
-                        if (!fp || plat_mem_read(fp, fr, 16) || fr[0] <= fp) break;
-                        fp = fr[0]; pc = fr[1];
-                    }
-                    fprintf(stderr, "%s\n", line);
+                    pn_hz_thr_dump_host_bt((uint32_t)ths[i], tname, st.pc, st.fp,
+                                           dump_read_mem_cb, dump_resolve_mod_cb, dump_dl_sym_cb);
                 }
                 plat_thread_resume(ths[i]);
             }
@@ -1475,17 +1483,11 @@ void dm_guest_sleep_ns(int64_t ns) {
     sleep_precise(now_ns() + (uint64_t)ns);
     if (me) me->sleeping = 0;
 }
-// each thread's last eight synchronisation SVCs, for the state dump (svc_thread_dump): what it was called with, what it returned, when, how long it
-// blocked, who ended the wait, and how many threads it woke or moved to a mutex's queue. A frozen game shows its last steps there: a signal that reached nobody,
-// a wait that ended in a timeout, the wait a thread never came back from. Yields and sleeps are left out (a thread that polls would fill the list with them)
-static int hist_svc(int num) {
-    return num == 0x09 || num == 0x11 || num == 0x12 || num == 0x17 || num == 0x18 || num == 0x19 || num == 0x1A || num == 0x1B || num == 0x1C || num == 0x1D || num == 0x32 || num == 0x34 || num == 0x35;
-}
-
+// each thread's last eight synchronisation SVCs, for the state dump (svc_thread_dump): moved to crates/rt-horizon/src/thread_diag/fmt.rs.
 static int wake_svc(int num) { return num == 0x11 || num == 0x1B || num == 0x1D || num == 0x35; }   // non-blocking wake SVCs (#299)
 int svc_thread(int num, uint64_t *regs) {
     // the call's arguments, before the result overwrites them (the history above)
-    thr_t *hme = hist_svc(num) ? pthread_getspecific(g_keythr) : NULL; uint64_t ha0 = regs[0], ha1 = regs[1]; uint32_t hn0 = 0;
+    thr_t *hme = pn_hz_thr_hist_svc(num) ? pthread_getspecific(g_keythr) : NULL; uint64_t ha0 = regs[0], ha1 = regs[1]; uint32_t hn0 = 0;
     if (hme) { hn0 = hme->nmade; hme->w_dur = 0; hme->woke_by = 0; }
     g_in_wake_svc = wake_svc(num);   // #299
     int r = svc_thread_impl(num, regs);
@@ -1516,8 +1518,12 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     switch (num) {
     case 0x1E: pn_clock_poll(regs[30], regs, 1, 0); return 0;   // hle_svc.c reads the tick after the wait
     case 0x08: {  // CreateThread(→w1 handle; x1 entry, x2 argument, x3 stack top, w4 priority, w5 core)
-        int core = (int)regs[5] == -2 ? 0 : (int)regs[5];
-        if (core < 0 || core > (dm_sdk_ounce() ? 5 : 3) || !((dm_sdk_ounce() ? PROC_CORES_OZ : PROC_CORES) >> core & 1)) { regs[0] = R_BAD_CORE; return 1; }   // Horizon: -1 and -3 too
+        int core = 0;
+        uint32_t core_rc = pn_hz_thr_create_core((int)regs[5], dm_sdk_ounce() != 0, &core);
+        if (core_rc) {
+            regs[0] = core_rc;
+            return 1;
+        }
         thr_t *t = calloc(1, sizeof *t);
         wait_cv_init(&t->cv); pthread_cond_init(&t->pcv, NULL);   // wait_cv_init (WAIT_CLOCK)
         t->entry = regs[1]; t->arg = regs[2]; t->stack_top = regs[3] & ~0xFull;
@@ -1577,19 +1583,18 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         // Refused as Horizon does: a mask outside the process's cores or a core that is none of 0-3, -1, -3 (InvalidCoreId); an empty mask or one without its ideal core (InvalidCombination)
         pthread_mutex_lock(&G);
         thr_t *t = h_get((uint32_t)regs[0], O_THREAD);
-        int c = (int)regs[1];
-        uint64_t m = regs[2];
         int64_t r = 0;
-        if (c == -2) { c = 0; m = 1; }
-        if (!t) r = R_BAD_HANDLE;
-        else if (m & ~(dm_sdk_ounce() ? PROC_CORES_OZ : PROC_CORES)) r = R_BAD_CORE;
-        else if (!m) r = R_BAD_COMBO;
-        else if (c > (dm_sdk_ounce() ? 5 : 3) || c < -3) r = R_BAD_CORE;
-        else if (c >= 0 && !(m >> c & 1)) r = R_BAD_COMBO;
-        else { if (c >= 0) t->core = c; t->mask = m;
-            // The ideal core is not in the new mask (-2/-3 keep the ideal core but pin the thread to other cores): as in Horizon, move the ideal core to the lowest core in the mask.
-            // Otherwise GetCurrentProcessorNumber reports core 0 even for threads pinned to cores 1 / 2, and a job system with per-core queues (SMBW's BaseProcExecutor) takes core 0's work while nobody drains the queues of cores 1 / 2
-            if (t->core < 0 || !(t->mask >> t->core & 1)) t->core = __builtin_ctzll(t->mask); }
+        if (!t) {
+            r = R_BAD_HANDLE;
+        } else {
+            int nc = 0;
+            uint64_t nm = 0;
+            r = pn_hz_thr_core_mask_validate((int)regs[1], regs[2], dm_sdk_ounce() != 0, t->core, &nc, &nm);
+            if (!r) {
+                t->core = nc;
+                t->mask = nm;
+            }
+        }
         pthread_mutex_unlock(&G);
         regs[0] = (uint64_t)r; return 1;
     }
@@ -1787,7 +1792,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         pthread_mutex_lock(&G);
         unsigned i = (uint32_t)regs[0] - 0x1000;
         if (i > 0 && i < MAX_H && (g_h[i].type == O_EVENT_R || g_h[i].type == O_EVENT_W)) {
-            if (g_h[i].type == O_EVENT_W) se_unbind((uint32_t)regs[0]);
+            if (g_h[i].type == O_EVENT_W) pn_hz_thr_se_unbind((uint32_t)regs[0]);
             event_t *e = g_h[i].obj; if (--e->refs == 0) free(e);
             g_h[i].type = O_FREE; g_h[i].obj = NULL;
         } else if (i > 0 && i < MAX_H && g_h[i].type == O_THREAD) {
@@ -1811,7 +1816,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
 // CreateSystemEvent(inter-process=true), and the SDK creates the kernel event through SVC 0x45; the write-end handle is recorded, after which any thread (including the host audio thread) can signal it.
 // The binding table (g_se) sits with the handle table at the top: CloseHandle unbinds through it
 void hle_bind_system_event(void *ev, int autoclear) {      // Must be called on a guest thread (it has to execute SDK code)
-    pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+    uint32_t wh = pn_hz_thr_se_find((size_t)(uintptr_t)ev);
     if (wh) return;
     if (!pthread_getspecific(g_keythr)) die("hle_bind_system_event must be called on a guest thread");
     static uint32_t (*create)(void *, int, int); static uint32_t (*getw)(const void *);
@@ -1820,10 +1825,7 @@ void hle_bind_system_event(void *ev, int autoclear) {      // Must be called on 
     uint32_t r = create(ev, autoclear, 1);
     if (r) die("CreateSystemEvent failed %#x", r);
     wh = getw(ev);
-    pthread_mutex_lock(&g_se_lock);
-    if (g_nse >= (int)(sizeof g_se / sizeof g_se[0])) die("SystemEvent binding table full");
-    g_se[g_nse].ev = ev; g_se[g_nse].wh = wh; g_se[g_nse++].id = g_next_se_id++;
-    pthread_mutex_unlock(&g_se_lock);
+    if (!pn_hz_thr_se_bind((size_t)(uintptr_t)ev, wh)) die("SystemEvent binding table full");
 }
 uint32_t hle_dup_readable_handle(uint32_t h) {   // A second read end of the same kernel event, as a service's handle copied to its client: each end closes on its own (refs); 0 if h is no read end
     pthread_mutex_lock(&G);
@@ -1847,20 +1849,13 @@ int hle_signal_event_handle(uint32_t write_end) {
     return e != NULL;
 }
 uint64_t hle_system_event_binding(void *ev) {
-    uint64_t id = 0;
-    pthread_mutex_lock(&g_se_lock);
-    for (int i = 0; i < g_nse; i++) if (g_se[i].ev == ev) { id = g_se[i].id; break; }
-    pthread_mutex_unlock(&g_se_lock);
-    return id;
+    return pn_hz_thr_se_binding_of((size_t)(uintptr_t)ev);
 }
 int hle_signal_system_event_binding(uint64_t binding) {
     // Match the lifetime and signal under G, just as CloseHandle removes it under
     // G: a stale producer cannot signal a new event that reuses either number.
     pthread_mutex_lock(&G);
-    uint32_t wh = 0;
-    pthread_mutex_lock(&g_se_lock);
-    for (int i = 0; i < g_nse; i++) if (g_se[i].id == binding) { wh = g_se[i].wh; break; }
-    pthread_mutex_unlock(&g_se_lock);
+    uint32_t wh = pn_hz_thr_se_wh_for_binding(binding);
     event_t *e = wh ? h_get(wh, O_EVENT_W) : NULL;
     if (e) { e->signaled = 1; wake_sync_waiters(e); }
     pthread_mutex_unlock(&G);
@@ -1870,7 +1865,7 @@ void hle_signal_system_event(void *ev) {   // An unbound one is bound on the spo
     // Lookup and signal under one hold of G: CloseHandle (which unbinds) also runs under G, so the handle cannot be closed and its number reused in between
     for (int bound = 0; ; bound = 1) {
         pthread_mutex_lock(&G);
-        pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+        uint32_t wh = pn_hz_thr_se_find((size_t)(uintptr_t)ev);
         if (wh) {
             event_t *e = h_get(wh, O_EVENT_W);
             if (!e) die("SystemEvent write-end handle invalid %#x", wh);
@@ -1890,7 +1885,7 @@ void hle_signal_system_event(void *ev) {   // An unbound one is bound on the spo
 // connected or removed), where binding on the spot is impossible off a guest thread and a destroyed event must not be bound again
 int hle_signal_bound_system_event(void *ev) {
     pthread_mutex_lock(&G);
-    pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+    uint32_t wh = pn_hz_thr_se_find((size_t)(uintptr_t)ev);
     event_t *e = wh ? h_get(wh, O_EVENT_W) : NULL;
     if (e) { e->signaled = 1; wake_sync_waiters(e); }
     pthread_mutex_unlock(&G);
@@ -1898,7 +1893,7 @@ int hle_signal_bound_system_event(void *ev) {
 }
 void hle_clear_system_event(void *ev) {   // Clear a bound service-layer SystemEvent (any thread), as the service does when its condition ends; an unbound one has nothing to clear
     pthread_mutex_lock(&G);
-    pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+    uint32_t wh = pn_hz_thr_se_find((size_t)(uintptr_t)ev);
     if (wh) {
         event_t *e = h_get(wh, O_EVENT_W);
         if (!e) die("SystemEvent write-end handle invalid %#x", wh);

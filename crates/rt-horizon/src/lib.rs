@@ -69,6 +69,7 @@
 //! - [`ue_malloc`]: where Unreal Engine's allocator is in a main, the vtable the host puts there, and the heap behind it.
 //! - [`touch_controls`]: which on-screen control each touch drives.
 //! - [`touch`]: the touch screen's points, its last reads and the gestures made from them (`host_os/touch.rs`).
+//! - [`thread_diag`]: cold thread diagnostics, formatting, validation, and SystemEvent binding table (`hle_thread.c`).
 //! - [`udp_local`]: the game's own UDP sockets inside the process while the host is offline (`host_os/net.rs`, `host_os/offline.rs`).
 //!
 //! The C side reaches this crate through `engine/include/pn_horizon.h`.
@@ -221,6 +222,7 @@ pub mod single_joy;
 pub mod ssl_refs;
 pub mod svc_mem;
 pub mod swkbd;
+pub mod thread_diag;
 pub mod touch;
 pub mod touch_controls;
 pub mod udp_local;
