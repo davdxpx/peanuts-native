@@ -34,6 +34,7 @@ mod screenshot;
 mod selftest;
 mod tex_cold;
 mod tf;
+mod tls;
 pub(crate) mod vk;
 
 use super::PnVkbDiagHost;

@@ -185,3 +185,80 @@ pub unsafe extern "C" fn pn_vkb_tlsig_take(
     }
     1
 }
+
+/// Maximum number of reset fences kept ready for host-signalled timeline submissions.
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+pub(crate) const TLS_FREE_CAP: usize = PN_VKB_TLSIG_N + 8;
+
+/// Returns `true` when the zero-timeout `vkGetFenceStatus` probe blocked on the GPU.
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+#[inline]
+pub(crate) const fn tl_probe_is_slow(result: i32, elapsed_ms: f64) -> bool {
+    result == 0 && elapsed_ms >= 10.0
+}
+
+/// Returns `true` when `vka_host_signal` may call into the driver.
+///
+/// Turnip's `vkSignalSemaphore` faults on a lost device, so host signals stop once a GPU hang is
+/// declared (`vka_device_lost`).
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+#[inline]
+pub(crate) const fn host_signal_allowed(hung: bool) -> bool {
+    !hung
+}
+
+/// Returns `fence` to the free-fence pool when below [`TLS_FREE_CAP`]; returns `false` when the
+/// caller must destroy the fence instead.
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+pub(crate) fn tls_free_push(free: &mut Vec<u64>, fence: u64) -> bool {
+    if free.len() < TLS_FREE_CAP {
+        free.push(fence);
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tl_probe_is_slow_checks_status_and_10ms_threshold() {
+        assert!(!tl_probe_is_slow(0, 0.0));
+        assert!(!tl_probe_is_slow(0, 9.99));
+        assert!(tl_probe_is_slow(0, 10.0));
+        assert!(tl_probe_is_slow(0, 20.5));
+        assert!(!tl_probe_is_slow(1, 25.0)); // VK_NOT_READY
+        assert!(!tl_probe_is_slow(-4, 25.0)); // VK_ERROR_DEVICE_LOST
+    }
+
+    #[test]
+    fn host_signal_is_refused_after_device_lost() {
+        assert!(host_signal_allowed(false));
+        assert!(!host_signal_allowed(true));
+    }
+
+    #[test]
+    fn tls_free_pool_respects_cap() {
+        let mut free = Vec::new();
+        for i in 0..TLS_FREE_CAP {
+            assert!(tls_free_push(&mut free, i as u64 + 1));
+        }
+        assert_eq!(free.len(), TLS_FREE_CAP);
+        assert!(!tls_free_push(&mut free, 9999));
+        assert_eq!(free.len(), TLS_FREE_CAP);
+    }
+}

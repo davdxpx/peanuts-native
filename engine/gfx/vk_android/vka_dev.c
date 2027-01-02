@@ -835,58 +835,10 @@ int vka_gl_ahb_on(void) { return V.gl_ahb; }
 // generation's copies may be. Chosen at device creation from what the driver does, not its name: one submission waits for an event the host sets 20 ms later, and a
 // vkGetFenceStatus that returns only after it marks the driver. DM_VK_TL_HOST (restart only): 1 on, 0 off; unset: as the probe says. The sparse timeline (vka_sparse.c)
 // is still signalled by the GPU
-static PnVkbTlsigRing g_tls; static pthread_mutex_t g_tlsmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_tlscv = PTHREAD_COND_INITIALIZER, g_tlsfcv = PTHREAD_COND_INITIALIZER;
-static VkFence g_tlsfree[PN_VKB_TLSIG_N + 8]; static int g_ntlsfree;   // reset fences ready for use (every fence handed out is in the ring or about to be)
-static VkEvent g_tlpe;
-static void *tl_probe_set(void *a) { (void)a; struct timespec t = {0, 20000000}; nanosleep(&t, NULL); vk.vkSetEvent(V.dev, g_tlpe); return NULL; }
-// 1 = a zero-timeout vkGetFenceStatus waited for the GPU (ms: how long it took)
-static int tl_zero_query_waits(double *ms) {
-    *ms = 0;
-    if (!vk.vkCreateEvent || !vk.vkDestroyEvent || !vk.vkSetEvent || !vk.vkCmdWaitEvents || !vk.vkGetFenceStatus || !vk.vkDestroyCommandPool) return 0;
-    VkCommandPool pool = VK_NULL_HANDLE; VkCommandBuffer cb = VK_NULL_HANDLE; VkFence f = VK_NULL_HANDLE; g_tlpe = VK_NULL_HANDLE; int res = 0;
-    VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = V.qf};
-    VkEventCreateInfo ei = {VK_STRUCTURE_TYPE_EVENT_CREATE_INFO}; VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    if (vk.vkCreateCommandPool(V.dev, &pi, NULL, &pool)) { pool = VK_NULL_HANDLE; goto out; }
-    VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-    if (vk.vkAllocateCommandBuffers(V.dev, &ai, &cb) || vk.vkCreateEvent(V.dev, &ei, NULL, &g_tlpe)) goto out;
-    if (vk.vkCreateFence(V.dev, &fi, NULL, &f)) { f = VK_NULL_HANDLE; goto out; }
-    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    if (vk.vkBeginCommandBuffer(cb, &bi)) goto out;
-    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_HOST_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT};
-    vk.vkCmdWaitEvents(cb, 1, &g_tlpe, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 1, &mb, 0, NULL, 0, NULL);
-    if (vk.vkEndCommandBuffer(cb)) goto out;
-    VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
-    pthread_mutex_lock(&V.qmu); VkResult r = vk.vkQueueSubmit(V.q, 1, &si, f); pthread_mutex_unlock(&V.qmu);
-    if (r) goto out;
-    pthread_t th;
-    if (pthread_create(&th, NULL, tl_probe_set, NULL)) { vk.vkSetEvent(V.dev, g_tlpe); vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 2000000000ull); goto out; }
-    uint64_t t0 = now_ns(); r = vk.vkGetFenceStatus(V.dev, f); *ms = (now_ns() - t0) / 1e6;
-    pthread_join(th, NULL);
-    if (vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 2000000000ull)) { VRED("timeline probe: its submission did not finish in 2 s"); vk.vkQueueWaitIdle(V.q); }
-    res = r == VK_SUCCESS && *ms >= 10;
-out:
-    if (f) vk.vkDestroyFence(V.dev, f, NULL);
-    if (g_tlpe) vk.vkDestroyEvent(V.dev, g_tlpe, NULL);
-    if (pool) vk.vkDestroyCommandPool(V.dev, pool, NULL);
-    return res;
-}
-static void *tls_main(void *arg) {
-    (void)arg; pthread_setname_np(pthread_self(), "vk-tlsig"); vka_fp_host("vk-tlsig"); void vka_perf_thread(int nice); vka_perf_thread(-8);
-    for (;;) {
-        PnVkbTlsigEnt e;
-        pthread_mutex_lock(&g_tlsmu); while (!pn_vkb_tlsig_pop(&g_tls, &e)) pthread_cond_wait(&g_tlscv, &g_tlsmu); pthread_mutex_unlock(&g_tlsmu);
-        VkFence f = (VkFence)e.fence; VkResult r;
-        while ((r = vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 500000000ull)) == VK_TIMEOUT && !vka_hung()) {}   // (a GPU that stops is found by the completion thread)
-        if (r) { if (r != VK_TIMEOUT) VRED_ONCE("timeline signal thread: vkWaitForFences %d: the value is not signalled", r); continue; }   // (the fence is not reused)
-        pthread_mutex_lock(&g_tlsmu); int go = pn_vkb_tlsig_take(&g_tls, e.sem, e.v); pthread_mutex_unlock(&g_tlsmu);
-        if (go) { VkSemaphoreSignalInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = (VkSemaphore)e.sem, .value = e.v};
-                  VkResult sr = vk.vkSignalSemaphore(V.dev, &si); if (sr) VRED_ONCE("timeline signal thread: vkSignalSemaphore of %llu: %d", (unsigned long long)e.v, sr); }
-        vk.vkResetFences(V.dev, 1, &f);
-        pthread_mutex_lock(&g_tlsmu); if (g_ntlsfree < (int)(sizeof g_tlsfree / sizeof *g_tlsfree)) g_tlsfree[g_ntlsfree++] = f; else vk.vkDestroyFence(V.dev, f, NULL);
-        pthread_cond_broadcast(&g_tlsfcv); pthread_mutex_unlock(&g_tlsmu);
-    }
-    return NULL;
-}
+int vka_tl_zero_query_waits(double *ms);
+int vka_tls_start(void);
+VkFence vka_tls_fence(void);
+void vka_tls_queued(VkSemaphore s, uint64_t v, VkFence f, VkResult r);
 static void tl_host_init(void) {
     int th_cfg = DEV_CFG(dev.tl_host, -1);
     double ms = 0;
@@ -895,40 +847,15 @@ static void tl_host_init(void) {
         VLOG("timelines: skipped host-event probe on Mesa RADV: the GPU signals the timelines (DM_VK_TL_HOST=1: host-signalled)");
         return;
     }
-    int probed = th_cfg < 0, waits = probed ? tl_zero_query_waits(&ms) : 0;
+    int probed = th_cfg < 0, waits = probed ? vka_tl_zero_query_waits(&ms) : 0;
     V.tl_host = probed ? waits : (th_cfg != 0);
-    pthread_t th;
-    if (V.tl_host && pthread_create(&th, NULL, tls_main, NULL)) { VRED("cannot start the timeline signal thread: the GPU signals the timelines"); V.tl_host = 0; }
-    else if (V.tl_host) pthread_detach(th);
+    if (V.tl_host && !vka_tls_start()) { VRED("cannot start the timeline signal thread: the GPU signals the timelines"); V.tl_host = 0; }
     if (probed) VLOG("timelines: a zero-timeout fence query %s (%.1f ms): %s", waits ? "waited for the GPU" : "returned at once", ms,
                      V.tl_host ? "submissions get fences and the host signals their timeline values (DM_VK_TL_HOST=0: the GPU signals them)" : "the GPU signals the timelines");
     else VLOG("timelines: %s (DM_VK_TL_HOST=%d)", V.tl_host ? "submissions get fences and the host signals their timeline values" : "the GPU signals them", V.tl_host);
 }
-// A fence for a submission whose timeline value the host signals (NULL: none could be made; the GPU signals it then). Taken before the queue lock: it waits while
-// the ring is full
-static VkFence tls_fence(void) {
-    pthread_mutex_lock(&g_tlsmu);
-    while (pn_vkb_tlsig_full(&g_tls)) pthread_cond_wait(&g_tlsfcv, &g_tlsmu);
-    VkFence f = g_ntlsfree ? g_tlsfree[--g_ntlsfree] : VK_NULL_HANDLE;
-    pthread_mutex_unlock(&g_tlsmu);
-    if (!f) { VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; if (vk.vkCreateFence(V.dev, &fi, NULL, &f)) { VRED_ONCE("timeline signal fence not made: the GPU signals that value"); f = VK_NULL_HANDLE; } }
-    return f;
-}
-// After the submission with fence f (under V.qmu, so the ring is in queue order): r its result
-static void tls_queued(VkSemaphore s, uint64_t v, VkFence f, VkResult r) {
-    pthread_mutex_lock(&g_tlsmu);
-    if (!r && pn_vkb_tlsig_push(&g_tls, (void *)s, v, (void *)f)) pthread_cond_signal(&g_tlscv);
-    else if (g_ntlsfree < (int)(sizeof g_tlsfree / sizeof *g_tlsfree)) g_tlsfree[g_ntlsfree++] = f;   // (not submitted: still unsignalled. The ring has room: tls_fence waited for it)
-    pthread_mutex_unlock(&g_tlsmu);
-}
-// The host's own signal of v (a submission that failed): with host-signalled timelines it is noted, so the signal thread skips values at or below it, and skipped if a
-// higher value was signalled already (a timeline's values must increase)
-VkResult vka_host_signal(VkSemaphore s, uint64_t v) {
-    if (vka_hung()) return VK_ERROR_DEVICE_LOST;   // (Turnip's vkSignalSemaphore on a lost device faults: vka_device_lost)
-    if (V.tl_host) { pthread_mutex_lock(&g_tlsmu); int go = pn_vkb_tlsig_take(&g_tls, (void *)s, v); pthread_mutex_unlock(&g_tlsmu); if (!go) return VK_SUCCESS; }
-    VkSemaphoreSignalInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = s, .value = v};
-    return vk.vkSignalSemaphore(V.dev, &si);
-}
+#define tls_fence vka_tls_fence
+#define tls_queued vka_tls_queued
 
 static VkResult submit_x(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore also, uint64_t also_v, VkFence fence);
 // Every vka_submit's time waiting for the queue's lock and in the driver's vkQueueSubmit, and the calls (cumulative; the pace cost line, rt-vk-backend diag/host/perf)
@@ -1950,4 +1877,5 @@ void vka_floor_stats(char *b, size_t n) {   // the replay statistics: frames at 
              st.bucket_pcts[0], st.bucket_pcts[1], st.bucket_pcts[2], st.bucket_pcts[3], st.bucket_pcts[4], st.avg_p90_ms);
 }
 void *vka_fn_perf_hint(void) { return V.perf_hint; }
+int vka_dev_tl_host(void) { return V.tl_host; }
 int vka_floor_auto_step(int top, uint64_t f) { return floor_auto(top, f); }

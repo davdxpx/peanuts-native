@@ -25,3 +25,9 @@ function	vka_floor_tail_add			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::
 function	vka_gpu_floor			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_gpu_floor	crates/rt-vk-backend/src/diag/kgsl_policy.rs::refresh_tail_and_state_labels	
 function	vka_kgsl_after			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_kgsl_after	crates/rt-vk-backend/src/diag/kgsl_policy.rs::context_diff_keeps_only_new_ids_and_drops_present_queue	
 function	vka_kgsl_before			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_kgsl_before	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_via_and_adpf_fallback_policy	
+function	tl_probe_set			moved	crates/rt-vk-backend/src/diag/host/tls.rs::vka_tl_zero_query_waits	crates/rt-vk-backend/src/tlsig.rs::tl_probe_is_slow_checks_status_and_10ms_threshold	
+function	tl_zero_query_waits			moved	crates/rt-vk-backend/src/diag/host/tls.rs::vka_tl_zero_query_waits	crates/rt-vk-backend/src/tlsig.rs::tl_probe_is_slow_checks_status_and_10ms_threshold	
+function	tls_fence			moved	crates/rt-vk-backend/src/diag/host/tls.rs::vka_tls_fence	crates/rt-vk-backend/src/tlsig.rs::tls_free_pool_respects_cap	
+function	tls_main			moved	crates/rt-vk-backend/src/diag/host/tls.rs::tls_main	crates/rt-vk-backend/src/tlsig.rs::tls_free_pool_respects_cap	
+function	tls_queued			moved	crates/rt-vk-backend/src/diag/host/tls.rs::vka_tls_queued	crates/rt-vk-backend/src/tlsig.rs::tls_free_pool_respects_cap	
+function	vka_host_signal			moved	crates/rt-vk-backend/src/diag/host/tls.rs::vka_host_signal	crates/rt-vk-backend/src/tlsig.rs::host_signal_is_refused_after_device_lost	
