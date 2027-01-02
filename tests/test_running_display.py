@@ -363,9 +363,13 @@ int main(void) {
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_frame_generation_waits_only_for_submitted_inputs(self):
         fg_rs = (ROOT / 'crates/rt-vk-backend/src/diag/host/framegen.rs').read_text(encoding='utf-8')
-        self.assertIn('if fg.fr[k].submitted {', fg_rs)
-        self.assertIn('if vka_hung() != 0 {', fg_rs)
-        self.assertLess(fg_rs.index('should_prewait('), fg_rs.index('libc::pthread_mutex_lock(qmu);'))
+        fg_frame = fg_rs[fg_rs.index('pub unsafe extern "C" fn vka_fg_frame('):]
+        self.assertIn('if fg.fr[k].submitted {', fg_frame)
+        prewait_at = fg_frame.index('should_prewait(')
+        hung_at = fg_frame.index('if vka_hung() != 0 {', prewait_at)
+        lock_at = fg_frame.index('libc::pthread_mutex_lock(qmu);', prewait_at)
+        self.assertLess(prewait_at, hung_at)
+        self.assertLess(hung_at, lock_at)
         src = (ROOT / 'archive/c-reference/engine/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
         reuse = src.index('    if (F.fr[k].submitted) {', src.index('pn_vkb_slot_create('))
         submit = src.index('    F.fr[k].submitted = r == VK_SUCCESS;', reuse)
