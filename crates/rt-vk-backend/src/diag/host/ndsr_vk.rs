@@ -11,8 +11,8 @@ use super::vk::*;
 use super::{red, say};
 use crate::exec::PnVkbSpirv;
 use crate::ndsr::{
-    pn_vkb_ndsr_easu_pc, pn_vkb_ndsr_fsr_log, pn_vkb_ndsr_rcas_pc, pn_vkb_ndsr_sgsr_log,
-    pn_vkb_ndsr_sgsr_pc,
+    pn_vkb_ndsr_blit_log, pn_vkb_ndsr_easu_pc, pn_vkb_ndsr_fsr_log, pn_vkb_ndsr_rcas_pc,
+    pn_vkb_ndsr_sgsr_log, pn_vkb_ndsr_sgsr_pc,
 };
 use rt_texture::format::FEAT_STORAGE_IMAGE;
 use rt_texture::format::vk::{B10G11R11_UFLOAT_PACK32, R16G16B16A16_SFLOAT};
@@ -28,7 +28,14 @@ const NF_RCAS: usize = 3;
 const NF_RCAS_PACKED: usize = 4;
 const NF_N: usize = 5;
 const SG_N: usize = 2;
+const USAGE_TRANSFER_SRC: u32 = 1;
+const USAGE_TRANSFER_DST: u32 = 2;
 const USAGE_SAMPLED: u32 = 4;
+const FEAT_BLIT_SRC: u32 = 0x0000_0400;
+const FEAT_BLIT_DST: u32 = 0x0000_0800;
+const FEAT_SAMPLED_IMAGE_FILTER_LINEAR: u32 = 0x0000_1000;
+const FILTER_NEAREST: i32 = 0;
+const FILTER_LINEAR: i32 = 1;
 const PUSH_BYTES: u32 = 72;
 
 unsafe extern "C" {
@@ -69,6 +76,7 @@ struct NdsrVkState {
     sgsr_bad: [[bool; 2]; SG_N],
     mid: Option<([u32; 2], Texture)>,
     b10_storage_ok: Option<bool>,
+    blit_ok: Option<(i32, i32, bool)>,
 }
 
 static NDSR_VK: Mutex<NdsrVkState> = Mutex::new(NdsrVkState {
@@ -82,6 +90,7 @@ static NDSR_VK: Mutex<NdsrVkState> = Mutex::new(NdsrVkState {
     sgsr_bad: [[false; 2]; SG_N],
     mid: None,
     b10_storage_ok: None,
+    blit_ok: None,
 });
 
 unsafe extern "C" fn retire_mid(ptr: Handle) {
@@ -614,4 +623,156 @@ pub unsafe extern "C" fn vka_ndsr_sgsr_run(
     unsafe { vka_barrier_at(cb, FILE.as_ptr(), line!() as c_int) };
     pn_vkb_ndsr_sgsr_log(aw, ah, bw, bh, sq, packed);
     1
+}
+
+fn ndsr_blit_feats_ok(src_feats: u32, dst_feats: u32) -> bool {
+    (src_feats & FEAT_BLIT_SRC) != 0
+        && (src_feats & FEAT_SAMPLED_IMAGE_FILTER_LINEAR) != 0
+        && (dst_feats & FEAT_BLIT_DST) != 0
+}
+
+fn ndsr_blit_eligible(
+    fmt_ok: bool,
+    a_vkfmt: i32,
+    b_vkfmt: i32,
+    fa: i32,
+    fb: i32,
+    a_usage: u32,
+    b_usage: u32,
+) -> bool {
+    fmt_ok
+        && a_vkfmt == fa
+        && b_vkfmt == fb
+        && (a_usage & USAGE_TRANSFER_SRC) != 0
+        && (b_usage & USAGE_TRANSFER_DST) != 0
+}
+
+/// Blits an NDSR upscaler's input image onto its output image when the device
+/// supports linear filtering and both images match the requested formats.
+///
+/// # Safety
+///
+/// `cb` must be an open command buffer outside a render pass; `a_img` and
+/// `b_img` must be valid `VkImage` handles kept in `VK_IMAGE_LAYOUT_GENERAL`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn vka_ndsr_blit_run(
+    cb: Handle,
+    key: u64,
+    mode: i32,
+    tin: c_int,
+    tout: c_int,
+    a_img: u64,
+    b_img: u64,
+    a_vkfmt: i32,
+    b_vkfmt: i32,
+    fa: i32,
+    fb: i32,
+    a_usage: u32,
+    b_usage: u32,
+    aw: u32,
+    ah: u32,
+    bw: u32,
+    bh: u32,
+) -> c_int {
+    if cb.is_null() || a_img == 0 || b_img == 0 {
+        return 0;
+    }
+    let mut st = super::lock(&NDSR_VK);
+    let fmt_ok = match st.blit_ok {
+        Some((pa, pb, ok)) if pa == a_vkfmt && pb == b_vkfmt => ok,
+        _ => {
+            let ok = ndsr_blit_feats_ok(format_features(a_vkfmt), format_features(b_vkfmt));
+            if !ok {
+                red!(
+                    "NDSR blit: format {a_vkfmt} -> {b_vkfmt} cannot be blitted with a linear filter on this device: FSR or the network (DM_VK_NDSR)"
+                );
+            }
+            st.blit_ok = Some((a_vkfmt, b_vkfmt, ok));
+            ok
+        }
+    };
+    drop(st);
+    if !ndsr_blit_eligible(fmt_ok, a_vkfmt, b_vkfmt, fa, fb, a_usage, b_usage) {
+        return 0;
+    }
+    let region = ImageBlit {
+        from: Layers::FIRST,
+        from_box: [[0, 0, 0], [aw as i32, ah as i32, 1]],
+        to: Layers::FIRST,
+        to_box: [[0, 0, 0], [bw as i32, bh as i32, 1]],
+    };
+    let filter = if mode == 3 {
+        FILTER_NEAREST
+    } else {
+        FILTER_LINEAR
+    };
+    // SAFETY: replay-thread view registration and open command buffer.
+    unsafe {
+        vka_tex_id_view_rec(tin, cb, 1, 0, std::ptr::null_mut());
+        vka_tex_id_view_rec(tout, cb, 1, 1, std::ptr::null_mut());
+        vka_barrier_at(cb, FILE.as_ptr(), line!() as c_int);
+        vkCmdBlitImage(
+            cb,
+            a_img,
+            LAYOUT_GENERAL,
+            b_img,
+            LAYOUT_GENERAL,
+            1,
+            &region,
+            filter,
+        );
+        vka_barrier_at(cb, FILE.as_ptr(), line!() as c_int);
+    }
+    pn_vkb_ndsr_blit_log(key, tin, tout, aw, ah, bw, bh, LAYOUT_GENERAL, LAYOUT_GENERAL);
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ndsr_blit_feature_and_usage_checks_hold() {
+        let src_ok = FEAT_BLIT_SRC | FEAT_SAMPLED_IMAGE_FILTER_LINEAR;
+        assert!(ndsr_blit_feats_ok(src_ok, FEAT_BLIT_DST));
+        assert!(!ndsr_blit_feats_ok(FEAT_BLIT_SRC, FEAT_BLIT_DST));
+        assert!(!ndsr_blit_feats_ok(src_ok, 0));
+        assert!(ndsr_blit_eligible(
+            true,
+            122,
+            122,
+            122,
+            122,
+            USAGE_TRANSFER_SRC,
+            USAGE_TRANSFER_DST
+        ));
+        assert!(!ndsr_blit_eligible(
+            false,
+            122,
+            122,
+            122,
+            122,
+            USAGE_TRANSFER_SRC,
+            USAGE_TRANSFER_DST
+        ));
+        assert!(!ndsr_blit_eligible(
+            true,
+            122,
+            37,
+            122,
+            122,
+            USAGE_TRANSFER_SRC,
+            USAGE_TRANSFER_DST
+        ));
+        assert!(!ndsr_blit_eligible(
+            true,
+            122,
+            122,
+            122,
+            122,
+            0,
+            USAGE_TRANSFER_DST
+        ));
+    }
 }
