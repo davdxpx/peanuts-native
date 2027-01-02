@@ -2,6 +2,7 @@
 // Copyright (C) 2026 davdxpx
 //! The C replay's functions this part calls (`engine/gfx/vk_android`), and what they share.
 
+pub use super::hang::{vka_hang_ns, vka_hung};
 use super::super::PnVkbReplayDevice;
 use super::vk::{DEVICE_LOST, Handle};
 use crate::exec::copies::PnVkbScratch;
@@ -25,8 +26,6 @@ unsafe extern "C" {
     pub safe fn vka_replay_device() -> PnVkbReplayDevice;
     pub fn vka_after(fence: u64, run: unsafe extern "C" fn(*mut c_void), arg: *mut c_void);
     pub fn vka_mem_type(bits: u32, want: u32, avoid: u32) -> u32;
-    pub safe fn vka_hung() -> c_int;
-    pub safe fn vka_hang_ns() -> u64;
     pub safe fn gpb_finish();
     pub safe fn gpb_wait(fence: u64, ns: u64) -> c_int;
     // vka_exec.c

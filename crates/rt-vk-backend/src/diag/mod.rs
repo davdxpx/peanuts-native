@@ -23,6 +23,9 @@ mod conf_power;
 mod conf_submit;
 #[cfg_attr(not(any(target_os = "android", feature = "c-host")), allow(dead_code))]
 mod conformance;
+/// cbindgen:ignore
+#[cfg(any(target_os = "android", feature = "c-host", test))]
+pub(crate) mod dev_cold_policy;
 mod device;
 mod dispatch;
 mod draws;

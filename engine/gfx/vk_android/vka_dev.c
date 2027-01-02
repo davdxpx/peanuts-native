@@ -1253,66 +1253,20 @@ static void wd_wrap(void) {   // at device creation: the driver's pointers (afte
 // records no command buffer, vka_submit refuses, the present drops its frames), every fence reads as done with its CPU-side effects run, pool memory the GPU may still read is
 // kept instead of freed, and the host exits (dm_host_shutdown) unless DM_VK_HANG_EXIT=0. Before this, the completion thread logged the stall every 2 s and went on waiting, a pool
 // given back was freed anyway after 2 s, and the present waited on the queue: on the Adreno 840 phone the system server restarted (a soft reboot) a few seconds later
-static _Atomic int g_hung;
-int vka_hung(void) { return atomic_load_explicit(&g_hung, memory_order_acquire); }
-uint64_t vka_hang_ns(void) {
-    double s = (double)DEV_LIVE_F32(hang_s_bits, 6.0f);
-    if (!(s > 0.5)) s = 6.0;
-    return (uint64_t)(s * 1e9);
-}
+int vka_hang_start(uint64_t want, uint64_t at, double s, const char *what);
+void vka_hang_finish(const char *what);
+void vka_hang_fault_report(int fault_on);
 // A call that returned VK_ERROR_DEVICE_LOST (a submission, a present, a bind batch): the GPU hang is declared at once, so nothing more goes to the driver. The completion
 // thread finds it only at its next wait; meanwhile the failed commit's host signal of its timeline value went to the driver, and Turnip's vkSignalSemaphore on a lost
 // device faulted (SIGSEGV at address 8 inside the driver, called from vka_host_signal: Mario Kart World on Turnip V39, 2026-11-10)
 static void hang_declare(uint64_t want, uint64_t at, double s, const char *what);
 // What the driver reports of a lost device's fault (rt-vk-backend diag/fault.rs). Called once, after the hang lines
-static void fault_report(void) {
-    int off = DEV_CFG(dev.device_fault_env_set, 0) && !DEV_CFG(dev.device_fault, 1);
-    pn_vkb_fault_report(V.dev, g_fault_on ? (const void *)vk.vkGetDeviceProcAddr(V.dev, "vkGetDeviceFaultInfoEXT") : NULL, g_fault_on ? "without its function" : off ? "off: DM_VK_DEVICE_FAULT=0" : "not on this device");
-}
-void vka_gpu_stuck(int r, const char *what) {   // (once: the first one is said)
-    char w[96]; snprintf(w, sizeof w, r == VK_ERROR_DEVICE_LOST ? "%s returned -4 (the device is lost)" : "%s did not end in the hang time", what);
-    uint64_t d = vka_done(); hang_declare(d + 1, d, 0, w);
-}
-static _Atomic int g_fault_reported;
-// The launcher starts the game again when it can (nonzero: it does, once this process has ended); the starts after a lost GPU take a careful path (rt-vk-backend diag/lost.rs)
-static _Atomic(int (*)(void *, const char *)) g_lost_cb; static _Atomic(void *) g_lost_ctx; static char g_lost_why[96];
-__attribute__((visibility("default"))) void nxhost_gpu_lost_callback(int (*fn)(void *ctx, const char *why), void *ctx) { atomic_store(&g_lost_ctx, ctx); atomic_store(&g_lost_cb, fn); }
-__attribute__((weak)) int dm_fs_save_busy(void);   // host_os/fs.rs (weak: the replay tools have no files)
-// Every fence reads as done now, so the game goes on: a save it is writing gets the time to be committed, up to 3 s after t0
-static void hang_save_wait(uint64_t t0) {
-    if (!dm_fs_save_busy || !dm_fs_save_busy()) return;
-    struct timespec ts = {0, 10000000};
-    while (now_ns() - t0 < 3000000000ull && dm_fs_save_busy()) nanosleep(&ts, NULL);
-    VLOG("GPU hang: a save was being written; %.2f s later it is %s", (now_ns() - t0) / 1e9, dm_fs_save_busy() ? "still not committed" : "committed");
-}
-static void *hang_exit_late(void *arg) {   // (a launcher that does not answer)
-    (void)arg;
-    for (unsigned left = 10; left;) left = sleep(left);   // (a signal ends it early)
-    VRED("GPU hang: the exit took 10 s: at once now"); _exit(0);
-}
-static void *hang_exit_main(void *arg) {
-    (void)arg; pthread_setname_np(pthread_self(), "vk-hang");
-    pthread_t th; if (!pthread_create(&th, NULL, hang_exit_late, NULL)) pthread_detach(th);
-    uint64_t t0 = now_ns(); hang_save_wait(t0);
-    int (*fn)(void *, const char *) = atomic_load(&g_lost_cb);
-    if (fn && pn_vkb_lost_may_restart()) VLOG("GPU hang: %s", fn(atomic_load(&g_lost_ctx), g_lost_why) ? "the launcher starts the game again" : "the launcher does not start the game again");
-    hang_save_wait(t0);
-    dm_host_shutdown("GPU hang"); return NULL;
-}
+static void fault_report(void) { vka_hang_fault_report(g_fault_on); }
 static void hang_declare(uint64_t want, uint64_t at, double s, const char *what) {
-    if (atomic_exchange(&g_hung, 1)) return;
-    pn_vkb_no_memory_lost();
-    int hang_exit = DEV_LIVE(hang_exit, 1) ? 1 : 0; uint64_t vka_frame(void);
-    snprintf(g_lost_why, sizeof g_lost_why, "%s", what);
-    if (hang_exit) pn_vkb_lost(vka_frame(), g_lost_why);   // first: the driver may not survive the questions below
-    VRED("GPU hang: %s; fence %llu not reached in %.1f s (the timeline at %llu, %llu handed to the queue, %llu reserved): nothing more is submitted, every fence reads as done",
-         what, (unsigned long long)want, s, (unsigned long long)at, (unsigned long long)vka_fence_queued(), (unsigned long long)vka_fence_last());
+    if (!vka_hang_start(want, at, s, what)) return;
     vka_exec_hang_report(at + 1);
     crumb_report();   // (with DM_VK_WATCHDOG: the last pass the GPU finished)
-    if (strstr(what, "-4") && !atomic_exchange(&g_fault_reported, 1)) fault_report();   // (a lost device: the driver may know where the GPU faulted)
-    if (!hang_exit) { VRED("GPU hang: DM_VK_HANG_EXIT=0, the game runs on without the GPU"); return; }
-    VRED("GPU hang: the host exits (DM_VK_HANG_EXIT=0 runs on without the GPU)");
-    pthread_t th; if (!pthread_create(&th, NULL, hang_exit_main, NULL)) pthread_detach(th);
+    vka_hang_finish(what);
 }
 
 // A host wait for the timeline. DM_VK_TL_POLL=1 (test switch, live) reads the counter every 0.25 ms instead of blocking in vkWaitSemaphores
@@ -1394,12 +1348,9 @@ static sblk *g_open[2], *g_busy;
 static _Atomic uint64_t g_scratch_bytes; static _Atomic uint32_t g_scratch_n;
 static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER;
 _Thread_local int vka_scr_up;
-static VkSemaphore g_utl;   // the upload timeline: value n = upload batch n has completed
 static VkDeviceSize g_ubytes;   // staging taken by the open upload batch (under g_smu)
-static uint64_t up_done(void) {   // the upload timeline's value (every batch counts as done after a GPU hang)
-    if (vka_hung()) return UINT64_MAX;
-    uint64_t v = 0; if (g_utl) vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v); return v;
-}
+uint64_t vka_up_done(void);     // crates/rt-vk-backend/src/diag/host/upload.rs
+static uint64_t up_done(void) { return vka_up_done(); }
 static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
 static sblk *sblk_new(VkDeviceSize n) {
     sblk *b = calloc(1, sizeof *b); b->size = n;
@@ -1520,123 +1471,7 @@ uint32_t vka_tail_never(void) {
     if (atomic_load_explicit(&vka_gl_any_bind, memory_order_acquire)) never |= PN_VKB_TAIL_GL;
     return never;
 }
-// ---------- Upload batches ----------
-// The first content of an image the replay makes (its upload from guest memory, or its clear) is recorded into a command buffer of its own, an upload batch, instead of
-// the submission being recorded. The batch goes to the queue when its staging passes 64 MiB and always before the replay's next part or submission goes
-// (vka_exec.c: chunk, vka_rp_sub_commit), so the queue runs it before every command that uses the image; it ends with a full barrier, whose second scope covers every later submission. Its staging retires when the GPU reaches the batch's value on the upload timeline, not at the fence of the submission it was made
-// in: one submission that makes hundreds of images (Mario Kart World 1.8.0 at boot: 29,000 images, 1.5 GB of staging in one submission) no longer holds all of it.
-// When the batches in flight hold more than DM_VK_UPLOAD_INFLIGHT_MB (live, default 256) of staging, the replay thread waits for the oldest. Only a new image is safe here:
-// nothing recorded earlier in the submission reads it (a re-upload of a live image stays in the submission, in order with the draws before it).
-enum { NUP = 16 };
-static struct { VkCommandBuffer cb; uint64_t val; } g_ub[NUP];
-static VkCommandPool g_upool; static uint64_t g_uval; static int g_ui = -1; static unsigned g_unext;   // g_ui: the open batch's slot (-1: none); replay thread only
-static uint64_t g_n_ubatch, g_n_uwait, g_uwait_ns;
-static int up_wait(uint64_t v) {   // 1 = the upload timeline reached v
-    if (up_done() >= v) return 1;
-    VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &g_utl, .pValues = &v};
-    uint64_t t0 = now_ns(); VkResult r = vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns());
-    uint64_t wdt = now_ns() - t0;
-    g_n_uwait++;
-    g_uwait_ns += wdt;
-    pn_vkb_slow_wait_note("up", wdt, v, vka_fence_queued(), vka_done(), vka_fence_last(), vka_gate_pending());
-    if (r && !vka_hung()) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) {
-        if (r == VK_TIMEOUT) VRED("upload batch %llu not done in %.1f s", (unsigned long long)v, vka_hang_ns() / 1e9);
-        else VRED("upload batch %llu: the wait failed after %.2f s (%d%s)", (unsigned long long)v, (now_ns() - t0) / 1e9, r, r == VK_ERROR_DEVICE_LOST ? ": the device is lost" : ""); } }
-    return !r || vka_hung();
-}
-VkCommandBuffer vka_up_begin(void) {
-    if (g_ui < 0) {
-        static int failed; if (failed) return VK_NULL_HANDLE;
-        if (!g_upool) {
-            VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT | VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = V.qf};
-            VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = NUP};
-            VkSemaphoreTypeCreateInfo st = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
-            VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &st};
-            VkCommandBuffer cbs[NUP]; VkCommandPool p = VK_NULL_HANDLE;
-            if (vk.vkCreateCommandPool(V.dev, &pi, NULL, &p) || ((ai.commandPool = p), vk.vkAllocateCommandBuffers(V.dev, &ai, cbs)) || vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_utl)) {
-                VRED_ONCE("upload batches not set up: first contents are recorded into the submission"); g_utl = VK_NULL_HANDLE; failed = 1; return VK_NULL_HANDLE; }
-            for (int i = 0; i < NUP; i++) g_ub[i].cb = cbs[i];
-            g_upool = p;
-        }
-        if (vka_hung()) return VK_NULL_HANDLE;
-        unsigned k = g_unext % NUP;   // (16 slots: the backpressure below keeps them mostly done)
-        if (g_ub[k].val && !up_wait(g_ub[k].val)) return VK_NULL_HANDLE;   // (its batch still runs: the caller records into the submission)
-        g_unext++;
-        vk.vkResetCommandBuffer(g_ub[k].cb, 0);
-        VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-        if (vk.vkBeginCommandBuffer(g_ub[k].cb, &bi)) return VK_NULL_HANDLE;
-        g_ui = (int)k;
-    }
-    vka_scr_up = 1;
-    return g_ub[g_ui].cb;
-}
-void vka_up_end(void) { vka_scr_up = 0; }
-static int is_batch(VkCommandBuffer cb) { for (int i = 0; i < NUP; i++) if (cb && g_ub[i].cb == cb) return 1; return 0; }
-// No batch can be begun (a slot's batch still runs after the hang time): the upload goes on in the submission being recorded, with its staging (the batch before it was sent,
-// so its image's first barrier and copies come before; an upload stopped half-way would leave a tracked image with part of its content for good)
-static VkCommandBuffer up_fallback(void) { vka_scr_up = 0; return vka_rp_cb(); }
-VkCommandBuffer vka_up_cur(VkCommandBuffer cb) {   // the open batch when cb was one (vka_up_point may have sent it), else cb
-    if (!is_batch(cb)) return cb;
-    if (g_ui >= 0) return g_ub[g_ui].cb;
-    VkCommandBuffer n = vka_up_begin(); return n ? n : up_fallback();
-}
-int vka_up_is_open(VkCommandBuffer cb) { return g_ui >= 0 && cb == g_ub[g_ui].cb; }
-VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
-    if (g_ui < 0 || cb != g_ub[g_ui].cb) return cb;
-    pthread_mutex_lock(&g_smu); VkDeviceSize n = g_ubytes; pthread_mutex_unlock(&g_smu);
-    const double mb = 64.0;
-    if ((double)n < mb * 1048576.0) return cb;
-    vka_up_flush();
-    VkCommandBuffer nb = vka_up_begin(); return nb ? nb : up_fallback();
-}
-void vka_up_flush(void) {
-    if (g_ui < 0) return;
-    unsigned k = (unsigned)g_ui; g_ui = -1;
-    VkCommandBuffer cb = g_ub[k].cb;
-    vka_barrier(cb);   // everything the batch wrote, for every later submission on the queue
-    vka_xp_ts(cb, 2);
-    VkResult r = pn_vkb_tex_batch_end(cb);   // (once the upload threads have encoded what it copies)
-    uint64_t v = ++g_uval;
-    VkSemaphore ws[1]; uint64_t wv[1]; VkPipelineStageFlags wst[1]; uint32_t nw = 0;   // the sparse binds queued before it (vks_queue_locked)
-    VkFence hf = V.tl_host && !r ? tls_fence() : VK_NULL_HANDLE;   // host-signalled timelines: the host signals v after this fence
-    VkTimelineSemaphoreSubmitInfo ti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .signalSemaphoreValueCount = hf ? 0 : 1, .pSignalSemaphoreValues = &v};
-    VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .commandBufferCount = 1, .pCommandBuffers = &cb, .signalSemaphoreCount = hf ? 0 : 1, .pSignalSemaphores = &g_utl};
-    pthread_mutex_lock(&V.qmu);
-    if (!r) {
-        vks_queue_locked(&nw, ws, wv, wst);
-        ti.waitSemaphoreValueCount = nw; ti.pWaitSemaphoreValues = wv; si.waitSemaphoreCount = nw; si.pWaitSemaphores = ws; si.pWaitDstStageMask = wst;
-        r = vka_hung() ? VK_ERROR_DEVICE_LOST : pn_vkb_submit_again((void *)vk.vkQueueSubmit, V.q, &si, (uint64_t)(uintptr_t)hf);
-    }
-    if (hf) tls_queued(g_utl, v, hf, r);
-    pthread_mutex_unlock(&V.qmu);
-    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("an upload batch's submission");
-    // Nothing on the GPU will signal it: the host does, so later batches and the slot are not held; only once the batch before it is done (a host signal must be below
-    // every value still pending on the queue)
-    if (r && !vka_hung() && (v == 1 || up_wait(v - 1))) vka_host_signal(g_utl, v);
-    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("upload batch %llu: %d (its images keep what they held)", (unsigned long long)v, r); }
-    g_ub[k].val = v; g_n_ubatch++;
-    retire(1, v);
-}
-// Backpressure: the batches in flight hold at most DM_VK_UPLOAD_INFLIGHT_MB of staging (the oldest is waited for; the GPU runs them in queue order). Called where the
-// replay thread holds no lock (vka_tex_get after the table lock, chunk, the commit): the present and other threads that take the image table do not wait for the GPU
-void vka_up_throttle(void) {
-    if (!g_utl) return;
-    double cap_mb = (double)DEV_LIVE_F32(upload_inflight_mb_bits, 256.0f);
-    double cap = pn_mem_up_cap(cap_mb, pn_hal_live_staging_burst_pct());   // the HAL's staging advice scales it (25 to 100 %)
-    {   // Every batch's staging taken as still in flight first: under the cap there is nothing to wait for and no timeline query.
-        VkDeviceSize all = 0;
-        pthread_mutex_lock(&g_smu); for (sblk *b = g_busy; b; b = b->next) if (b->up) all += b->size; pthread_mutex_unlock(&g_smu);
-        if ((double)all <= cap) return;
-    }
-    for (;;) {
-        uint64_t udone = up_done(), oldest = UINT64_MAX; VkDeviceSize fl = 0;
-        pthread_mutex_lock(&g_smu);
-        for (sblk *b = g_busy; b; b = b->next) if (b->up && b->fence > udone) { fl += b->size; if (b->fence < oldest) oldest = b->fence; }
-        pthread_mutex_unlock(&g_smu);
-        if ((double)fl <= cap || oldest == UINT64_MAX || !up_wait(oldest)) break;
-    }
-}
-void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (batches) *batches = g_n_ubatch; if (waits) *waits = g_n_uwait; if (wait_ms) *wait_ms = g_uwait_ns / 1e6; }
+// ---------- Upload batches (crates/rt-vk-backend/src/diag/host/upload.rs) ----------
 
 // DM_VK_GPU_FLOOR=s (live; default 100): the queue's GPU clock floor through VK_QCOM_queue_perf_hint, s % of the highest clock (100: the highest; 0: the driver's default
 // governor). The GPU's governor follows its busy time, and the replay keeps the GPU idle while it records the start of a frame, so it clocks down: the same replayed level
@@ -1749,3 +1584,35 @@ void vka_floor_stats(char *b, size_t n) {   // the replay statistics: frames at 
 void *vka_fn_perf_hint(void) { return V.perf_hint; }
 int vka_dev_tl_host(void) { return V.tl_host; }
 int vka_floor_auto_step(int top, uint64_t f) { return floor_auto(top, f); }
+__attribute__((weak)) int dm_fs_save_busy(void);
+int vka_dev_fault_on(void) { return g_fault_on; }
+int vka_fs_save_busy(void) { return dm_fs_save_busy && dm_fs_save_busy(); }
+void vka_hang_declare_cb(uint64_t want, uint64_t at, double s, const char *what) { hang_declare(want, at, s, what); }
+void vka_scr_set_up(int on) { vka_scr_up = on; }
+uint64_t vka_scr_ubytes(void) {
+    pthread_mutex_lock(&g_smu);
+    VkDeviceSize n = g_ubytes;
+    pthread_mutex_unlock(&g_smu);
+    return (uint64_t)n;
+}
+void vka_scr_retire_up(uint64_t value) { retire(1, value); }
+uint64_t vka_scr_up_all(void) {
+    uint64_t all = 0;
+    pthread_mutex_lock(&g_smu);
+    for (sblk *b = g_busy; b; b = b->next)
+        if (b->up) all += b->size;
+    pthread_mutex_unlock(&g_smu);
+    return all;
+}
+uint64_t vka_scr_up_inflight(uint64_t udone, uint64_t *oldest) {
+    uint64_t o = UINT64_MAX, fl = 0;
+    pthread_mutex_lock(&g_smu);
+    for (sblk *b = g_busy; b; b = b->next)
+        if (b->up && b->fence > udone) {
+            fl += b->size;
+            if (b->fence < o) o = b->fence;
+        }
+    pthread_mutex_unlock(&g_smu);
+    *oldest = o;
+    return fl;
+}

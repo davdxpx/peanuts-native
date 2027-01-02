@@ -15,6 +15,7 @@ mod fsr3;
 mod gates;
 mod gl;
 mod hal_state;
+mod hang;
 mod kgsl;
 mod live;
 mod memu;
@@ -36,6 +37,7 @@ mod selftest;
 mod tex_cold;
 mod tf;
 mod tls;
+mod upload;
 pub(crate) mod vk;
 
 use super::PnVkbDiagHost;
