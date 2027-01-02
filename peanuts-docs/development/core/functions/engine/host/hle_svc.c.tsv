@@ -2,3 +2,28 @@ kind	name	function	commit	fate	where	test	why
 branch	if (g_ml_pool != DM_GAME_APP_POOL || mlf != ML_FROM_HOST)	mem_init_once		moved	crates/rt-memory/src/app_pool.rs::pn_mem_map_limit	crates/rt-memory/src/app_pool.rs::who_decides_the_pool	The branch stays in hle_svc.c and reads the source from PnMapLimit.
 function	memory_contains			moved	crates/rt-memory/src/guest_layout.rs::pn_mem_region_contains	crates/rt-memory/src/guest_layout.rs::region_edges_do_not_wrap
 function	map_arguments			moved	crates/rt-memory/src/guest_layout.rs::pn_mem_map_arguments	crates/rt-memory/src/guest_layout.rs::map_errors_precede_stack_membership
+function	alias_mask			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_mask	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	alias_pages			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	alias_query			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_query_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	alias_room			moved	crates/rt-horizon/src/svc_mem/tables.rs::alias_room_slice	crates/rt-horizon/src/svc_mem/tables.rs::alias_room_and_pow10
+function	alias_run_end			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_run_end_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	alias_unmapped			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_unmapped_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	alias_windows_thread			moved	crates/rt-horizon/src/svc_mem/regions.rs::pn_hz_svc_start_alias_windows	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	big_bss_bytes			moved	crates/rt-horizon/src/svc_mem/layout.rs::big_bss_bytes_slice	crates/rt-horizon/src/svc_mem/layout.rs::module_query_and_backing_respect_seals_and_back_patch
+function	bits_set			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::bits_set_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::alias_pages_cross_word_and_query
+function	bits_span			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::bits_span_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::bits_span_handles_empty_and_multiword
+function	guest_page_mapped			moved	crates/rt-horizon/src/svc_mem/bitmap.rs::guest_page_mapped_slice	crates/rt-horizon/src/svc_mem/bitmap.rs::guest_read_step_coalesces_mapped_and_counts_unmapped_pages
+function	host_free_span			moved	crates/rt-horizon/src/svc_mem/layout.rs::host_free_span_slice	crates/rt-horizon/src/svc_mem/layout.rs::host_free_span_wraps_last_region_to_end
+function	map_add			gone			replaced by direct append in svc_dispatch case 0x04 under g_map_lock with MAX_MAP check in crates/rt-horizon/src/svc_mem/info.rs::pn_hz_svc_map_mem_prepare.
+function	map_del			moved	crates/rt-horizon/src/svc_mem/tables.rs::pn_hz_svc_map_del	crates/rt-horizon/src/svc_mem/tables.rs::map_find_busy_and_query_handle_borrowed_sources
+function	map_find			moved	crates/rt-horizon/src/svc_mem/tables.rs::map_find_slice	crates/rt-horizon/src/svc_mem/tables.rs::map_find_busy_and_query_handle_borrowed_sources
+function	map_source_busy			moved	crates/rt-horizon/src/svc_mem/tables.rs::map_source_busy_slice	crates/rt-horizon/src/svc_mem/tables.rs::map_find_busy_and_query_handle_borrowed_sources
+function	map_source_query			moved	crates/rt-horizon/src/svc_mem/tables.rs::map_source_query_slice	crates/rt-horizon/src/svc_mem/tables.rs::map_find_busy_and_query_handle_borrowed_sources
+function	module_data_query			moved	crates/rt-horizon/src/svc_mem/layout.rs::module_data_query	crates/rt-horizon/src/svc_mem/layout.rs::module_query_and_backing_respect_seals_and_back_patch
+function	module_readonly_run			moved	crates/rt-horizon/src/svc_mem/layout.rs::module_readonly_run	crates/rt-horizon/src/svc_mem/layout.rs::module_query_and_backing_respect_seals_and_back_patch
+function	pmap_find			moved	crates/rt-horizon/src/svc_mem/views.rs::pn_hz_svc_pmap_find_live	crates/rt-horizon/src/svc_mem/views.rs::view_table_tracks_overlap_and_exact_removal
+function	regions_thread			moved	crates/rt-horizon/src/svc_mem/regions.rs::pn_hz_svc_start_regions_thread	crates/rt-horizon/src/svc_mem/regions.rs::format_region_row_handles_exposed_and_unexposed
+function	span_edge			moved	crates/rt-horizon/src/svc_mem/layout.rs::span_edge_step	crates/rt-horizon/src/svc_mem/layout.rs::host_free_span_wraps_last_region_to_end
+function	view_hits_live			moved	crates/rt-horizon/src/svc_mem/layout.rs::view_hits_live_slice	crates/rt-horizon/src/svc_mem/layout.rs::view_place_and_exit_return
+branch	if (RESERVE < 0x10000000 || DM_GAME_MEM_ALIAS > RESERVE - 0x10000000 || DM_GAME_MEM_STACK > RESERVE - 0x10000000 - DM_GAME_MEM_ALIAS || ((RESERVE | DM_GAME_MEM_ALIAS | DM_GAME_MEM_STACK) & (pg - 1)))	mem_init_once		moved	crates/rt-horizon/src/svc_mem/layout.rs::pn_hz_svc_validate_layout	crates/rt-horizon/src/svc_mem/layout.rs::validate_layout_enforces_bounds_and_alignment
+branch	if (g_ml.pool != DM_GAME_APP_POOL || g_ml.from != PnMapLimitFrom_Host)	mem_init_once		moved	crates/rt-horizon/src/svc_mem/info.rs::pn_hz_svc_log_mem_init	crates/rt-horizon/src/svc_mem/info.rs::log_helpers_handle_boundaries_safely

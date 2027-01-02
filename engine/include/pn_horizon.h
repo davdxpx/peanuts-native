@@ -346,6 +346,61 @@
 #define PN_SF_CLOSE 4294967295
 
 /**
+ * Horizon logical page size (4 KiB).
+ */
+#define PN_SVC_PAGE_SIZE 4096
+
+/**
+ * Log2 of [`PN_SVC_PAGE_SIZE`].
+ */
+#define PN_SVC_PAGE_SHIFT 12
+
+/**
+ * Sub-page offset mask for a 4 KiB Horizon page.
+ */
+#define PN_SVC_PAGE_MASK 4095
+
+/**
+ * Horizon result codes returned by the memory SVCs.
+ */
+#define PN_SVC_OK 0
+
+#define PN_SVC_INVALID_SIZE 51713
+
+#define PN_SVC_INVALID_ADDRESS 52225
+
+#define PN_SVC_OUT_OF_MEMORY 53249
+
+#define PN_SVC_INVALID_CURRENT_MEMORY 54273
+
+#define PN_SVC_INVALID_NEW_PERM 55297
+
+#define PN_SVC_INVALID_MEMORY_REGION 56321
+
+#define PN_SVC_INVALID_HANDLE 58369
+
+#define PN_SVC_INVALID_ENUM_VALUE 61441
+
+#define PN_SVC_LIMIT_REACHED 67585
+
+#define PN_SVC_PSEUDO_HANDLE 4294934529
+
+/**
+ * Default reserve left for regions made after `StandardAllocator::Initialize` (256 MiB).
+ */
+#define PN_SVC_STDALLOC_LATER 268435456
+
+/**
+ * Node area size after the SDK-wide cut (62 MiB).
+ */
+#define PN_SVC_NODE_REACH 65011712
+
+/**
+ * Maximum concurrent writable code views.
+ */
+#define PN_SVC_MAX_PMAP 64
+
+/**
  * The bytes of the applet's text buffers (GetRequiredStringBufferSize).
  */
 #define PN_SWKBD_TEXT 2004
@@ -743,6 +798,48 @@ typedef enum PnBluetoothReply {
     PnBluetoothReply_CoreObject,
     PnBluetoothReply_Refused,
 } PnBluetoothReply;
+
+/**
+ * Classification of a static `svcGetInfo` query.
+ */
+enum PnSvcGetInfoKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint8_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    PnSvcGetInfoKind_Value = 0,
+    PnSvcGetInfoKind_UnknownRed = 1,
+    PnSvcGetInfoKind_InvalidEnum = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum PnSvcGetInfoKind PnSvcGetInfoKind;
+#else
+typedef uint8_t PnSvcGetInfoKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Decision returned by [`pn_hz_svc_heap_check`].
+ */
+enum PnSvcHeapDecision
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint8_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    PnSvcHeapDecision_Ok = 0,
+    PnSvcHeapDecision_Oom = 1,
+    PnSvcHeapDecision_SourceBusy = 2,
+    PnSvcHeapDecision_ImageOverPool = 3,
+    PnSvcHeapDecision_LimitReached = 4,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum PnSvcHeapDecision PnSvcHeapDecision;
+#else
+typedef uint8_t PnSvcHeapDecision;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
 
 /**
  * The decoder of one AAC track.
@@ -2553,6 +2650,193 @@ typedef struct PnSdkVersion {
     int32_t major;
     size_t start;
 } PnSdkVersion;
+
+/**
+ * Host-page-aligned range `[lo, hi)` (empty when `hi <= lo`).
+ */
+typedef struct PnHostBounds {
+    uint64_t lo;
+    uint64_t hi;
+} PnHostBounds;
+
+/**
+ * Host-page plan returned by [`pn_hz_svc_phys_plan`].
+ */
+typedef struct PnSvcPhysPlan {
+    struct PnHostBounds bounds;
+    int64_t changed;
+} PnSvcPhysPlan;
+
+/**
+ * Contiguous alias region run returned by [`pn_hz_svc_alias_query`].
+ */
+typedef struct PnAliasRun {
+    uint64_t base;
+    uint64_t size;
+    bool mapped;
+} PnAliasRun;
+
+/**
+ * Inclusive bit indices of the first and last set bit in a range (`-1` when none).
+ */
+typedef struct PnBitSpan {
+    int64_t first;
+    int64_t last;
+} PnBitSpan;
+
+/**
+ * Byte offset and length relative to a region base.
+ */
+typedef struct PnSvcRange {
+    uint64_t start;
+    uint64_t len;
+} PnSvcRange;
+
+/**
+ * One step of `dm_guest_read_mapped`.
+ */
+typedef struct PnSvcReadStep {
+    uint64_t len;
+    bool mapped;
+} PnSvcReadStep;
+
+/**
+ * Host state passed to [`pn_hz_svc_getinfo_static`].
+ */
+typedef struct PnSvcInfoSnapshot {
+    bool ounce;
+    bool hook_pack;
+    uint64_t alias_addr;
+    uint64_t alias_size;
+    uint64_t heap_addr;
+    uint64_t heap_size;
+    uint64_t aslr_addr;
+    uint64_t aslr_size;
+    uint64_t stack_addr;
+    uint64_t stack_size;
+    uint64_t sys_resource;
+    int32_t threads_used;
+} PnSvcInfoSnapshot;
+
+/**
+ * Answer to a static `svcGetInfo` query.
+ */
+typedef struct PnSvcGetInfoResult {
+    PnSvcGetInfoKind kind;
+    uint64_t value;
+} PnSvcGetInfoResult;
+
+/**
+ * Compact view of `module_t` fields needed by memory SVCs.
+ */
+typedef struct PnModuleSpan {
+    uint64_t base;
+    uint64_t size;
+    uint64_t text_end;
+    uint64_t ro_off;
+    uint64_t data_off;
+    int64_t patch_off;
+    uint64_t patch_len;
+    uint64_t back_off;
+    uint64_t back_len;
+    uint64_t key_page_off;
+    uint64_t key_page_size;
+    uint64_t file_image_len;
+    bool nro;
+    bool loaded;
+    bool hook;
+} PnModuleSpan;
+
+/**
+ * Result of querying a module or free address range.
+ */
+typedef struct PnMemSpanInfo {
+    uint64_t base;
+    uint64_t size;
+    uint32_t state;
+    uint32_t perm;
+} PnMemSpanInfo;
+
+/**
+ * Horizon `MemoryInfo` ABI struct (40 bytes).
+ */
+typedef struct PnSvcMemoryInfo {
+    uint64_t base;
+    uint64_t size;
+    uint32_t state;
+    uint32_t attr;
+    uint32_t perm;
+    uint32_t ipc;
+    uint32_t device;
+    uint32_t reserved;
+} PnSvcMemoryInfo;
+
+/**
+ * One live `svcMapMemory` entry (layout matches `g_map` in `hle_svc.c`).
+ */
+typedef struct PnMapEntry {
+    uint64_t base;
+    uint64_t size;
+    uint64_t src;
+    uint32_t state;
+} PnMapEntry;
+
+/**
+ * Snapshot passed to [`pn_hz_svc_query_memory`] under `g_map_lock`.
+ */
+typedef struct PnSvcQueryCtx {
+    uint64_t addr;
+    uint64_t as_base;
+    uint64_t as_size;
+    uint64_t heap_base;
+    uint64_t heap_cur;
+    uint64_t alias_base;
+    uint64_t alias_cap;
+    const uint64_t *alias_bits;
+    const struct PnMapEntry *maps;
+    size_t nmap;
+    uint64_t rtld;
+    uint64_t rtld_page;
+    uint64_t stack_top;
+    uint64_t stack_size;
+    const struct PnModuleSpan *hit_mod;
+    const struct PnModuleSpan *mods;
+    size_t nmod;
+} PnSvcQueryCtx;
+
+/**
+ * Address range `[base, base + size)`.
+ */
+typedef struct PnAddrRange {
+    uint64_t base;
+    uint64_t size;
+} PnAddrRange;
+
+/**
+ * Callback used by background diagnostic threads to lock/unlock `g_map_lock`.
+ */
+typedef void (*PnSvcLockFn)(void);
+
+/**
+ * Destination span of one live `svcMapProcessMemory` code view.
+ */
+typedef struct PnPmapSpan {
+    uint64_t dst;
+    uint64_t size;
+} PnPmapSpan;
+
+/**
+ * One live address region recorded from the SDK's `VammManager` gates.
+ */
+typedef struct PnRegionSpan {
+    uint64_t off;
+    uint64_t size;
+} PnRegionSpan;
+
+/**
+ * Callback returning `module_t.text_end` for the module containing `src`, or `0` if none.
+ */
+typedef uint64_t (*PnSvcModTextEndFn)(uint64_t src);
 
 /**
  * Where the SDK's setters put what moves between SDK versions, as offsets in the argument; -1 for what the SDK has no setter
@@ -5475,6 +5759,660 @@ uint32_t pn_hz_ssl_initialize(void);
  * `nn::ssl::Finalize` / `nnsslFinalize`: the Result; takes one reference, if any.
  */
 uint32_t pn_hz_ssl_finalize(void);
+
+/**
+ * Round `addr` up to the next 4 KiB page boundary strictly above `addr`, clamped to `limit`.
+ */
+uint64_t pn_hz_svc_page_ceil(uint64_t addr, uint64_t limit);
+
+/**
+ * Compute host-page protection/release bounds and changed byte count for
+ * `MapPhysicalMemory` (`commit == true`) or `UnmapPhysicalMemory` (`commit == false`).
+ *
+ * # Safety
+ * `bits` must cover `alias_cap` bytes and `[addr, addr + size)` must lie inside the alias region.
+ */
+struct PnSvcPhysPlan pn_hz_svc_phys_plan(bool commit,
+                                         const uint64_t *bits,
+                                         uint64_t alias_base,
+                                         uint64_t alias_cap,
+                                         uint64_t addr,
+                                         uint64_t size,
+                                         int64_t need_bytes,
+                                         uint64_t host_pg);
+
+/**
+ * # Safety
+ * `bits` must point to at least `(alias_cap >> 18) + 1` `_Atomic uint64_t` words,
+ * and `[off, off + n)` must lie inside `[0, alias_cap]`.
+ */
+int64_t pn_hz_svc_alias_pages(uint64_t *bits,
+                              uint64_t alias_cap,
+                              uint64_t off,
+                              uint64_t n,
+                              bool map);
+
+/**
+ * # Safety
+ * `bits` must point to at least `(alias_cap >> 18) + 1` `_Atomic uint64_t` words,
+ * and `[off, off + n)` must lie inside `[0, alias_cap]`.
+ */
+int64_t pn_hz_svc_alias_unmapped(const uint64_t *bits,
+                                 uint64_t alias_cap,
+                                 uint64_t off,
+                                 uint64_t n);
+
+/**
+ * # Safety
+ * `bits` must point to at least `(alias_cap >> 18) + 1` `_Atomic uint64_t` words,
+ * and `addr` must lie inside `[alias_base, alias_base + alias_cap)`.
+ */
+struct PnAliasRun pn_hz_svc_alias_query(const uint64_t *bits,
+                                        uint64_t alias_base,
+                                        uint64_t alias_cap,
+                                        uint64_t addr);
+
+/**
+ * # Safety
+ * `bits` must cover bit indices `[0, hi)`.
+ */
+uint64_t pn_hz_svc_bits_set(const uint64_t *bits, uint64_t lo, uint64_t hi);
+
+/**
+ * # Safety
+ * `bits` must cover bit indices `[0, hi)`.
+ */
+struct PnBitSpan pn_hz_svc_bits_span(const uint64_t *bits, uint64_t lo, uint64_t hi);
+
+/**
+ * # Safety
+ * `bits` and `exposed` must cover `alias_cap` bytes at `host_pg` granularity.
+ * `cur` and `out` must be valid, non-null pointers.
+ */
+bool pn_hz_svc_alias_init_next(const uint64_t *bits,
+                               const uint64_t *exposed,
+                               uint64_t alias_cap,
+                               uint64_t host_pg,
+                               uint64_t *cur,
+                               uint64_t end,
+                               struct PnSvcRange *out);
+
+/**
+ * # Safety
+ * `exposed` must cover `alias_cap` bytes at `host_pg` granularity.
+ */
+void pn_hz_svc_alias_mark_exposed(uint64_t *exposed,
+                                  uint64_t alias_cap,
+                                  uint64_t off,
+                                  uint64_t size,
+                                  uint64_t host_pg);
+
+/**
+ * # Safety
+ * `exposed` must cover `alias_cap` bytes at `host_pg` granularity.
+ */
+void pn_hz_svc_alias_clear_exposed(uint64_t *exposed,
+                                   uint64_t alias_base,
+                                   uint64_t alias_cap,
+                                   uint64_t lo,
+                                   uint64_t hi,
+                                   uint64_t host_pg);
+
+/**
+ * # Safety
+ * `bits` must cover `alias_cap` bytes and `[lo, lo + size)` must lie inside the alias region.
+ */
+struct PnHostBounds pn_hz_svc_alias_unmap_host_bounds(const uint64_t *bits,
+                                                      uint64_t alias_base,
+                                                      uint64_t alias_cap,
+                                                      uint64_t lo,
+                                                      uint64_t size,
+                                                      uint64_t host_pg);
+
+/**
+ * # Safety
+ * When `alias_base != 0`, `alias_bits` must cover `alias_cap` bytes.
+ */
+uint64_t pn_hz_svc_guest_unmapped(uint64_t a,
+                                  uint64_t n,
+                                  uint64_t alias_base,
+                                  uint64_t alias_cap,
+                                  const uint64_t *alias_bits,
+                                  uint64_t heap_base,
+                                  uint64_t heap_cap,
+                                  uint64_t heap_cur);
+
+/**
+ * # Safety
+ * When `alias_base != 0`, `alias_bits` must cover `alias_cap` bytes. `out` must be valid.
+ */
+bool pn_hz_svc_read_step(uint64_t a,
+                         uint64_t n,
+                         uint64_t pos,
+                         uint64_t alias_base,
+                         uint64_t alias_cap,
+                         const uint64_t *alias_bits,
+                         uint64_t heap_base,
+                         uint64_t heap_cap,
+                         uint64_t heap_cur,
+                         struct PnSvcReadStep *out);
+
+/**
+ * Answer `svcGetInfo` IDs that do not require `g_map_lock`: entropy, program ID,
+ * user exception context address, and all static/error cases.
+ * Returns `0` on success (writing `out_val`), or `0xf001` leaving `out_val` untouched.
+ *
+ * # Safety
+ * `env_pid` must be null or NUL-terminated. `out_val` must be valid and non-null.
+ */
+uint32_t pn_hz_svc_getinfo_dispatch(uint64_t id,
+                                    struct PnSvcInfoSnapshot snap,
+                                    uint64_t entropy,
+                                    const char *env_pid,
+                                    uint64_t default_pid,
+                                    uint64_t *out_val);
+
+/**
+ * Evaluate `svcSetHeapSize` under `g_map_lock`, logging any refusal once.
+ * Returns `0` when resizing may proceed, or a Horizon error code.
+ */
+uint32_t pn_hz_svc_heap_prepare(uint64_t size,
+                                uint64_t heap_cap,
+                                uint64_t previous,
+                                bool source_busy,
+                                uint64_t image,
+                                uint64_t bss,
+                                uint64_t app_pool,
+                                uint64_t used,
+                                uint8_t ml_mode,
+                                uint64_t ml_pool);
+
+/**
+ * Evaluate `svcMapMemory` preconditions under `g_map_lock`, logging any refusal.
+ * Returns `0` when mapping may proceed, or a Horizon error code.
+ *
+ * # Safety
+ * `unbacked_why` must be null or NUL-terminated.
+ */
+uint32_t pn_hz_svc_map_mem_prepare(bool dst_busy,
+                                   bool src_busy,
+                                   bool src_backed,
+                                   int32_t nmap,
+                                   int32_t max_map,
+                                   uint64_t dst,
+                                   uint64_t src,
+                                   uint64_t size,
+                                   const char *unbacked_why);
+
+void pn_hz_svc_log_heap_error(uint8_t kind,
+                              uint64_t size,
+                              uint64_t cap_or_pool,
+                              uint64_t mods_or_used);
+
+void pn_hz_svc_log_phys_refused(uint64_t size, int64_t alias_mapped);
+
+void pn_hz_svc_note_alias_hw(uint64_t end, uint64_t alias_cap);
+
+void pn_hz_svc_log_alias_mapped(int64_t before,
+                                int64_t after,
+                                uint64_t app_pool,
+                                uint8_t ml_mode,
+                                uint64_t ml_pool,
+                                uint64_t rep_total);
+
+void pn_hz_svc_log_rep_lift(uint64_t id,
+                            uint64_t rt,
+                            uint64_t nt,
+                            uint64_t app_pool,
+                            uint64_t used);
+
+void pn_hz_svc_log_release_red(uint64_t lo, uint64_t len, int32_t err);
+
+void pn_hz_svc_log_proc_vm_red(int32_t err);
+
+void pn_hz_svc_log_map_mem(bool is_map, bool svc_flag, uint64_t dst, uint64_t src, uint64_t size);
+
+/**
+ * # Safety
+ * `why` must be null or NUL-terminated.
+ */
+void pn_hz_svc_log_map_refused(uint32_t result,
+                               uint64_t dst,
+                               uint64_t src,
+                               uint64_t size,
+                               const char *why);
+
+/**
+ * # Safety
+ * `mod_name` and `why` must be null or NUL-terminated.
+ */
+void pn_hz_svc_log_view(bool is_map,
+                        bool svc_flag,
+                        uint64_t dst,
+                        const char *mod_name,
+                        uint64_t src_off,
+                        uint64_t size,
+                        uint32_t result,
+                        const char *why);
+
+/**
+ * # Safety
+ * `mod_name` must be null or NUL-terminated.
+ */
+void pn_hz_svc_log_perm_refused(const char *mod_name, uint64_t off);
+
+/**
+ * # Safety
+ * `what` must be null or NUL-terminated.
+ */
+void pn_hz_svc_log_maps_red(const char *what,
+                            uint64_t addr,
+                            uint64_t len,
+                            int32_t count,
+                            int32_t max_count);
+
+void pn_hz_svc_log_mem_init(uint8_t from_kind,
+                            uint64_t alias_cap,
+                            uint64_t profile_alias,
+                            uint64_t heap_cap,
+                            uint64_t stack_cap,
+                            uint8_t ml_mode,
+                            uint8_t ml_from,
+                            uint64_t ml_pool,
+                            uint64_t app_pool);
+
+void pn_hz_svc_log_heap_done(bool svc_flag,
+                             uint64_t size,
+                             uint64_t previous,
+                             uint64_t heap_base,
+                             uint64_t heap_cap,
+                             int32_t rc,
+                             int32_t err);
+
+/**
+ * # Safety
+ * `mod_name` must be null or NUL-terminated.
+ */
+void pn_hz_svc_log_perm_ok(const char *mod_name, uint64_t off, uint64_t size, uint64_t perm);
+
+/**
+ * # Safety
+ * `mod_name` must be null or NUL-terminated.
+ */
+void pn_hz_svc_log_break(uint64_t reason, uint32_t res, const char *mod_name, uint64_t orig_addr);
+
+void pn_hz_svc_log_unhandled(int32_t num, bool is_red, uint64_t x0, uint64_t x1, uint64_t x2);
+
+/**
+ * Validate the native guest address-space profile boundaries.
+ */
+bool pn_hz_svc_validate_layout(uint64_t reserve,
+                               uint64_t alias,
+                               uint64_t stack,
+                               uint64_t page_size);
+
+/**
+ * Used memory beside the heap: profile used + giant bss + mapped alias bytes (when limited).
+ */
+uint64_t pn_hz_svc_used_beside_heap(uint64_t mem_used,
+                                    uint64_t big_bss,
+                                    uint8_t map_limit_mode,
+                                    int64_t alias_mapped);
+
+/**
+ * True when `ExitProcess` of a multi-program application should return to program 0.
+ */
+bool pn_hz_svc_exit_return_to_zero(uint64_t pid);
+
+/**
+ * Check whether `[dst, dst + size)` lies in an ASLR slot allowed for a hook code view.
+ */
+bool pn_hz_svc_view_place(uint64_t as_base,
+                          uint64_t alias_base,
+                          uint64_t alias_cap,
+                          uint64_t heap_base,
+                          uint64_t stack_base,
+                          uint64_t stack_cap,
+                          uint64_t dst,
+                          uint64_t size);
+
+/**
+ * Common argument validation for `svcMapProcessMemory` / `svcUnmapProcessMemory`.
+ */
+uint32_t pn_hz_svc_validate_view_args(uint32_t handle, uint64_t dst, uint64_t src, uint64_t size);
+
+/**
+ * Common argument validation for `svcSetProcessMemoryPermission`.
+ */
+uint32_t pn_hz_svc_validate_perm_args(uint32_t handle, uint64_t addr, uint64_t size, uint64_t perm);
+
+/**
+ * Answer static `svcGetInfo` IDs (everything except memory totals/used, entropy,
+ * program ID, and user exception context area).
+ */
+struct PnSvcGetInfoResult pn_hz_svc_getinfo_static(uint64_t id, struct PnSvcInfoSnapshot snap);
+
+/**
+ * Evaluate `svcSetHeapSize` limits in Horizon order before host protection calls.
+ */
+PnSvcHeapDecision pn_hz_svc_heap_check(uint64_t size,
+                                       uint64_t heap_cap,
+                                       uint64_t heap_cur,
+                                       bool source_busy,
+                                       uint64_t image_bytes,
+                                       uint64_t app_pool,
+                                       uint64_t used_beside,
+                                       uint8_t map_limit_mode,
+                                       uint64_t map_limit_pool);
+
+/**
+ * Check whether `MapPhysicalMemory` would exceed the active application pool limit.
+ */
+bool pn_hz_svc_phys_map_over_limit(uint8_t map_limit_mode,
+                                   uint64_t map_limit_pool,
+                                   uint64_t heap_cur,
+                                   uint64_t used_beside,
+                                   int64_t need);
+
+/**
+ * # Safety
+ * `env` must be null or NUL-terminated.
+ */
+uint64_t pn_hz_svc_parse_pool_mb(const char *env, uint64_t app_pool);
+
+/**
+ * # Safety
+ * `env` must be null or NUL-terminated.
+ */
+uint64_t pn_hz_svc_parse_hex_u64(const char *env, uint64_t fallback);
+
+/**
+ * # Safety
+ * `mods` must point to `n` valid [`PnModuleSpan`] entries (may be null when `n == 0`).
+ */
+uint64_t pn_hz_svc_image_bytes(const struct PnModuleSpan *mods, size_t n);
+
+/**
+ * # Safety
+ * `mods` must point to `n` valid [`PnModuleSpan`] entries (may be null when `n == 0`).
+ */
+uint64_t pn_hz_svc_big_bss_bytes(const struct PnModuleSpan *mods, size_t n);
+
+/**
+ * # Safety
+ * `m` must be a valid non-null pointer to [`PnModuleSpan`].
+ */
+struct PnMemSpanInfo pn_hz_svc_module_query(const struct PnModuleSpan *m, uint64_t addr);
+
+/**
+ * # Safety
+ * `m` must be a valid non-null pointer to [`PnModuleSpan`].
+ */
+bool pn_hz_svc_module_source_backed(const struct PnModuleSpan *m, uint64_t src, uint64_t size);
+
+/**
+ * Resolve a full `svcQueryMemory` answer (including borrowed-source clamping).
+ *
+ * # Safety
+ * All non-null pointers in `ctx` must cover their declared lengths under `g_map_lock`.
+ */
+struct PnSvcMemoryInfo pn_hz_svc_query_memory(const struct PnSvcQueryCtx *ctx);
+
+/**
+ * # Safety
+ * `mods` must point to `nmod` valid [`PnModuleSpan`] entries (may be null when `nmod == 0`).
+ */
+struct PnAddrRange pn_hz_svc_host_free_span(uint64_t addr,
+                                            uint64_t as_base,
+                                            uint64_t as_size,
+                                            uint64_t stack,
+                                            uint64_t stack_size,
+                                            uint64_t rtld,
+                                            uint64_t rtld_size,
+                                            const struct PnModuleSpan *mods,
+                                            size_t nmod);
+
+/**
+ * # Safety
+ * `alias_bits` and `maps` must cover their declared lengths.
+ */
+struct PnAddrRange pn_hz_svc_as_free_span(uint64_t addr,
+                                          uint64_t as_base,
+                                          uint64_t as_size,
+                                          uint64_t heap_base,
+                                          uint64_t heap_cur,
+                                          uint64_t alias_base,
+                                          uint64_t alias_cap,
+                                          const uint64_t *alias_bits,
+                                          const struct PnMapEntry *maps,
+                                          size_t nmap);
+
+/**
+ * # Safety
+ * `mods` must point to `nmod` valid [`PnModuleSpan`] entries (may be null when `nmod == 0`).
+ */
+bool pn_hz_svc_view_hits_live(uint64_t heap_base,
+                              uint64_t heap_cap,
+                              uint64_t rtld,
+                              uint64_t rtld_size,
+                              const struct PnModuleSpan *mods,
+                              size_t nmod,
+                              uint64_t dst,
+                              uint64_t size);
+
+/**
+ * # Safety
+ * `who` must be null or NUL-terminated.
+ */
+void pn_hz_svc_region_ask(uint64_t size, const char *who, uint64_t via);
+
+void pn_hz_svc_region_got(uint64_t addr, uint64_t alias_base, uint64_t alias_cap);
+
+void pn_hz_svc_region_free(uint64_t addr, uint64_t alias_base);
+
+/**
+ * # Safety
+ * `who` must be null or NUL-terminated.
+ */
+uint64_t pn_hz_svc_stdalloc_init(uint64_t req,
+                                 uint64_t profile_cap,
+                                 uint64_t alias_cap,
+                                 const char *who);
+
+uint64_t pn_hz_svc_ue_region(uint64_t req, uint64_t alias_cap);
+
+/**
+ * Start the `DM_ALIAS_WINDOWS` diagnostic reporter thread.
+ *
+ * # Safety
+ * `alias_bits` must remain valid for the process lifetime and cover `alias_cap` bytes.
+ */
+void pn_hz_svc_start_alias_windows(uint64_t window_mb,
+                                   uint64_t alias_base,
+                                   uint64_t alias_cap,
+                                   const uint64_t *alias_bits,
+                                   PnSvcLockFn lock_fn,
+                                   PnSvcLockFn unlock_fn);
+
+/**
+ * Start the `DM_REGIONS` live region table writer thread.
+ *
+ * # Safety
+ * `path` must be a valid NUL-terminated string. `alias_bits` and `alias_exposed`
+ * must remain valid for the process lifetime and cover `alias_cap` bytes.
+ */
+void pn_hz_svc_start_regions_thread(const char *path,
+                                    uint64_t alias_cap,
+                                    uint64_t host_pg,
+                                    const uint64_t *alias_bits,
+                                    const uint64_t *alias_exposed,
+                                    PnSvcLockFn lock_fn,
+                                    PnSvcLockFn unlock_fn);
+
+/**
+ * Compute the intersection `[lo, hi - lo)` between two text views (empty when disjoint).
+ */
+struct PnSvcRange pn_hz_svc_pmap_overlap(uint64_t src_a,
+                                         uint64_t len_a,
+                                         uint64_t src_b,
+                                         uint64_t len_b);
+
+/**
+ * True when `n` is an exact power of 10 (`1, 10, 100, ...`), used to rate-limit refusal logs.
+ */
+bool pn_hz_svc_is_pow10(uint64_t n);
+
+/**
+ * # Safety
+ * `maps` must point to `nmap` valid [`PnMapEntry`] items (may be null when `nmap == 0`).
+ */
+int32_t pn_hz_svc_map_find(const struct PnMapEntry *maps,
+                           size_t nmap,
+                           uint64_t addr,
+                           uint64_t size);
+
+/**
+ * # Safety
+ * `maps` must point to `*nmap` valid entries and `idx < *nmap`.
+ */
+void pn_hz_svc_map_del(struct PnMapEntry *maps, int32_t *nmap, size_t idx);
+
+/**
+ * # Safety
+ * `maps` must point to `nmap` valid [`PnMapEntry`] items (may be null when `nmap == 0`).
+ */
+bool pn_hz_svc_map_source_busy(const struct PnMapEntry *maps,
+                               size_t nmap,
+                               uint64_t addr,
+                               uint64_t size);
+
+/**
+ * # Safety
+ * `maps` must point to `nmap` valid entries. `out_src` and `out_size` must be valid if non-null.
+ */
+bool pn_hz_svc_map_source_overlap(const struct PnMapEntry *maps,
+                                  size_t nmap,
+                                  uint64_t addr,
+                                  uint64_t size,
+                                  uint64_t *out_src,
+                                  uint64_t *out_size);
+
+/**
+ * # Safety
+ * `maps` must point to `nmap` valid entries. Output pointers must be valid and non-null.
+ */
+void pn_hz_svc_map_source_query(const struct PnMapEntry *maps,
+                                size_t nmap,
+                                uint64_t addr,
+                                uint64_t *base,
+                                uint64_t *size,
+                                uint32_t *attr,
+                                uint32_t *perm);
+
+/**
+ * # Safety
+ * `maps` must point to `nmap` valid entries.
+ */
+struct PnHostBounds pn_hz_svc_map_unmap_host_bounds(const struct PnMapEntry *maps,
+                                                    size_t nmap,
+                                                    uint64_t dst,
+                                                    uint64_t size,
+                                                    uint64_t host_pg);
+
+/**
+ * # Safety
+ * `pmaps` must point to `npmap` valid entries (may be null when `npmap == 0`).
+ */
+int32_t pn_hz_svc_pmap_find(const struct PnPmapSpan *pmaps,
+                            size_t npmap,
+                            uint64_t addr,
+                            uint64_t size);
+
+/**
+ * # Safety
+ * `regions` must point to `nrgn` valid entries (may be null when `nrgn == 0`).
+ */
+uint64_t pn_hz_svc_alias_room(const struct PnRegionSpan *regions, size_t nrgn, uint64_t alias_cap);
+
+/**
+ * Return the destination `[base, size)` of live code view `idx` (0-based), or zeros.
+ */
+struct PnAddrRange pn_hz_svc_view_range(size_t idx);
+
+/**
+ * Validate destination placement, overlap, view limit, and host page alignment for
+ * `svcMapProcessMemory`. Logs refusal reasons and returns `0` when mapping may proceed.
+ *
+ * # Safety
+ * `maps` and `mods` must cover their declared lengths; `mod_name` must be null or NUL-terminated.
+ */
+uint32_t pn_hz_svc_view_check_map(uint64_t as_base,
+                                  uint64_t alias_base,
+                                  uint64_t alias_cap,
+                                  uint64_t heap_base,
+                                  uint64_t heap_cap,
+                                  uint64_t stack_base,
+                                  uint64_t stack_cap,
+                                  uint64_t rtld,
+                                  uint64_t rtld_size,
+                                  const struct PnMapEntry *maps,
+                                  size_t nmap,
+                                  const struct PnModuleSpan *mods,
+                                  size_t nmod,
+                                  uint64_t dst,
+                                  uint64_t src,
+                                  uint64_t size,
+                                  uint64_t host_pg,
+                                  const char *mod_name,
+                                  uint64_t src_off);
+
+/**
+ * Find the 1-based index of the first live code view overlapping `[addr, addr + size)`.
+ */
+int32_t pn_hz_svc_pmap_find_live(uint64_t addr, uint64_t size);
+
+/**
+ * Register a newly mapped writable code view. When `is_main` is true and
+ * `src_off < text_end`, copies the original text bytes for hook-guard comparison.
+ * Returns the new view count, or `-1` if the table is full.
+ *
+ * # Safety
+ * When `is_main` is true and `src_off < text_end`, `src` must be readable for
+ * `min(text_end - src_off, size)` bytes.
+ */
+int32_t pn_hz_svc_view_add(uint64_t dst,
+                           uint64_t size,
+                           uint64_t src,
+                           uint64_t src_off,
+                           uint64_t text_end,
+                           bool is_main);
+
+/**
+ * Remove a matching code view, running the hook guard and updating overlapping
+ * snapshots of main's text. Returns the new view count, or `-1` if no exact match exists.
+ *
+ * # Safety
+ * `main_dir` and `main_build` must be null or NUL-terminated. `dst`, `src`, and
+ * overlapping live views must remain readable for the guarded length.
+ */
+int32_t pn_hz_svc_view_remove(uint64_t dst,
+                              uint64_t size,
+                              uint64_t src,
+                              const char *main_dir,
+                              const char *main_build,
+                              uint64_t mod_base,
+                              uint64_t text_end);
+
+/**
+ * Run the hook guard across every live view of main's text and refresh each snapshot.
+ *
+ * # Safety
+ * `main_dir` and `main_build` must be null or NUL-terminated. `g_map_lock` must be held.
+ */
+void pn_hz_svc_view_check_all(const char *main_dir,
+                              const char *main_build,
+                              PnSvcModTextEndFn mod_base_fn,
+                              PnSvcModTextEndFn text_end_fn);
 
 /**
  * Reads the layout off the code of the SDK's SetInitialText, SetTextCheckCallback and SetTextCheckCallback with user data, each

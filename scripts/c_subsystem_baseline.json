@@ -127,7 +127,7 @@
     "engine/host/hle.h": 91,
     "engine/host/hle_coop.h": 46,
     "engine/host/hle_mod.c": 10,
-    "engine/host/hle_svc.c": 1038,
+    "engine/host/hle_svc.c": 635,
     "engine/host/hle_thread.c": 1908,
     "engine/host/loader.c": 1129,
     "engine/host/main.c": 179,

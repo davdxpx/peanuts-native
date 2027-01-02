@@ -61,6 +61,7 @@
 //! - [`save_notice`]: the player told that the game could not save (`host_os/fs.rs`).
 //! - [`sf`]: one request to a service the host answers itself (`hle.h`, `host_os/sf.rs`).
 //! - [`single_joy`]: a controller read as a single Joy-Con, for a game that supports nothing else (`host_os/hid.rs`).
+//! - [`svc_mem`]: memory SVC bitmaps, mapping/region tables, layout checks, and `GetInfo` rules (`hle_svc.c`).
 //! - [`swkbd`]: what the software keyboard reads of a game and writes back (`host_os/swkbd.rs`).
 //! - [`ue_cvar`]: Unreal Engine's texture streaming pool, raised to what a profile or `DM_UE_TEXTURE_POOL` asks for
 //!   (`hle_uecvar.c`).
@@ -214,6 +215,7 @@ pub mod sensor_handles;
 pub mod sf;
 pub mod single_joy;
 pub mod ssl_refs;
+pub mod svc_mem;
 pub mod swkbd;
 pub mod touch;
 pub mod touch_controls;
