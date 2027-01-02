@@ -130,6 +130,7 @@ static uintptr_t align_to = 4096;
 static uintptr_t pg_align(void) { return align_to; }
 static void fb_gone(uintptr_t lo, uintptr_t hi, int back) { (void)lo; (void)hi; (void)back; }
 static void mem_log(int level, const char *line) { (void)level; (void)line; }
+static void fb_cb_log(void *ctx, int level, const char *line) { (void)ctx; mem_log(level, line); }
 static __thread char t_msg[512];
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 static pthread_mutex_t g_pl = PTHREAD_MUTEX_INITIALIZER;

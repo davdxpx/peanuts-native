@@ -629,6 +629,17 @@ typedef uint8_t PnGuestAliasFrom;
 #endif // __cplusplus
 
 /**
+ * Action returned by [`decide_buf_tail_action`] when a storage buffer's first placed segment
+ * ends before its declared length.
+ */
+typedef enum PnBufTailAction {
+    PnBufTailAction_None = 0,
+    PnBufTailAction_PlacePool = 1,
+    PnBufTailAction_CompactHole = 2,
+    PnBufTailAction_QueueJoin = 3,
+} PnBufTailAction;
+
+/**
  * Why an ask is put off.
  */
 typedef enum PnLateWhy {
@@ -1400,6 +1411,33 @@ typedef struct PnJoinEval {
 } PnJoinEval;
 
 /**
+ * Host callbacks used by [`pn_mem_rjoin_drain`] and [`pn_mem_contig_drain`].
+ */
+typedef struct PnJoinDrainHost {
+    void *ctx;
+    void (*lock_pl)(void*);
+    void (*unlock_pl)(void*);
+    void (*lock_pmu)(void*);
+    void (*unlock_pmu)(void*);
+    uint64_t (*sg_gen)(void*);
+    uint64_t (*join_cap)(void*, bool*, bool*);
+    int32_t (*plan_rjoin)(void*,
+                          uint64_t,
+                          uint64_t,
+                          uint64_t,
+                          int32_t*,
+                          int32_t*,
+                          uint64_t*,
+                          uint64_t*,
+                          bool*,
+                          bool*);
+    bool (*exec_join)(void*, int32_t, int32_t, int32_t);
+    void (*refuse)(void*, uint64_t, uint64_t, uint64_t);
+    bool (*plan_contig)(void*, uint64_t, int32_t*, int32_t*, uint64_t*, uint64_t*);
+    void (*log)(void*, int32_t, const char*);
+} PnJoinDrainHost;
+
+/**
  * One fixed-size group entry in [`PnMemMbHist`].
  */
 typedef struct PnMemMbHent {
@@ -1443,6 +1481,65 @@ typedef struct PnMemDescSeg {
     int32_t refs;
     uint64_t mem;
 } PnMemDescSeg;
+
+/**
+ * Host callbacks used by [`pn_mem_chunks_get`] on a cache miss.
+ */
+typedef struct PnChunksHost {
+    void *ctx;
+    bool (*sparse_has)(void*);
+    int32_t (*sparse_runs)(void*, uint64_t*, uint64_t*, uint64_t*, int32_t);
+    int32_t (*export_locked)(void*,
+                             const uint64_t*,
+                             const uint64_t*,
+                             const uint64_t*,
+                             int32_t,
+                             uint64_t*,
+                             uint64_t*,
+                             uint64_t*,
+                             int32_t,
+                             struct PnChunksExport*);
+    void (*shadow_read_all)(void*);
+    void (*log)(void*, int32_t, const char*);
+} PnChunksHost;
+
+/**
+ * One hole entry queued during `vka_mem_release` for logging outside table locks.
+ */
+typedef struct PnMemRelHole {
+    uint64_t lo;
+    uint64_t hi;
+    uint64_t slo;
+    uint64_t shi;
+    int32_t whole;
+} PnMemRelHole;
+
+/**
+ * Snapshot inputs passed to [`pn_mem_mb_tick_step`].
+ */
+typedef struct PnMbTickIn {
+    int32_t maps_max;
+    uint64_t glo;
+    uint64_t ghi;
+    int32_t hist_pct;
+    int32_t budget_pct;
+    int32_t maps_mode;
+    size_t dirty_block;
+    size_t page_size;
+    uint64_t um_total;
+    uint64_t um_kept;
+    uint64_t now_ns;
+} PnMbTickIn;
+
+/**
+ * Actions returned by [`pn_mem_mb_tick_step`] for the caller to apply outside the tick lock.
+ */
+typedef struct PnMbTickOut {
+    int32_t maps_total;
+    size_t dirty_block_want;
+    bool release_dirty_all;
+    bool builds_log;
+} PnMbTickOut;
 
 /**
  * The caller's pools (`vka_mem.c` `g_pool`), `stride` bytes apart. Each has two `int`s: at `lazy_off`, not 0 while it is not
@@ -3450,6 +3547,37 @@ bool pn_mem_join_big_note(uint64_t pool_mem,
 bool pn_mem_cjoin_log_line(int32_t count, uint64_t clo, uint64_t len, char *out, size_t cap);
 
 /**
+ * Drains all queued cross-pool virtual-pool join requests.
+ *
+ * # Safety
+ * `host` must be null or point to a valid [`PnJoinDrainHost`].
+ */
+void pn_mem_rjoin_drain(const struct PnJoinDrainHost *host);
+
+/**
+ * Coalesces up to 32 contiguous segments while pressure holds.
+ *
+ * # Safety
+ * `host` must be null or point to a valid [`PnJoinDrainHost`].
+ */
+void pn_mem_contig_drain(const struct PnJoinDrainHost *host);
+
+/**
+ * Evaluates and queues one targeted cross-pool join request if not already covered or refused.
+ *
+ * # Safety
+ * `host` must be null or point to a valid [`PnJoinDrainHost`]; `why` must be null or a static
+ * NUL-terminated C string.
+ */
+void pn_mem_rjoin_queue(uint64_t a,
+                        uint64_t e,
+                        const char *why,
+                        uint64_t max_alloc,
+                        const struct PnJoinDrainHost *host,
+                        bool (*is_refused)(void*, uint64_t, uint64_t, uint64_t),
+                        int32_t (*plan_locked)(void*, uint64_t, uint64_t, uint64_t, uint64_t*));
+
+/**
  * `nvnMemoryPoolFinalize`, before anything of the pool is released: whether it was live. One finalized already has nothing left to
  * release, and what lies at its start may be a new pool's.
  */
@@ -3810,6 +3938,193 @@ bool pn_mem_cpu_read_gpu(uint64_t addr,
                          uint64_t (*sparse_run)(void*, uint64_t, uint64_t, uint64_t*),
                          int32_t (*read_plat)(void*, uint64_t, uint8_t*, size_t),
                          bool (*is_unmapped)(void*, uint64_t, uint64_t),
+                         void *ctx);
+
+/**
+ * C ABI wrapper for [`decide_buf_tail_action`].
+ */
+enum PnBufTailAction pn_mem_buf_tail_action(uint64_t addr,
+                                            uint64_t len,
+                                            uint64_t run,
+                                            bool next_placed,
+                                            bool hole_over_tail,
+                                            bool pool_over_tail,
+                                            bool has_lazy_pool);
+
+/**
+ * Records one completed swap in the lock-free crash-report history ring.
+ */
+void pn_mem_swhist_record(uint64_t lo, uint64_t hi, uint64_t end_ns, const void *by);
+
+/**
+ * Formats the placed-segment and recent-swap crash report lines without locking or allocating.
+ *
+ * # Safety
+ * `sym_off` and `emit` (when provided) must be async-signal-safe and avoid re-entering this ring.
+ */
+void pn_mem_fault_explain(uint64_t addr,
+                          bool in_seg,
+                          uint64_t seg_lo,
+                          uint64_t seg_hi,
+                          int32_t seg_refs,
+                          bool seg_fd_alias,
+                          int32_t nsg,
+                          uint64_t now_ns,
+                          size_t (*sym_off)(const void*),
+                          void (*emit)(const char*, size_t));
+
+/**
+ * Returns placed segments (and placed virtual-pool runs) in address order, cached per
+ * `(sg, sp, max)` generation pair.
+ *
+ * # Safety
+ * `host` must be valid; `lo`, `hi`, and `bda` must be writable for `max` entries when `max > 0`.
+ */
+int32_t pn_mem_chunks_get(const struct PnChunksHost *host,
+                          uint64_t sg,
+                          uint64_t sp,
+                          uint64_t *lo,
+                          uint64_t *hi,
+                          uint64_t *bda,
+                          int32_t max);
+
+/**
+ * Accounts one `place_pool` call and returns `true` when `tot` crossed a 256 MiB step.
+ */
+bool pn_mem_place_account(uint64_t tot, uint64_t mine, uint64_t dt_ns);
+
+/**
+ * Writes cumulative placement counters into non-null output pointers.
+ *
+ * # Safety
+ * Non-null output pointers must be writable.
+ */
+void pn_mem_place_totals(uint64_t *place_ns, uint64_t *place_bytes, uint64_t *place_n);
+
+/**
+ * Accumulates placement phase timings and logs every 256 placements via `log_cb`.
+ *
+ * # Safety
+ * `log_cb` may be null.
+ */
+void pn_mem_place_phases_record(uint64_t p0,
+                                uint64_t p1,
+                                uint64_t p2,
+                                uint64_t p3,
+                                uint64_t p4,
+                                uint64_t p5,
+                                uint64_t maps_lines,
+                                int32_t maps_n,
+                                int32_t maps_max,
+                                uint64_t pend_n,
+                                uint64_t pend_ns,
+                                void (*log_cb)(void*, int32_t, const char*),
+                                void *ctx);
+
+/**
+ * Emits release-hole log lines for up to `npart` recorded holes after table locks drop.
+ *
+ * # Safety
+ * `parts` must be readable for `npart` items when `npart > 0`.
+ */
+void pn_mem_rel_log_holes(const struct PnMemRelHole *parts,
+                          size_t npart,
+                          uint64_t rel_lo,
+                          uint64_t rel_len,
+                          int32_t nholes,
+                          uint64_t hbytes,
+                          void (*log_cb)(void*, int32_t, const char*),
+                          void *ctx);
+
+/**
+ * Sums the total byte span of `holes`.
+ *
+ * # Safety
+ * `holes` must be null or readable for `nh` items.
+ */
+size_t pn_mem_holes_span_bytes(const struct PnMemRange *holes, size_t nh);
+
+/**
+ * Write-protects readable/writable hole runs via `sw_mprotect_cb` and copies readable hole bytes
+ * end-to-end into `hsave`.
+ *
+ * # Safety
+ * `holes` must hold `nh` items, `hr` must hold `nhr` items, and `hsave` must hold the sum of
+ * hole lengths.
+ */
+void pn_mem_compact_save_holes(const struct PnMemRange *holes,
+                               size_t nh,
+                               const struct PnMemProtRun *hr,
+                               size_t nhr,
+                               uint8_t *hsave,
+                               void (*mprotect_cb)(uint64_t, size_t, int32_t));
+
+/**
+ * Copies saved hole bytes from `hsave` back into the newly placed segment memory.
+ *
+ * # Safety
+ * `holes` must hold `nh` items and `hsave` must hold the sum of hole lengths.
+ */
+void pn_mem_compact_restore_holes(const struct PnMemRange *holes, size_t nh, const uint8_t *hsave);
+
+/**
+ * Formats periodic hole-compaction log line (`c < 8 || (c & 63) == 0`).
+ *
+ * # Safety
+ * `out` must be null or writable for `cap` bytes.
+ */
+bool pn_mem_compact_holes_log(uint64_t lo,
+                              size_t n,
+                              int32_t nh,
+                              size_t hbytes,
+                              uint64_t dt_ns,
+                              int32_t left_holes,
+                              char *out,
+                              size_t cap);
+
+/**
+ * Runs one periodic `vk-maps` budget tick (called every 5 s from the background thread).
+ *
+ * # Safety
+ * `input`, `line_due`, and `out` must be null or valid pointers.
+ */
+void pn_mem_mb_tick_step(const struct PnMbTickIn *input,
+                         int32_t *line_due,
+                         int32_t (*snapshot_segs)(void*, uint64_t*, uint64_t*, int32_t*, int32_t),
+                         bool (*compact_seg)(void*, uint64_t, uint64_t),
+                         uint64_t (*mono_ns)(void*),
+                         void (*log_cb)(void*, int32_t, const char*),
+                         void *ctx,
+                         struct PnMbTickOut *out);
+
+/**
+ * Starts the background `vk-maps` thread once when `enabled` is `true`.
+ *
+ * # Safety
+ * `tick_fn` (when provided) must be safe to call repeatedly from a detached background thread.
+ */
+void pn_mem_maps_start(bool enabled,
+                       void (*tick_fn)(int32_t*),
+                       void (*log_cb)(void*, int32_t, const char*),
+                       void *ctx);
+
+/**
+ * Emits one-time/first-8 diagnostic lines for `gpb_pool_add` outside pool/placement locks.
+ *
+ * # Safety
+ * `log_cb` may be null.
+ */
+void pn_mem_pool_add_log(bool lazy,
+                         bool part,
+                         bool placed,
+                         bool first,
+                         uint64_t mem,
+                         uint64_t size,
+                         uint64_t part_gran,
+                         uint64_t part_min,
+                         uint64_t bda,
+                         uint64_t dt_ns,
+                         void (*log_cb)(void*, int32_t, const char*),
                          void *ctx);
 
 /**

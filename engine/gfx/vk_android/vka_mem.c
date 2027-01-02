@@ -186,6 +186,8 @@ static int prot_runs_text(uintptr_t lo, uintptr_t hi, prun *out, int max) {
 }
 // Swap hole check and driver reservation learning (rt-memory mem_diag.rs).
 static void mem_log(int lvl, const char *s);
+static void fb_cb_log(void *ctx, int lvl, const char *s);
+static uint64_t fb_cb_mono_ns(void *ctx);
 static void sw_hole_check(uintptr_t lo, size_t n, int freed, const char *what) {
     if (pn_mem_sw_hole_check((uint64_t)lo, n, freed != 0, what, &g_maps_lines, mem_log)) g_sw_fail = 1;
 }
@@ -784,8 +786,6 @@ void *vka_mem_mapped(size_t n) {
 static void lazy_release_note(uintptr_t lo, uintptr_t hi);
 static void fb_cb_lock_pl(void *ctx);
 static void fb_cb_unlock_pl(void *ctx);
-static void fb_cb_log(void *ctx, int lvl, const char *s);
-static uint64_t fb_cb_mono_ns(void *ctx);
 int vka_mem_release(uintptr_t lo, uintptr_t hi) {
     if (!vka_ok() || hi <= lo) return 0;
     segvec v = {0};

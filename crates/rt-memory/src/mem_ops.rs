@@ -24,7 +24,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
 
-fn emit_log(cb: Option<extern "C" fn(*mut c_void, i32, *const c_char)>, ctx: *mut c_void, lvl: i32, msg: &str) {
+fn emit_log(
+    cb: Option<extern "C" fn(*mut c_void, i32, *const c_char)>,
+    ctx: *mut c_void,
+    lvl: i32,
+    msg: &str,
+) {
     if let Some(f) = cb {
         if let Ok(cs) = std::ffi::CString::new(msg) {
             f(ctx, lvl, cs.as_ptr());
@@ -40,9 +45,7 @@ fn emit_log(cb: Option<extern "C" fn(*mut c_void, i32, *const c_char)>, ctx: *mu
 pub struct PnChunksHost {
     pub ctx: *mut c_void,
     pub sparse_has: Option<extern "C" fn(*mut c_void) -> bool>,
-    pub sparse_runs: Option<
-        extern "C" fn(*mut c_void, *mut u64, *mut u64, *mut u64, i32) -> i32,
-    >,
+    pub sparse_runs: Option<extern "C" fn(*mut c_void, *mut u64, *mut u64, *mut u64, i32) -> i32>,
     pub export_locked: Option<
         extern "C" fn(
             *mut c_void,
@@ -350,7 +353,12 @@ pub unsafe extern "C" fn pn_mem_place_phases_record(
         };
         if should_log {
             unsafe {
-                crate::place_diag::pn_mem_place_diag_line(pend_n, pend_ns, dg.as_mut_ptr(), dg.len());
+                crate::place_diag::pn_mem_place_diag_line(
+                    pend_n,
+                    pend_ns,
+                    dg.as_mut_ptr(),
+                    dg.len(),
+                );
             }
             let a = unsafe { core::ffi::CStr::from_ptr(msg.as_ptr()) }.to_string_lossy();
             let b = unsafe { core::ffi::CStr::from_ptr(dg.as_ptr()) }.to_string_lossy();
@@ -619,10 +627,22 @@ impl MapsTickState {
             return true;
         }
         let c = need.saturating_add(need / 2).saturating_add(64);
-        if self.lo.try_reserve(c.saturating_sub(self.lo.len())).is_err()
-            || self.hi.try_reserve(c.saturating_sub(self.hi.len())).is_err()
-            || self.pc.try_reserve(c.saturating_sub(self.pc.len())).is_err()
-            || self.fa.try_reserve(c.saturating_sub(self.fa.len())).is_err()
+        if self
+            .lo
+            .try_reserve(c.saturating_sub(self.lo.len()))
+            .is_err()
+            || self
+                .hi
+                .try_reserve(c.saturating_sub(self.hi.len()))
+                .is_err()
+            || self
+                .pc
+                .try_reserve(c.saturating_sub(self.pc.len()))
+                .is_err()
+            || self
+                .fa
+                .try_reserve(c.saturating_sub(self.fa.len()))
+                .is_err()
         {
             return false;
         }
@@ -635,13 +655,19 @@ impl MapsTickState {
 }
 
 static MAPS_TICK: Mutex<Option<MapsTickState>> = Mutex::new(None);
-static MAPS_HIST_CTX: Mutex<(usize, Option<extern "C" fn(*mut c_void, i32, *const c_char)>)> =
-    Mutex::new((0, None));
+static MAPS_HIST_CTX: Mutex<(
+    usize,
+    Option<extern "C" fn(*mut c_void, i32, *const c_char)>,
+)> = Mutex::new((0, None));
 
 extern "C" fn mb_hist_trampoline(line: *const c_char) {
     if let Ok(guard) = MAPS_HIST_CTX.lock() {
         if let Some(f) = guard.1 {
-            f(core::ptr::with_exposed_provenance_mut::<c_void>(guard.0), 1, line);
+            f(
+                core::ptr::with_exposed_provenance_mut::<c_void>(guard.0),
+                1,
+                line,
+            );
         }
     }
 }
@@ -649,7 +675,11 @@ extern "C" fn mb_hist_trampoline(line: *const c_char) {
 extern "C" fn mb_compact_trampoline(lvl: i32, line: *const c_char) {
     if let Ok(guard) = MAPS_HIST_CTX.lock() {
         if let Some(f) = guard.1 {
-            f(core::ptr::with_exposed_provenance_mut::<c_void>(guard.0), lvl, line);
+            f(
+                core::ptr::with_exposed_provenance_mut::<c_void>(guard.0),
+                lvl,
+                line,
+            );
         }
     }
 }
@@ -695,7 +725,13 @@ pub unsafe extern "C" fn pn_mem_mb_tick_step(
         };
         let cap = st.lo.len() as i32;
         let mut nseg = match snapshot_segs {
-            Some(f) => f(ctx, st.lo.as_mut_ptr(), st.hi.as_mut_ptr(), st.fa.as_mut_ptr(), cap),
+            Some(f) => f(
+                ctx,
+                st.lo.as_mut_ptr(),
+                st.hi.as_mut_ptr(),
+                st.fa.as_mut_ptr(),
+                cap,
+            ),
             None => 0,
         };
         if nseg < 0 {
@@ -707,7 +743,9 @@ pub unsafe extern "C" fn pn_mem_mb_tick_step(
                     log_cb,
                     ctx,
                     2,
-                    &format!("memory maps: no memory for the list of {nseg} segments: the maps budget skips this check"),
+                    &format!(
+                        "memory maps: no memory for the list of {nseg} segments: the maps budget skips this check"
+                    ),
                 );
                 return;
             }
@@ -776,9 +814,17 @@ pub unsafe extern "C" fn pn_mem_mb_tick_step(
         let mut npieced = 0i32;
         let mut inseg = 0i64;
         unsafe {
-            crate::mapbudget::pn_mem_mb_count_pieced(st.pc.as_ptr(), nseg, &mut npieced, &mut inseg);
+            crate::mapbudget::pn_mem_mb_count_pieced(
+                st.pc.as_ptr(),
+                nseg,
+                &mut npieced,
+                &mut inseg,
+            );
         }
-        if shed > 0 && inp.maps_mode < 2 && now_fn().wrapping_sub(st.last_compact_ns) >= 20_000_000_000 {
+        if shed > 0
+            && inp.maps_mode < 2
+            && now_fn().wrapping_sub(st.last_compact_ns) >= 20_000_000_000
+        {
             let mut idx = [0i32; 8];
             let mut covered = 0i64;
             let k = unsafe {
@@ -832,7 +878,11 @@ pub unsafe extern "C" fn pn_mem_mb_tick_step(
         }
         let now = now_fn();
         let due_flag = !line_due.is_null() && unsafe { *line_due != 0 };
-        if due_flag || act || step != st.last_step || now.wrapping_sub(st.last_line_ns) >= 60_000_000_000 {
+        if due_flag
+            || act
+            || step != st.last_step
+            || now.wrapping_sub(st.last_line_ns) >= 60_000_000_000
+        {
             let mut msg = [0 as c_char; 512];
             unsafe {
                 crate::stats::pn_mem_format_maps_summary(
@@ -929,7 +979,12 @@ pub unsafe extern "C" fn pn_mem_maps_start(
                         }
                     });
                 if res.is_err() {
-                    emit_log(log_cb, ctx, 2, "memory maps: the counting thread did not start");
+                    emit_log(
+                        log_cb,
+                        ctx,
+                        2,
+                        "memory maps: the counting thread did not start",
+                    );
                 }
             },
             |lvl, msg| emit_log(log_cb, ctx, lvl, msg),
@@ -1074,7 +1129,10 @@ mod tests {
         assert!(!cache.matches(16, 1, 2));
         assert!(!cache.matches(32, 1, 1));
         assert_eq!(cache.n, 2);
-        assert_eq!(&cache.data[..6], &[0x1000, 0x3000, 0x2000, 0x4000, 0xa, 0xb]);
+        assert_eq!(
+            &cache.data[..6],
+            &[0x1000, 0x3000, 0x2000, 0x4000, 0xa, 0xb]
+        );
     }
 
     #[test]
@@ -1141,11 +1199,29 @@ mod tests {
         let mut buf = [0 as c_char; 256];
         for _ in 0..8 {
             assert!(unsafe {
-                pn_mem_compact_holes_log(0x1000, 0x2000, 2, 1 << 20, 1_500_000, 3, buf.as_mut_ptr(), buf.len())
+                pn_mem_compact_holes_log(
+                    0x1000,
+                    0x2000,
+                    2,
+                    1 << 20,
+                    1_500_000,
+                    3,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                )
             });
         }
         assert!(!unsafe {
-            pn_mem_compact_holes_log(0x1000, 0x2000, 2, 1 << 20, 1_500_000, 3, buf.as_mut_ptr(), buf.len())
+            pn_mem_compact_holes_log(
+                0x1000,
+                0x2000,
+                2,
+                1 << 20,
+                1_500_000,
+                3,
+                buf.as_mut_ptr(),
+                buf.len(),
+            )
         });
     }
 
@@ -1153,18 +1229,44 @@ mod tests {
     fn pool_add_log_state_respects_once_first_and_red_caps() {
         let mut st = PoolAddLogState::new();
         let mut out = Vec::new();
-        st.emit(true, true, false, 0x1000, 64 << 20, 16 << 20, 1024 << 20, 0, 0, |l, m| {
-            out.push((l, m.to_owned()));
-        });
+        st.emit(
+            true,
+            true,
+            false,
+            0x1000,
+            64 << 20,
+            16 << 20,
+            1024 << 20,
+            0,
+            0,
+            |l, m| {
+                out.push((l, m.to_owned()));
+            },
+        );
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].0, 1);
-        assert!(out[0].1.contains("placed when the GPU is first given an address in it"));
+        assert!(
+            out[0]
+                .1
+                .contains("placed when the GPU is first given an address in it")
+        );
         assert!(out[1].1.contains("placed by parts of 16 MiB"));
 
         out.clear();
-        st.emit(true, true, false, 0x2000, 64 << 20, 16 << 20, 1024 << 20, 0, 0, |l, m| {
-            out.push((l, m.to_owned()));
-        });
+        st.emit(
+            true,
+            true,
+            false,
+            0x2000,
+            64 << 20,
+            16 << 20,
+            1024 << 20,
+            0,
+            0,
+            |l, m| {
+                out.push((l, m.to_owned()));
+            },
+        );
         assert!(out.is_empty());
 
         for _ in 0..10 {
@@ -1173,12 +1275,26 @@ mod tests {
             });
         }
         assert_eq!(out.len(), 8);
-        assert!(out.iter().all(|(l, m)| *l == 2 && m.contains("not in placed memory")));
+        assert!(
+            out.iter()
+                .all(|(l, m)| *l == 2 && m.contains("not in placed memory"))
+        );
 
         out.clear();
-        st.emit(false, false, true, 0x4000, 4096, 0, 0, 0xdead, 1_500_000, |l, m| {
-            out.push((l, m.to_owned()));
-        });
+        st.emit(
+            false,
+            false,
+            true,
+            0x4000,
+            4096,
+            0,
+            0,
+            0xdead,
+            1_500_000,
+            |l, m| {
+                out.push((l, m.to_owned()));
+            },
+        );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].0, 1);
         assert!(out[0].1.contains("0xdead"));

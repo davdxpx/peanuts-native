@@ -516,11 +516,23 @@ pub struct PnJoinDrainHost {
     pub sg_gen: Option<extern "C" fn(*mut c_void) -> u64>,
     pub join_cap: Option<extern "C" fn(*mut c_void, *mut bool, *mut bool) -> u64>,
     pub plan_rjoin: Option<
-        extern "C" fn(*mut c_void, u64, u64, u64, *mut i32, *mut i32, *mut u64, *mut u64, *mut bool, *mut bool) -> i32,
+        extern "C" fn(
+            *mut c_void,
+            u64,
+            u64,
+            u64,
+            *mut i32,
+            *mut i32,
+            *mut u64,
+            *mut u64,
+            *mut bool,
+            *mut bool,
+        ) -> i32,
     >,
     pub exec_join: Option<extern "C" fn(*mut c_void, i32, i32, i32) -> bool>,
     pub refuse: Option<extern "C" fn(*mut c_void, u64, u64, u64)>,
-    pub plan_contig: Option<extern "C" fn(*mut c_void, u64, *mut i32, *mut i32, *mut u64, *mut u64) -> bool>,
+    pub plan_contig:
+        Option<extern "C" fn(*mut c_void, u64, *mut i32, *mut i32, *mut u64, *mut u64) -> bool>,
     pub log: Option<extern "C" fn(*mut c_void, i32, *const c_char)>,
 }
 
@@ -553,7 +565,18 @@ pub unsafe extern "C" fn pn_mem_rjoin_drain(host: *const PnJoinDrainHost) {
             let mut all_shadow = false;
             let mut neg = false;
             let plan = match h.plan_rjoin {
-                Some(f) => f(h.ctx, rq.a, rq.e, cap, &mut k0, &mut k1, &mut clo, &mut chi, &mut all_shadow, &mut neg),
+                Some(f) => f(
+                    h.ctx,
+                    rq.a,
+                    rq.e,
+                    cap,
+                    &mut k0,
+                    &mut k1,
+                    &mut clo,
+                    &mut chi,
+                    &mut all_shadow,
+                    &mut neg,
+                ),
                 None => 0,
             };
             let mut done = false;
@@ -657,7 +680,13 @@ pub unsafe extern "C" fn pn_mem_contig_drain(host: *const PnJoinDrainHost) {
                 break;
             }
             if unsafe {
-                pn_mem_cjoin_log_line(k1 - k0 + 1, clo, chi.saturating_sub(clo), msg.as_mut_ptr(), msg.len())
+                pn_mem_cjoin_log_line(
+                    k1 - k0 + 1,
+                    clo,
+                    chi.saturating_sub(clo),
+                    msg.as_mut_ptr(),
+                    msg.len(),
+                )
             } {
                 if let Some(f) = h.log {
                     f(h.ctx, 1, msg.as_ptr());
@@ -746,13 +775,17 @@ pub unsafe extern "C" fn pn_mem_rjoin_queue(
                 let w = if why.is_null() {
                     ""
                 } else {
-                    unsafe { core::ffi::CStr::from_ptr(why) }.to_str().unwrap_or("")
+                    unsafe { core::ffi::CStr::from_ptr(why) }
+                        .to_str()
+                        .unwrap_or("")
                 };
                 let rptr = crate::stats::pn_mem_rjoin_reason(plan, measured, pressed, cap);
                 let r = if rptr.is_null() {
                     "refused"
                 } else {
-                    unsafe { core::ffi::CStr::from_ptr(rptr) }.to_str().unwrap_or("refused")
+                    unsafe { core::ffi::CStr::from_ptr(rptr) }
+                        .to_str()
+                        .unwrap_or("refused")
                 };
                 let msg = format!(
                     "virtual pool range {a:#x}+{:#x} ({w}): cross-pool join refused ({r})",

@@ -1445,9 +1445,20 @@ mod tests {
     fn swap_hist_reports_newest_first_max_six_and_miss() {
         let hist = SwapHist::new();
         let mut lines = Vec::new();
-        hist.explain(0x5000, false, 0, 0, 0, false, 3, 10_000_000_000, |_| 0, |s| {
-            lines.push(s.to_owned());
-        });
+        hist.explain(
+            0x5000,
+            false,
+            0,
+            0,
+            0,
+            false,
+            3,
+            10_000_000_000,
+            |_| 0,
+            |s| {
+                lines.push(s.to_owned());
+            },
+        );
         assert_eq!(
             lines,
             vec![
@@ -1491,9 +1502,20 @@ mod tests {
             hist.record(0x1000, 0x2000, i * 1_000_000, 0);
         }
         lines.clear();
-        hist.explain(0x5000, false, 0, 0, 0, false, 1, 0, |_| 0, |s| {
-            lines.push(s.to_owned());
-        });
+        hist.explain(
+            0x5000,
+            false,
+            0,
+            0,
+            0,
+            false,
+            1,
+            0,
+            |_| 0,
+            |s| {
+                lines.push(s.to_owned());
+            },
+        );
         assert_eq!(
             lines[1],
             "[dm] fault placed: none of the last 64 swaps (of 80) covered it"
