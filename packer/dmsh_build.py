@@ -64,6 +64,25 @@ def early_fragment_tests(ctl, code):
     is left as it is: tested early, the depth it computes would not be the one tested"""
     return len(ctl) > 0x718 and ctl[0x718] != 0 and len(code) >= 0x50 and not struct.unpack_from('<I', code, 19 * 4)[0] & 2
 
+def unity_acescc_lut(code):
+    """Unity Post Processing v1's colour grading LUT generator (Hidden/Post FX/Lut Generator) with its two half-precision subnormal constants, 2^-15 and 2^-16, put back.
+    ACES_to_ACEScc compares each channel with 2^-15 and takes log2(x * 0.5 + 2^-16) below it; the Switch build of the shader lost both, so black takes log2(0) and the
+    whole LUT comes out wrong (Outer Wilds drew every scene grey with dark rings). Matched by the code's bytes from the SPH on, so every other shader and every other
+    build of this one is translated as it is. The seven instruction words are Banana Native's (seedds/nxnative, MIT, dmsh_build.py unity_acescc_lut). -> the code"""
+    import hashlib
+    if len(code) != 4304 or hashlib.sha256(code).hexdigest() != '4beffc02e07565c3d9ee6e3b33d6f456f4eae4d16fbe2986417b5d9986a00b00': return code
+    patched = bytearray(code)
+    # RRO.EX2 R5, R5 does nothing in the translator: its slot loads 2^-16 into the unused R254. Each low branch then computes x * 0.5 + 2^-16 and tests x < 2^-15
+    for offset, word in ((0x148, 0x010378000007F0FE),   # MOV32I R254, 2^-16
+                         (0x248, 0x32807F3F00070402),   # FFMA R2, R4, 0.5, R254
+                         (0x260, 0x36B103B800070407),   # FSETP.LT.AND P0, PT, R4, 2^-15, PT
+                         (0x278, 0x32807F3F00070503),   # FFMA R3, R5, 0.5, R254
+                         (0x280, 0x36B103B80007050F),   # FSETP.LT.AND P1, PT, R5, 2^-15, PT
+                         (0x2F8, 0x32807F3F00070503),   # FFMA R3, R5, 0.5, R254
+                         (0x348, 0x36B103B800070507)):  # FSETP.LT.AND P0, PT, R5, 2^-15, PT
+        struct.pack_into('<Q', patched, offset, word)
+    return bytes(patched)
+
 def job_for(key, name, rec, w):
     ci = rec.find(bytes.fromhex('34127698')); code = rec[0x38:ci]; stage = name[:2]
     extra = {}
@@ -89,6 +108,7 @@ def job_for(key, name, rec, w):
             # Stripping only 0x30 made the translator decode from +0x30: the control word every 32 bytes is off by 0x10 and the jump tables of indirect BRX (relative to the program start) are all misplaced → particle / post-effect compute shaders loop forever and hang the GPU.
             if any(code[0x30:0x100]): sys.exit(f'[RED] {key}: compute code area +0x30..+0x100 is not all zero, so the instructions do not start at +0x100')
             code = code[0x100:]
+        if stage == 'ps': code = unity_acescc_lut(code)
         tf = tf_layout(key, rec[ci:]) if stage in ('vs', 'gs') else None
         if tf: extra['tf'] = tf
         if stage == 'ps' and early_fragment_tests(rec[ci:], code): extra['early_fragment_tests'] = True

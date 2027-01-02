@@ -247,6 +247,39 @@ pub fn early_fragment_tests(ctl: &[u8], code_after_hdr: &[u8]) -> bool {
         && (u32::from_le_bytes(code_after_hdr[19 * 4..20 * 4].try_into().unwrap()) & 2) == 0
 }
 
+/// [`unity_acescc_lut`]'s shader from its SPH on: its length, its SHA-256 and the seven
+/// instruction words it gets (offset, word).
+const ACESCC_LUT_LEN: usize = 4304;
+const ACESCC_LUT_SHA256: &str = "4beffc02e07565c3d9ee6e3b33d6f456f4eae4d16fbe2986417b5d9986a00b00";
+const ACESCC_LUT_WORDS: [(usize, u64); 7] = [
+    (0x148, 0x0103_7800_0007_F0FE), // MOV32I R254, 2^-16
+    (0x248, 0x3280_7F3F_0007_0402), // FFMA R2, R4, 0.5, R254
+    (0x260, 0x36B1_03B8_0007_0407), // FSETP.LT.AND P0, PT, R4, 2^-15, PT
+    (0x278, 0x3280_7F3F_0007_0503), // FFMA R3, R5, 0.5, R254
+    (0x280, 0x36B1_03B8_0007_050F), // FSETP.LT.AND P1, PT, R5, 2^-15, PT
+    (0x2F8, 0x3280_7F3F_0007_0503), // FFMA R3, R5, 0.5, R254
+    (0x348, 0x36B1_03B8_0007_0507), // FSETP.LT.AND P0, PT, R5, 2^-15, PT
+];
+
+/// Puts back the two half-precision subnormal constants that Unity Post Processing v1's colour
+/// grading LUT generator lost, matching `dmsh_build.py:unity_acescc_lut` (its comment has the
+/// reason and the words' source). Any other code stays as it is. Returns whether it was that shader.
+pub fn unity_acescc_lut(code_after_hdr: &mut [u8]) -> bool {
+    if code_after_hdr.len() != ACESCC_LUT_LEN
+        || hex::encode(Sha256::digest(&*code_after_hdr)) != ACESCC_LUT_SHA256
+    {
+        return false;
+    }
+    write_acescc_lut_words(code_after_hdr);
+    true
+}
+
+fn write_acescc_lut_words(code: &mut [u8]) {
+    for (offset, word) in ACESCC_LUT_WORDS {
+        code[offset..offset + 8].copy_from_slice(&word.to_le_bytes());
+    }
+}
+
 /// Reads a domain shader's tessellation execution modes from its control section
 /// (`vk_android_build.py:tess_mode_read`).
 pub fn tess_mode_read(rec: &[u8]) -> Option<[Option<u32>; 3]> {
@@ -575,6 +608,28 @@ pub fn ubo_tex_c2_sampler(name: &str) -> Option<((u32, u32), Option<u32>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unity_acescc_lut_leaves_other_code_as_it_is() {
+        for len in [0, 64, ACESCC_LUT_LEN - 8, ACESCC_LUT_LEN] {
+            let mut code = vec![0x5A; len];
+            assert!(!unity_acescc_lut(&mut code), "{len} bytes");
+            assert!(code.iter().all(|&b| b == 0x5A), "{len} bytes");
+        }
+    }
+
+    #[test]
+    fn unity_acescc_lut_writes_its_seven_words_only() {
+        let mut code = vec![0u8; ACESCC_LUT_LEN];
+        write_acescc_lut_words(&mut code);
+        let written: Vec<(usize, u64)> = code
+            .chunks_exact(8)
+            .enumerate()
+            .map(|(i, w)| (i * 8, u64::from_le_bytes(w.try_into().unwrap())))
+            .filter(|&(_, w)| w != 0)
+            .collect();
+        assert_eq!(written, ACESCC_LUT_WORDS);
+    }
 
     #[test]
     fn phase_split_and_lpt_ordering() {

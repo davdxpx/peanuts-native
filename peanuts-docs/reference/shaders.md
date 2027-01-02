@@ -2428,6 +2428,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Check:** `packer/tests/test_atom_cas.py` (synthetic shaders: one compare-exchange each, value then comparator; the shared word (Ra >> 2) + Imm22, the global address with a negative Imm20, RZ as both operands, Device scope and Relaxed semantics, the old value stored to Rd, `spirv-val` clean; 64-bit left out); it fails on the translator before the change.
 - **Found on:** [Minecraft Dungeons II](../../games/0100A7C01B792000/README.md#gpu-hang-at-the-cutscene-that-leaves-squid-coast) 1.1.3.0 (issue #1001): 4 of its 15,826 shaders change, among them the brightest-pixel pass that hung at the boat cutscene; a translator mechanism, for every game whose shaders use `ATOM.CAS` / `ATOMS.CAS`.
 
+### Unity Post Processing v1's colour grading LUT lost its half subnormal constants
+
+- **Symptom:** every scene grey, with dark rings around bright stars (Outer Wilds on Turnip; black on Qualcomm's driver, where the LUT's one draw was also skipped by background pipelines).
+- **Cause:** `Hidden/Post FX/Lut Generator` (pixel shader `1336ea8a75a3b653`) builds the 1024 x 32 colour grading LUT. Its ACEScc conversion compares against 2^-15 and adds 2^-16, both half-precision subnormals; the Switch build of the shader has neither, so black takes `log2(0)`. Making `log2(0)` return -inf in the translator did not change the picture.
+- **Fix:** `unity_acescc_lut` in `dmsh_build.py`, and the same in Rust in `crates/shader-chain/src/job.rs`, rewrites seven instruction words of exactly that code, matched by its SHA-256 from the SPH on (Banana Native's patch). A shader chain change: only a library with this shader gets a different entry.
+- **Found on:** [Outer Wilds](../../games/01003DC0144B6000/README.md) (Unity 2019.4.40f1), GitHub issue #2141.
+
 ## Optional page candidates for compute-mesh raw loads
 
 - **Symptom:** cached raw-load helpers still enter a full pool-table search on cold words whose pools cover no complete 2 MiB hint chunk.

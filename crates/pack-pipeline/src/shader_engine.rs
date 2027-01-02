@@ -32,7 +32,7 @@ use shader_chain::delta::{self, MANIFEST, Manifest};
 use shader_chain::error::ShaderChainError;
 use shader_chain::job::{
     CTL_MAGIC_BYTES, ShaderJob, ShaderJobEntry, early_fragment_tests, extract_ps_input_locations,
-    is_nvn2_ctl, order_jobs, pairs_tag, split_btcd_record, tess_mode_read,
+    is_nvn2_ctl, order_jobs, pairs_tag, split_btcd_record, tess_mode_read, unity_acescc_lut,
 };
 use shader_chain::library::{
     BlobSource, LibraryEntryInput, LibraryHeaderMeta, LibraryReader, ModuleWriteSpec,
@@ -852,7 +852,7 @@ fn extract_code_and_c1(key: &str, rec: &[u8], stage: Stage) -> Result<ExtractedS
         code_raw
     };
 
-    let code = if stage != Stage::Cs {
+    let mut code = if stage != Stage::Cs {
         if code_slice.len() > 0x30 {
             code_slice[0x30..].to_vec()
         } else {
@@ -869,6 +869,9 @@ fn extract_code_and_c1(key: &str, rec: &[u8], stage: Stage) -> Result<ExtractedS
         code_slice.to_vec()
     };
 
+    if stage == Stage::Fs {
+        unity_acescc_lut(&mut code);
+    }
     let tf = if matches!(stage, Stage::Vs | Stage::Gs) {
         decode_tf_layout(ctl)
     } else {
