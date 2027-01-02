@@ -23,7 +23,12 @@ __attribute__((weak)) void dm_guest_frame_tick(void) {}   // rt-nvn host/frame.r
 __attribute__((weak)) void peanuts_tick(void);   // absent in a build without engine/peanuts
 __attribute__((weak)) int peanuts_ovl_corner(int slot, int dflt);   // the stats block's corner chosen in the launcher (crates/rt-companion/src/graph.rs); absent in a build without engine/peanuts
 // ---------- The window ----------
-static PnVkbGuestWindow g_guest_window;
+typedef struct { void *pmu, *pcv, **win_new; uint64_t *win_gen; const uint64_t *win_ack; const int *thread_up; void (*acquire)(void *); void (*release)(void *); } pres_win_ctx;
+void vka_pres_set_window(const pres_win_ctx *ctx, void *w);
+void *vka_pres_guest_acquire(const pres_win_ctx *ctx, uint64_t *epoch);
+void *vka_pres_guest_begin(const pres_win_ctx *ctx, uint64_t epoch);
+void vka_pres_guest_end(const pres_win_ctx *ctx);
+void vka_pres_panel_line(uint64_t frame, const double *iv_ms, uint32_t n, uint64_t nominal_ns, uint64_t tick_ns, uint64_t panel_ns, uint64_t seed_ns, int pace_panel, int local_play, int grid_on, uint32_t grid_timed, uint32_t grid_presents, uint32_t grid_late, int comp_state, uint32_t comp_polls);
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pcv = PTHREAD_COND_INITIALIZER;
 static ANativeWindow *g_win_new; static uint64_t g_win_gen, g_win_ack;   // set by nxhost_set_window; the present thread takes it and acknowledges the generation
@@ -31,56 +36,17 @@ static int g_thread_up;
 // Display.getPresentationDeadlineNanos(), updated by the game window on the UI thread.
 static _Atomic uint64_t g_presentation_deadline;
 void nxhost_presentation_deadline_set(uint64_t ns) { atomic_store_explicit(&g_presentation_deadline, ns, memory_order_relaxed); }
-static void *selftest_main(void *arg);
-void nxhost_set_window(ANativeWindow *w) {
-    static int first = 1;
-    if (w) ANativeWindow_acquire(w);
-    // No vka_init() here: this runs on the launcher's UI thread (Native.start, surfaceCreated), and creating the device inside the driver can take over 10 s
-    // (issue 251: Exynos Xclipse RADV, ioctl in vkCreateDevice), which Android reports as an ANR. The host thread's first Vulkan call makes the device; the present
-    // thread starts with it and takes the window from g_win_new (window_take), so a window that came first waits there.
-    pthread_mutex_lock(&g_pmu);
-    if (w != g_win_new) {  // never submit against a replaced guest window.
-        pn_vkb_guest_window_invalidate(&g_guest_window);
-        while (g_guest_window.users) pthread_cond_wait(&g_pcv, &g_pmu);
-        g_guest_window.available = w != NULL;
-    }
-    if (g_win_new) ANativeWindow_release(g_win_new);   // never taken by the present thread
-    g_win_new = w; uint64_t gen = ++g_win_gen;
-    pthread_cond_broadcast(&g_pcv);
-    if (!w && g_thread_up) {   // surfaceDestroyed: the swapchain must be gone before the launcher returns
-        struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_sec += 2;
-        while (g_win_ack < gen) if (pthread_cond_timedwait(&g_pcv, &g_pmu, &dl)) { VRED("the present thread did not let the window go within 2 s"); break; }
-    }
-    pthread_mutex_unlock(&g_pmu);
-    VLOG("window %p%s", (void *)w, w ? "" : " (none: presents are dropped)");
-    int st_frames = 0;
-    if (first && w) st_frames = vka_rt_selftest_frames();
-    if (first && w && st_frames > 0) { first = 0; pthread_t th; if (!pthread_create(&th, NULL, selftest_main, (void *)(intptr_t)st_frames)) pthread_detach(th); }
-    if (w) first = 0;
-}
-
+static void win_acq(void *w) { ANativeWindow_acquire((ANativeWindow *)w); }
+static void win_rel(void *w) { ANativeWindow_release((ANativeWindow *)w); }
+static pres_win_ctx win_ctx(void) { return (pres_win_ctx){&g_pmu, &g_pcv, (void **)&g_win_new, &g_win_gen, &g_win_ack, &g_thread_up, win_acq, win_rel}; }
+// No vka_init() here: this runs on the launcher's UI thread (Native.start, surfaceCreated), and creating the device inside the driver can take over 10 s
+// (issue 251: Exynos Xclipse RADV, ioctl in vkCreateDevice), which Android reports as an ANR. The host thread's first Vulkan call makes the device; the present
+// thread starts with it and takes the window from g_win_new (window_take), so a window that came first waits there.
+void nxhost_set_window(ANativeWindow *w) { pres_win_ctx c = win_ctx(); vka_pres_set_window(&c, w); }
 // guest WSI borrows the window only while NVN does not own presentation.
-ANativeWindow *vka_guest_acquire_window(uint64_t *epoch) {
-    pthread_mutex_lock(&g_pmu);
-    *epoch = g_guest_window.epoch;
-    ANativeWindow *w = !g_thread_up && g_win_new && pn_vkb_guest_window_enter(&g_guest_window, *epoch) ? g_win_new : NULL;
-    if (w) ANativeWindow_acquire(w);
-    pthread_mutex_unlock(&g_pmu);
-    return w;
-}
-
-ANativeWindow *vka_guest_begin_wsi(uint64_t epoch) {
-    pthread_mutex_lock(&g_pmu);
-    ANativeWindow *w = !g_thread_up && pn_vkb_guest_window_enter(&g_guest_window, epoch) ? g_win_new : NULL;
-    pthread_mutex_unlock(&g_pmu);
-    return w;
-}
-
-void vka_guest_end_wsi(void) {
-    pthread_mutex_lock(&g_pmu);
-    if (!--g_guest_window.users && !g_guest_window.available) pthread_cond_broadcast(&g_pcv);
-    pthread_mutex_unlock(&g_pmu);
-}
+ANativeWindow *vka_guest_acquire_window(uint64_t *epoch) { pres_win_ctx c = win_ctx(); return (ANativeWindow *)vka_pres_guest_acquire(&c, epoch); }
+ANativeWindow *vka_guest_begin_wsi(uint64_t epoch) { pres_win_ctx c = win_ctx(); return (ANativeWindow *)vka_pres_guest_begin(&c, epoch); }
+void vka_guest_end_wsi(void) { pres_win_ctx c = win_ctx(); vka_pres_guest_end(&c); }
 
 // ---------- Swapchain ----------
 enum { NFRAME = 6, PQ = 8, PRING = 512 };
@@ -602,35 +568,13 @@ uint64_t vka_present_inline(const tex_t *t, double period_s, const int crop[4]) 
 }   // PEANUTS(upstream-candidate): the pin
 static void present_wait(uint64_t tk) { pthread_mutex_lock(&g_pmu); while (g_pq_done < tk) pthread_cond_wait(&g_pcv, &g_pmu); pthread_mutex_unlock(&g_pmu); }
 void gpb_present_flush(void) { pthread_mutex_lock(&g_pmu); uint64_t h = g_pq_in; pthread_mutex_unlock(&g_pmu); present_wait(h); }
-uint64_t gpb_acquire_fence(uint64_t presented) { return presented; }
 double gpb_presented_time(uint64_t n) { return pn_vkb_present_pres_lookup((const PnVkbPresEntry *)g_pres, PRING, n); }
 // The present tickets reserved and shown (the layer's frame history, rt-horizon host_os/vi.rs ListFrameHistory)
 void gpb_present_progress(uint64_t *queued, uint64_t *done) { pthread_mutex_lock(&g_pmu); *queued = g_pq_in; *done = g_pq_done; pthread_mutex_unlock(&g_pmu); }
 int gpb_has_window(void) { return g_sc.surface != 0; }
 int gpb_display_hz(void) { return pn_vkb_present_display_hz(g_sc.surface != 0, g_sc.rate.refresh); }
 uint64_t vka_refresh_ns(void) { return g_sc.rate.refresh; }   // the panel's refresh period (display timing; 0 = not known). Present thread
-int gpb_fps_target(void) {
-    static int v = -1;
-    if (v < 0) {
-#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
-        const struct PnEngineConfig *cfg = vka_rt_cfg();
-        if (!cfg) return 60;
-        v = pn_vkb_present_fps_target(cfg);
-#else
-        v = 60;
-#endif
-    }
-    return v;
-}
 uint64_t gpb_drawable_ns_take(void) { uint64_t v = g_drawable_ns; g_drawable_ns = 0; return v; }
-void gpb_xv_window_tex(uint64_t serial) { (void)serial; }
-// No display link on Android: hle_nvn.c paces acquires by its own clock, and FIFO plus display timing hold each image on screen
-int gpb_link_active(void) { return 0; }
-int gpb_link_rate(void) { return 0; }
-int gpb_link_stalled(void) { return 0; }
-int gpb_link_tick(uint64_t n, double *target, double *lead_ms, int *ticks, double *gap_ms) { (void)n; if (target) *target = 0; if (lead_ms) *lead_ms = 0; if (ticks) *ticks = 0; if (gap_ms) *gap_ms = 0; return 0; }
-int gpb_link_wait_tick(int vsyncs, uint64_t timeout_ns) { (void)vsyncs; (void)timeout_ns; return 0; }
-int gpb_link_wait_ticks(int ticks, uint64_t timeout_ns) { (void)ticks; (void)timeout_ns; return 0; }
 // PEANUTS begin: the panel's measured refresh for the host's pacing clocks, and the statistics line (pn_scheduler.h)
 // A pacing period in whole refreshes of the panel (DM_VK_PACE_PANEL, live, default 1): the acquire pacer's slot period (hle_nvn.c), the frame limiter's (rt-horizon host_os/fps_lock/limit.rs)
 // and the vi vsync event's (rt-horizon host_os/vsync.rs). The period as given when the switch is off, nothing is measured yet, it is no whole number of refreshes within 2 %,
@@ -658,23 +602,12 @@ void gpb_present_wait(uint64_t tk) {
 // the host's clock and the one it used at the last present
 int nxhost_peanuts_rt_state(void) __attribute__((weak)); unsigned peanuts_frame_polls(void) __attribute__((weak));
 void vka_panel_line(unsigned long long frame, const double *iv_ms, unsigned n, uint64_t nominal_ns, uint64_t tick_ns) {
-    uint64_t p = atomic_load_explicit(&g_panel_ns, memory_order_relaxed), seed = atomic_load_explicit(&g_panel_seed, memory_order_relaxed);
-    double ref = p ? p / 1e6 : seed ? seed / 1e6 : 1000.0 / 60;
-    uint32_t h[6];   // [0] no timing, [1..4] shown for 1 / 2 / 3 / 4+ refreshes, [5] discarded
-    pn_sched_panel_spread(iv_ms, n, ref, h);
-    char acq[160], line[512];
-    pn_sched_acq_wait_text(acq, sizeof acq);
-    PnVkbPanelLineInput in = {
-        .frame = frame, .panel_ns = p, .seed_ns = seed, .nominal_ns = nominal_ns, .tick_ns = tick_ns,
-        .pace_panel = pace_panel_on() != 0, .local_play = local_play() != 0, .grid_on = present_grid_on() != 0,
-        .grid_timed = atomic_exchange_explicit(&g_grid_timed, 0, memory_order_relaxed),
-        .grid_presents = atomic_exchange_explicit(&g_grid_presents, 0, memory_order_relaxed),
-        .grid_late = atomic_exchange_explicit(&g_grid_late, 0, memory_order_relaxed),
-        .hist = {h[0], h[1], h[2], h[3], h[4], h[5]},
-        .comp_state = &nxhost_peanuts_rt_state ? nxhost_peanuts_rt_state() : -1,
-        .comp_polls = &peanuts_frame_polls ? peanuts_frame_polls() : 0,
-    };
-    pn_vkb_present_panel_line(&in, acq, line, sizeof line);
-    VLOG("%s", line);
+    vka_pres_panel_line(frame, iv_ms, n, nominal_ns, tick_ns,
+        atomic_load_explicit(&g_panel_ns, memory_order_relaxed), atomic_load_explicit(&g_panel_seed, memory_order_relaxed),
+        pace_panel_on() != 0, local_play() != 0, present_grid_on() != 0,
+        atomic_exchange_explicit(&g_grid_timed, 0, memory_order_relaxed),
+        atomic_exchange_explicit(&g_grid_presents, 0, memory_order_relaxed),
+        atomic_exchange_explicit(&g_grid_late, 0, memory_order_relaxed),
+        &nxhost_peanuts_rt_state ? nxhost_peanuts_rt_state() : -1,
+        &peanuts_frame_polls ? peanuts_frame_polls() : 0);
 }
-static void *selftest_main(void *arg) { vka_fp_host("vk-selftest"); int r = nxhost_vk_selftest(NULL, (int)(intptr_t)arg); VLOG("selftest (NXHOST_VK_SELFTEST) ended: %s", r ? "FAILED" : "passed"); return NULL; }
