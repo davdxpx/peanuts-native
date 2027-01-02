@@ -815,6 +815,7 @@ int vka_init(void) {
     return g_state > 0;
 }
 int vka_ok(void) { return __atomic_load_n(&g_state, __ATOMIC_ACQUIRE) > 0; }
+int vka_gl_ahb_on(void) { return V.gl_ahb; }
 
 // ---------- Host-signalled timelines ----------
 // Some drivers turn a zero-timeout status query into a wait for the GPU: Turnip on KGSL before Mesa e984ef29 (2026-10-08, "tu/kgsl: Prevent indefinite wait times for
@@ -1708,7 +1709,7 @@ int vka_tail_copy(uint64_t addr, uint64_t len, uint64_t align, uint64_t room, Pn
 }
 int nvn_sparse_has(void); bool pn_nvn_rec_meshes(void);   // the latter: crates/rt-nvn/src/record/nvn2.rs
 extern dm_mod_vertex_hook_t vka_vertex_hook;   // vka_draw.c
-extern _Atomic int vka_gl_any_bind;            // vka_gl.c
+extern _Atomic int vka_gl_any_bind;            // rt-gpu-hal::gl_state
 uint32_t vka_tail_never(void) {
     uint32_t never = V.tl_host || !g_cuts ? PN_VKB_TAIL_TIMELINE : 0;
     if (nvn_sparse_has()) never |= PN_VKB_TAIL_VIRTUAL;

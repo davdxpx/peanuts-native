@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! Host-testable state tables and lookups for the Android EGL/OpenGL ES forwarding layer
-//! (`engine/gfx/vk_android/vka_gl.c`).
+//! Host-testable state tables, EGL/GL interop policies, and lookups for the Android EGL/OpenGL ES
+//! forwarding layer (`crates/rt-vk-backend/src/diag/host/gl.rs`, retired from
+//! `engine/gfx/vk_android/vka_gl.c`).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering::*};
@@ -524,6 +525,324 @@ pub extern "C" fn pn_hal_gl_fwd_count() -> c_int {
     lock_state().fwd_names.len() as c_int
 }
 
+/// Sentinel handle returned by `nvn_gl_sync_from_gl` when `EGL_KHR_fence_sync` is absent and the
+/// layer falls back to `glFinish`.
+pub const GL_SYNC_DONE: u64 = 1;
+/// `EGL_CONDITION_SATISFIED_KHR`.
+pub const GL_EGL_CONDITION_SATISFIED_KHR: i32 = 0x30F6;
+/// `EGL_FOREVER_KHR`.
+pub const GL_EGL_FOREVER_KHR: u64 = u64::MAX;
+/// `GL_RGBA8`.
+pub const GL_INTERNAL_RGBA8: i32 = 0x8058;
+/// `GL_RENDERBUFFER`.
+pub const GL_TARGET_RENDERBUFFER: u32 = 0x8D41;
+/// `GL_ALREADY_SIGNALED`.
+pub const GL_SYNC_ALREADY_SIGNALED: u32 = 0x911A;
+/// `GL_TIMEOUT_EXPIRED`.
+pub const GL_SYNC_TIMEOUT_EXPIRED: u32 = 0x911B;
+/// `GL_CONDITION_SATISFIED`.
+pub const GL_SYNC_CONDITION_SATISFIED: u32 = 0x911C;
+/// `NVN_TEXTURE_TARGET_2D`.
+pub const GL_NVN_TEXTURE_TARGET_2D: i32 = 0x1;
+/// `NVN_FORMAT_RGBA8`.
+pub const GL_NVN_FORMAT_RGBA8: i32 = 0x25;
+/// `AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM`.
+pub const GL_AHB_FORMAT_R8G8B8A8_UNORM: u32 = 1;
+/// `AHARDWAREBUFFER_USAGE_CPU_READ_RARELY` (forces linear allocation across Qualcomm/Turnip).
+pub const GL_AHB_USAGE_CPU_READ_RARELY: u64 = 2;
+/// `AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE`.
+pub const GL_AHB_USAGE_GPU_SAMPLED_IMAGE: u64 = 1 << 8;
+/// `AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT` (`AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER`).
+pub const GL_AHB_USAGE_GPU_COLOR_OUTPUT: u64 = 1 << 9;
+
+/// Decoded EGL extension flags recorded by `eglInitialize`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GlEglCaps {
+    /// `EGL_KHR_surfaceless_context` (logged only; `eglMakeCurrent` still uses a 1x1 pbuffer).
+    pub surfaceless: bool,
+    /// `EGL_KHR_fence_sync` for GL-to-NVN fences.
+    pub fence_sync: bool,
+    /// All three extensions needed to wrap an `AHardwareBuffer` as an `EGLImageKHR`.
+    pub native_buffer: bool,
+}
+
+/// Decodes EGL capability flags from `eglQueryString(dpy, EGL_EXTENSIONS)`.
+pub fn decode_egl_caps(ext_list: &str) -> GlEglCaps {
+    GlEglCaps {
+        surfaceless: has_word(ext_list, "EGL_KHR_surfaceless_context"),
+        fence_sync: has_word(ext_list, "EGL_KHR_fence_sync"),
+        native_buffer: has_word(ext_list, "EGL_ANDROID_get_native_client_buffer")
+            && has_word(ext_list, "EGL_ANDROID_image_native_buffer")
+            && has_word(ext_list, "EGL_KHR_image_base"),
+    }
+}
+
+/// Per-thread 1x1 pbuffer cache used when a game calls `eglMakeCurrent` with no surface.
+///
+/// Qualcomm's OpenGL ES accepts surfaceless contexts but faults reading default framebuffer state
+/// without one (for example `glGetIntegerv(GL_RED_BITS)` reading address `0x38` on Adreno 740).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlPbufferCache {
+    pub surface: usize,
+    pub config_id: i32,
+    pub generation: u32,
+}
+
+impl Default for GlPbufferCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GlPbufferCache {
+    pub const fn new() -> Self {
+        Self {
+            surface: 0,
+            config_id: -1,
+            generation: 0,
+        }
+    }
+
+    /// Returns `true` when `eglMakeCurrent` should bind the thread's 1x1 pbuffer.
+    pub const fn needs_pbuffer(ctx_non_null: bool, draw_is_none: bool, read_is_none: bool) -> bool {
+        ctx_non_null && draw_is_none && read_is_none
+    }
+
+    /// Invalidates the cached surface if `eglTerminate` advanced the generation counter.
+    pub fn invalidate_if_stale(&mut self, current_gen: u32) -> bool {
+        if self.surface != 0 && self.generation != current_gen {
+            self.surface = 0;
+            self.config_id = -1;
+            return true;
+        }
+        false
+    }
+
+    /// Returns `true` when a new 1x1 pbuffer must be created for `config_id`.
+    pub const fn needs_create(&self, config_id: i32) -> bool {
+        self.surface == 0 || self.config_id != config_id
+    }
+
+    /// Records a newly created pbuffer and returns any previous surface handle to destroy.
+    pub fn record_created(
+        &mut self,
+        config_id: i32,
+        generation: u32,
+        surface: usize,
+    ) -> Option<usize> {
+        let old = (self.surface != 0).then_some(self.surface);
+        self.surface = surface;
+        self.config_id = config_id;
+        self.generation = generation;
+        old
+    }
+
+    /// Returns the cached surface handle when it matches `config_id`.
+    pub const fn surface_for(&self, config_id: i32) -> Option<usize> {
+        if self.surface != 0 && self.config_id == config_id {
+            Some(self.surface)
+        } else {
+            None
+        }
+    }
+}
+
+/// Platform-independent description of the `AHardwareBuffer` allocated for a shared GL texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlAhbShareDesc {
+    pub width: u32,
+    pub height: u32,
+    pub layers: u32,
+    pub format: u32,
+    pub usage: u64,
+}
+
+/// Builds the linear `R8G8B8A8_UNORM` `AHardwareBuffer` description for GL/NVN interop.
+///
+/// `CPU_READ_RARELY` keeps the buffer linear so Qualcomm's GL and Vulkan drivers agree on its
+/// layout without compression metadata.
+pub const fn share_ahb_desc(width: u32, height: u32) -> GlAhbShareDesc {
+    GlAhbShareDesc {
+        width,
+        height,
+        layers: 1,
+        format: GL_AHB_FORMAT_R8G8B8A8_UNORM,
+        usage: GL_AHB_USAGE_GPU_SAMPLED_IMAGE
+            | GL_AHB_USAGE_GPU_COLOR_OUTPUT
+            | GL_AHB_USAGE_CPU_READ_RARELY,
+    }
+}
+
+/// Validation failure returned by [`validate_shared_gl_tex`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlTexDescError {
+    Not2dWithStorage,
+    UnsupportedFormat,
+}
+
+/// Validated NVN description fields produced from a shared GL texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlTexDescSpec {
+    pub target: i32,
+    pub format: i32,
+    pub width: u32,
+    pub height: u32,
+    pub depth: u32,
+    pub levels: u32,
+    pub samples: i32,
+    pub stride: u32,
+    pub warn_multi_level: bool,
+}
+
+/// Validates a queried GL texture before allocating a shared `AHardwareBuffer`.
+pub const fn validate_shared_gl_tex(
+    gl_err: u32,
+    width: i32,
+    height: i32,
+    internal_format: i32,
+    levels: i32,
+) -> Result<GlTexDescSpec, GlTexDescError> {
+    if gl_err != 0 || width <= 0 || height <= 0 {
+        return Err(GlTexDescError::Not2dWithStorage);
+    }
+    if internal_format != GL_INTERNAL_RGBA8 {
+        return Err(GlTexDescError::UnsupportedFormat);
+    }
+    Ok(GlTexDescSpec {
+        target: GL_NVN_TEXTURE_TARGET_2D,
+        format: GL_NVN_FORMAT_RGBA8,
+        width: width as u32,
+        height: height as u32,
+        depth: 1,
+        levels: 1,
+        samples: 0,
+        stride: 0,
+        warn_multi_level: levels > 1,
+    })
+}
+
+/// Maps non-blocking and timed NVN fence waits to `glClientWaitSync` return codes.
+pub const fn classify_client_wait(already_signaled: bool, waited_signaled: bool) -> u32 {
+    if already_signaled {
+        GL_SYNC_ALREADY_SIGNALED
+    } else if waited_signaled {
+        GL_SYNC_CONDITION_SATISFIED
+    } else {
+        GL_SYNC_TIMEOUT_EXPIRED
+    }
+}
+
+/// Normalizes an NVN timeout value for `eglClientWaitSyncKHR`.
+pub const fn sync_wait_timeout(timeout_ns: u64) -> u64 {
+    if timeout_ns == u64::MAX {
+        GL_EGL_FOREVER_KHR
+    } else {
+        timeout_ns
+    }
+}
+
+/// Returns `true` when `eglClientWaitSyncKHR` reported that the fence signalled.
+pub const fn egl_sync_wait_ok(result: i32) -> bool {
+    result == GL_EGL_CONDITION_SATISFIED_KHR
+}
+
+/// Thread-local pending GL error kept when an internal probe consumes a driver error.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GlPendErr(pub u32);
+
+impl GlPendErr {
+    /// Stores `err` only if no earlier error is already pending.
+    pub fn record(&mut self, err: u32) {
+        if err != 0 && self.0 == 0 {
+            self.0 = err;
+        }
+    }
+
+    /// Returns and clears the pending error (`0` if none).
+    pub fn take(&mut self) -> u32 {
+        core::mem::take(&mut self.0)
+    }
+}
+
+/// Remaps a texture name for `glCopyImageSubData*` while leaving renderbuffer names unchanged.
+pub const fn copy_image_target_name(target: u32, name: u32, remapped: u32) -> u32 {
+    if target == GL_TARGET_RENDERBUFFER {
+        name
+    } else {
+        remapped
+    }
+}
+
+/// Decision produced by the `eglGetProcAddress` / `fwd_of` dispatcher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlProcAction {
+    /// Return null (not a `gl*` entry point, or absent on the driver).
+    Null,
+    /// Return the wrapped `swhle` entry point.
+    Wrapped,
+    /// Return the previously allocated forwarding stub at `idx`.
+    ExistingStub(i32),
+    /// Reject a name too long for the forwarding registry.
+    NameTooLong,
+    /// Reject a wrapped wide-argument name that the system driver does not expose.
+    MissingWideWrapped,
+    /// Reject a refused wide-argument name (>10 integer args without a dedicated wrapper).
+    RefusedWide,
+    /// Query `sym(name)` and install a new forwarding stub.
+    LookupAndForward,
+}
+
+/// Classifies an `eglGetProcAddress(name)` lookup without touching the system GL driver.
+pub const fn classify_gl_proc(
+    is_gl: bool,
+    has_wrapped_fn: bool,
+    is_wide_wrapped: bool,
+    is_wide_refused: bool,
+    existing_idx: i32,
+    system_has_sym: bool,
+) -> GlProcAction {
+    if has_wrapped_fn {
+        if is_wide_wrapped && !system_has_sym {
+            return GlProcAction::Null;
+        }
+        return GlProcAction::Wrapped;
+    }
+    if !is_gl {
+        return GlProcAction::Null;
+    }
+    if existing_idx == -2 {
+        return GlProcAction::NameTooLong;
+    }
+    if existing_idx >= 0 {
+        return GlProcAction::ExistingStub(existing_idx);
+    }
+    if is_wide_wrapped {
+        return GlProcAction::MissingWideWrapped;
+    }
+    if is_wide_refused {
+        return GlProcAction::RefusedWide;
+    }
+    GlProcAction::LookupAndForward
+}
+
+/// Splits recorded FBO attachments into those belonging to `current_ctx` and those in other
+/// contexts (which cannot be rebound while `current_ctx` is current).
+pub fn partition_fbo_attachments_for_ctx(
+    atts: &[PnHalGlFbAtt],
+    current_ctx: *mut c_void,
+) -> (Vec<PnHalGlFbAtt>, usize) {
+    let mut moved = Vec::new();
+    let mut foreign = 0usize;
+    for att in atts {
+        if att.ctx == current_ctx {
+            moved.push(*att);
+        } else {
+            foreign += 1;
+        }
+    }
+    (moved, foreign)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,5 +1004,153 @@ mod tests {
             assert_eq!(pn_hal_gl_fwd_find(c"glMissing".as_ptr()), -1);
             assert_eq!(pn_hal_gl_fwd_count(), 2);
         }
+    }
+
+    #[test]
+    fn egl_caps_and_pbuffer_cache_lifecycle() {
+        let caps = decode_egl_caps(
+            "EGL_KHR_surfaceless_context EGL_KHR_fence_sync EGL_ANDROID_get_native_client_buffer EGL_ANDROID_image_native_buffer EGL_KHR_image_base",
+        );
+        assert!(caps.surfaceless);
+        assert!(caps.fence_sync);
+        assert!(caps.native_buffer);
+
+        let missing_img =
+            decode_egl_caps("EGL_KHR_surfaceless_context EGL_ANDROID_image_native_buffer");
+        assert!(missing_img.surfaceless);
+        assert!(!missing_img.fence_sync);
+        assert!(!missing_img.native_buffer);
+
+        assert!(GlPbufferCache::needs_pbuffer(true, true, true));
+        assert!(!GlPbufferCache::needs_pbuffer(false, true, true));
+        assert!(!GlPbufferCache::needs_pbuffer(true, false, true));
+        assert!(!GlPbufferCache::needs_pbuffer(true, true, false));
+
+        let mut cache = GlPbufferCache::new();
+        assert!(cache.needs_create(7));
+        assert_eq!(cache.surface_for(7), None);
+        assert_eq!(cache.record_created(7, 1, 0x1001), None);
+        assert!(!cache.needs_create(7));
+        assert_eq!(cache.surface_for(7), Some(0x1001));
+        assert!(cache.needs_create(9));
+        assert_eq!(cache.record_created(9, 1, 0x2002), Some(0x1001));
+        assert_eq!(cache.surface_for(9), Some(0x2002));
+        assert!(!cache.invalidate_if_stale(1));
+        assert!(cache.invalidate_if_stale(2));
+        assert_eq!(cache.surface_for(9), None);
+        assert!(cache.needs_create(9));
+    }
+
+    #[test]
+    fn share_ahb_is_linear_and_tex_validation_matches_nvn() {
+        let desc = share_ahb_desc(1280, 720);
+        assert_eq!(desc.width, 1280);
+        assert_eq!(desc.height, 720);
+        assert_eq!(desc.layers, 1);
+        assert_eq!(desc.format, GL_AHB_FORMAT_R8G8B8A8_UNORM);
+        assert_ne!(desc.usage & GL_AHB_USAGE_CPU_READ_RARELY, 0);
+        assert_ne!(desc.usage & GL_AHB_USAGE_GPU_SAMPLED_IMAGE, 0);
+        assert_ne!(desc.usage & GL_AHB_USAGE_GPU_COLOR_OUTPUT, 0);
+
+        let ok = validate_shared_gl_tex(0, 640, 360, GL_INTERNAL_RGBA8, 3).unwrap();
+        assert_eq!(ok.target, GL_NVN_TEXTURE_TARGET_2D);
+        assert_eq!(ok.format, GL_NVN_FORMAT_RGBA8);
+        assert_eq!((ok.width, ok.height, ok.depth, ok.levels), (640, 360, 1, 1));
+        assert_eq!((ok.samples, ok.stride), (0, 0));
+        assert!(ok.warn_multi_level);
+
+        assert_eq!(
+            validate_shared_gl_tex(0x501, 640, 360, GL_INTERNAL_RGBA8, 1),
+            Err(GlTexDescError::Not2dWithStorage)
+        );
+        assert_eq!(
+            validate_shared_gl_tex(0, 0, 360, GL_INTERNAL_RGBA8, 1),
+            Err(GlTexDescError::Not2dWithStorage)
+        );
+        assert_eq!(
+            validate_shared_gl_tex(0, 640, 360, 0x8051, 1),
+            Err(GlTexDescError::UnsupportedFormat)
+        );
+    }
+
+    #[test]
+    fn sync_mapping_pending_error_proc_dispatch_and_fbo_partition() {
+        assert_eq!(classify_client_wait(true, false), GL_SYNC_ALREADY_SIGNALED);
+        assert_eq!(
+            classify_client_wait(false, true),
+            GL_SYNC_CONDITION_SATISFIED
+        );
+        assert_eq!(classify_client_wait(false, false), GL_SYNC_TIMEOUT_EXPIRED);
+        assert_eq!(sync_wait_timeout(u64::MAX), GL_EGL_FOREVER_KHR);
+        assert_eq!(sync_wait_timeout(42), 42);
+        assert!(egl_sync_wait_ok(GL_EGL_CONDITION_SATISFIED_KHR));
+        assert!(!egl_sync_wait_ok(0));
+
+        let mut pend = GlPendErr::default();
+        pend.record(0);
+        assert_eq!(pend.take(), 0);
+        pend.record(0x0500);
+        pend.record(0x0502);
+        assert_eq!(pend.take(), 0x0500);
+        assert_eq!(pend.take(), 0);
+
+        assert_eq!(copy_image_target_name(GL_TARGET_RENDERBUFFER, 5, 99), 5);
+        assert_eq!(copy_image_target_name(0x0DE1, 5, 99), 99);
+
+        assert_eq!(
+            classify_gl_proc(true, true, true, false, -1, false),
+            GlProcAction::Null
+        );
+        assert_eq!(
+            classify_gl_proc(true, true, true, false, -1, true),
+            GlProcAction::Wrapped
+        );
+        assert_eq!(
+            classify_gl_proc(true, false, true, false, -1, false),
+            GlProcAction::MissingWideWrapped
+        );
+        assert_eq!(
+            classify_gl_proc(true, false, false, true, -1, true),
+            GlProcAction::RefusedWide
+        );
+        assert_eq!(
+            classify_gl_proc(true, false, false, false, -2, true),
+            GlProcAction::NameTooLong
+        );
+        assert_eq!(
+            classify_gl_proc(true, false, false, false, 12, true),
+            GlProcAction::ExistingStub(12)
+        );
+        assert_eq!(
+            classify_gl_proc(true, false, false, false, -1, true),
+            GlProcAction::LookupAndForward
+        );
+        assert_eq!(
+            classify_gl_proc(false, false, false, false, -1, true),
+            GlProcAction::Null
+        );
+
+        let ctx1 = 0x10usize as *mut c_void;
+        let ctx2 = 0x20usize as *mut c_void;
+        let atts = [
+            PnHalGlFbAtt {
+                ctx: ctx1,
+                fbo: 1,
+                att: 0x8CE0,
+                tex: 7,
+                level: 0,
+            },
+            PnHalGlFbAtt {
+                ctx: ctx2,
+                fbo: 2,
+                att: 0x8CE0,
+                tex: 7,
+                level: 0,
+            },
+        ];
+        let (moved, foreign) = partition_fbo_attachments_for_ctx(&atts, ctx1);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].fbo, 1);
+        assert_eq!(foreign, 1);
     }
 }

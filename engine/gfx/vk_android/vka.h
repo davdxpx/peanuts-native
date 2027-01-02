@@ -135,7 +135,7 @@ typedef struct {
     int memu; uint32_t cs_groups;
     int comp_ctl;                                   // VK_EXT_image_compression_control is on: an image with a raw-bits view is made uncompressed (vka_tex.c img_create)
     int fb_loop;                                    // VK_EXT_attachment_feedback_loop_layout + _dynamic_state are on (DM_VK_FB_LOOP=0 leaves them off): a draw sampling its own attachment says so (vka_draw.c)
-    int gl_ahb;                                     // VK_ANDROID_external_memory_android_hardware_buffer is on: a game that imports EGL shares GL textures with NVN (vka_gl.c)
+    int gl_ahb;                                     // VK_ANDROID_external_memory_android_hardware_buffer is on: a game that imports EGL shares GL textures with NVN (diag/host/gl.rs)
     int cond_render;                                // VK_EXT_conditional_rendering is on (only with DM_VK_RC_GPU=1, restart): the GPU decides render conditions on memory (vka_exec.c, vka_rcgpu.h)
     int xfb;                                        // VK_EXT_transform_feedback is on (DM_VK_XFB=0 leaves it off): NVN transform feedback is captured (rt-vk-backend diag/host/tf.rs)
     int cache_ctl;                                  // pipelineCreationCacheControl (core 1.3): a pipeline may be asked for with FAIL_ON_PIPELINE_COMPILE_REQUIRED (rt-vk-backend pipeline/make.rs: the cache-only tries)
@@ -168,7 +168,7 @@ uint64_t vka_fp_host(const char *who);
 static inline void vka_fp_back(uint64_t was) { vka_fp_leave(was); }
 int vka_fp_guest(void);
 int vka_ok(void);
-struct AHardwareBuffer *vka_gl_ahb(uint64_t serial);   // the AHardwareBuffer of an NVN texture made from a GL texture, acquired (the caller releases it); NULL for others (vka_gl.c)
+struct AHardwareBuffer *vka_gl_ahb(uint64_t serial);   // the AHardwareBuffer of an NVN texture made from a GL texture, acquired (the caller releases it); NULL for others (diag/host/gl.rs)
 uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid);
 VkResult vka_submit(VkCommandBuffer cb, uint64_t signal, uint32_t nwait, const VkSemaphore *wait, const uint64_t *wait_vals, const VkPipelineStageFlags *stages, VkSemaphore bin_signal);
 VkResult vka_submit_part(VkCommandBuffer cb, uint64_t gate, uint64_t cut);   // (vka_exec.c: a part of a submission; cut: the value it signals on the cuts' timeline, 0 = none)

@@ -701,7 +701,7 @@ mod platform {
     }
 
     // ---- NVN GL interop (crates/rt-nvn/src/host/textures.rs) ----
-    // The replay's GL layer, vka_gl.c, needs EGL and is left out of this build. Since the NVN
+    // The replay's GL layer (rt-vk-backend diag/host/gl.rs) is Android/aarch64-only. Since the NVN
     // split (#3472) the NVN files call it with no weak defaults, so these answer as a build
     // without a GL layer: no shareable GL texture, no GL fence.
     // vka_gl_any_bind is provided by crates/rt-gpu-hal/src/gl_state.rs and stays 0 here.

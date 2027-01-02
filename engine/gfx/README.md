@@ -68,7 +68,7 @@ Binding conventions followed during translation (the NVN driver's layout, the sa
 | `nvn/names.txt` | The NVN API name list. The per-game tables described above belong to the game profile `games/<id>/`, the three large ones in the store (see above). The profile is named after the base game's title ID; tools pick it with `DM_GAME`, make with `GAME`; there is no default game |
 | `tex/` | Block-linear deswizzling on the CPU, see [tex/README.md](tex/README.md) |
 | `vk_android/` | The NVN → Vulkan replay: device, placed memory, textures, shaders, pipelines, draws, present, upscalers, frame generation, custom GPU drivers, capture and replay ([PORTING.md](../../peanuts-docs/development/android/PORTING.md#the-nvn--vulkan-replay)); `vk_android.h` is the launcher's interface |
-| `vk_android/vka_gl.c` | EGL and OpenGL ES forwarding for games that draw part of the frame with OpenGL, and the GL side of NVN's GL interop |
+| `crates/rt-vk-backend/src/diag/host/gl.rs` | EGL and OpenGL ES forwarding on Android AArch64 for games that draw part of the frame with OpenGL, and the GL side of NVN's GL interop (state tables and policies in `crates/rt-gpu-hal/src/gl_state.rs` and `glattr.rs`; retired C archived at `archive/c-reference/engine/gfx/vk_android/vka_gl.c`) |
 | `vk_android/vka_guest.c` | Direct Vulkan imports for games that render with Vulkan themselves |
 | `tests/` | Unit tests |
 | `crates/rt-horizon/src/host_os/vi.rs`, `nv.rs` | The display service and the graphics driver's initialization: host static objects, or nothing to do |

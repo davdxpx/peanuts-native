@@ -324,7 +324,6 @@ mod native {
 
         let vk_dir = root.join("engine/gfx/vk_android");
         let mut sources = collect_c(&vk_dir);
-        sources.retain(|p| p.file_name().is_some_and(|n| n != "vka_gl.c"));
         sources.extend(collect_c(&root.join("engine/gfx/tex")));
         sources.push(root.join("crates/rt-config/profile_storage.c"));
         for src in &sources {
