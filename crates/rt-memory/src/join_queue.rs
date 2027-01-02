@@ -670,6 +670,110 @@ pub unsafe extern "C" fn pn_mem_contig_drain(host: *const PnJoinDrainHost) {
     }));
 }
 
+static RJOIN_REFUSE_LOGS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn rjoin_refusal_should_log(counter: &std::sync::atomic::AtomicU32) -> bool {
+    counter.fetch_add(1, Ordering::Relaxed) < 8
+}
+
+/// Evaluates and queues one targeted cross-pool join request if not already covered or refused.
+///
+/// # Safety
+/// `host` must be null or point to a valid [`PnJoinDrainHost`]; `why` must be null or a static
+/// NUL-terminated C string.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn pn_mem_rjoin_queue(
+    a: u64,
+    e: u64,
+    why: *const c_char,
+    max_alloc: u64,
+    host: *const PnJoinDrainHost,
+    is_refused: Option<extern "C" fn(*mut c_void, u64, u64, u64) -> bool>,
+    plan_locked: Option<extern "C" fn(*mut c_void, u64, u64, u64, *mut u64) -> i32>,
+) {
+    if host.is_null() {
+        return;
+    }
+    let h = unsafe { &*host };
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let mut measured = false;
+        let mut pressed = false;
+        let cap = match h.join_cap {
+            Some(f) => f(h.ctx, &mut measured, &mut pressed),
+            None => 0,
+        };
+        if cap == 0 || e <= a || e - a > cap || (max_alloc != 0 && e - a > max_alloc) {
+            return;
+        }
+        let gen0 = match h.sg_gen {
+            Some(f) => f(h.ctx),
+            None => 0,
+        };
+        if let Some(f) = h.lock_pmu {
+            f(h.ctx);
+        }
+        let skip = pn_mem_rjoinq_covered(a, e)
+            || match is_refused {
+                Some(f) => f(h.ctx, gen0, a, e),
+                None => false,
+            };
+        if let Some(f) = h.unlock_pmu {
+            f(h.ctx);
+        }
+        if skip {
+            return;
+        }
+        let mut gen = gen0;
+        let plan = match plan_locked {
+            Some(f) => f(h.ctx, a, e, cap, &mut gen),
+            None => 0,
+        };
+        if plan == 0 {
+            return;
+        }
+        if plan < 0 {
+            if let Some(f) = h.lock_pmu {
+                f(h.ctx);
+            }
+            if let Some(f) = h.refuse {
+                f(h.ctx, gen, a, e);
+            }
+            if let Some(f) = h.unlock_pmu {
+                f(h.ctx);
+            }
+            if rjoin_refusal_should_log(&RJOIN_REFUSE_LOGS) {
+                let w = if why.is_null() {
+                    ""
+                } else {
+                    unsafe { core::ffi::CStr::from_ptr(why) }.to_str().unwrap_or("")
+                };
+                let rptr = crate::stats::pn_mem_rjoin_reason(plan, measured, pressed, cap);
+                let r = if rptr.is_null() {
+                    "refused"
+                } else {
+                    unsafe { core::ffi::CStr::from_ptr(rptr) }.to_str().unwrap_or("refused")
+                };
+                let msg = format!(
+                    "virtual pool range {a:#x}+{:#x} ({w}): cross-pool join refused ({r})",
+                    e - a
+                );
+                if let (Some(f), Ok(cs)) = (h.log, std::ffi::CString::new(msg)) {
+                    f(h.ctx, 2, cs.as_ptr());
+                }
+            }
+            return;
+        }
+        if let Some(f) = h.lock_pmu {
+            f(h.ctx);
+        }
+        pn_mem_rjoinq_push(a, e, why);
+        if let Some(f) = h.unlock_pmu {
+            f(h.ctx);
+        }
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -772,5 +876,14 @@ mod tests {
         );
         assert!(!over_alloc.fits);
         assert!(over_alloc.use_shadow);
+    }
+
+    #[test]
+    fn rjoin_refusal_log_caps_at_eight() {
+        let ctr = std::sync::atomic::AtomicU32::new(0);
+        for _ in 0..8 {
+            assert!(rjoin_refusal_should_log(&ctr));
+        }
+        assert!(!rjoin_refusal_should_log(&ctr));
     }
 }

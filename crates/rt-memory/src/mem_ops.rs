@@ -881,6 +881,185 @@ pub unsafe extern "C" fn pn_mem_mb_tick_step(
     }));
 }
 
+// ---------- Background vk-maps thread launcher ----------
+
+static MAPS_START_ONCE: std::sync::Once = std::sync::Once::new();
+
+fn start_maps_thread_with(
+    enabled: bool,
+    spawn: impl FnOnce(),
+    mut log: impl FnMut(i32, &str),
+) -> bool {
+    if !enabled {
+        log(
+            1,
+            "DM_VK_MAPS=0: the memory maps are not counted (no budget for the dirty tracker, no compaction)",
+        );
+        return false;
+    }
+    spawn();
+    true
+}
+
+/// Starts the background `vk-maps` thread once when `enabled` is `true`.
+///
+/// # Safety
+/// `tick_fn` (when provided) must be safe to call repeatedly from a detached background thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_maps_start(
+    enabled: bool,
+    tick_fn: Option<extern "C" fn(*mut i32)>,
+    log_cb: Option<extern "C" fn(*mut c_void, i32, *const c_char)>,
+    ctx: *mut c_void,
+) {
+    MAPS_START_ONCE.call_once(|| {
+        let Some(tick) = tick_fn else {
+            return;
+        };
+        let _ = start_maps_thread_with(
+            enabled,
+            || {
+                let res = std::thread::Builder::new()
+                    .name("vk-maps".to_owned())
+                    .spawn(move || {
+                        let mut line_due: i32 = 1;
+                        loop {
+                            std::thread::sleep(core::time::Duration::from_secs(5));
+                            tick(&mut line_due);
+                        }
+                    });
+                if res.is_err() {
+                    emit_log(log_cb, ctx, 2, "memory maps: the counting thread did not start");
+                }
+            },
+            |lvl, msg| emit_log(log_cb, ctx, lvl, msg),
+        );
+    });
+}
+
+// ---------- gpb_pool_add diagnostic logging ----------
+
+struct PoolAddLogState {
+    once_lazy: bool,
+    once_part: bool,
+    red_unplaced: u32,
+}
+
+impl PoolAddLogState {
+    const fn new() -> Self {
+        Self {
+            once_lazy: false,
+            once_part: false,
+            red_unplaced: 0,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit(
+        &mut self,
+        lazy: bool,
+        part: bool,
+        placed: bool,
+        mem: u64,
+        size: u64,
+        part_gran: u64,
+        part_min: u64,
+        bda: u64,
+        dt_ns: u64,
+        mut log: impl FnMut(i32, &str),
+    ) {
+        if lazy {
+            if !self.once_lazy {
+                self.once_lazy = true;
+                log(
+                    1,
+                    &format!(
+                        "memory pool {mem:#x}+{size:#x}: placed when the GPU is first given an address in it"
+                    ),
+                );
+            }
+            if part && !self.once_part {
+                self.once_part = true;
+                log(
+                    1,
+                    &format!(
+                        "memory pool {mem:#x}+{size:#x}: placed by parts of {} MiB, those the GPU is given an address in (pools of {} MiB and more; DM_VK_PLACE_PART_MB)",
+                        part_gran >> 20,
+                        part_min >> 20
+                    ),
+                );
+            }
+            return;
+        }
+        if !placed {
+            if size != 0 && self.red_unplaced < 8 {
+                self.red_unplaced += 1;
+                log(
+                    2,
+                    &format!(
+                        "memory pool {mem:#x}+{size:#x} is not in placed memory: the GPU does not see it"
+                    ),
+                );
+            }
+        } else {
+            log(
+                1,
+                &format!(
+                    "memory pool {mem:#x}+{size:#x} placed at device address {bda:#x} ({:.1} ms)",
+                    dt_ns as f64 / 1e6
+                ),
+            );
+        }
+    }
+}
+
+static POOL_ADD_LOG: Mutex<PoolAddLogState> = Mutex::new(PoolAddLogState::new());
+
+/// Emits one-time/first-8 diagnostic lines for `gpb_pool_add` outside pool/placement locks.
+///
+/// # Safety
+/// `log_cb` may be null.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn pn_mem_pool_add_log(
+    lazy: bool,
+    part: bool,
+    placed: bool,
+    first: bool,
+    mem: u64,
+    size: u64,
+    part_gran: u64,
+    part_min: u64,
+    bda: u64,
+    dt_ns: u64,
+    log_cb: Option<extern "C" fn(*mut c_void, i32, *const c_char)>,
+    ctx: *mut c_void,
+) {
+    if !lazy && placed && !first {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let mut pending: Vec<(i32, String)> = Vec::new();
+        if let Ok(mut st) = POOL_ADD_LOG.lock() {
+            st.emit(
+                lazy,
+                part,
+                placed,
+                mem,
+                size,
+                part_gran,
+                part_min,
+                bda,
+                dt_ns,
+                |lvl, msg| pending.push((lvl, msg.to_owned())),
+            );
+        }
+        for (lvl, msg) in pending {
+            emit_log(log_cb, ctx, lvl, &msg);
+        }
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -968,5 +1147,59 @@ mod tests {
         assert!(!unsafe {
             pn_mem_compact_holes_log(0x1000, 0x2000, 2, 1 << 20, 1_500_000, 3, buf.as_mut_ptr(), buf.len())
         });
+    }
+
+    #[test]
+    fn pool_add_log_state_respects_once_first_and_red_caps() {
+        let mut st = PoolAddLogState::new();
+        let mut out = Vec::new();
+        st.emit(true, true, false, 0x1000, 64 << 20, 16 << 20, 1024 << 20, 0, 0, |l, m| {
+            out.push((l, m.to_owned()));
+        });
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].0, 1);
+        assert!(out[0].1.contains("placed when the GPU is first given an address in it"));
+        assert!(out[1].1.contains("placed by parts of 16 MiB"));
+
+        out.clear();
+        st.emit(true, true, false, 0x2000, 64 << 20, 16 << 20, 1024 << 20, 0, 0, |l, m| {
+            out.push((l, m.to_owned()));
+        });
+        assert!(out.is_empty());
+
+        for _ in 0..10 {
+            st.emit(false, false, false, 0x3000, 4096, 0, 0, 0, 0, |l, m| {
+                out.push((l, m.to_owned()));
+            });
+        }
+        assert_eq!(out.len(), 8);
+        assert!(out.iter().all(|(l, m)| *l == 2 && m.contains("not in placed memory")));
+
+        out.clear();
+        st.emit(false, false, true, 0x4000, 4096, 0, 0, 0xdead, 1_500_000, |l, m| {
+            out.push((l, m.to_owned()));
+        });
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, 1);
+        assert!(out[0].1.contains("0xdead"));
+    }
+
+    #[test]
+    fn maps_start_disabled_never_calls_tick() {
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = called.clone();
+        let mut logs = Vec::new();
+        let started = start_maps_thread_with(
+            false,
+            move || {
+                flag.store(true, Ordering::Relaxed);
+            },
+            |l, m| logs.push((l, m.to_owned())),
+        );
+        assert!(!started);
+        assert!(!called.load(Ordering::Relaxed));
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].0, 1);
+        assert!(logs[0].1.contains("DM_VK_MAPS=0"));
     }
 }

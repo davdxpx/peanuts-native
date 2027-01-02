@@ -58,3 +58,6 @@ function	maps_hist_emit_line			gone			replaced by mb_hist_trampoline inside crat
 function	maps_hist_log			moved	crates/rt-memory/src/mapbudget.rs::pn_mem_mb_hist_emit	crates/rt-memory/src/mapbudget.rs::scan_maps_reader_counts_guest_placed_kgsl_and_hist	
 function	maps_scan			moved	crates/rt-memory/src/mapbudget.rs::pn_mem_mb_scan	crates/rt-memory/src/mapbudget.rs::scan_maps_reader_counts_guest_placed_kgsl_and_hist	
 branch	if (shed > 0 && MEM_LIVE_I32(maps_mode, 1) < 2 && mono_ns() - last_compact_ns >= 20000000000ull)	maps_tick		moved	crates/rt-memory/src/mem_ops.rs::pn_mem_mb_tick_step	crates/rt-memory/src/mapbudget.rs::count_pieced_and_compact_report_signal_dirty_release	
+function	maps_main			moved	crates/rt-memory/src/mem_ops.rs::pn_mem_maps_start	crates/rt-memory/src/mem_ops.rs::maps_start_disabled_never_calls_tick	
+function	maps_start_once			moved	crates/rt-memory/src/mem_ops.rs::pn_mem_maps_start	crates/rt-memory/src/mem_ops.rs::maps_start_disabled_never_calls_tick	
+branch	if (!MEM_LIVE_I32(maps_mode, 1))	maps_start_once		moved	crates/rt-memory/src/mem_ops.rs::start_maps_thread_with	crates/rt-memory/src/mem_ops.rs::maps_start_disabled_never_calls_tick	

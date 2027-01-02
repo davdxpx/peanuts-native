@@ -1232,16 +1232,9 @@ void gpb_pool_add(const void *mem, uint64_t size) {
     if (lazy) { atomic_fetch_add(&g_nlazy, 1); g_lazy_bytes += size; atomic_fetch_add(&g_lzgen, 1); }
     static int nlog; int first = nlog++ < 8;
     pthread_mutex_unlock(&g_pmu);
-    if (lazy) {
-        static _Atomic int once, oncep;
-        if (!atomic_exchange(&once, 1)) VLOG("memory pool %p+%#llx: placed when the GPU is first given an address in it", mem, (unsigned long long)size);
-        if (part && !atomic_exchange(&oncep, 1)) VLOG("memory pool %p+%#llx: placed by parts of %llu MiB, those the GPU is given an address in (pools of %llu MiB and more; DM_VK_PLACE_PART_MB)",
-                                                      mem, (unsigned long long)size, (unsigned long long)(part_gran() >> 20), (unsigned long long)(part_min() >> 20));
-        return;
-    }
-    VkDeviceAddress bda = 0; vka_addr((uintptr_t)mem, 1, NULL, NULL, &bda);
-    if (!placed) { static _Atomic int nred; if (size && atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %p+%#llx is not in placed memory: the GPU does not see it", mem, (unsigned long long)size); }
-    else if (first) VLOG("memory pool %p+%#llx placed at device address %#llx (%.1f ms)", mem, (unsigned long long)size, (unsigned long long)bda, (mono_ns() - t0) / 1e6);
+    VkDeviceAddress bda = 0;
+    if (!lazy) vka_addr((uintptr_t)mem, 1, NULL, NULL, &bda);
+    pn_mem_pool_add_log(lazy != 0, part != 0, placed != 0, first != 0, (uint64_t)(uintptr_t)mem, size, part_gran(), part_min(), bda, mono_ns() - t0, fb_cb_log, NULL);
 }
 // Places any deferred pools/granules overlapping [addr, addr+len) and waits for completion.
 // Negative lookup cache (direct-mapped by 4 KiB page hash, invalidated on g_lzgen) skips repeated pool scans.
@@ -1274,32 +1267,6 @@ static int joinq_pool_find(void *ctx, uint64_t id, int *idx) {
     (void)ctx;
     for (int i = 0; i < g_npool; i++) if (g_pool[i].id == id) { *idx = i; return g_pool[i].lazy; }
     return -1;
-}
-static void rjoin_queue(uintptr_t a, uintptr_t e, const char *why) {
-    PnJoinCap jm = join_cap_now();
-    uint64_t cap = jm.cap;
-    if (!cap || e <= a || e - a > cap || (V.max_alloc && e - a > V.max_alloc)) return;
-    uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
-    pthread_mutex_lock(&g_pmu);
-    int skip = pn_mem_rjoinq_covered(a, e) || pn_mem_join_refused(&g_rjoin_neg, gen, a, e);
-    pthread_mutex_unlock(&g_pmu);
-    if (skip) return;
-    pthread_rwlock_rdlock(&g_rw);
-    gen = atomic_load_explicit(&g_sg_gen, memory_order_relaxed);
-    int k0 = 0, k1 = 0, plan = pn_mem_seg_join_plan(sg_table(), a, e, cap, V.max_alloc, &k0, &k1);
-    for (int k = k0; plan > 0 && k <= k1; k++) if (!g_sg[k].refs) { plan = 0; break; }
-    pthread_rwlock_unlock(&g_rw);
-    if (plan == 0) return;   // already in one segment
-    if (plan < 0) {
-        pthread_mutex_lock(&g_pmu);
-        pn_mem_join_refuse(&g_rjoin_neg, gen, a, e);
-        pthread_mutex_unlock(&g_pmu);
-        static _Atomic int nref;
-        if (atomic_fetch_add(&nref, 1) < 8)
-            VRED("virtual pool range %#lx+%#lx (%s): cross-pool join refused (%s)", (unsigned long)a, (unsigned long)(e - a), why, pn_mem_rjoin_reason(plan, jm.measured, jm.pressed, jm.cap));
-        return;
-    }
-    pthread_mutex_lock(&g_pmu); pn_mem_rjoinq_push(a, e, why); pthread_mutex_unlock(&g_pmu);
 }
 static __thread PnPoolAsk t_neg[NNEG]; static __thread int t_round;   // t_round: in pools_late, which one
 // [a, e) lies in parts of pool *p placed earlier (may span two segments): queue join without locks.
@@ -1696,6 +1663,16 @@ static const PnJoinDrainHost g_jd_host = {
     .sg_gen = jd_sg_gen, .join_cap = jd_join_cap, .plan_rjoin = jd_plan_rjoin, .exec_join = jd_exec_join,
     .refuse = jd_refuse, .plan_contig = jd_plan_contig, .log = fb_cb_log,
 };
+static bool rq_is_refused(void *ctx, uint64_t gen, uint64_t a, uint64_t e) { (void)ctx; return pn_mem_join_refused(&g_rjoin_neg, gen, a, e); }
+static int rq_plan_locked(void *ctx, uint64_t a, uint64_t e, uint64_t cap, uint64_t *gen_out) {
+    pthread_rwlock_rdlock(&g_rw);
+    *gen_out = atomic_load_explicit(&g_sg_gen, memory_order_relaxed);
+    int k0 = 0, k1 = 0; uint64_t clo = 0, chi = 0; bool sh = false, neg = false;
+    int plan = jd_plan_rjoin(ctx, a, e, cap, &k0, &k1, &clo, &chi, &sh, &neg);
+    pthread_rwlock_unlock(&g_rw);
+    return plan;
+}
+static void rjoin_queue(uintptr_t a, uintptr_t e, const char *why) { pn_mem_rjoin_queue(a, e, why, V.max_alloc, &g_jd_host, rq_is_refused, rq_plan_locked); }
 void vka_mem_join_due(void) {
     pools_late();
     int has_join = pn_mem_joinq_count();
@@ -1893,21 +1870,7 @@ static void maps_tick(int *line_due) {
     linger_sweep(0);
     fb_sweep_aged_holes();
 }
-static void *maps_main(void *arg) {
-    (void)arg; pthread_setname_np(pthread_self(), "vk-maps");
-    int line_due = 1;
-    for (;;) {
-        sleep(5);
-        maps_tick(&line_due);
-    }
-    return NULL;
-}
-static void maps_start_once(void) {
-    if (!MEM_LIVE_I32(maps_mode, 1)) { VLOG("DM_VK_MAPS=0: the memory maps are not counted (no budget for the dirty tracker, no compaction)"); return; }
-    pthread_t th; if (pthread_create(&th, NULL, maps_main, NULL)) { VRED("memory maps: the counting thread did not start"); return; }
-    pthread_detach(th);
-}
-static void maps_start(void) { static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, maps_start_once); }
+static void maps_start(void) { pn_mem_maps_start(MEM_LIVE_I32(maps_mode, 1) != 0, maps_tick, fb_cb_log, NULL); }
 
 // The hook hle_svc.c calls when it gives guest memory back (weak no-op there for the Apple builds; its region and open hooks stay the weak no-ops)   // the open hook is below
 int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi) { return vka_mem_release(lo, hi); }

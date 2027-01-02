@@ -86,7 +86,7 @@
       "exception": "upstream/dev intake ba5eb6f58a; Mach-O desktop replay guard; upstream/dev intake cd676cc6d6"
     },
     "engine/gfx/vk_android/vka_hal.h": 232,
-    "engine/gfx/vk_android/vka_mem.c": 1993,
+    "engine/gfx/vk_android/vka_mem.c": 1956,
     "engine/gfx/vk_android/vka_memu.h": 26,
     "engine/gfx/vk_android/vka_memu_abi.h": 56,
     "engine/gfx/vk_android/vka_memu_helpers_spv.h": 368,
