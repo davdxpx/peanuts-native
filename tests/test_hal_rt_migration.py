@@ -24,7 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 VKA_DIR = ROOT / "engine" / "gfx" / "vk_android"
 TRACK_B_C_FILES = (
     "vka_framegen.c",
-    "lsfg/lsfg_chain.c",
     "vka_dev.c",
     "vka_present.c",
     "vka_tex.c",

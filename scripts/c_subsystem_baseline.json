@@ -55,7 +55,6 @@
     "engine/gfx/vk_android/fsr3/fsr3_shading_change_pyramid_nowave.h": 1941,
     "engine/gfx/vk_android/gsr2/vka_gsr2_spv.h": 1590,
     "engine/gfx/vk_android/lsfg/lsfg.h": 49,
-    "engine/gfx/vk_android/lsfg/lsfg_chain.c": 811,
     "engine/gfx/vk_android/vk_android.h": {
       "ceiling": 67,
       "exception": "upstream/dev intake ba5eb6f58a"

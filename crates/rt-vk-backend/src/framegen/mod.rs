@@ -10,6 +10,7 @@ mod host_state;
 mod kernels;
 mod load;
 mod lsfg31;
+mod lsfg31_chain;
 #[cfg(test)]
 mod tests;
 mod times;

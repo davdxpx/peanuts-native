@@ -13,7 +13,7 @@ macro_rules! fact {
     ($to:expr, $($arg:tt)*) => {{ let _ = writeln!($to, $($arg)*); }};
 }
 
-pub(super) mod answers;
+pub(crate) mod answers;
 mod probe;
 mod profile;
 

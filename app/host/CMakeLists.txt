@@ -152,14 +152,9 @@ file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/vk_android/*.c)   # vk_android: the NVN
 # Source options follow the target's -O1. Keep the remaining host code at its existing optimisation level.
 file(GLOB VKA_C CONFIGURE_DEPENDS ${GFX}/vk_android/*.c)
 set_source_files_properties(${VKA_C} ${HOST}/hle_svc.c ${HOST}/hle_thread.c PROPERTIES COMPILE_OPTIONS "-O3;-flto=thin")
-# Lossless Scaling frame generation (engine/gfx/vk_android/lsfg, ported from Eden): GPL-3.0-or-later, so a libnxhost.so built with it (the default) is GPL-3.0-or-later as a whole
+# Lossless Scaling frame generation (crates/rt-vk-backend/src/framegen/lsfg31_chain.rs, ported from Eden): GPL-3.0-or-later, so a libnxhost.so built with it (the default) is GPL-3.0-or-later as a whole
 # (app/README.md, app/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then reports "not in this build"
 option(NX_LSFG "Lossless Scaling frame generation (GPL-3.0-or-later)" ON)
-if(NX_LSFG)
-  file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
-  set_source_files_properties(${LSFG_C} PROPERTIES COMPILE_OPTIONS "-O3;-flto=thin")
-  list(APPEND GFX_C ${LSFG_C})
-endif()
 # ZeroFG frame generation (third_party/zerofg, ZeroFG 1.3.0, used under Apache-2.0: app/NOTICE.md), the frame generator without Lossless.dll (rt-vk-backend,
 # DM_FG_BACKEND). On by default; -DNX_ZEROFG=OFF (Gradle -PnxZerofg=false) leaves it out. It rides on the LSFG path's pacing (rt-framegen), so NX_LSFG=OFF leaves
 # it out too. Only ZeroFG's shipped SPIR-V is used (ZEROFG_PREBUILT_SHADERS forced ON): no glslang or spirv-opt runs, whatever the build machine has on its PATH

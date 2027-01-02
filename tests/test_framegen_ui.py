@@ -391,7 +391,6 @@ class FrameGenUiAndHalTests(unittest.TestCase):
                 f"-I{ROOT / 'engine/host'}",
             ]
             c_files = [
-                str(ROOT / "engine/gfx/vk_android/lsfg/lsfg_chain.c"),
                 str(ROOT / "engine/gfx/vk_android/vka_framegen.c"),
             ]
             variants = [

@@ -135,9 +135,9 @@ class ConformanceApkTests(unittest.TestCase):
         self.assertIn("pn_vkb_lsfg31_load(why, n)", framegen)
         self.assertIn("pn_vkb_lsfg31_ready(", framegen)
 
-        lsfg_chain = (ROOT / "engine" / "gfx" / "vk_android" / "lsfg" / "lsfg_chain.c").read_text(encoding="utf-8")
-        self.assertIn("VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL", lsfg_chain)
-        self.assertIn("VkImageMemoryBarrier", lsfg_chain)
+        lsfg_chain = (ROOT / "crates" / "rt-vk-backend" / "src" / "framegen" / "lsfg31_chain.rs").read_text(encoding="utf-8")
+        self.assertIn("LAYOUT_SHADER_READ_ONLY_OPTIMAL", lsfg_chain)
+        self.assertIn("ImageBarrier", lsfg_chain)
         self.assertIn("lsfg_chain_prepare_input", lsfg_chain)
         self.assertNotIn("static void cbar(", lsfg_chain)
 
@@ -625,7 +625,6 @@ public class ConformanceDriver {
             common = ["-fsyntax-only", "-std=gnu11", "-Wall", "-Wno-unused-function", "-Wno-format", "-D_GNU_SOURCE", "-DNX_COOP_VENDOR=1"]
 
             checks = [
-                (["-DNX_LSFG", "-DPN_HAS_RT_FRAMEGEN=1", "-DPN_HAS_RT_GPU_HAL=1"], ROOT / "engine/gfx/vk_android/lsfg/lsfg_chain.c"),
                 (["-DNX_LSFG", "-DPN_HAS_RT_FRAMEGEN=1", "-DPN_HAS_RT_GPU_HAL=1"], ROOT / "engine/gfx/vk_android/vka_framegen.c"),
                 (["-DPN_HAS_RT_GPU_HAL=1"], ROOT / "engine/gfx/vk_android/vka_tex.c"),
                 ([], ROOT / "app/src/main/cpp/nxlaunch.c"),

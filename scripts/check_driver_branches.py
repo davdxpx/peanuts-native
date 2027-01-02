@@ -118,7 +118,7 @@ HAL_H = "engine/gfx/vk_android/vka_hal.h"
 LSFG_FLAGS = ("use_dummy_descriptor", "prefer_async_compute", "prefer_slab_aliasing", "prefer_afbc_readonly_layouts", "recommended_mult")
 # flag -> where its reader is planned
 RESERVED_PROFILE_FLAGS = {
-    "use_dummy_descriptor": "frame generation decides its dummy view from V.null_desc and its switch today (lsfg_chain.c)",
+    "use_dummy_descriptor": "frame generation decides its dummy view from V.null_desc and its switch today (lsfg31_chain.rs)",
     "prefer_async_compute": "frame generation queue choice (rt-scheduler)",
     "prefer_slab_aliasing": "frame generation image memory (rt-memory)",
     "prefer_afbc_readonly_layouts": "tile-friendly layouts (rt-texture)",

@@ -33,7 +33,7 @@ pub(super) const STAGE_COMPUTE_SHADER: u32 = 0x20;
 
 unsafe extern "C" {
     // vka_dev.c
-    pub(super) fn vka_fn(name: *const c_char) -> *mut c_void;
+    pub(crate) fn vka_fn(name: *const c_char) -> *mut c_void;
 }
 
 macro_rules! functions {
@@ -41,7 +41,7 @@ macro_rules! functions {
         /// # Safety
         ///
         /// As Vulkan asks of its caller; the device is made.
-        pub(super) unsafe fn $name($($arg: $type),*) $(-> $ret)? {
+        pub(crate) unsafe fn $name($($arg: $type),*) $(-> $ret)? {
             const NAME: &CStr = match CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes()) {
                 Ok(name) => name,
                 Err(_) => panic!(),
