@@ -14,6 +14,7 @@ mod framegen;
 mod fsr3;
 mod gl;
 mod hal_state;
+mod kgsl;
 mod live;
 mod memu;
 mod memu_batch;

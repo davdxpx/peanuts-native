@@ -9,3 +9,19 @@ function	vka_placed_probe			moved	crates/rt-vk-backend/src/diag/mod.rs::pn_vkb_p
 function	vka_mem_type			moved	crates/rt-vk-backend/src/diag/mod.rs::pn_vkb_mem_type	crates/rt-vk-backend/src/diag/mod.rs::mem_type_respects_bits_want_and_avoid	moved helper body to Rust during vka_shader.c retirement so vka_dev.c stays below ceiling
 function	vka_after_drain			moved	crates/rt-vk-backend/src/diag/mod.rs::pn_vkb_after_drain	crates/rt-vk-backend/src/diag/mod.rs::after_queue_drains_ready_entries_outside_lock	moved deferred callback queue and drain to Rust during vka_shader.c retirement so vka_dev.c stays below ceiling
 function	read_ram_total_mb			moved	crates/rt-vk-backend/src/diag/mod.rs::pn_vkb_ram_total_mb	crates/rt-vk-backend/src/diag/mod.rs::ram_total_mb_is_nonzero	moved RAM rounding helper to Rust during vka_shader.c retirement so vka_dev.c stays below ceiling
+function	floor_mode			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::floor_mode	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_mode_defaults_to_auto_on_host_dcvs_and_respects_overrides	
+function	floor_set_			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::floor_set	crates/rt-vk-backend/src/diag/kgsl_policy.rs::refresh_tail_and_state_labels	
+function	floor_top			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::floor_top	crates/rt-gpu-hal/src/live.rs::cores_held_drives_live_step_floor_cap_adpf_and_backoff	
+function	floor_via			moved	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_via_allowed	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_via_and_adpf_fallback_policy	
+function	kg_apply			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::kg_apply	crates/rt-vk-backend/src/diag/kgsl_policy.rs::kgsl_constraint_encoding_matches_gmu_and_host_dcvs	
+function	kg_scan			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::kg_scan	crates/rt-vk-backend/src/diag/kgsl_policy.rs::proc_fd_and_kgsl_path_matching	
+function	kg_set			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::kg_set	crates/rt-vk-backend/src/diag/kgsl_policy.rs::kgsl_constraint_encoding_matches_gmu_and_host_dcvs	
+function	vka_floor_adpf			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_floor_adpf	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_via_and_adpf_fallback_policy	
+function	vka_floor_commit			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_floor_commit	crates/rt-vk-backend/src/diag/kgsl_policy.rs::refresh_tail_and_state_labels	
+function	vka_floor_done			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_floor_done	crates/rt-vk-backend/src/diag/kgsl_policy.rs::refresh_tail_and_state_labels	
+function	vka_floor_kgsl			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_floor_kgsl	crates/rt-vk-backend/src/diag/kgsl_policy.rs::context_diff_keeps_only_new_ids_and_drops_present_queue	
+function	vka_floor_state			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_floor_state	crates/rt-vk-backend/src/diag/kgsl_policy.rs::refresh_tail_and_state_labels	
+function	vka_floor_tail_add			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_floor_tail_add	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_mode_defaults_to_auto_on_host_dcvs_and_respects_overrides	
+function	vka_gpu_floor			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_gpu_floor	crates/rt-vk-backend/src/diag/kgsl_policy.rs::refresh_tail_and_state_labels	
+function	vka_kgsl_after			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_kgsl_after	crates/rt-vk-backend/src/diag/kgsl_policy.rs::context_diff_keeps_only_new_ids_and_drops_present_queue	
+function	vka_kgsl_before			moved	crates/rt-vk-backend/src/diag/host/kgsl.rs::vka_kgsl_before	crates/rt-vk-backend/src/diag/kgsl_policy.rs::floor_via_and_adpf_fallback_policy	

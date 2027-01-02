@@ -36,6 +36,9 @@ mod gpu_profile;
 /// cbindgen:ignore
 #[cfg(any(target_os = "android", feature = "c-host"))]
 pub(crate) mod host;
+/// cbindgen:ignore
+#[cfg(any(target_os = "android", feature = "c-host", test))]
+pub(crate) mod kgsl_policy;
 mod live_keys;
 #[cfg(any(target_os = "android", feature = "c-host", test))]
 mod live_switches;
