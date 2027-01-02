@@ -100,8 +100,9 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 // Hades: Hades' renderer passes a VkCommandBuffer to vkResetCommandPool (after its first frames; NVIDIA's driver ignores it, Turnip
 // dereferences it as a pool: SIGSEGV). Pools and command buffers are tracked; a command buffer given as a pool is reset on its own, an unknown handle is ignored.
 static void report_reset(uint64_t handle, bool buffer) {
-    if (buffer) { VLOG("guest vkResetCommandPool: handle 0x%llx is a command buffer: reset as one", (unsigned long long)handle); }
-    else { VLOG("guest vkResetCommandPool: unknown handle 0x%llx ignored", (unsigned long long)handle); }
+    char msg[128];
+    pn_vkb_guest_reset_log_line(handle, buffer, msg, sizeof msg);
+    VLOG("%s", msg);
 }
 static void load_proxy(void);
 static void open_loader(void) {
@@ -191,11 +192,12 @@ static GSurf *surfaces; static GSwap *swaps;
 static pthread_mutex_t present_mu = PTHREAD_MUTEX_INITIALIZER;   // the surface / swapchain lists and every real swapchain call but the acquire
 static int crop_applied;  // reset on swapchain creation, even for a recycled native window
 static PnVkbGuestCrop last_crop;
-static struct { VkQueue q; uint32_t family; pthread_mutex_t mu; } queues[16] = {[0 ... 15] = {.mu = PTHREAD_MUTEX_INITIALIZER}}; static _Atomic unsigned nqueues;
+static uint64_t queue_handles[16]; static uint32_t queue_fams[16];
+static pthread_mutex_t queue_mus[16] = {[0 ... 15] = PTHREAD_MUTEX_INITIALIZER}; static _Atomic unsigned nqueues;
 static pthread_mutex_t other_queue_mu = PTHREAD_MUTEX_INITIALIZER;   // a queue not from vkGetDeviceQueue
 static pthread_mutex_t *queue_lock(VkQueue q) {
     unsigned n = atomic_load(&nqueues);
-    for (unsigned i = 0; i < n; i++) if (queues[i].q == q) return &queues[i].mu;
+    for (unsigned i = 0; i < n; i++) if (queue_handles[i] == (uint64_t)(uintptr_t)q) return &queue_mus[i];
     return &other_queue_mu;
 }
 #define PROXY_FNS(X) X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindImageMemory) \
@@ -211,7 +213,7 @@ static GSwap *swap_of(VkSwapchainKHR h) { for (GSwap *s = swaps; s; s = s->next)
 static uint64_t now_epoch(void) { uint64_t e; ANativeWindow *w = vka_guest_acquire_window(&e); if (!w) return 0; ANativeWindow_release(w); vka_guest_end_wsi(); return e; }
 
 static VkResult surface(VkInstance instance, const VkViSurfaceCreateInfoNN *in, const VkAllocationCallbacks *alloc, VkSurfaceKHR *out) {
-    if (!in || in->sType != VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN || !in->window || in->flags || in->pNext) return VK_ERROR_INITIALIZATION_FAILED;
+    if (!in || !pn_vkb_guest_vi_surface_valid((uint32_t)in->sType, (uint64_t)(uintptr_t)in->window, (uint32_t)in->flags, in->pNext)) return VK_ERROR_INITIALIZATION_FAILED;
     // vi::GetNativeWindow returns the guest's VI token, not an ANativeWindow pointer: the Android surface is made on the game window (surf_window)
     GSurf *s = calloc(1, sizeof *s);
     if (!s) return VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -375,8 +377,9 @@ static void guest_vkDestroySurfaceKHR(VkInstance i, VkSurfaceKHR h, const VkAllo
 static VkResult guest_vkCreateSwapchainKHR(VkDevice d, const VkSwapchainCreateInfoKHR *ci, const VkAllocationCallbacks *a, VkSwapchainKHR *out) {
     pthread_mutex_lock(&present_mu);
     GSurf *g = surf_of(ci->surface);
-    GSwap *s = g && ci->minImageCount && ci->minImageCount <= GMAX ? calloc(1, sizeof *s) : NULL;
-    if (!s) { pthread_mutex_unlock(&present_mu); VRED("guest vkCreateSwapchainKHR: unknown surface or %u images", ci->minImageCount); return g ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_ERROR_SURFACE_LOST_KHR; }
+    VkResult vr = (VkResult)pn_vkb_guest_swapchain_valid(g != NULL, ci->minImageCount);
+    GSwap *s = vr == VK_SUCCESS ? calloc(1, sizeof *s) : NULL;
+    if (!s) { pthread_mutex_unlock(&present_mu); VRED("guest vkCreateSwapchainKHR: unknown surface or %u images", ci->minImageCount); return vr != VK_SUCCESS ? vr : VK_ERROR_OUT_OF_HOST_MEMORY; }
     s->dev = d; s->surf = g; s->ci = *ci; s->ci.pNext = NULL; s->ci.oldSwapchain = VK_NULL_HANDLE; s->ci.flags = 0;
     s->ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; s->ci.queueFamilyIndexCount = 0; s->ci.pQueueFamilyIndices = NULL;
     s->asked = s->want_min = s->n = ci->minImageCount;
@@ -430,9 +433,9 @@ static VkResult guest_vkGetSwapchainImagesKHR(VkDevice d, VkSwapchainKHR h, uint
 static void guest_vkGetDeviceQueue(VkDevice d, uint32_t family, uint32_t index, VkQueue *q) {
     real_vkGetDeviceQueue(d, family, index, q);
     pthread_mutex_lock(&present_mu);
-    unsigned n = atomic_load(&nqueues), i = 0;
-    while (i < n && queues[i].q != *q) i++;
-    if (i == n && n < sizeof queues / sizeof *queues) { queues[i].q = *q; queues[i].family = family; atomic_store(&nqueues, n + 1); VLOG("guest vkGetDeviceQueue: family %u queue %u", family, index); }
+    unsigned n = atomic_load(&nqueues);
+    unsigned next = pn_vkb_guest_queue_register(queue_handles, queue_fams, n, 16, (uint64_t)(uintptr_t)*q, family);
+    if (next > n) { atomic_store(&nqueues, next); VLOG("guest vkGetDeviceQueue: family %u queue %u", family, index); }
     pthread_mutex_unlock(&present_mu);
 }
 
@@ -452,7 +455,7 @@ static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice
     pthread_mutex_unlock(&present_mu);
     if (r == VK_SUCCESS && out->minImageCount > 3) {
         static int told; if (!told++) VLOG("guest surface caps for the guest: images from 3 (Android %u)", out->minImageCount);
-        out->minImageCount = 3;
+        out->minImageCount = pn_vkb_guest_cap_min_images(out->minImageCount);
     }
     return r;
 }
@@ -476,12 +479,13 @@ static VkResult real_acquire(GSwap *s, uint64_t start, uint64_t timeout, VkSemap
     FP_IN; VkResult r = real_vkAcquireNextImageKHR(s->dev, real, left, sem, f, idx); FP_OUT;
     vka_guest_end_wsi();
     pthread_mutex_lock(&present_mu);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) {
+    bool drop_real = false;
+    VkResult out_r = (VkResult)pn_vkb_guest_acquire_result(r, &drop_real);
+    if (drop_real) {
         static int n; if (n++ < 8) VLOG("guest swapchain: the Android acquire gave %d: made again on the next window", r);
         if (s->real == real) swap_drop_real(s);
-        return VK_NOT_READY;
     }
-    return r == VK_SUBOPTIMAL_KHR ? VK_SUCCESS : r;
+    return out_r;
 }
 static void wait_window(uint64_t ns) {
     struct timespec t = {0, ns};
@@ -534,25 +538,17 @@ static void guest_frame_times(uint64_t t) {
     if (pn_vkb_guest_frame_time(t, msg, sizeof msg)) VLOG("%s", msg);
 }
 
-static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to, VkAccessFlags src, VkAccessFlags dst, VkPipelineStageFlags ss, VkPipelineStageFlags ds) {
-    VkImageMemoryBarrier b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = src, .dstAccessMask = dst, .oldLayout = from, .newLayout = to,
-        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = img,
-        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS}};
-    px_vkCmdPipelineBarrier(cb, ss, ds, 0, 0, NULL, 0, NULL, 1, &b);
-}
 // Copy the guest's image i into real image j and submit it on q after the guest's waits (and the host's own acquire, own_acq); under present_mu
 static VkResult copy_submit(GSwap *s, VkQueue q, uint32_t i, uint32_t j, const VkPresentInfoKHR *info, VkSemaphore own_acq, VkSemaphore *waits, VkPipelineStageFlags *stages) {
     if (!s->pool) {
-        // The copy goes on a queue whose family runs transfer commands: the present's if it does, else one the game took of a graphics family
-        VkQueueFamilyProperties fp[16]; uint32_t nf = 16;
+        VkQueueFamilyProperties fp[16]; uint32_t nf = 16, fflags[16] = {0}, fam = UINT32_MAX;
+        uint64_t picked_q = 0; unsigned nq = atomic_load(&nqueues);
         px_vkGetPhysicalDeviceQueueFamilyProperties(last_physical, &nf, fp);
-        uint32_t fam = UINT32_MAX; VkQueue cq = VK_NULL_HANDLE; unsigned nq = atomic_load(&nqueues);
-        const VkQueueFlags runs = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
-        for (unsigned k = 0; k < nq; k++) if (queues[k].q == q && queues[k].family < nf && (fp[queues[k].family].queueFlags & runs)) { cq = q; fam = queues[k].family; }
-        for (unsigned k = 0; k < nq && !cq; k++) if (queues[k].family < nf && (fp[queues[k].family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) { cq = queues[k].q; fam = queues[k].family; }
-        if (!cq) { VRED("guest present: no queue of the game's runs transfer commands (present queue %p)", (void *)q); return VK_ERROR_INITIALIZATION_FAILED; }
-        for (unsigned k = 0; k < nq; k++) if (queues[k].q == q) VLOG("guest present: on family %u (flags 0x%x); the copy on family %u (flags 0x%x)%s", queues[k].family,
-            queues[k].family < nf ? fp[queues[k].family].queueFlags : 0, fam, fp[fam].queueFlags, cq == q ? "" : ", another queue");
+        for (uint32_t k = 0; k < nf && k < 16; k++) fflags[k] = fp[k].queueFlags;
+        if (!pn_vkb_guest_pick_copy_queue((uint64_t)(uintptr_t)q, queue_handles, queue_fams, nq < 16 ? nq : 16, fflags, nf < 16 ? nf : 16, &picked_q, &fam)) {
+            VRED("guest present: no queue of the game's runs transfer commands (present queue %p)", (void *)q); return VK_ERROR_INITIALIZATION_FAILED;
+        }
+        VkQueue cq = (VkQueue)(uintptr_t)picked_q;
         s->cq = cq;
         VkCommandPoolCreateInfo pci = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = fam};
         VkResult r = px_vkCreateCommandPool(s->dev, &pci, NULL, &s->pool);
@@ -566,20 +562,13 @@ static VkResult copy_submit(GSwap *s, VkQueue q, uint32_t i, uint32_t j, const V
     VkResult r = px_vkResetCommandBuffer(cb, 0);
     if (r == VK_SUCCESS) r = px_vkBeginCommandBuffer(cb, &bi);
     if (r != VK_SUCCESS) return r;
-    barrier(cb, s->proxy[i], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    barrier(cb, s->img[j], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    VkImageCopy rg = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                      .extent = {s->ci.imageExtent.width, s->ci.imageExtent.height, 1}};
-    px_vkCmdCopyImage(cb, s->proxy[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->img[j], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
-    barrier(cb, s->img[j], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-    barrier(cb, s->proxy[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    pn_vkb_guest_record_proxy_copy(cb, (uint64_t)(uintptr_t)s->proxy[i], (uint64_t)(uintptr_t)s->img[j], s->ci.imageExtent.width, s->ci.imageExtent.height,
+        (void (*)(void *, uint32_t, uint32_t, uint32_t, uint32_t, const void *, uint32_t, const void *, uint32_t, const void *))px_vkCmdPipelineBarrier,
+        (void (*)(void *, uint64_t, int32_t, uint64_t, int32_t, uint32_t, const void *))px_vkCmdCopyImage);
     r = px_vkEndCommandBuffer(cb);
     if (r == VK_SUCCESS) r = px_vkResetFences(s->dev, 1, &s->done[i]);
     if (r != VK_SUCCESS) return r;
-    uint32_t nw = info->waitSemaphoreCount;
-    if (nw) memcpy(waits, info->pWaitSemaphores, nw * sizeof *waits);
-    for (uint32_t k = 0; k < nw; k++) stages[k] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    if (own_acq) { waits[nw] = own_acq; stages[nw++] = VK_PIPELINE_STAGE_TRANSFER_BIT; }
+    uint32_t nw = pn_vkb_guest_fill_waits((const uint64_t *)info->pWaitSemaphores, info->waitSemaphoreCount, (uint64_t)(uintptr_t)own_acq, (uint64_t *)waits, stages);
     VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = nw, .pWaitSemaphores = waits, .pWaitDstStageMask = stages,
         .commandBufferCount = 1, .pCommandBuffers = &cb, .signalSemaphoreCount = 1, .pSignalSemaphores = &s->copied[j]};
     r = fp_vkQueueSubmit(s->cq, 1, &si, s->done[i]);
@@ -606,8 +595,8 @@ static VkResult guest_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
     VkResult r = VK_ERROR_VALIDATION_FAILED_EXT;
     if (!s->acquired[i] || s->busy[i]) goto done;
     if (info->waitSemaphoreCount > 16) {
-        uint64_t bytes = ((uint64_t)info->waitSemaphoreCount + 1) * (sizeof *waits + sizeof *stages);
-        if (info->waitSemaphoreCount == UINT32_MAX || bytes > SIZE_MAX || !(waits = malloc(bytes))) {
+        size_t bytes = pn_vkb_guest_present_waits_bytes(info->waitSemaphoreCount);
+        if (!bytes || !(waits = malloc(bytes))) {
             r = VK_ERROR_OUT_OF_HOST_MEMORY;
             goto done;
         }
@@ -639,14 +628,14 @@ static VkResult guest_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
         }
         vka_guest_end_wsi();
         static int presents; if (presents < 3 || (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR)) { if (presents < 50) VLOG("guest vkQueuePresentKHR #%d: %d (guest image %u, Android image %u, %u waits, swapchain %p)", presents, r, i, j, info->waitSemaphoreCount, (void *)s); } presents++;
-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) {   // the window went: the next acquire waits for a new one
+        bool drop_real = false, subopt = false;
+        VkResult mapped = (VkResult)pn_vkb_guest_present_result(r, &drop_real, &subopt);
+        if (drop_real) {
             static int n; if (n++ < 8) VLOG("guest swapchain: the Android present gave %d: made again on the next window", r);
             swap_drop_real(s);
         }
-        // Android reports SUBOPTIMAL when the swapchain's transform or size differs from the window's; the VI layer has no such result and
-        // Hades' renderer then tore its frame objects down (a dead command pool reset, SIGSEGV in Turnip). The image was presented
-        if (r == VK_SUBOPTIMAL_KHR) { static int told; if (!told++) VLOG("guest vkQueuePresentKHR: SUBOPTIMAL reported to the game as SUCCESS (Android window transform/size differ)"); }
-        if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) r = VK_SUCCESS;
+        if (subopt) { static int told; if (!told++) VLOG("guest vkQueuePresentKHR: SUBOPTIMAL reported to the game as SUCCESS (Android window transform/size differ)"); }
+        r = mapped;
     }
 done:
     if (r == VK_SUCCESS || s->busy[i]) s->acquired[i] = 0;

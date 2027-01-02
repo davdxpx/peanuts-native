@@ -85,7 +85,7 @@ class GuestVulkan(unittest.TestCase):
             return b[:b.index('\n}\n')]
         caps = body('static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(')
         self.assertIn('out->minImageCount > 3', caps)
-        self.assertIn('out->minImageCount = 3;', caps)
+        self.assertIn('pn_vkb_guest_cap_min_images(out->minImageCount)', caps)
         acquire = body('static VkResult guest_vkAcquireNextImageKHR(')
         self.assertIn('s->turn++ % s->n', acquire)
         self.assertIn('s->real_of[i] = j;', acquire)

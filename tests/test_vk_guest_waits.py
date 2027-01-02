@@ -161,12 +161,10 @@ static VkResult fp_vkQueueWaitIdle(VkQueue q) {
 #define px_vkCreateCommandPool(...) VK_ERROR_INITIALIZATION_FAILED
 #define px_vkAllocateCommandBuffers(...) VK_ERROR_INITIALIZATION_FAILED
 #define px_vkDestroyCommandPool(...) abort()
-static struct { VkQueue q; uint32_t family; } queues[1];
+static uint64_t queue_handles[1]; static uint32_t queue_fams[1];
 #define atomic_load(x) 0
 #define px_vkResetCommandBuffer(...) (resets++, VK_SUCCESS)
 #define px_vkBeginCommandBuffer(...) VK_SUCCESS
-#define barrier(...)
-#define px_vkCmdCopyImage(...)
 #define px_vkEndCommandBuffer(...) end_error
 #define px_vkResetFences(...) (fences++, fence_error)
 #define px_vkCreateSemaphore(...) VK_SUCCESS
@@ -179,6 +177,22 @@ static int crop_applied, last_crop;
 #define pn_vkb_guest_wait_slice(st, to, now) (((now) - (st)) >= (to) ? 0 : ((to) - ((now) - (st)) < 16000000 ? (to) - ((now) - (st)) : 16000000))
 #define pn_vkb_guest_swapchain_caps_adjust(...) ((void)0)
 #define pn_vkb_guest_swapchain_retry_min(cm, gn, ak, ls) (((gn) <= (ak) || (cm) <= (ls)) ? 0 : ((cm) > (gn) - (ak) ? (cm) - ((gn) - (ak)) : 1))
+#define pn_vkb_guest_cap_min_images(n) ((n) > 3 ? 3 : (n))
+#define pn_vkb_guest_acquire_result(r, d) ((*(d) = ((r) == VK_ERROR_OUT_OF_DATE_KHR || (r) == VK_ERROR_SURFACE_LOST_KHR)) ? VK_NOT_READY : ((r) == VK_SUBOPTIMAL_KHR ? VK_SUCCESS : (r)))
+#define pn_vkb_guest_present_result(r, d, s) ((*(d) = ((r) == VK_ERROR_OUT_OF_DATE_KHR || (r) == VK_ERROR_SURFACE_LOST_KHR)), (*(s) = ((r) == VK_SUBOPTIMAL_KHR)), ((*(d) || *(s)) ? VK_SUCCESS : (r)))
+#define pn_vkb_guest_present_waits_bytes(n) ((n) == UINT32_MAX ? 0 : ((size_t)(n) + 1) * (sizeof(VkSemaphore) + sizeof(VkPipelineStageFlags)))
+static int pn_vkb_guest_pick_copy_queue(uint64_t pq, const uint64_t *qs, const uint32_t *fams, uint32_t nq, const uint32_t *fl, uint32_t nf, uint64_t *oq, uint32_t *of) {
+    (void)pq; (void)qs; (void)fams; (void)nq; (void)fl; (void)nf; (void)oq; (void)of; return 0;
+}
+#define px_vkCmdPipelineBarrier 0
+#define px_vkCmdCopyImage 0
+#define pn_vkb_guest_record_proxy_copy(...) ((void)0)
+static uint32_t pn_vkb_guest_fill_waits(const uint64_t *src, uint32_t n, uint64_t own, uint64_t *ow, uint32_t *os) {
+    if (n) memcpy(ow, src, n * sizeof *ow);
+    for (uint32_t k = 0; k < n; k++) os[k] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    if (own) { ow[n] = own; os[n++] = VK_PIPELINE_STAGE_TRANSFER_BIT; }
+    return n;
+}
 #define real_vkQueuePresentKHR(...) present_result
 #define vka_fps_note(...)
 #define guest_frame_times(...)
