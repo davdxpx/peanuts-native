@@ -933,6 +933,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nso_code
 # PEANUTS(upstream-candidate): defined before the data blocks, which count in them too. The x18 scan and the spin wait search only read the original image, so they can run in worker processes.
 # PEANUTS(upstream-candidate) begin
+_FORK_ZERO_BYTES = 0
+
+
 def in_forks(fn, jobs, phase=None):
     """in_parallel by os.fork where multiprocessing cannot run: WORKERS children, child i computing jobs i, i + n, i + 2n, ..., its results pickled back through a
     pipe; a progress line for phase as each child is done. A child that fails or ends without its results fails the call; any error here (a stop: the tool is
@@ -969,9 +972,13 @@ def in_forks(fn, jobs, phase=None):
             with os.fdopen(kid[1], 'rb') as f:
                 kid[1] = None
                 data = f.read()
-            os.waitpid(kid[0], 0); kid[0] = None
+            _, status = os.waitpid(kid[0], 0); kid[0] = None
             try: ok, res = pickle.loads(data)
-            except Exception: ok, res = False, f'a rewrite worker ended without its results ({len(data)} bytes)'
+            except Exception:
+                why = (f'signal {os.WTERMSIG(status)}' if os.WIFSIGNALED(status)
+                       else f'exit code {os.WEXITSTATUS(status)}' if os.WIFEXITED(status)
+                       else f'wait status {status}')
+                ok, res = False, f'a rewrite worker ended without its results ({len(data)} bytes, {why})'
             if not ok: bad = bad or res; continue
             for k, v in res: out[k] = v
             if phase: progress(phase, done, n)
@@ -1021,7 +1028,18 @@ def in_parallel(fn, jobs, phase=None):
     # PEANUTS(upstream-candidate) begin: a Python without _multiprocessing (the phone's embedded CPython: multiprocessing's Pool cannot start there) forks its workers
     # itself (in_forks); the same results in the same order
     try: import _multiprocessing   # noqa: F401
-    except ImportError: return in_forks(fn, jobs, phase)
+    except ImportError:
+        global _FORK_ZERO_BYTES
+        if _FORK_ZERO_BYTES >= 2:
+            return in_serial(fn, jobs, phase)
+        try:
+            return in_forks(fn, jobs, phase)
+        except RuntimeError as e:
+            if 'without its results (0 bytes' not in str(e):
+                raise
+            _FORK_ZERO_BYTES += 1
+            print(f'  [WARN] {e}; retrying {phase or "phase"} serially (1 worker)', flush=True)
+            return in_serial(fn, jobs, phase)
     # PEANUTS end
     with fork_pool(min(WORKERS, len(jobs))) as pool:
         return pool.starmap(fn, jobs)

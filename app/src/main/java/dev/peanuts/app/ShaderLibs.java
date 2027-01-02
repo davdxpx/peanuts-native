@@ -447,6 +447,10 @@ final class ShaderLibs {
      * ("/Course/Gu_Cloud/course.ptcl" of "/Course/Gu_Cloud/course.ptcl#BNSH@0xab000#var0"; a file inside a container keeps the container's path before its own),
      * "" for a source that is no RomFS path (main, a run-time save)
      */
+    static boolean isNonRomfsSource(String src) {
+        return src.startsWith("/glslc_capture/") || src.startsWith("/ue_shaders/") || src.startsWith("/nvn_shdump");
+    }
+
     static java.util.SortedMap<String, String> missingSources(File profileMap, File splitMap) throws IOException {
         Set<String> have = mapKeys(splitMap);
         java.util.SortedMap<String, String> out = new java.util.TreeMap<>();
@@ -455,7 +459,7 @@ final class ShaderLibs {
             if (c.length <= 4 || !c[0].endsWith(".bin") || have.contains(c[3]) || out.containsKey(c[3])) continue;
             int h = c[4].indexOf('#');
             String src = h < 0 ? c[4] : c[4].substring(0, h);
-            out.put(c[3], src.startsWith("/") ? src : "");
+            out.put(c[3], src.startsWith("/") && !isNonRomfsSource(src) ? src : "");
         }
         return out;
     }

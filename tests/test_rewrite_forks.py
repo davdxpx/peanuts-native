@@ -19,12 +19,14 @@ REPO = Path(__file__).resolve().parents[1]
 SRC = (REPO / 'packer/patch_nso.py').read_text(encoding='utf-8')
 
 
-def borrowed(names, workers, os_=os):
+def borrowed(names, workers, os_=os, globals_=None):
     """in_serial and in_forks from patch_nso.py (with the helpers in_forks calls), with WORKERS and a progress that records its calls"""
     tree = ast.parse(SRC)
     fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in set(names) | {'follow_parent_cpus'}]
     calls = []
     ns = {'os': os_, 'sys': sys, 'signal': signal, 'WORKERS': workers, 'progress': lambda phase, done=0, total=1: calls.append((phase, done, total))}
+    if globals_:
+        ns.update(globals_)
     exec(compile(ast.Module(body=fns, type_ignores=[]), 'patch_nso.py', 'exec'), ns)
     return ns, calls
 
@@ -236,9 +238,104 @@ class Worker(unittest.TestCase):
         self.assertLess(after, 10)
 
 
+class ForkStatus(unittest.TestCase):
+    """Runs on every platform (including Windows): verify in_forks reports child signal/exit status and in_parallel falls back to serial after repeated 0-byte deaths."""
+    def _mock_os(self, status, data=b''):
+        import io
+
+        class FakeOs:
+            def __init__(self):
+                self._next_fd = 10
+                self._next_pid = 100
+                self.closed = []
+
+            def pipe(self):
+                r, w = self._next_fd, self._next_fd + 1
+                self._next_fd += 2
+                return r, w
+
+            def fork(self):
+                p = self._next_pid
+                self._next_pid += 1
+                return p
+
+            def close(self, fd):
+                self.closed.append(fd)
+
+            def fdopen(self, fd, mode):
+                return io.BytesIO(data)
+
+            def waitpid(self, pid, opts):
+                return pid, status
+
+            def WIFSIGNALED(self, s):
+                return (s & 0x7f) != 0
+
+            def WTERMSIG(self, s):
+                return s & 0x7f
+
+            def WIFEXITED(self, s):
+                return (s & 0x7f) == 0
+
+            def WEXITSTATUS(self, s):
+                return (s >> 8) & 0xff
+
+        return FakeOs()
+
+    def test_zero_byte_child_reports_signal_and_exit_status(self):
+        ns, _ = borrowed({'in_forks'}, 2, self._mock_os(11))  # SIGSEGV
+        with self.assertRaisesRegex(RuntimeError, r'0 bytes, signal 11'):
+            ns['in_forks'](lambda x: x, [(1,), (2,)], 'functions')
+
+        ns, _ = borrowed({'in_forks'}, 2, self._mock_os(9 << 8))  # exit code 9
+        with self.assertRaisesRegex(RuntimeError, r'0 bytes, exit code 9'):
+            ns['in_forks'](lambda x: x, [(1,), (2,)], 'functions')
+
+    def test_in_parallel_falls_back_to_serial_after_zero_byte_death(self):
+        import builtins
+
+        real_import = builtins.__import__
+
+        def no_mp(name, *args, **kwargs):
+            if name == '_multiprocessing':
+                raise ImportError('no _multiprocessing')
+            return real_import(name, *args, **kwargs)
+
+        fork_calls = []
+
+        class FakeMP:
+            @staticmethod
+            def get_all_start_methods():
+                return ['fork']
+
+        def fake_in_forks(fn, jobs, phase=None):
+            fork_calls.append(phase)
+            raise RuntimeError('a rewrite worker failed: a rewrite worker ended without its results (0 bytes, signal 11)')
+
+        ns, _ = borrowed(
+            {'in_serial', 'in_parallel'},
+            2,
+            globals_={
+                'multiprocessing': FakeMP,
+                'in_forks': fake_in_forks,
+                '_FORK_ZERO_BYTES': 0,
+                '__builtins__': {**builtins.__dict__, '__import__': no_mp},
+            },
+        )
+        jobs = [(1, 2), (3, 4)]
+        out1 = ns['in_parallel'](square_plus, jobs, 'functions')
+        out2 = ns['in_parallel'](square_plus, jobs, 'x18')
+        out3 = ns['in_parallel'](square_plus, jobs, 'spin')
+        self.assertEqual(out1, [[3, 3, 3], [13, 13, 13]])
+        self.assertEqual(out2, out1)
+        self.assertEqual(out3, out1)
+        self.assertEqual(fork_calls, ['functions', 'x18'])
+
+
 class Wiring(unittest.TestCase):
     def test_in_parallel_takes_it_without_multiprocessing(self):
-        self.assertIn('except ImportError: return in_forks(fn, jobs, phase)', SRC)
+        self.assertIn('return in_forks(fn, jobs, phase)', SRC)
+        self.assertIn('return in_serial(fn, jobs, phase)', SRC)
 
     def test_the_kept_files_have_the_forks(self):
         # every earlier patch_nso.py kept as an equivalent (scripts/pack_android.py EQUIV: a pack whose key was made with it counts as up to date) has the

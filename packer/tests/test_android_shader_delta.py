@@ -639,11 +639,16 @@ class Launcher(unittest.TestCase):
         prof, split = self.tmp / 'miss_profile.tsv', self.tmp / 'miss_split.tsv'
         rows = [('00000000000000aa', '/Common/a.ptcl#BNSH@0x1000#var0'), ('00000000000000dd', '/Course/Dlc/course.ptcl#BNSH@0xab000#var0'),
                 ('00000000000000bb', '/Common/Gfx/agl.sarc/agl_common.sharcb#BAHS@0x10080'), ('00000000000000cc', 'main#BNSH@0x128f000#var0'),
-                ('00000000000000dd', '/Course/Other/course.ptcl#BNSH@0x1#var0'), ('00000000000000ee', '/Course/Dlc/plain.bfsha')]
+                ('00000000000000dd', '/Course/Other/course.ptcl#BNSH@0x1#var0'), ('00000000000000ee', '/Course/Dlc/plain.bfsha'),
+                ('00000000000000f1', '/glslc_capture/e926d2edc34e077c.glslc#GLSLC@0x0'),
+                ('00000000000000f2', '/ue_shaders/chunk0.bin#SHDR@0x0'),
+                ('00000000000000f3', '/nvn_shdump/001.bin#SHDR@0x0')]
         prof.write_text(head + ''.join(f'cs_0.bin\t{i}\tcompute\t{k}\t{s}\n' for i, (k, s) in enumerate(rows)))
         split.write_text(head + 'cs_0.bin\t0\tcompute\t00000000000000aa\t/Common/a.ptcl#BNSH@0x1000#var0\n')
         self.assertEqual(self.java('missing', prof, split), '00000000000000bb=/Common/Gfx/agl.sarc/agl_common.sharcb,00000000000000cc=,'
-                         '00000000000000dd=/Course/Dlc/course.ptcl,00000000000000ee=/Course/Dlc/plain.bfsha', 'by key, a key\'s first row, no path for main')
+                         '00000000000000dd=/Course/Dlc/course.ptcl,00000000000000ee=/Course/Dlc/plain.bfsha,'
+                         '00000000000000f1=,00000000000000f2=,00000000000000f3=',
+                         'by key, a key\'s first row, no path for main or non-RomFS capture sources')
         self.assertEqual(self.java('missing', prof, prof), '', 'nothing missing')
 
     def test_selection_of_profiles(self):
