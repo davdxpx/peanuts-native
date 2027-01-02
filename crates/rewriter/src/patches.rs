@@ -72,6 +72,7 @@ pub enum FrameStepOp {
     Label(String),
     Word(u32),
     Adrp { reg: u32, target: Option<usize> },
+    Counter { reg: u32, offset: usize },
     B(StepTarget),
     Bl(StepTarget),
     Put { offset: usize, items: Vec<StepPutItem>, reason: String },
@@ -97,6 +98,10 @@ pub trait FrameStepCtx {
     fn site(&self, offset: usize, orig_hex: &str) -> Result<(), PatchError>;
     fn put(&mut self, offset: usize, words: &[u32], reason: &str) -> Result<(), PatchError>;
     fn state(&mut self) -> Result<i64, PatchError>;
+    fn counter(&mut self, reg: u32, offset: usize) -> Result<(), PatchError> {
+        let _ = (reg, offset);
+        Err(PatchError::Invalid("step_counter is unsupported by this context".into()))
+    }
     fn set_render_scale(&mut self, val: u8);
     fn set_limit_only(&mut self, val: u8) {
         let _ = val;
@@ -132,6 +137,11 @@ impl FrameStepProgram {
                             line: *line,
                             message: format!("{rel} is missing: the frame step of this build cannot be made without it"),
                         });
+                    }
+                    FrameStepOp::Counter { .. } => {
+                        return Err(PatchError::Invalid(
+                            "step_counter cannot be combined with step_reloc_* rows".into(),
+                        ));
                     }
                     FrameStepOp::Label(name) => {
                         static_labels.insert(name.clone(), pos);
@@ -192,6 +202,9 @@ impl FrameStepProgram {
                     };
                     let w = enc_adrp(*reg, ctx.here(), tgt).map_err(PatchError::Invalid)?;
                     ctx.emit(w);
+                }
+                FrameStepOp::Counter { reg, offset } => {
+                    ctx.counter(*reg, *offset)?;
                 }
                 FrameStepOp::B(tgt) | FrameStepOp::Bl(tgt) => {
                     let dest = match tgt {
@@ -1007,6 +1020,7 @@ pub fn parse_patches_tsv_with_dir(bytes: &[u8], base_dir: Option<&Path>) -> Resu
                     "step_label" => 3,
                     "step_word" => 4,
                     "step_adrp" => 5,
+                    "step_counter" => 5,
                     "step_b" | "step_bl" => 4,
                     "step_put" => 5,
                     "step_render_scale" => 2,
@@ -1083,9 +1097,17 @@ pub fn parse_patches_tsv_with_dir(bytes: &[u8], base_dir: Option<&Path>) -> Resu
                             line: line_no,
                             message: format!("invalid register {:?}", cols[2]),
                         })?;
-                        let reg = r_str.parse::<u32>().ok().filter(|&r| r <= 30 && (r < 10 || !r_str.starts_with('0'))).ok_or_else(|| {
-                            PatchError::Table { line: line_no, message: format!("register {:?}: x0 to x30", cols[2]) }
-                        })?;
+                        let reg = r_str
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|&r| {
+                                r <= 30
+                                    && r_str.bytes().all(|b| b.is_ascii_digit())
+                                    && (r_str == "0" || !r_str.starts_with('0'))
+                            })
+                            .ok_or_else(|| {
+                                PatchError::Table { line: line_no, message: format!("register {:?}: x0 to x30", cols[2]) }
+                            })?;
                         let tgt = if cols[3] == "state" {
                             None
                         } else {
@@ -1098,6 +1120,31 @@ pub fn parse_patches_tsv_with_dir(bytes: &[u8], base_dir: Option<&Path>) -> Resu
                             return Err(PatchError::Table { line: line_no, message: "no note".into() });
                         }
                         st.ops.push(FrameStepOp::Adrp { reg, target: tgt });
+                    }
+                    "step_counter" => {
+                        let r_str = cols[2].strip_prefix('x').ok_or_else(|| PatchError::Table {
+                            line: line_no,
+                            message: format!("invalid register {:?}", cols[2]),
+                        })?;
+                        let reg = r_str
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|&r| {
+                                r <= 30
+                                    && r_str.bytes().all(|b| b.is_ascii_digit())
+                                    && (r_str == "0" || !r_str.starts_with('0'))
+                            })
+                            .ok_or_else(|| {
+                                PatchError::Table { line: line_no, message: format!("register {:?}: x0 to x30", cols[2]) }
+                            })?;
+                        let offset = parse_0x_hex_canon(cols[3]).ok_or_else(|| PatchError::Table {
+                            line: line_no,
+                            message: format!("invalid step_counter offset {:?}", cols[3]),
+                        })?;
+                        if cols[4].trim().is_empty() {
+                            return Err(PatchError::Table { line: line_no, message: "no note".into() });
+                        }
+                        st.ops.push(FrameStepOp::Counter { reg, offset });
                     }
                     "step_b" | "step_bl" => {
                         if cols[3].trim().is_empty() {
@@ -1248,6 +1295,12 @@ pub fn parse_patches_tsv_with_dir(bytes: &[u8], base_dir: Option<&Path>) -> Resu
             return Err(PatchError::Table {
                 line: lines.len(),
                 message: format!("step_reloc_alias or step_reloc_site rows of build {bid} without a step_reloc_block row"),
+            });
+        }
+        if has_reloc && st.ops.iter().any(|op| matches!(op, FrameStepOp::Counter { .. })) {
+            return Err(PatchError::Table {
+                line: lines.len(),
+                message: format!("step_counter of build {bid} cannot be combined with step_reloc_* rows"),
             });
         }
         if has_reloc
@@ -1670,5 +1723,84 @@ mod tests {
         );
         let err = parse_patches_tsv_with_dir(tsv.as_bytes(), None).expect_err("duplicate must fail");
         assert!(err.to_string().contains("step_limit_only repeated"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn step_counter_parses_executes_without_state_page() {
+        let bid = "cccccccccccccccccccccccccccccccc";
+        let tsv = format!(
+            "format\t1\n\
+             step_site\t{bid}\t0x200\t2818201e\n\
+             step_label\t{bid}\tentry\n\
+             step_counter\t{bid}\tx10\t0x200\tread guest counter\n\
+             step_b\t{bid}\t0x204\tback\n\
+             step_put\t{bid}\t0x200\tb:entry\ttest counter\n"
+        );
+        let tables = parse_patches_tsv_with_dir(tsv.as_bytes(), None).expect("parse step_counter");
+        let prog = tables.frame_steps.get(bid).expect("frame step program present");
+        assert!(!prog.reads_state(), "step_counter alone must not require the state page");
+        assert!(prog.ops.contains(&FrameStepOp::Counter { reg: 10, offset: 0x200 }));
+
+        struct CounterCtx {
+            pos: i64,
+            counters: Vec<(u32, usize)>,
+        }
+        impl FrameStepCtx for CounterCtx {
+            fn here(&self) -> i64 {
+                self.pos
+            }
+            fn emit(&mut self, _word: u32) {
+                self.pos += 4;
+            }
+            fn site(&self, _offset: usize, _orig_hex: &str) -> Result<(), PatchError> {
+                Ok(())
+            }
+            fn put(&mut self, _offset: usize, _words: &[u32], _reason: &str) -> Result<(), PatchError> {
+                Ok(())
+            }
+            fn state(&mut self) -> Result<i64, PatchError> {
+                Err(PatchError::Invalid("unexpected state request".into()))
+            }
+            fn counter(&mut self, reg: u32, offset: usize) -> Result<(), PatchError> {
+                self.counters.push((reg, offset));
+                Ok(())
+            }
+            fn set_render_scale(&mut self, _val: u8) {}
+        }
+        let mut ctx = CounterCtx { pos: 0x3000, counters: Vec::new() };
+        prog.execute(&mut ctx).expect("execute step_counter");
+        assert_eq!(ctx.counters, vec![(10, 0x200)]);
+    }
+
+    #[test]
+    fn step_counter_rejects_bad_rows_and_reloc() {
+        let bid = "dddddddddddddddddddddddddddddddd";
+        let tail = format!(
+            "step_site\t{bid}\t0x200\t2818201e\n\
+             step_label\t{bid}\tentry\n\
+             step_b\t{bid}\t0x204\tback\n\
+             step_put\t{bid}\t0x200\tb:entry\ttest\n"
+        );
+        for bad in [
+            format!("step_counter\t{bid}\tx31\t0x200\tnote\n"),
+            format!("step_counter\t{bid}\tw10\t0x200\tnote\n"),
+            format!("step_counter\t{bid}\tx01\t0x200\tnote\n"),
+            format!("step_counter\t{bid}\tx10\t0x0200\tnote\n"),
+            format!("step_counter\t{bid}\tx10\t0x200\t \n"),
+            format!("step_counter\t{bid}\tx10\t0x200\n"),
+        ] {
+            let tsv = format!("format\t1\n{bad}{tail}");
+            assert!(parse_patches_tsv_with_dir(tsv.as_bytes(), None).is_err(), "expected error for {bad:?}");
+        }
+        let sha = "0".repeat(64);
+        let reloc = format!(
+            "format\t1\n\
+             step_label\t{bid}\tentry\n\
+             step_counter\t{bid}\tx10\t0x200\tnote\n\
+             step_reloc_block\t{bid}\thelpers.tsv\t{sha}\tsource\n\
+             step_put\t{bid}\t0x200\tb:entry\ttest\n"
+        );
+        let err = parse_patches_tsv_with_dir(reloc.as_bytes(), None).expect_err("reloc + counter must fail");
+        assert!(err.to_string().contains("step_counter"), "unexpected error: {err}");
     }
 }

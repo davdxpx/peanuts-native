@@ -384,6 +384,7 @@ def frame_step_program(ops, blocks=None):
             words = blocks(); pos = ctx.here(); wi = iter(words)
             for op in ops:
                 k = op[0]
+                if k == 'counter': raise TableError('step_counter cannot be combined with step_reloc_* rows')
                 if k == 'label': static[op[1]] = pos
                 elif k in ('word', 'adrp', 'b', 'bl'): pos += 4
                 elif k == 'reloc_block':
@@ -400,6 +401,7 @@ def frame_step_program(ops, blocks=None):
                 if has_reloc: assert at[op[1]] == static[op[1]], f'frame step label {op[1]}: at {at[op[1]]:#x}, not {static[op[1]]:#x}'
             elif k == 'word': ctx.emit(op[1])
             elif k == 'adrp': ctx.emit(ADRP(op[1], ctx.here(), ctx.state if op[2] is None else op[2]))
+            elif k == 'counter': ctx.counter(op[1], op[2])
             elif k in ('b', 'bl'): ctx.emit(B(ctx.here(), at[op[1]] if isinstance(op[1], str) else op[1]) | (0x80000000 if k == 'bl' else 0))
             elif k == 'put': ctx.put(op[1], [B(op[1] + 4 * i, at[x]) if isinstance(x, str) else x for i, x in enumerate(op[2])], op[3])
             elif k == 'render_scale': ctx.render_scale = 1
@@ -490,7 +492,7 @@ def read_patch_table(path, builds=None, modules=None):
             if [k] + c != ['format', PATCH_TABLE_FORMAT]: bad(n, f'the first row must be format<TAB>{PATCH_TABLE_FORMAT}')
             fmt = True; continue
         want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4, 'variant_rows': 5, 'variant_pin': 3,
-                'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1, 'step_limit_only': 1,
+                'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_counter': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1, 'step_limit_only': 1,
                 'step_bl': 3, 'step_reloc_block': 4, 'step_reloc_alias': 3, 'step_reloc_site': 5, 'rule': (2, 3)}
         if k == 'binding':
             if not c: bad(n, 'binding without fields')
@@ -585,6 +587,10 @@ def read_patch_table(path, builds=None, modules=None):
                 m = re.fullmatch(r'x([0-9]|[12][0-9]|30)', c[1])
                 if not m: bad(n, f'register {c[1]!r}: x0 to x30')
                 note(c[3]); st['ops'].append(('adrp', int(m.group(1)), None if c[2] == 'state' else off(n, c[2], 'target (state or a module offset)')))
+            elif k == 'step_counter':
+                m = re.fullmatch(r'x([0-9]|[12][0-9]|30)', c[1])
+                if not m: bad(n, f'register {c[1]!r}: x0 to x30')
+                o = off(n, c[2], 'offset'); note(c[3]); st['ops'].append(('counter', int(m.group(1)), o))
             elif k in ('step_b', 'step_bl'):
                 note(c[2]); st['ops'].append((k[5:], label(c[1]) if not c[1].startswith('0x') else off(n, c[1], 'target')))
             elif k == 'step_put':
@@ -621,6 +627,7 @@ def read_patch_table(path, builds=None, modules=None):
         if st['labels'] - st['used']: bad(len(lines), f'label(s) {", ".join(sorted(st["labels"] - st["used"]))} of build {b}: never used')
         has_reloc = any(op[0].startswith('reloc_') for op in st['ops'])
         if has_reloc and not st['files']: bad(len(lines), f'step_reloc_alias or step_reloc_site rows of build {b} without a step_reloc_block row')
+        if has_reloc and any(op[0] == 'counter' for op in st['ops']): bad(len(lines), f'step_counter of build {b} cannot be combined with step_reloc_* rows')
         # the moved code's files: each checked against its pinned SHA-256 and read when all are here; when one is missing (an APK that does not carry this game's
         # folder) only running the frame step stops, which no rewrite of another game does
         def block_words(fs=tuple(st['files']), ops=tuple(st['ops']), b=b):

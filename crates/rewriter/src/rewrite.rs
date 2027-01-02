@@ -1650,6 +1650,9 @@ pub fn rewrite_module(module: &Module, opts: &RewriteOptions<'_>) -> Result<Rewr
                 self.used_state = true;
                 Ok(s)
             }
+            fn counter(&mut self, reg: u32, offset: usize) -> Result<(), PatchError> {
+                self.emitter.emit_registered_gate("cntpct", reg, offset).map_err(PatchError::Invalid)
+            }
             fn set_render_scale(&mut self, val: u8) {
                 self.render_scale = val;
             }

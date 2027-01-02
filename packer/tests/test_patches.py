@@ -683,6 +683,61 @@ class FrameStepStatePage(unittest.TestCase):
         self.assertEqual(ctx.render_scale, 0)
         self.assertEqual(len(puts), 1)
 
+    def test_step_counter_executes_without_state_and_checks_rows(self):
+        import tempfile
+        bid = 'c' * 32
+        body = (
+            'format\t1\n'
+            f'step_site\t{bid}\t0x200\t2818201e\n'
+            f'step_label\t{bid}\tentry\n'
+            f'step_counter\t{bid}\tx10\t0x200\tread guest counter\n'
+            f'step_b\t{bid}\t0x204\tback\n'
+            f'step_put\t{bid}\t0x200\tb:entry\ttest counter\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'patches.tsv'
+            p.write_text(body, encoding='utf-8', newline='\n')
+            fn = nso_match.read_patch_table(str(p), builds={bid: 'main'}, modules={'main'})['FRAME_STEP'][bid]
+            self.assertFalse(fn.reads_state)
+            emitted, puts, counters = [], [], []
+            class Ctx:
+                here = staticmethod(lambda: 0x3000 + 4 * len(emitted))
+                emit = staticmethod(emitted.append)
+                site = staticmethod(lambda o, orig: None)
+                put = staticmethod(lambda o, ws, why: puts.append((o, ws, why)))
+                counter = staticmethod(lambda reg, off: counters.append((reg, off)))
+                render_scale = oot_patches = limit_only = used_state = 0
+                @property
+                def state(self):
+                    self.used_state = 1
+                    return 0x1000
+            ctx = Ctx()
+            fn(ctx)
+            self.assertEqual(ctx.used_state, 0)
+            self.assertEqual(counters, [(10, 0x200)])
+            self.assertEqual(len(puts), 1)
+            for bad in (
+                f'step_counter\t{bid}\tx31\t0x200\tnote\n',
+                f'step_counter\t{bid}\tw10\t0x200\tnote\n',
+                f'step_counter\t{bid}\tx01\t0x200\tnote\n',
+                f'step_counter\t{bid}\tx10\t0x0200\tnote\n',
+                f'step_counter\t{bid}\tx10\t0x200\t \n',
+                f'step_counter\t{bid}\tx10\t0x200\n',
+            ):
+                p.write_text('format\t1\n' + bad + body.split('\n', 1)[1].replace(f'step_counter\t{bid}\tx10\t0x200\tread guest counter\n', ''), encoding='utf-8', newline='\n')
+                with self.assertRaises(nso_match.TableError, msg=bad):
+                    nso_match.read_patch_table(str(p), builds={bid: 'main'}, modules={'main'})
+            reloc = (
+                'format\t1\n'
+                f'step_label\t{bid}\tentry\n'
+                f'step_counter\t{bid}\tx10\t0x200\tnote\n'
+                f'step_reloc_block\t{bid}\thelpers.tsv\t{"0" * 64}\tsource\n'
+                f'step_put\t{bid}\t0x200\tb:entry\ttest\n'
+            )
+            p.write_text(reloc, encoding='utf-8', newline='\n')
+            with self.assertRaisesRegex(nso_match.TableError, 'step_counter'):
+                nso_match.read_patch_table(str(p), builds={bid: 'main'}, modules={'main'})
+
     def test_state_adrp_and_render_scale_mark_state_used(self):
         ctx1, _ = self._run_frame_step(
             'step_site\t{b}\t0x100\t1f2003d5\n'
