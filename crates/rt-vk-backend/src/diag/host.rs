@@ -32,6 +32,7 @@ mod replay_worker;
 mod resscale;
 mod rg_facts;
 mod scene;
+mod scratch;
 mod screenshot;
 mod selftest;
 mod tex_cold;

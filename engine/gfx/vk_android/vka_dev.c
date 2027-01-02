@@ -1341,136 +1341,8 @@ static void *completion_main(void *arg) {
     return NULL;
 }
 
-// ---------- Scratch memory (rules in crates/rt-memory/src/scratch_keep.rs) ----------
-// Class 0: submission blocks; class 1 (vka_scr_up): upload batch blocks.
-typedef struct sblk { struct sblk *next; VkBuffer buf; VkDeviceMemory mem; uint8_t *ptr; VkDeviceSize size, used; uint64_t fence; int up; } sblk;
-static sblk *g_open[2], *g_busy;
-static _Atomic uint64_t g_scratch_bytes; static _Atomic uint32_t g_scratch_n;
-static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER;
+// ---------- Scratch memory (crates/rt-vk-backend/src/diag/host/scratch.rs) ----------
 _Thread_local int vka_scr_up;
-static VkDeviceSize g_ubytes;   // staging taken by the open upload batch (under g_smu)
-uint64_t vka_up_done(void);     // crates/rt-vk-backend/src/diag/host/upload.rs
-static uint64_t up_done(void) { return vka_up_done(); }
-static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
-static sblk *sblk_new(VkDeviceSize n) {
-    sblk *b = calloc(1, sizeof *b); b->size = n;
-    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                                                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT |   // expanded indices   // bounded draw ranges
-                                                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT};   // indirect: the {count, 1, 1} copies of indirect mesh draws (vka_exec.c mdx_copy). texel: the copy of a buffer texture (vka_draw.c tbuf_view)
-    if (vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf)) { free(b); return NULL; }
-    VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, b->buf, &mr);
-    uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
-    if (t == UINT32_MAX) t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = t};
-    void *p = NULL;
-    if (t == UINT32_MAX || vk.vkAllocateMemory(V.dev, &ai, NULL, &b->mem) || vk.vkBindBufferMemory(V.dev, b->buf, b->mem, 0) || vk.vkMapMemory(V.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &p)) {
-        if (b->mem) vk.vkFreeMemory(V.dev, b->mem, NULL); vk.vkDestroyBuffer(V.dev, b->buf, NULL); free(b); return NULL; }
-    b->ptr = p; atomic_fetch_add(&g_scratch_bytes, n); atomic_fetch_add(&g_scratch_n, 1); vka_mem_grew(n); return b;
-}
-static uint64_t vka_scratch_bytes(uint32_t *blocks) { if (blocks) *blocks = atomic_load(&g_scratch_n); return atomic_load(&g_scratch_bytes); }
-void vka_mem_grew(uint64_t bytes) {
-    static _Atomic uint64_t acc, step = 1;
-    uint64_t s = atomic_load_explicit(&step, memory_order_relaxed);
-    if (s == 1) {
-        uint64_t mb = DEV_CFG(dev.memlog_mb, 512);
-        s = mb << 20;
-        atomic_store_explicit(&step, s, memory_order_relaxed);
-    }
-    if (!s || atomic_fetch_add(&acc, bytes) + bytes < s) return;
-    atomic_store(&acc, 0);
-    int ni; uint32_t ns; uint64_t img = vka_tex_mem_nolock(&ni), scr = vka_scratch_bytes(&ns), pl = vka_mem_placed_nolock(), sp = vks_bytes_nolock();
-    VLOG("memory: placed pools %.0f MiB, images %.0f MiB (%d), sparse tile blocks %.0f MiB, scratch %.0f MiB (%u blocks): %.0f MiB", pl / 1048576.0, img / 1048576.0, ni, sp / 1048576.0,
-         scr / 1048576.0, ns, (pl + img + sp + scr) / 1048576.0);
-}
-static void sblk_trim_cap(uint64_t done, uint64_t udone, VkDeviceSize idle_cap) {
-    VkDeviceSize idle = 0;
-    for (sblk **pp = &g_busy; *pp;) {
-        sblk *b = *pp;
-        int id = sblk_idle(b, done, udone);
-        if (id && (b->size > (16u << 20) || idle + b->size > idle_cap)) {
-            *pp = b->next; vk.vkUnmapMemory(V.dev, b->mem); vk.vkDestroyBuffer(V.dev, b->buf, NULL); vk.vkFreeMemory(V.dev, b->mem, NULL);
-            atomic_fetch_sub(&g_scratch_bytes, b->size); atomic_fetch_sub(&g_scratch_n, 1); free(b);
-        } else { if (id) idle += b->size; pp = &b->next; }
-    }
-}
-static void sblk_trim(uint64_t done, uint64_t udone, VkDeviceSize taken) {   // at every miss (taken: what it asked for) and every retire: rt-memory scratch_keep.rs
-    uint64_t live = pn_mem_scratch_common(taken);
-    for (int c = 0; c < 2; c++) for (const sblk *b = g_open[c]; b; b = b->next) live += pn_mem_scratch_common(b->size);
-    for (const sblk *b = g_busy; b; b = b->next) if (!sblk_idle(b, done, udone)) live += pn_mem_scratch_common(b->size);
-    sblk_trim_cap(done, udone, pn_mem_scratch_idle_cap_level(now_ns(), live, pn_hal_live_cache_trim()));
-}
-void vka_scratch_trim_urgent(uint64_t idle_cap_bytes) {
-    pthread_mutex_lock(&g_smu);
-    sblk_trim_cap(vka_done(), up_done(), (VkDeviceSize)idle_cap_bytes);
-    pthread_mutex_unlock(&g_smu);
-}
-int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
-    if (!align) align = 16;
-    int c = vka_scr_up ? 1 : 0;
-    pthread_mutex_lock(&g_smu);
-    sblk *b = g_open[c];
-    VkDeviceSize o = b ? (b->used + align - 1) / align * align : 0;
-    if (!b || o + n > b->size) {
-        uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
-        for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= n && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
-        b = NULL; if (best) { b = *best; *best = b->next; }
-        sblk_trim(done, udone, n);
-        if (!b) b = sblk_new(n > (16u << 20) ? (n + 0xFFFF) & ~(VkDeviceSize)0xFFFF : 16u << 20);
-        static uint64_t rest;
-        for (int tries = now_ns() < rest ? 2 : 0; !b && tries < 3; tries++) {
-            int nap = tries && now_ns() >= rest;
-            pthread_mutex_unlock(&g_smu);
-            if (nap) nanosleep(&(struct timespec){0, 50000000}, NULL);
-            pthread_mutex_lock(&g_smu);
-            sblk_trim_cap(vka_done(), up_done(), 0);
-            b = sblk_new(n > (1u << 20) ? (n + 0xFFFF) & ~(VkDeviceSize)0xFFFF : 1u << 20);
-        }
-        if (!b) {
-            if (now_ns() >= rest) VRED("scratch: no memory for %llu bytes: what needs them is left out", (unsigned long long)n);
-            rest = now_ns() + 1000000000ull;
-            pthread_mutex_unlock(&g_smu);
-            return 0;
-        }
-        b->used = 0; b->up = c; b->next = g_open[c]; g_open[c] = b; o = 0;
-    }
-    b->used = o + n; *out = (vka_span){b->buf, b->ptr + o, o};
-    if (c) g_ubytes += n;
-    pthread_mutex_unlock(&g_smu);
-    return 1;
-}
-static void retire(int c, uint64_t value) {
-    pthread_mutex_lock(&g_smu);
-    sblk *keep = NULL;
-    if (!c && g_open[0] && pn_mem_scratch_keep_open(g_open[0]->size, g_open[0]->used, pn_hal_live_cache_trim())) {
-        keep = g_open[0];
-        g_open[0] = keep->next;
-        keep->next = NULL;
-        keep->fence = value;
-    }
-    while (g_open[c]) { sblk *b = g_open[c]; g_open[c] = b->next; b->fence = value; b->next = g_busy; g_busy = b; }
-    if (keep) g_open[0] = keep;
-    if (c) { g_ubytes = 0; sblk_trim(vka_done(), up_done(), 0); }
-    pthread_mutex_unlock(&g_smu);
-}
-void vka_scratch_retire(uint64_t fence) { retire(0, fence); }
-int vka_tail_copy(uint64_t addr, uint64_t len, uint64_t align, uint64_t room, PnVkbCopy *out) {
-    vka_span s;
-    if (!vka_scratch(len + room, align, &s)) return 0;
-    *out = (PnVkbCopy){.buffer = (uint64_t)(uintptr_t)s.buf, .offset = s.off, .bytes = (uint64_t)(uintptr_t)s.ptr};
-    return vka_tex_gw_read(addr, len, s.ptr);
-}
-int nvn_sparse_has(void); bool pn_nvn_rec_meshes(void);   // the latter: crates/rt-nvn/src/record/nvn2.rs
-extern dm_mod_vertex_hook_t vka_vertex_hook;   // vka_draw.c
-extern _Atomic int vka_gl_any_bind;            // rt-gpu-hal::gl_state
-uint32_t vka_tail_never(void) {
-    uint32_t never = V.tl_host || !g_cuts ? PN_VKB_TAIL_TIMELINE : 0;
-    if (nvn_sparse_has()) never |= PN_VKB_TAIL_VIRTUAL;
-    if (pn_nvn_rec_meshes()) never |= PN_VKB_TAIL_MESH;   // (the look-ahead for mesh draws reads guest memory before the updates are there)
-    if (vka_vertex_hook) never |= PN_VKB_TAIL_HOOK;
-    if (vka_gate_pending()) never |= PN_VKB_TAIL_GATE;   // (an earlier submission still waits for the game, which may write what this one reads until it signals)
-    if (atomic_load_explicit(&vka_gl_any_bind, memory_order_acquire)) never |= PN_VKB_TAIL_GL;
-    return never;
-}
 // ---------- Upload batches (crates/rt-vk-backend/src/diag/host/upload.rs) ----------
 
 // DM_VK_GPU_FLOOR=s (live; default 100): the queue's GPU clock floor through VK_QCOM_queue_perf_hint, s % of the highest clock (100: the highest; 0: the driver's default
@@ -1589,30 +1461,11 @@ int vka_dev_fault_on(void) { return g_fault_on; }
 int vka_fs_save_busy(void) { return dm_fs_save_busy && dm_fs_save_busy(); }
 void vka_hang_declare_cb(uint64_t want, uint64_t at, double s, const char *what) { hang_declare(want, at, s, what); }
 void vka_scr_set_up(int on) { vka_scr_up = on; }
-uint64_t vka_scr_ubytes(void) {
-    pthread_mutex_lock(&g_smu);
-    VkDeviceSize n = g_ubytes;
-    pthread_mutex_unlock(&g_smu);
-    return (uint64_t)n;
-}
-void vka_scr_retire_up(uint64_t value) { retire(1, value); }
-uint64_t vka_scr_up_all(void) {
-    uint64_t all = 0;
-    pthread_mutex_lock(&g_smu);
-    for (sblk *b = g_busy; b; b = b->next)
-        if (b->up) all += b->size;
-    pthread_mutex_unlock(&g_smu);
-    return all;
-}
-uint64_t vka_scr_up_inflight(uint64_t udone, uint64_t *oldest) {
-    uint64_t o = UINT64_MAX, fl = 0;
-    pthread_mutex_lock(&g_smu);
-    for (sblk *b = g_busy; b; b = b->next)
-        if (b->up && b->fence > udone) {
-            fl += b->size;
-            if (b->fence < o) o = b->fence;
-        }
-    pthread_mutex_unlock(&g_smu);
-    *oldest = o;
-    return fl;
+int vka_scr_is_up(void) { return vka_scr_up; }
+extern dm_mod_vertex_hook_t vka_vertex_hook;
+extern _Atomic int vka_gl_any_bind;
+uint32_t vka_dev_tail_raw(void) {
+    return ((V.tl_host || !g_cuts) ? 1u : 0u)
+         | (vka_vertex_hook ? 2u : 0u)
+         | (atomic_load_explicit(&vka_gl_any_bind, memory_order_acquire) ? 4u : 0u);
 }

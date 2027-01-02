@@ -73,6 +73,88 @@ pub fn wait_ms_from_ns(wait_ns: u64) -> f64 {
     wait_ns as f64 / 1e6
 }
 
+/// Base scratch block allocation size (16 MiB).
+pub const SCRATCH_BASE_CAP: u64 = 16u64 << 20;
+
+/// Retry scratch block allocation size (1 MiB).
+pub const SCRATCH_RETRY_CAP: u64 = 1u64 << 20;
+
+/// Returns `align` or the default 16-byte scratch alignment when zero.
+pub const fn scratch_align_or_default(align: u64) -> u64 {
+    if align == 0 { 16 } else { align }
+}
+
+/// Rounds `used` up to the next multiple of `align` (non-zero).
+pub const fn scratch_align_up(used: u64, align: u64) -> u64 {
+    let rem = used % align;
+    if rem == 0 {
+        used
+    } else {
+        used.saturating_add(align - rem)
+    }
+}
+
+/// Computes the 64 KiB-aligned backing size for a scratch block allocation.
+pub const fn scratch_alloc_size(n: u64, retry: bool) -> u64 {
+    let cap = if retry {
+        SCRATCH_RETRY_CAP
+    } else {
+        SCRATCH_BASE_CAP
+    };
+    if n > cap {
+        n.saturating_add(0xFFFF) & !0xFFFF
+    } else {
+        cap
+    }
+}
+
+/// Returns whether a scratch block with `fence` is idle under submission/upload timelines.
+pub const fn sblk_is_idle(fence: u64, up: bool, done: u64, udone: u64) -> bool {
+    let mark = if up { udone } else { done };
+    fence <= mark
+}
+
+/// Returns whether an idle scratch block should be evicted under `idle_cap`.
+pub const fn should_evict_idle_block(size: u64, idle_so_far: u64, idle_cap: u64) -> bool {
+    size > SCRATCH_BASE_CAP || idle_so_far.saturating_add(size) > idle_cap
+}
+
+/// Computes the `PN_VKB_TAIL_*` bitmask blocking tail release for a submission.
+pub fn tail_never_mask(
+    timeline_off: bool,
+    sparse: bool,
+    meshes: bool,
+    hook: bool,
+    gate: bool,
+    gl: bool,
+) -> u32 {
+    use crate::tail::{
+        PN_VKB_TAIL_GATE, PN_VKB_TAIL_GL, PN_VKB_TAIL_HOOK, PN_VKB_TAIL_MESH, PN_VKB_TAIL_TIMELINE,
+        PN_VKB_TAIL_VIRTUAL,
+    };
+    let mut never = if timeline_off {
+        PN_VKB_TAIL_TIMELINE
+    } else {
+        0
+    };
+    if sparse {
+        never |= PN_VKB_TAIL_VIRTUAL;
+    }
+    if meshes {
+        never |= PN_VKB_TAIL_MESH;
+    }
+    if hook {
+        never |= PN_VKB_TAIL_HOOK;
+    }
+    if gate {
+        never |= PN_VKB_TAIL_GATE;
+    }
+    if gl {
+        never |= PN_VKB_TAIL_GL;
+    }
+    never
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,5 +225,47 @@ mod tests {
         assert_eq!(small[0], 0);
         assert_eq!(copy_cstr_trunc("abcdef", &mut small), 3);
         assert_eq!(&small, b"abc\0");
+    }
+
+    #[test]
+    fn scratch_align_and_sizing_rules() {
+        assert_eq!(scratch_align_or_default(0), 16);
+        assert_eq!(scratch_align_or_default(256), 256);
+        assert_eq!(scratch_align_up(0, 16), 0);
+        assert_eq!(scratch_align_up(16, 16), 16);
+        assert_eq!(scratch_align_up(17, 16), 32);
+        assert_eq!(scratch_align_up(100, 64), 128);
+        assert_eq!(scratch_alloc_size(1024, false), SCRATCH_BASE_CAP);
+        assert_eq!(scratch_alloc_size(1024, true), SCRATCH_RETRY_CAP);
+        assert_eq!(scratch_alloc_size(SCRATCH_BASE_CAP + 1, false), SCRATCH_BASE_CAP + 0x10000);
+        assert_eq!(scratch_alloc_size(SCRATCH_RETRY_CAP + 1, true), SCRATCH_RETRY_CAP + 0x10000);
+    }
+
+    #[test]
+    fn scratch_idle_eviction_and_tail_never_mask() {
+        use crate::tail::{
+            PN_VKB_TAIL_GATE, PN_VKB_TAIL_GL, PN_VKB_TAIL_HOOK, PN_VKB_TAIL_MESH,
+            PN_VKB_TAIL_TIMELINE, PN_VKB_TAIL_VIRTUAL,
+        };
+        assert!(sblk_is_idle(5, false, 5, 0));
+        assert!(!sblk_is_idle(6, false, 5, 99));
+        assert!(sblk_is_idle(3, true, 0, 3));
+        assert!(!sblk_is_idle(4, true, 99, 3));
+
+        assert!(should_evict_idle_block(SCRATCH_BASE_CAP + 1, 0, u64::MAX));
+        assert!(!should_evict_idle_block(SCRATCH_BASE_CAP, 0, SCRATCH_BASE_CAP));
+        assert!(should_evict_idle_block(1, SCRATCH_BASE_CAP, SCRATCH_BASE_CAP));
+
+        assert_eq!(tail_never_mask(false, false, false, false, false, false), 0);
+        let all = tail_never_mask(true, true, true, true, true, true);
+        assert_eq!(
+            all,
+            PN_VKB_TAIL_TIMELINE
+                | PN_VKB_TAIL_VIRTUAL
+                | PN_VKB_TAIL_MESH
+                | PN_VKB_TAIL_HOOK
+                | PN_VKB_TAIL_GATE
+                | PN_VKB_TAIL_GL
+        );
     }
 }

@@ -66,3 +66,15 @@ function	vka_up_point			moved	crates/rt-vk-backend/src/diag/host/upload.rs::vka_
 function	vka_up_flush			moved	crates/rt-vk-backend/src/diag/host/upload.rs::vka_up_flush	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::batch_flush_threshold_and_wait_stats	
 function	vka_up_throttle			moved	crates/rt-vk-backend/src/diag/host/upload.rs::vka_up_throttle	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::batch_flush_threshold_and_wait_stats	
 function	vka_up_stats			moved	crates/rt-vk-backend/src/diag/host/upload.rs::vka_up_stats	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::batch_flush_threshold_and_wait_stats	
+function	sblk_idle			moved	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::sblk_is_idle	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	sblk_new			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::sblk_new	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_align_and_sizing_rules	
+function	vka_scratch_bytes			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_mem_grew	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	vka_mem_grew			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_mem_grew	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	sblk_trim_cap			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::trim_cap_locked	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	sblk_trim			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::trim_locked	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	vka_scratch_trim_urgent			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_scratch_trim_urgent	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	vka_scratch			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_scratch	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_align_and_sizing_rules	
+function	retire			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::retire_class	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	vka_scratch_retire			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_scratch_retire	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
+function	vka_tail_copy			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_tail_copy	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_align_and_sizing_rules	
+function	vka_tail_never			moved	crates/rt-vk-backend/src/diag/host/scratch.rs::vka_tail_never	crates/rt-vk-backend/src/diag/dev_cold_policy.rs::scratch_idle_eviction_and_tail_never_mask	
