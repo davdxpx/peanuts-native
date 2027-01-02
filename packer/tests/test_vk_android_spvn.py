@@ -159,5 +159,69 @@ class Switch(unittest.TestCase):
             self.assertIn('built from other sources', r.stdout)   # loaded and refused, not just unloadable
 
 
+def vs_integer_only_inputs_module():
+    """VS with float inputs: loc 0 direct bitcast (plus OpConstant & OpCapability id collisions),
+    loc 1 copy+extract+bitcast, loc 2 SC_FUNCTION store/load+bitcast, loc 3 float mul (must stay float)."""
+    body = [
+        ins(17, 1), ins(17, 30),   # Capability Shader + enum 30 (collides with loaded value id 30)
+        ins(14, 0, 1),
+        ins(15, 0, 20, *spv.lit_string('main'), 10, 11, 12, 13),
+        ins(71, 10, 30, 0), ins(71, 11, 30, 1), ins(71, 12, 30, 2), ins(71, 13, 30, 3),
+        ins(19, 1), ins(33, 2, 1),
+        ins(21, 3, 32, 0), ins(22, 4, 32), ins(23, 5, 4, 2),
+        ins(32, 6, 1, 4), ins(32, 7, 1, 5), ins(32, 8, 7, 4),
+        ins(43, 3, 9, 10),   # OpConstant literal 10 collides with var id 10
+        ins(59, 6, 10, 1), ins(59, 7, 11, 1), ins(59, 6, 12, 1), ins(59, 6, 13, 1),
+        ins(54, 1, 20, 0, 2), ins(248, 21),
+        ins(59, 8, 29, 7),
+        ins(61, 4, 30, 10), ins(124, 3, 31, 30),
+        ins(61, 5, 32, 11), ins(83, 5, 33, 32), ins(81, 4, 34, 33, 0), ins(124, 3, 35, 34),
+        ins(61, 4, 36, 12), ins(62, 29, 36), ins(61, 4, 37, 29), ins(124, 3, 38, 37),
+        ins(61, 4, 39, 13), ins(133, 4, 40, 39, 39),
+        ins(253), ins(56),
+    ]
+    return module(body, 48)
+
+
+def ps_int_outputs_module():
+    """PS with float outputs: loc 0 written via OpBitcast (int output), loc 1 written as float."""
+    body = [
+        ins(17, 1), ins(14, 0, 1),
+        ins(15, 4, 20, *spv.lit_string('main'), 10, 11),
+        ins(71, 10, 30, 0), ins(71, 11, 30, 1),
+        ins(19, 1), ins(33, 2, 1),
+        ins(21, 3, 32, 0), ins(22, 4, 32), ins(32, 5, 3, 4),
+        ins(43, 3, 6, 7), ins(43, 4, 7, 0x3f800000),
+        ins(59, 5, 10, 3), ins(59, 5, 11, 3),
+        ins(54, 1, 20, 0, 2), ins(248, 21),
+        ins(124, 4, 22, 6), ins(62, 10, 22), ins(62, 11, 7),
+        ins(253), ins(56),
+    ]
+    return module(body, 30)
+
+
+class ValueUses(unittest.TestCase):
+    def test_integer_only_inputs_python(self):
+        m = spv.Module(vs_integer_only_inputs_module())
+        self.assertEqual(spv.integer_only_inputs(m), {'0': 'uint', '1': 'uint', '2': 'uint'})
+
+    def test_int_outputs_python(self):
+        m = spv.Module(ps_int_outputs_module())
+        self.assertEqual(spv.int_outputs(m), {0})
+
+    @unittest.skipUnless(spvn.available, f'no post-pass library: {spvn.WHY}')
+    def test_parity_with_native(self):
+        vs = vs_integer_only_inputs_module()
+        self.assertEqual(
+            spv.integer_only_inputs(spv.Module(vs)),
+            spvn.integer_only_inputs(spvn.Module(vs)),
+        )
+        ps = ps_int_outputs_module()
+        self.assertEqual(
+            spv.int_outputs(spv.Module(ps)),
+            spvn.int_outputs(spvn.Module(ps)),
+        )
+
+
 if __name__ == '__main__':
     unittest.main()

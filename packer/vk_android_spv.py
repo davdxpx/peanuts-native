@@ -301,7 +301,16 @@ def value_uses(m):
         elif op in (OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN): ids = [(p, x[p]) for p in range(3, len(x))]
         elif op == OP_COMPOSITE_EXTRACT: ids = [(3, x[3])]
         elif op in (OP_COPY_OBJECT, OP_BITCAST): ids = [(3, x[3])]
-        elif op == OP_ENTRY_POINT or op == OP_NAME or op == OP_DECORATE or op == OP_MEMBER_DECORATE: continue
+        elif (
+            op in (
+                OP_ENTRY_POINT, OP_NAME, OP_DECORATE, OP_MEMBER_DECORATE,
+                OP_VARIABLE, OP_CAPABILITY, OP_EXTENSION, OP_EXT_INST_IMPORT,
+                14, 16, OP_FUNCTION, 55, OP_LABEL,   # OpMemoryModel, OpExecutionMode, OpFunctionParameter
+            )
+            or 19 <= op <= 39   # OpType*
+            or 41 <= op <= 46   # OpConstant*
+            or 48 <= op <= 51   # OpSpecConstant*
+        ): continue
         else: ids = [(p, x[p]) for p in range(1, len(x))]   # conservative: every word may be an id
         for p, v in ids: u.setdefault(v, []).append((x, p))
     return u

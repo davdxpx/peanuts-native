@@ -312,7 +312,22 @@ fn value_uses(ins: &[Vec<u32>]) -> Result<FastMap<u32, Vec<(usize, usize)>>, Spv
             uses.entry(v).or_default().push((k, 3));
         } else if matches!(
             op,
-            OP_ENTRY_POINT | OP_NAME | OP_DECORATE | OP_MEMBER_DECORATE
+            OP_ENTRY_POINT
+                | OP_NAME
+                | OP_DECORATE
+                | OP_MEMBER_DECORATE
+                | OP_VARIABLE
+                | OP_CAPABILITY
+                | OP_EXTENSION
+                | OP_EXT_INST_IMPORT
+                | OP_MEMORY_MODEL
+                | OP_EXECUTION_MODE
+                | OP_FUNCTION
+                | OP_FUNCTION_PARAMETER
+                | OP_LABEL
+                | 19..=39 // OpType*
+                | 41..=46 // OpConstant*
+                | 48..=51 // OpSpecConstant*
         ) {
             continue;
         } else {

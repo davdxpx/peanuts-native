@@ -736,12 +736,6 @@ fn minimal_vs_with_int_input() -> Vec<u8> {
 
 #[test]
 fn e2e_int_retranslate_and_fallback_warning_path() {
-    // Note: `spv-passes::passes::value_uses` (and `packer/vk_android_spv.py:value_uses`)
-    // conservatively includes `OpVariable`'s own result ID (operand index 2), so
-    // `integer_only_inputs` currently returns empty for valid SPIR-V modules.
-    // Fixing that requires a separate PR updating `spv-passes` + `DMSH_VK_CHAIN`.
-    // Here we verify the `NeedsFallback` warning path end-to-end while keeping the
-    // `NeedsIntRetranslate` retry seam exercised by `ShaderChainEngine`.
     let tmp = TempDir::new("int_retry");
     let (dump, profile) = create_synthetic_dump_and_profile(tmp.path());
     let mock = Arc::new(RetranslateMockTranslator {
@@ -774,8 +768,8 @@ fn e2e_int_retranslate_and_fallback_warning_path() {
 
     assert_eq!(
         mock.retried.load(Ordering::Relaxed),
-        0,
-        "pre-existing spv-passes value_uses includes OpVariable result id"
+        1,
+        "VS with integer-only float input must trigger a single NeedsIntRetranslate retry"
     );
     let log_text = String::from_utf8(sink.into_inner()).unwrap();
     assert!(

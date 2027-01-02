@@ -1019,3 +1019,121 @@ fn cache_raw_loads_rejects_non_32bit_index_type() {
         "helper with 64-bit index type must remain untouched"
     );
 }
+
+#[test]
+fn integer_only_inputs_detects_bitcast_copy_extract_local_and_ignores_float_arith() {
+    let mut b = SpvBuilder::new();
+    b.cap(1); // Shader
+    b.memory_model();
+
+    let void = b.ty_void();
+    let fn_void = b.ty_fn(void, &[]);
+    let u32t = b.ty_int(32, 0);
+    let f32t = b.ty_float(32);
+    let v2f32 = b.ty_vec(f32t, 2);
+    let p_in_f = b.ty_ptr(1, f32t);
+    let p_in_v2 = b.ty_ptr(1, v2f32);
+    let p_fn_f = b.ty_ptr(7, f32t);
+
+    // Location 0: direct OpLoad -> OpBitcast to u32.
+    let in0 = b.var(p_in_f, 1);
+    // Location 1: vec2 OpLoad -> OpCopyObject -> OpCompositeExtract -> OpBitcast to u32.
+    let in1 = b.var(p_in_v2, 1);
+    // Location 2: OpLoad -> OpStore to SC_FUNCTION local -> OpLoad -> OpBitcast to u32.
+    let in2 = b.var(p_in_f, 1);
+    // Location 3: normal float arithmetic (OpFMul) — must NOT be reported.
+    let in3 = b.var(p_in_f, 1);
+
+    // Add an OpConstant whose literal value collides with in0's variable ID.
+    let _colliding_const = b.const_u32(u32t, in0);
+    let main_id = b.id();
+
+    b.entry_point(0, main_id, "main", &[in0, in1, in2, in3]);
+    b.decorate(in0, 30, &[0]);
+    b.decorate(in1, 30, &[1]);
+    b.decorate(in2, 30, &[2]);
+    b.decorate(in3, 30, &[3]);
+
+    let lbl = b.id();
+    let local = b.id();
+    let v0 = b.id();
+    let bc0 = b.id();
+    let v1 = b.id();
+    let cp1 = b.id();
+    let ex1 = b.id();
+    let bc1 = b.id();
+    let v2 = b.id();
+    let lv2 = b.id();
+    let bc2 = b.id();
+    let v3 = b.id();
+    let mul3 = b.id();
+
+    // Also add an OpCapability whose enum value equals v0 (loaded ID) to prove
+    // declaration opcodes do not pollute value_uses.
+    b.ins.insert(0, vec![(2u32 << 16) | 17, v0]);
+
+    b.push(54, &[void, main_id, 0, fn_void]);
+    b.push(248, &[lbl]);
+    b.push(59, &[p_fn_f, local, 7]);
+    b.push(61, &[f32t, v0, in0]);
+    b.push(124, &[u32t, bc0, v0]);
+    b.push(61, &[v2f32, v1, in1]);
+    b.push(83, &[v2f32, cp1, v1]);
+    b.push(81, &[f32t, ex1, cp1, 0]);
+    b.push(124, &[u32t, bc1, ex1]);
+    b.push(61, &[f32t, v2, in2]);
+    b.push(62, &[local, v2]);
+    b.push(61, &[f32t, lv2, local]);
+    b.push(124, &[u32t, bc2, lv2]);
+    b.push(61, &[f32t, v3, in3]);
+    b.push(133, &[f32t, mul3, v3, v3]);
+    b.push(253, &[]);
+    b.push(56, &[]);
+
+    let mut m = SpvModule::parse(&b.build()).unwrap();
+    let mut got = m.integer_only_inputs().unwrap();
+    got.sort_unstable();
+    assert_eq!(got, vec![0, 1, 2]);
+    assert_eq!(m.call_pass(P_INTEGER_ONLY_INPUTS, &[]).unwrap(), 3);
+    let mut abi_got = m.res().to_vec();
+    abi_got.sort_unstable();
+    assert_eq!(abi_got, vec![0, 1, 2]);
+}
+
+#[test]
+fn int_outputs_detects_bitcast_store_and_ignores_float_store() {
+    let mut b = SpvBuilder::new();
+    b.cap(1);
+    b.memory_model();
+
+    let void = b.ty_void();
+    let fn_void = b.ty_fn(void, &[]);
+    let u32t = b.ty_int(32, 0);
+    let f32t = b.ty_float(32);
+    let p_out_f = b.ty_ptr(3, f32t);
+    let c_u = b.const_u32(u32t, 7);
+    let out0 = b.var(p_out_f, 3);
+    let out1 = b.var(p_out_f, 3);
+    let main_id = b.id();
+
+    b.entry_point(4, main_id, "main", &[out0, out1]);
+    b.decorate(out0, 30, &[0]);
+    b.decorate(out1, 30, &[1]);
+
+    let lbl = b.id();
+    let bc = b.id();
+    let fval = b.const_u32(f32t, 0x3f80_0000);
+
+    b.push(54, &[void, main_id, 0, fn_void]);
+    b.push(248, &[lbl]);
+    b.push(124, &[f32t, bc, c_u]);
+    b.push(62, &[out0, bc]);
+    b.push(62, &[out1, fval]);
+    b.push(253, &[]);
+    b.push(56, &[]);
+
+    let mut m = SpvModule::parse(&b.build()).unwrap();
+    assert_eq!(m.int_outputs().unwrap(), vec![0]);
+    assert_eq!(m.call_pass(P_INT_OUTPUTS, &[]).unwrap(), 1);
+    assert_eq!(m.res(), [0]);
+}
