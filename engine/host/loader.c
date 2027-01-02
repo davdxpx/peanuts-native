@@ -10,6 +10,25 @@
 #include <limits.h>
 #include "hle.h"
 
+// Pure-Rust helpers in crates/rt-horizon/src/loader (declarations match cbindgen output for pn_horizon.h).
+uint32_t pn_hz_loader_sym_hash(const char *name);
+uint64_t pn_hz_loader_sym_hash64(const char *name);
+int pn_hz_loader_relr_apply(uint8_t *base, uint64_t relr, uint64_t relrsz, uint64_t delta);
+bool pn_hz_loader_sdk_libopus_match(uint8_t name_first, uint8_t st_info, uint64_t self_addr, uint64_t ro_start, uint64_t data_start);
+int pn_hz_loader_xmod_parse_line(const char *line, const char *build_id, uint64_t *out_off, uint64_t *out_toff, char *out_to);
+bool pn_hz_loader_xmod_check_bounds(int kind, uint64_t off, uint64_t toff, uint64_t src_text_end, uint64_t src_data_end, uint64_t dst_text_end, uint64_t dst_key_page_off);
+int pn_hz_loader_xmod_encode_branch(uint32_t insn, bool is_bl, uint64_t from_addr, uint64_t to_addr, uint32_t *out_insn);
+bool pn_hz_loader_nvn2_find_switch(const uint32_t *text_base, size_t nwords, size_t ro_start, size_t ro_end, size_t *out_table, size_t *out_cases, uint32_t *out_last);
+bool pn_hz_loader_nvn2_decode_item(uint32_t case_w0, uint32_t case_w1, int *out);
+size_t pn_hz_loader_pac_patch_text(uint32_t *words, size_t nwords);
+bool pn_hz_loader_fiber_pac_apply(uint32_t *words, size_t nwords, size_t *out_init_off, size_t *out_dispatch_off);
+int pn_hz_loader_window_parse_size(const char *spec, uint32_t *out_w, uint32_t *out_h);
+int pn_hz_loader_window_patch_pair(uint8_t *base, uint64_t text_end, uint64_t wfn, uint64_t hfn, uint32_t w, uint32_t h, uint32_t *out_old, char *err, size_t err_cap);
+int pn_hz_loader_read_fixups(const char *path, bool plat_android, uint64_t *out_u64, uint32_t *out_meta, char *out_build_id, struct PnUeCvar *out_cvars, char *err, size_t err_cap);
+int pn_hz_loader_nro_parse_row(const char *line, char *out_name, uint8_t *out_sha, uint32_t *out_size, uint32_t *out_flags);
+bool pn_hz_loader_has_exlaunch_marker(const uint8_t *bytes, size_t len);
+int pn_hz_loader_profile_has_module(const char *path, const char *name);
+
 module_t *g_mod;
 int g_nmod;
 int dm_mods_ready;   // set once every module is mapped and relocated (host_os/fps_lock.rs limiters)
@@ -51,7 +70,7 @@ static void *module_sym_linear(module_t *m, const char *name) {
 }
 // Symbol name hash table: inserted in ascending index order, not overwritten if the same name is already there ⇒ lookup results are identical, entry by entry, to a linear scan (the first defined symbol with that name).
 // Of the 91–99 ms of ① host loading, relocation + forced take-over took 77–86 ms, mainly because every by-name relocation scanned the symbol tables of two modules linearly
-static uint32_t sym_hash(const char *s) { uint32_t h = 2166136261u; while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return h; }
+static uint32_t sym_hash(const char *s) { return pn_hz_loader_sym_hash(s); }
 static void build_symhash(module_t *m) {
     unsigned cap = 16; while (cap < m->nsym * 2) cap <<= 1;
     m->symh = calloc(cap, sizeof *m->symh); m->symh_mask = cap - 1;
@@ -162,40 +181,22 @@ static const uint8_t *g_nvn2_table; static const uint32_t *g_nvn2_cases; static 
 static pthread_once_t g_nvn2_once = PTHREAD_ONCE_INIT;
 static void nvn2_find_switch(void) {
     const uint8_t *table = NULL; const uint32_t *cases = NULL; unsigned last = 0; int found = 0;
-    {
-        for (int i = 0; i < g_nmod && !found; i++) if (!strcmp(g_mod[i].name, "sdk")) {
-            const uint32_t *t = (const uint32_t *)g_mod[i].base; size_t n = g_mod[i].ro_off / 4;
-            for (size_t p = 8; p + 9 < n && !found; p++) if (t[p] == 0x52801CE0) {   // mov w0, #231
-                const uint8_t *tb = NULL; const uint32_t *adr = NULL; int lim = -1, ldrb = 0, br = 0;
-                for (size_t q = p - 8; q <= p + 8; q++) {
-                    uint32_t w = t[q];
-                    if ((w & 0xFFC0001F) == 0x7100001F) lim = (w >> 10) & 0xFFF;   // cmp wN, #imm
-                    else if ((w & 0x9F000000) == 0x90000000 && (t[q + 1] & 0xFFC00000) == 0x91000000) {   // adrp + add
-                        int64_t pg = (int64_t)(((w >> 3) & 0x1FFFFC) | ((w >> 29) & 3)); if (pg & 0x100000) pg -= 0x200000;
-                        tb = (const uint8_t *)(((uintptr_t)&t[q] & ~(uintptr_t)0xFFF) + (uintptr_t)(pg * 4096) + ((t[q + 1] >> 10) & 0xFFF));
-                    } else if ((w & 0x9F000000) == 0x10000000) {   // adr
-                        int64_t off = (int64_t)(((w >> 3) & 0x1FFFFC) | ((w >> 29) & 3)); if (off & 0x100000) off -= 0x200000;
-                        adr = (const uint32_t *)((const char *)&t[q] + off);
-                    } else if ((w & 0xFFE0FC00) == 0x38606800) ldrb = 1;   // ldrb wK, [xT, xI]
-                    else if ((w & 0xFFFFFC1F) == 0xD61F0000) br = 1;       // br
-                }
-                if (!tb || !adr || lim <= 1 || !ldrb || !br) continue;
-                const char *ro = (const char *)g_mod[i].base + g_mod[i].ro_off, *ro_end = (const char *)g_mod[i].base + g_mod[i].key_page_off;
-                if ((const char *)tb < ro || (const char *)tb + lim >= ro_end) continue;
-                table = tb; cases = adr; last = (unsigned)lim; found = 1;
-            }
+    for (int i = 0; i < g_nmod && !found; i++) if (!strcmp(g_mod[i].name, "sdk")) {
+        size_t tb = 0, adr = 0; uint32_t lim = 0;
+        if (pn_hz_loader_nvn2_find_switch((const uint32_t *)g_mod[i].base, g_mod[i].ro_off / 4,
+                                          (size_t)g_mod[i].base + g_mod[i].ro_off,
+                                          (size_t)g_mod[i].base + g_mod[i].key_page_off, &tb, &adr, &lim)) {
+            table = (const uint8_t *)tb; cases = (const uint32_t *)adr; last = lim; found = 1;
         }
-        if (dm_sdk_ounce() && !found) LOG("[RED] sdk: NVN2's nvnDeviceGetInteger switch not found; the device answers the newest versions known");
     }
+    if (dm_sdk_ounce() && !found) LOG("[RED] sdk: NVN2's nvnDeviceGetInteger switch not found; the device answers the newest versions known");
     g_nvn2_table = table; g_nvn2_cases = cases; g_nvn2_last = last; g_nvn2_found = found;
 }
 int dm_sdk_nvn2_item(unsigned item, int *out) {
     pthread_once(&g_nvn2_once, nvn2_find_switch);
     if (!g_nvn2_found || item > g_nvn2_last) return 0;
     const uint32_t *c = g_nvn2_cases + g_nvn2_table[item];
-    if ((c[0] & 0xFFE0001F) != 0x52800000 || (c[1] & 0xFC000000) != 0x14000000) return 0;   // mov w0, #imm16; b
-    *out = (int)((c[0] >> 5) & 0xFFFF);
-    return 1;
+    return pn_hz_loader_nvn2_decode_item(c[0], c[1], out);
 }
 
 // Cross-module symbol resolution: first look for a definition in the loaded modules, and only if not found hand over to HLE / stubs
@@ -247,58 +248,17 @@ static void force_check(void) {
 
 // Read the rewriter table header (segment boundaries, slot numbers); any row beyond the header means an old-format build output (code modified at load time), which is rejected
 static void read_layout(module_t *m, const char *dir) {
-    char path[1024]; snprintf(path, sizeof path, "%s/%s.fixups.tsv", dir, m->name);
-    FILE *f = fopen(path, "r");
-    if (!f) die("open %s", path);
-    static const char *kn[KEY_N] = {"K18", "KTLS", "KTLR", "KGATE"};
-    char line[256], key[48]; unsigned long v; unsigned seen = 0, android = 0;
-    while (fgets(line, sizeof line, f)) {
-        if (sscanf(line, "# %47s %lx", key, &v) != 2) die("%s: the output comes from an old rewriter; rewrite the modules again with packer/patch_nso.py", path);
-        if (!strcmp(key, "PATCH_OFF")) m->patch_off = strtoll(line + 2 + strlen(key), NULL, 16);   // may be negative (patch area before the base)
-        else if (!strcmp(key, "IMAGE_SIZE")) m->image_size = v;
-        else if (!strcmp(key, "FILE_IMAGE_LEN")) m->file_image_len = v;
-        else if (!strcmp(key, "BACK_OFF")) m->back_off = v;
-        else if (!strcmp(key, "BACK_LEN")) m->back_len = v;
-        else if (!strcmp(key, "KEY_PAGE_OFF")) m->key_page_off = v;
-        else if (!strcmp(key, "KEY_PAGE_SIZE")) m->key_page_size = v;
-        else if (!strcmp(key, "TEXT_END")) m->text_end = v;
-        else if (!strcmp(key, "RO_OFF")) m->ro_off = v;
-        else if (!strcmp(key, "DATA_OFF")) m->data_off = v;
-        else if (!strcmp(key, "FPS_STATE_OFF")) m->fps_state_off = v;
-        else if (!strcmp(key, "FPS_LIMIT_STATE_OFF")) m->fps_limit_state_off = v;
-        else if (!strcmp(key, "UE_MALLOC_VT")) m->ue_malloc_vt = v;
-        else if (!strcmp(key, "UE_MALLOC_SLOT")) m->ue_malloc_slot = (unsigned)v;
-        else if (!strcmp(key, "UE_MALLOC_SELF")) m->ue_malloc_self = v;
-        else if (!strcmp(key, "UE_MALLOC_SELF_PTR")) m->ue_malloc_self_ptr = v;
-        else if (!strcmp(key, "UE_TLS_ALLOC")) m->ue_tls_alloc = v;
-        else if (!strcmp(key, "UE_TLS_FREE")) m->ue_tls_free = v;
-        else if (!strcmp(key, "UE3_GMALLOC_OBJ")) m->ue3_gmalloc_obj = v;   // rule ue3_gmalloc (rt-horizon ue_malloc/heap.rs)
-        else if (!strcmp(key, "UE3_GMALLOC_VT")) m->ue3_gmalloc_vt = v;
-        else if (!strcmp(key, "UE3_GMALLOC_CUT")) m->ue3_gmalloc_cut = v;
-        else if (!strcmp(key, "FPS_TARGET_PTR")) m->fps_target_ptr = v;
-        else if (!strcmp(key, "FPS_TARGET_FIELD")) m->fps_target_field = (uint32_t)v;
-        else if (!strncmp(key, "UE_CVAR:", 8)) {
-            if (m->n_ue_cvar == (int)(sizeof m->ue_cvar / sizeof *m->ue_cvar) || strlen(key + 8) >= sizeof m->ue_cvar[0].name) die("%s: too many Unreal console variables, or too long a name: %s", path, key);
-            strcpy(m->ue_cvar[m->n_ue_cvar].name, key + 8); m->ue_cvar[m->n_ue_cvar++].off = v;
-        }
-        else if (!strcmp(key, "BUILD_ID")) sscanf(line, "# %*s %32s", m->build_id);
-        else if (!strcmp(key, "TARGET_ANDROID")) android = v != 0;   // patch_nso.py --target android: the slot base the rewritten code reads (plat.h "Guest thread slots")
-        else for (int k = 0; k < KEY_N; k++) {
-            size_t n = strlen(kn[k]);
-            if (!strncmp(key, "KEY_", 4) && !strncmp(key + 4, kn[k], n) && !strcmp(key + 4 + n, "_IDX")) {
-                m->key_idx[k] = (unsigned)strtoul(strrchr(line, '\t') + 1, 0, 10); seen |= 1u << k;
-            }
-        }
-    }
-    fclose(f);
-    if ((int)android != PLAT_ANDROID) die("%s: rewritten for %s, this host runs on %s: rewrite the modules with packer/patch_nso.py%s", path, android ? "Android" : "Apple", PLAT_ANDROID ? "Android" : "Apple", PLAT_ANDROID ? " --target android" : "");
-    if (!m->patch_off || m->key_page_off % 0x4000 || m->key_page_size != 0x4000 || seen != (1u << KEY_N) - 1)
-        die("%s: the output comes from an old rewriter; rewrite the modules again with packer/patch_nso.py", path);
-    if (m->patch_off < 0 && (!m->image_size || !m->file_image_len || m->file_image_len % 0x4000 || m->patch_off % 0x4000 || m->key_page_off + m->key_page_size > m->image_size))
-        die("%s: patch area before the base, but IMAGE_SIZE / FILE_IMAGE_LEN missing or wrong", path);
-    if ((m->back_off || m->back_len) && (m->patch_off >= 0 || !m->back_len || m->back_off % 0x4000 || m->back_len % 0x4000 || m->back_off < m->key_page_off + m->key_page_size
-                                         || m->back_off + m->back_len != m->image_size))
-        die("%s: back patch area, but BACK_OFF / BACK_LEN missing or wrong", path);
+    char path[1024], err[512];
+    snprintf(path, sizeof path, "%s/%s.fixups.tsv", dir, m->name);
+    uint64_t u[21] = {0}; uint32_t meta[7] = {0};
+    if (pn_hz_loader_read_fixups(path, PLAT_ANDROID != 0, u, meta, m->build_id, m->ue_cvar, err, sizeof err)) die("%s", err);
+    m->patch_off = (int64_t)u[0]; m->image_size = u[1]; m->file_image_len = u[2]; m->back_off = u[3]; m->back_len = u[4];
+    m->key_page_off = u[5]; m->key_page_size = u[6]; m->text_end = u[7]; m->ro_off = u[8]; m->data_off = u[9];
+    m->fps_state_off = u[10]; m->fps_limit_state_off = u[11]; m->ue_malloc_vt = u[12]; m->ue_malloc_self = u[13];
+    m->ue_malloc_self_ptr = u[14]; m->ue_tls_alloc = u[15]; m->ue_tls_free = u[16]; m->ue3_gmalloc_obj = u[17];
+    m->ue3_gmalloc_vt = u[18]; m->ue3_gmalloc_cut = u[19]; m->fps_target_ptr = u[20];
+    for (int k = 0; k < KEY_N; k++) m->key_idx[k] = meta[k];
+    m->ue_malloc_slot = meta[4]; m->fps_target_field = meta[5]; m->n_ue_cvar = (int)meta[6];
 }
 
 // Frame step state (the page after the key page, read-write; layout in patch_nso.py FRAME_STEP): the rewriter's stubs step the game by the host's whole vsyncs capped at this
@@ -382,15 +342,9 @@ static void register_gates(module_t *m, const char *dir) {
 // Each 8-byte entry: even = a new start offset (relocate it, the pointer moves to the next slot); odd = a bitmap whose bits 1-63 stand for the 63 slots after the pointer, which then moves on by 63 slots.
 // Without it main's GOT and vtables hold module offsets (main's RELA keeps only symbol relocations)
 static unsigned relr_apply(module_t *m, uint64_t relr, uint64_t relrsz, uint64_t delta) {
-    const uint64_t *e = (const uint64_t *)(m->base + relr); uint64_t *where = NULL; unsigned n = 0;
-    for (uint64_t i = 0; i < relrsz / 8; i++) {
-        uint64_t v = e[i];
-        if (!(v & 1)) { where = (uint64_t *)(m->base + v); *where++ += delta; n++; continue; }
-        if (!where) die("%s: DT_RELR bitmap entry with no start before it", m->name);
-        for (unsigned b = 0; (v >>= 1); b++) if (v & 1) { where[b] += delta; n++; }
-        where += 63;
-    }
-    return n;
+    int n = pn_hz_loader_relr_apply(m->base, relr, relrsz, delta);
+    if (n < 0) die("%s: DT_RELR bitmap entry with no start before it", m->name);
+    return (unsigned)n;
 }
 
 // the one exception to Horizon's binding in bind_sym. The sdk's private libopus (functions renamed nncodecLibopus_*) keeps its constant tables under libopus's
@@ -399,13 +353,10 @@ static unsigned relr_apply(module_t *m, uint64_t relr, uint64_t relrsz, uint64_t
 // console that decoder never runs (the hwopus service decodes); rt-horizon host_os/opus.rs decodes with it in place of the service, so these tables bind to the sdk's own copy.
 // Only data objects in the sdk's read-only segment, so no other binding changes (docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables)
 static int sdk_libopus_table(module_t *m, const Elf64_Sym *s, uint64_t self) {
-    static int has_libopus = -1;
+    static int has_libopus = -1, logged;
     if (strcmp(m->name, "sdk")) return 0;
     if (has_libopus < 0) has_libopus = module_sym(m, "nncodecLibopus_opus_decode") != NULL;
-    int object = (s->st_info & 0xf) == 1;   // STT_OBJECT
-    int read_only = self >= (uint64_t)m->base + m->ro_off && self < (uint64_t)m->base + m->data_off;
-    if (!has_libopus || !object || !read_only || m->strtab[s->st_name] == '_') return 0;   // '_': C++ names (vtables, typeinfo) keep Horizon's binding
-    static int logged;
+    if (!has_libopus || !pn_hz_loader_sdk_libopus_match((uint8_t)m->strtab[s->st_name], s->st_info, self, (uint64_t)m->base + m->ro_off, (uint64_t)m->base + m->data_off)) return 0;
     if (!logged++) LOG("sdk: libopus tables (%s, ...) bind to the sdk's own copy (its software OpusDecoder stands in for the hardware decoder)", m->strtab + s->st_name);
     return 1;
 }
@@ -520,18 +471,22 @@ static void preload_nros(const char *dir, FILE *f) {
     if (!f) { if (!(off && !atoi(off))) g_no_nro_tsv = 1; return; }   // logged once if the game turns out to use nn::ro (nro_refused)
     int n0 = g_nmod; size_t data = 0;
     while (fgets(line, sizeof line, f)) {
-        if (line[0] == '#' || line[0] == '\n') continue;
-        char name[16], hex[65]; unsigned size;
-        if (sscanf(line, "%15s %64s %u", name, hex, &size) != 3 || strlen(hex) != 64) die("%s: bad row %s", path, line);
-        if (!strcmp(name, "refused")) {   // an online SDK the pack left out (packer/nro_collect.py ONLINE_SDKS): LoadModule refuses its hash
-            if (strstr(line, "(Epic Online Services SDK)")) g_eos_sdk = 1;   // the row's last column names the SDK (nro_collect.py ONLINE_SDKS)
-            if (g_nrefused < (int)(sizeof g_refused / sizeof *g_refused)) for (int k = 0; k < 32; k++) sscanf(hex + 2 * k, "%2hhx", &g_refused[g_nrefused][k]);
+        char name[16];
+        uint8_t sha[32];
+        uint32_t size = 0;
+        uint32_t flags = 0;
+        int rc = pn_hz_loader_nro_parse_row(line, name, sha, &size, &flags);
+        if (rc == 0) continue;
+        if (rc < 0) die("%s: bad row %s", path, line);
+        if (rc == 2) {   // an online SDK the pack left out (packer/nro_collect.py ONLINE_SDKS): LoadModule refuses its hash
+            if (flags & 1u) g_eos_sdk = 1;
+            if (g_nrefused < (int)(sizeof g_refused / sizeof *g_refused)) memcpy(g_refused[g_nrefused], sha, 32);
             g_nrefused++; continue;
         }
         if (g_nmod >= g_mod_capacity) die("%s: NRO manifest grew while loading", path);
         module_t *m = &g_mod[g_nmod];
         strlcpy(m->name, name, sizeof m->name); m->nro = 1; m->nro_size = size;
-        for (int k = 0; k < 32; k++) sscanf(hex + 2 * k, "%2hhx", &m->sha256[k]);
+        memcpy(m->sha256, sha, 32);
         read_layout(m, dir); map_image(m, dir); parse_dynamic(m); register_gates(m, dir);
         // The NRO header gives initialized data separately from bss. Keep only those bytes: bss is known zero before the first load, even for FFX's 925 MB static heap.
         m->pristine_len = *(const uint32_t *)(m->base + 0x34);
@@ -631,8 +586,7 @@ void loader_hash_log(void) {
                 if (ELF64_R_TYPE(r->r_info) != R_AARCH64_RELATIVE) {
                     uint64_t v = *(const uint64_t *)(m->base + r->r_offset); int hit = 0;
                     for (int j = 0; j < g_nmod; j++) if (v >= (uint64_t)g_mod[j].base && v < (uint64_t)g_mod[j].base + g_mod[j].size) { tok[0] = 1 + j; hit = 1; break; }
-                    if (!hit) { const char *nm = m->strtab + m->symtab[ELF64_R_SYM(r->r_info)].st_name; uint64_t h = 0xcbf29ce484222325ull;
-                                for (; *nm; nm++) h = (h ^ (uint8_t)*nm) * 0x100000001b3ull; tok[0] = h | 1ull << 63; }
+                    if (!hit) tok[0] = pn_hz_loader_sym_hash64(m->strtab + m->symtab[ELF64_R_SYM(r->r_info)].st_name) | (1ull << 63);
                 }
                 memcpy(cp + r->r_offset, &tok[0], 8);                // The 8 slot bytes are replaced by the token head; the token tail is appended below in slot order
                 nslot++;
@@ -665,33 +619,29 @@ static void window_apply(module_t *m) {
 #else
     static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows[] = DM_GAME_WINDOW_FN;
 #endif
-    int r = -1, own = !e || !*e || !strcmp(e, "original");
+    uint32_t a = 0, b = 0;
+    int parsed = pn_hz_loader_window_parse_size(e, &a, &b);
+    int r = -1, own = parsed == 0;
     for (int i = 0; i < (int)DM_GAME_NWINDOW_FN; i++) if (!strcmp(rows[i].build, m->build_id)) r = i;
     if (r < 0) {
-        unsigned a, b; char x;
         if (own) return;
-        if (sscanf(e, "%ux%u%c", &a, &b, &x) != 2 || !a || !b) { LOG("[RED] DM_WINDOW_SIZE=%s: must be <width>x<height> or original; the size stays the game's", e); return; }
+        if (parsed < 0) { LOG("[RED] DM_WINDOW_SIZE=%s: must be <width>x<height> or original; the size stays the game's", e); return; }
         LOG("[RED] DM_WINDOW_SIZE=%s: the profile has no window_fn row for main build %s; the window stays the game's", e, m->build_id);
         return;
     }
     unsigned w = rows[r].w, h = rows[r].h;
     if (!own) {
-        unsigned a, b; char x;
-        if (sscanf(e, "%ux%u%c", &a, &b, &x) != 2 || !a || !b || a > 0xFFFF || b > 0xFFFF) LOG("[RED] DM_WINDOW_SIZE=%s: must be <width>x<height> or original; the window stays %ux%u", e, w, h);
+        if (parsed < 0 || a > 0xFFFF || b > 0xFFFF) LOG("[RED] DM_WINDOW_SIZE=%s: must be <width>x<height> or original; the window stays %ux%u", e, w, h);
         else w = a, h = b;
     }
-    uint64_t fn[2] = {rows[r].wfn, rows[r].hfn}; unsigned v[2] = {w, h}, was[2];
-    for (int i = 0; i < 2; i++) {
-        if (fn[i] + 8 > m->text_end) { LOG("[RED] window_fn: main+%#llx is outside main's text; the window stays the pack's", (unsigned long long)fn[i]); return; }
-        const uint32_t *p = (const uint32_t *)(m->base + fn[i]);
-        if ((p[0] & 0xFFE0001Fu) != 0x52800000u || p[1] != 0xD65F03C0u) {
-            LOG("[RED] window_fn: main+%#llx is %08x %08x, not movz w0,#imm; ret: the window stays the pack's", (unsigned long long)fn[i], p[0], p[1]); return;
-        }
-        was[i] = (p[0] >> 5) & 0xFFFF;
+    uint32_t was[2] = {0};
+    char err[256];
+    if (pn_hz_loader_window_patch_pair(m->base, m->text_end, rows[r].wfn, rows[r].hfn, w, h, was, err, sizeof err)) {
+        LOG("%s", err);
+        return;
     }
-    for (int i = 0; i < 2; i++) *(uint32_t *)(m->base + fn[i]) = 0x52800000u | (v[i] << 5);   // movz w0,#v (the old cut's bytes: 1920 = 00f08052, 1080 = 00878052)
     LOG("window: %ux%u (%s; main+%#llx / +%#llx; the game's own %ux%u, the pack's %ux%u)", w, h, own ? "the game's own" : "DM_WINDOW_SIZE",
-        (unsigned long long)fn[0], (unsigned long long)fn[1], rows[r].w, rows[r].h, was[0], was[1]);
+        (unsigned long long)rows[r].wfn, (unsigned long long)rows[r].hfn, rows[r].w, rows[r].h, was[0], was[1]);
 }
 
 // Switch 2 SDKs (Ounce) compile with APIBKey (pacibsp / autibsp / retab) and APGAKey (pacga), both process-wide on Linux arm64, except in
@@ -702,17 +652,9 @@ static void window_apply(module_t *m) {
 // threads
 static void fiber_pac_apply(module_t *m) {
     if (strcmp(m->name, "sdk") || m->nro) return;
-    uint32_t *w = (uint32_t *)m->base; size_t n = m->text_end / 4;
-    for (size_t i = 0; i + 0x90 < n; i++) {
-        if (w[i] != 0xDAC10130u || w[i + 4] != 0xDAC10131u) continue;   // pacia x16, x9; ...; pacia x17, x9
-        for (size_t j = i + 0x40; j < i + 0x100 && j < n; j++) {
-            if (w[j - 3] == 0x9AC233C2u && w[j] == 0xD50323BFu) {        // pacga x2, x30, x2; cmp x2, x1; b.ne; autiasp
-                w[i] = 0xDAC10530u; w[i + 4] = 0xDAC10531u; w[j] = 0xD50323FFu;   // pacib x16, x9; pacib x17, x9; autibsp
-                LOG("sdk: FiberImplByHorizon / DispatchFiberContext switched from APIAKey to APIBKey (sdk+%#zx / +%#zx)", i * 4, j * 4);
-                return;
-            }
-        }
-    }
+    size_t init_off = 0, disp_off = 0;
+    if (pn_hz_loader_fiber_pac_apply((uint32_t *)m->base, m->text_end / 4, &init_off, &disp_off))
+        LOG("sdk: FiberImplByHorizon / DispatchFiberContext switched from APIAKey to APIBKey (sdk+%#zx / +%#zx)", init_off, disp_off);
 }
 
 static uint8_t *slurp(const char *path, size_t *n) {
@@ -738,13 +680,7 @@ static uint8_t *slurp(const char *path, size_t *n) {
 static void pac_patch_text(module_t *m) {
     int dm_host_has_pac(void);   // crash.c
     if (dm_host_has_pac()) return;   // the CPU signs return addresses for real: RETAB must stay RETAB
-    uint32_t *w = (uint32_t *)m->base;
-    const size_t n = (size_t)(m->text_end / 4);
-    size_t cnt = 0;
-    for (size_t i = 0; i < n; i++) {
-        const uint32_t v = w[i];
-        if (v == 0xD65F0FFFu || v == 0xD65F0BFFu) { w[i] = 0xD65F03C0u; cnt++; }   // RETAB / RETAA -> RET
-    }
+    size_t cnt = pn_hz_loader_pac_patch_text((uint32_t *)m->base, (size_t)(m->text_end / 4));
     if (cnt) LOG("%s: %zu RETAB/RETAA returns rewritten to RET (host CPU has no PAC)", m->name, cnt);
 }
 
@@ -772,16 +708,8 @@ void *dm_module_arena_tail(size_t size) {
 int g_hook_pack; uint8_t *g_rtld; static char g_hook_name[32];
 // The profile's own module list (game.tsv modules row, copied into the pack), for the subsdk9 test below; 1 when it names subsdk9, 0 when it does not, -1 when there is no list to read
 static int profile_has(const char *dir, const char *name) {
-    char path[1100], line[512]; snprintf(path, sizeof path, "%s/game.tsv", dir);
-    FILE *f = fopen(path, "r"); if (!f) return -1;
-    int r = -1; size_t nl = strlen(name);
-    while (fgets(line, sizeof line, f)) {
-        if (strncmp(line, "modules\t", 8)) continue;
-        r = 0;
-        for (char *t = strtok(line + 8, " \t\r\n"); t; t = strtok(NULL, " \t\r\n")) if (strlen(t) == nl && !strcmp(t, name)) r = 1;
-        break;
-    }
-    fclose(f); return r;
+    char path[1100]; snprintf(path, sizeof path, "%s/game.tsv", dir);
+    return pn_hz_loader_profile_has_module(path, name);
 }
 static int hook_pack(const char *dir, const char **mdir, const char **names, int n) {
     char path[1100], line[256], name[32]; snprintf(path, sizeof path, "%s/pack.tsv", dir);
@@ -795,8 +723,7 @@ static int hook_pack(const char *dir, const char **mdir, const char **names, int
             if (!(hit = !strcmp(name, "subsdk9") && !profile_has(dir, name))) {
                 snprintf(path, sizeof path, "%s/%s.patched.bin", mdir[i], name);
                 size_t sz; uint8_t *b = slurp(path, &sz);
-                for (size_t k = 0; k + 5 <= sz && !hit; k++)
-                    hit = (b[k] | 0x20) == 'e' && (!strncasecmp((char *)b + k, "exl::", 5) || (k + 8 <= sz && !strncasecmp((char *)b + k, "exlaunch", 8)));
+                hit = pn_hz_loader_has_exlaunch_marker(b, sz);
                 free(b);
             }
             if (hit) {
@@ -973,26 +900,32 @@ static unsigned xmod_apply(module_t *m, const char *dir, unsigned *into, int ptr
     if (!f) return 0;
     typedef struct { uint64_t off, toff; module_t *to; int bl; } row_t;
     row_t *rows = NULL; size_t n = 0, cap = 0;
-    char line[256], kind[8], to[32]; unsigned long off, toff;
+    char line[256];
+    char to[32];
+    uint64_t off = 0;
+    uint64_t toff = 0;
     uint64_t lo = ~0ull, hi = 0;
     while (fgets(line, sizeof line, f)) {
-        if (line[0] == '#') {
-            char id[40] = "";
-            if (sscanf(line, "# BUILD_ID %39s", id) == 1 && *m->build_id && strcmp(id, m->build_id)) die("%s is of build %s, %s is %s: build the game with its mods again", path, id, m->name, m->build_id);
+        int kind = pn_hz_loader_xmod_parse_line(line, m->build_id, &off, &toff, to);
+        if (kind == 0) {
             continue;
         }
-        int isptr = 0;
-        if (sscanf(line, "%lx %7s %31s %lx", &off, kind, to, &toff) != 4 || (strcmp(kind, "b") && strcmp(kind, "bl") && !(isptr = !strcmp(kind, "ptr"))))
+        if (kind == -2) {
+            die("%s BUILD_ID does not match %s (%s): build the game with its mods again", path, m->name, m->build_id);
+        }
+        if (kind < 0) {
             die("%s: not a row of offset, b / bl / ptr, module, offset: %s", path, line);
+        }
+        int isptr = kind == 3;
         module_t *t = xmod_named(to);
-        if (!t || t == m) die("%s: %s+%#lx goes into %s, which is not loaded (the modules come from pack.tsv's modules row): build the game with its mods again", path, m->name, off, to);
-        if (isptr) {   // a word of the module's own data (after its code, before bss and the key page), holding an address anywhere in the target's image
-            uint64_t end = m->key_page_off < m->size ? m->key_page_off : m->size;
-            if ((off & 7) || off < m->text_end || off + 8 > end || toff >= t->key_page_off) die("%s: the pointer at %s+%#lx to %s+%#lx is outside the modules' data", path, m->name, off, to, toff);
-        } else if ((off & 3) || off + 4 > m->text_end || (toff & 3) || toff >= t->text_end) die("%s: %s+%#lx to %s+%#lx is outside the code", path, m->name, off, to, toff);
+        if (!t || t == m) die("%s: %s+%#llx goes into %s, which is not loaded (the modules come from pack.tsv's modules row): build the game with its mods again", path, m->name, (unsigned long long)off, to);
+        uint64_t end = m->key_page_off < m->size ? m->key_page_off : m->size;
+        if (!pn_hz_loader_xmod_check_bounds(kind, off, toff, m->text_end, end, t->text_end, t->key_page_off))
+            die(isptr ? "%s: the pointer at %s+%#llx to %s+%#llx is outside the modules' data" : "%s: %s+%#llx to %s+%#llx is outside the code",
+                path, m->name, (unsigned long long)off, to, (unsigned long long)toff);
         if (isptr != ptrs) continue;
         if (n == cap && !(rows = realloc(rows, (cap = cap ? cap * 2 : 256) * sizeof *rows))) die("%s: out of memory", path);
-        rows[n++] = (row_t){off, toff, t, !strcmp(kind, "bl")};
+        rows[n++] = (row_t){off, toff, t, kind == 2};
         if (off < lo) lo = off;
         if (off + 4 > hi) hi = off + 4;
     }
@@ -1006,13 +939,15 @@ static unsigned xmod_apply(module_t *m, const char *dir, unsigned *into, int ptr
     lo &= ~0x3FFFull; hi = (hi + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base + lo, hi - lo, PROT_READ | PROT_WRITE)) die("%s mprotect text for its cross-module branches", m->name);
     for (size_t i = 0; i < n; i++) {
-        uint32_t *w = (uint32_t *)(m->base + rows[i].off);
-        if ((*w & 0x7C000000) != 0x14000000 || (int)(*w >> 31) != rows[i].bl) die("%s: %s+%#llx holds %08x, not the %s the table names: the table is not this image's", path, m->name, (unsigned long long)rows[i].off, *w, rows[i].bl ? "bl" : "b");
-        int64_t d = (int64_t)(uintptr_t)(rows[i].to->base + rows[i].toff) - (int64_t)(uintptr_t)w;
-        if (d < -((int64_t)1 << 27) || d >= ((int64_t)1 << 27))
+        uint32_t *w = (uint32_t *)(m->base + rows[i].off), encoded = 0;
+        int rc = pn_hz_loader_xmod_encode_branch(*w, rows[i].bl != 0, (uint64_t)(uintptr_t)w, (uint64_t)(uintptr_t)(rows[i].to->base + rows[i].toff), &encoded);
+        if (rc == -1) die("%s: %s+%#llx holds %08x, not the %s the table names: the table is not this image's", path, m->name, (unsigned long long)rows[i].off, *w, rows[i].bl ? "bl" : "b");
+        if (rc == -2) {
+            int64_t d = (int64_t)(uintptr_t)(rows[i].to->base + rows[i].toff) - (int64_t)(uintptr_t)w;
             die("%s+%#llx %s to %s+%#llx: %lld MB apart here, more than the 128 MB a branch reaches (the mod's modules must stand back to back: the module arena, DM_MODULE_ARENA)",
                 m->name, (unsigned long long)rows[i].off, rows[i].bl ? "bl" : "b", rows[i].to->name, (unsigned long long)rows[i].toff, (long long)(d / (1 << 20)));
-        *w = (*w & 0xFC000000) | ((uint32_t)(d >> 2) & 0x3FFFFFF);
+        }
+        *w = encoded;
         into[rows[i].to - g_mod]++;
     }
     if (mprotect(m->base + lo, hi - lo, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);

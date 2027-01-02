@@ -39,6 +39,7 @@
 //! - [`hle_count`]: how many times the guest calls each host function, for `DM_HLECOUNT` (`hle_count.c`).
 //! - [`keys`]: the `DM_KEYS` and `DM_CTL` scripted input parser and step order (`host_os/hid/control.rs`).
 //! - [`language`]: the console's languages, the one `DM_LANG` asks for and its region (`host_os/oe.rs`, `host_os/system.rs`).
+//! - [`loader`]: cold startup parsing, validation, relocation math, and AArch64 load-time patching (`loader.c`).
 //! - [`mii`]: the Miis a game sees, and the stand-in for the data their heads are built from.
 //! - [`motion`]: a controller's or the phone's motion as the six-axis sensor reports it (the phone's in `motion/phone.rs`).
 //! - [`movie_aac`]: a movie's AAC sound on the phone's own decoder (`aac_android.c`).
@@ -136,6 +137,7 @@ mod host_os;
 pub mod inline_keyboard;
 pub mod keys;
 pub mod language;
+pub mod loader;
 pub mod mii;
 #[cfg(all(test, unix, not(target_os = "android")))]
 #[path = "host_os/mii.rs"]
