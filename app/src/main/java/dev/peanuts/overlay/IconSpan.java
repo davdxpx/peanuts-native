@@ -75,18 +75,21 @@ final class IconSpan extends ReplacementSpan {
                 canvas.drawCircle(16f, 12.5f, 1.75f, fill);
                 break;
             case PEANUT: {
-                // Pure monochrome stroke outline (caller passes 0xFFFFFFFF), never yellow fill.
-                line.setColor(color);
-                Path shell = new Path();
-                shell.moveTo(8.5f, 6.2f);
-                shell.cubicTo(11.0f, 3.8f, 15.8f, 4.0f, 17.4f, 7.0f);
-                shell.cubicTo(18.6f, 9.2f, 17.6f, 11.2f, 15.8f, 12.2f);
-                shell.cubicTo(14.8f, 12.8f, 14.6f, 13.8f, 14.2f, 15.6f);
-                shell.cubicTo(13.6f, 18.8f, 9.6f, 20.4f, 6.9f, 18.4f);
-                shell.cubicTo(4.2f, 16.4f, 4.6f, 12.2f, 7.0f, 10.8f);
-                shell.cubicTo(8.0f, 10.2f, 7.6f, 7.2f, 8.5f, 6.2f);
-                shell.close();
-                canvas.drawPath(shell, line);
+                // Pure stroke icon: uses line only so it never picks up fill's Look.YELLOW substitution.
+                Path pod = new Path();
+                pod.moveTo(12f, 3.5f);
+                pod.cubicTo(15.2f, 3.5f, 16.8f, 6.2f, 15.8f, 9.2f);
+                pod.cubicTo(15.3f, 10.6f, 14.5f, 11.2f, 14.5f, 12.0f);
+                pod.cubicTo(14.5f, 12.8f, 15.3f, 13.4f, 15.8f, 14.8f);
+                pod.cubicTo(16.9f, 17.8f, 15.2f, 20.5f, 12.0f, 20.5f);
+                pod.cubicTo(8.8f, 20.5f, 7.1f, 17.8f, 8.2f, 14.8f);
+                pod.cubicTo(8.7f, 13.4f, 9.5f, 12.8f, 9.5f, 12.0f);
+                pod.cubicTo(9.5f, 11.2f, 8.7f, 10.6f, 8.2f, 9.2f);
+                pod.cubicTo(7.2f, 6.2f, 8.8f, 3.5f, 12.0f, 3.5f);
+                pod.close();
+                canvas.drawPath(pod, line);
+                canvas.drawLine(10.0f, 7.8f, 14.0f, 7.8f, line);
+                canvas.drawLine(10.0f, 16.2f, 14.0f, 16.2f, line);
                 break;
             }
             default:

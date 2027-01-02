@@ -50,6 +50,9 @@ public final class FrameStatsJvmTest {
         check(cut.length() == FrameStats.MAX_DRIVER && cut.endsWith("…"), "driver: capped with ellipsis");
         check(cut.equals("Turnip Open Sourc…"), "driver: cap is 17 chars then the ellipsis");
         check(FrameStats.shortDriver("Exactly eighteen!!").equals("Exactly eighteen!!"), "driver: 18 chars kept");
+        String official = FrameStats.shortDriver("Peanuts-Turnip");
+        check(official.equals("Peanuts-Turnip") && official.length() <= FrameStats.MAX_DRIVER, "driver: official label intact");
+        check(!official.contains("_") && !official.contains("pgo") && !official.contains(".zip"), "driver: official label clean");
         check(FrameStats.level(33.3f, 33.3f) == 0 && FrameStats.level(38f, 33.3f) == 0, "green");
         check(FrameStats.level(39f, 33.3f) == 1 && FrameStats.level(66f, 33.3f) == 1, "yellow");
         check(FrameStats.level(66.6f, 33.3f) == 2 && FrameStats.level(100f, 33.3f) == 2, "red");
