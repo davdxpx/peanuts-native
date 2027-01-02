@@ -1658,7 +1658,7 @@ public final class PackService extends Service {
         String dumpSpec = null;
         if (j.program() == 0 && upMain != null) {
             if (Nup.isNup(dump)) {
-                if (dump.getName().toLowerCase(Locale.ROOT).endsWith(".nup")) {
+                if (dump.getName().endsWith(".nx") || dump.getName().toLowerCase(Locale.ROOT).endsWith(".nup")) {
                     Nup.Ref mainRef = Nup.parse(upMain);
                     if (mainRef != null) {
                         dumpSpec = (mainRef.selector != null && !mainRef.selector.isEmpty())
@@ -1760,7 +1760,7 @@ public final class PackService extends Service {
             return true;
         }
         if (Nup.isNup(dump)) {
-            if (!dump.getName().toLowerCase(Locale.ROOT).endsWith(".nup")) {
+            if (!dump.getName().endsWith(".nx") && !dump.getName().toLowerCase(Locale.ROOT).endsWith(".nup")) {
                 return true;
             }
             if (upRomfs != null && hasNrrFilesInNup(upRomfs)) {
