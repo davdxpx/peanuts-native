@@ -46,14 +46,13 @@ pub(super) struct Chain {
     drop_cache: Option<unsafe extern "C" fn()>,
 }
 
-// Weak references, which are null where nothing has the name. Rust has no stable way to say that.
+// `lsfg_chain_*` are defined in this crate (`framegen::lsfg31_chain`); keep only the optional
+// injected fault symbol weak. Rust has no stable way to say that.
 #[cfg(not(target_vendor = "apple"))]
 std::arch::global_asm!(
     ".pushsection .data.rel.ro.pn_conf_built,\"aw\"",
     ".balign 8",
-    ".irp name, lsfg_chain_new, lsfg_chain_free, lsfg_chain_shared, lsfg_chain_generate, lsfg_chain_set_force_dummy, lsfg_chain_dummy_active, lsfg_chain_slab_count, lsfg_chain_pcache_hits, lsfg_chain_destroy_cache, testlab_inject_devlost",
-    ".weak \\name",
-    ".endr",
+    ".weak testlab_inject_devlost",
     ".globl pn_conf_lsfg",
     ".hidden pn_conf_lsfg",
     "pn_conf_lsfg:",

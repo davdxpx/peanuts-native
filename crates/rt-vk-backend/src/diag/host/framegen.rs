@@ -127,8 +127,28 @@ unsafe extern "C" {
 }
 
 // Weak optional symbols: `zfg_*` (absent when built with -DNX_ZEROFG=OFF), `nxhost_fps_*`
-// (defined by rt-horizon), and `pn_fg_lsfg_off` (defined via --defsym when -DNX_LSFG=OFF).
-#[cfg(not(target_vendor = "apple"))]
+// (defined by rt-horizon on Android; weak on standalone non-Android `c-host` builds), and
+// `pn_fg_lsfg_off` (defined via --defsym when -DNX_LSFG=OFF).
+#[cfg(target_os = "android")]
+std::arch::global_asm!(
+    ".pushsection .data.rel.ro.pn_fg_weak,\"aw\"",
+    ".balign 8",
+    ".irp name, zfg_create, zfg_resize, zfg_interpolate, zfg_destroy, pn_fg_lsfg_off",
+    ".weak \\name",
+    ".endr",
+    ".globl pn_fg_weak_syms",
+    ".hidden pn_fg_weak_syms",
+    "pn_fg_weak_syms:",
+    ".quad zfg_create",
+    ".quad zfg_resize",
+    ".quad zfg_interpolate",
+    ".quad zfg_destroy",
+    ".quad nxhost_fps_limit_get",
+    ".quad nxhost_fps_decoupled",
+    ".quad pn_fg_lsfg_off",
+    ".popsection",
+);
+#[cfg(all(not(target_vendor = "apple"), not(target_os = "android")))]
 std::arch::global_asm!(
     ".pushsection .data.rel.ro.pn_fg_weak,\"aw\"",
     ".balign 8",
