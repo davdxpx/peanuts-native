@@ -12,6 +12,7 @@ mod enc_ops;
 mod frame_replay;
 mod framegen;
 mod fsr3;
+mod gates;
 mod gl;
 mod hal_state;
 mod kgsl;
