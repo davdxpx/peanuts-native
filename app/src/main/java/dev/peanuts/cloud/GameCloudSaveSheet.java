@@ -67,36 +67,44 @@ public final class GameCloudSaveSheet {
         Context app = a.getApplicationContext();
         new Thread(() -> {
             SaveCloudBridge.LocalInfo local = SaveCloudBridge.inspect(app, uid, titleId);
-            CloudSaveBackend.Result<List<CloudSaveEntry>> lr = backend.list(app, uid);
-            CloudSaveEntry remote = null;
-            if (lr.ok) {
-                for (CloudSaveEntry e : lr.value) {
-                    if (e.titleId.equalsIgnoreCase(titleId)) { remote = e; break; }
-                }
+            if (local.running || local.busy) {
+                UI.post(() -> {
+                    try { wait.dismiss(); } catch (RuntimeException e) { /* gone */ }
+                    Toasts.makeText(app, local.running ? CloudSaveText.GAME_RUNNING : CloudSaveText.SAVE_BUSY, Toast.LENGTH_LONG).show();
+                });
+                return;
             }
+            CloudSaveBackend.Result<List<CloudSaveEntry>> lr = backend.list(app, uid);
+            java.util.Map<String, CloudSaveEntry> remotes = CloudSaveState.listed(lr.ok, lr.value);
+            if (remotes == null) {
+                UI.post(() -> {
+                    try { wait.dismiss(); } catch (RuntimeException e) { /* gone */ }
+                    Toasts.makeText(app, lr.message.isEmpty() ? CloudSaveText.LIST_FAILED : lr.message, Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            CloudSaveEntry remote = remotes.get(titleId);
             File ledgerFile = CloudSaveStore.ledgerFile(app, backend.id(), uid);
             CloudSaveState.LedgerEntry le = CloudSaveLedger.load(ledgerFile).get(titleId);
             CloudSaveState.LocalSnapshot snap = local.exists
                     ? new CloudSaveState.LocalSnapshot(local.sha256, local.sizeBytes, local.fileCount, local.modifiedEpochSec)
                     : null;
             CloudSaveState.Status status = CloudSaveState.compare(snap, remote, le);
-            CloudSaveEntry fRemote = remote;
             UI.post(() -> {
                 try { wait.dismiss(); } catch (RuntimeException e) { /* gone */ }
                 if (a.isFinishing() || a.isDestroyed()) return;
-                showComparison(a, backend, choices, titleId, gameName, uid, local, fRemote, lr.ok ? null : lr.message, status, changed);
+                showComparison(a, backend, choices, titleId, gameName, uid, local, remote, status, changed);
             });
         }, "pn-cloud-check").start();
     }
 
     private static void showComparison(Activity a, CloudSaveBackend backend, List<CloudSaveBackend> choices,
                                        String titleId, String gameName, String uid,
-                                       SaveCloudBridge.LocalInfo local, CloudSaveEntry remote, String listErr,
+                                       SaveCloudBridge.LocalInfo local, CloudSaveEntry remote,
                                        CloudSaveState.Status status, Runnable changed) {
         Sheet.Body body = new Sheet.Body(a);
         body.text(gameName + " (" + backend.displayName() + ")");
         body.note("Status: " + CloudSaveText.statusLabel(status));
-        if (listErr != null && !listErr.isEmpty()) body.note(listErr);
         if (local.running) body.note(CloudSaveText.GAME_RUNNING);
 
         body.text(CloudSaveText.LOCAL_LABEL + ": " + (local.exists
@@ -180,16 +188,15 @@ public final class GameCloudSaveSheet {
         Context app = a.getApplicationContext();
         new Thread(() -> {
             String msg;
-            try {
-                byte[] zip = SaveCloudBridge.exportZip(app, uid, titleId, backend.maxSaveBytes());
-                CloudSaveEntry meta = new CloudSaveEntry(titleId, zip.length, local.modifiedEpochSec, local.sha256,
+            try (dev.peanuts.app.SaveCloudArchive zip = SaveCloudBridge.exportZip(app, uid, titleId, backend.maxSaveBytes(), local)) {
+                CloudSaveEntry meta = new CloudSaveEntry(titleId, zip.file.length(), local.modifiedEpochSec, local.sha256,
                         Build.MODEL, local.fileCount, "");
-                CloudSaveBackend.Result<Void> r = backend.upload(app, uid, titleId, zip, meta);
+                CloudSaveBackend.Result<Void> r = backend.upload(app, uid, titleId, zip.file, meta);
                 if (!r.ok) {
                     msg = r.message;
                 } else {
                     CloudSaveLedger.recordSync(CloudSaveStore.ledgerFile(app, backend.id(), uid), titleId,
-                            new CloudSaveState.LedgerEntry(local.sha256, local.modifiedEpochSec, zip.length,
+                            new CloudSaveState.LedgerEntry(local.sha256, local.modifiedEpochSec, zip.file.length(),
                                     local.sha256, System.currentTimeMillis(), Build.MODEL));
                     msg = "Uploaded " + gameName + " to " + backend.displayName() + ".";
                 }

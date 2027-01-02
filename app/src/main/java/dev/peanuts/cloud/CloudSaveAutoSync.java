@@ -64,14 +64,12 @@ public final class CloudSaveAutoSync {
             if (!local.exists || local.running || local.busy || local.sha256.isEmpty()) return;
 
             CloudSaveBackend.Result<List<CloudSaveEntry>> lr = backend.list(app, uid);
-            if (!lr.ok) {
+            Map<String, CloudSaveEntry> remotes = CloudSaveState.listed(lr.ok, lr.value);
+            if (remotes == null) {
                 Log.w(TAG, "auto-sync list skipped (" + backend.id() + "): " + lr.errorCode);
                 return;
             }
-            CloudSaveEntry remote = null;
-            for (CloudSaveEntry e : lr.value) {
-                if (e.titleId.equalsIgnoreCase(titleId)) { remote = e; break; }
-            }
+            CloudSaveEntry remote = remotes.get(titleId.toUpperCase(java.util.Locale.ROOT));
             File ledgerFile = CloudSaveStore.ledgerFile(app, backend.id(), uid);
             Map<String, CloudSaveState.LedgerEntry> ledger = CloudSaveLedger.load(ledgerFile);
             CloudSaveState.LocalSnapshot snap = new CloudSaveState.LocalSnapshot(
@@ -85,16 +83,17 @@ public final class CloudSaveAutoSync {
             }
             if (st != CloudSaveState.Status.LOCAL_ONLY && st != CloudSaveState.Status.LOCAL_NEWER) return;
 
-            byte[] zip = SaveCloudBridge.exportZip(app, uid, titleId, backend.maxSaveBytes());
-            CloudSaveEntry meta = new CloudSaveEntry(titleId, zip.length, local.modifiedEpochSec, local.sha256,
-                    Build.MODEL, local.fileCount, "");
-            CloudSaveBackend.Result<Void> up = backend.upload(app, uid, titleId, zip, meta);
-            if (!up.ok) {
-                Log.w(TAG, "auto-sync upload failed (" + backend.id() + "): " + up.errorCode);
-                return;
+            try (dev.peanuts.app.SaveCloudArchive zip = SaveCloudBridge.exportZip(app, uid, titleId, backend.maxSaveBytes(), local)) {
+                CloudSaveEntry meta = new CloudSaveEntry(titleId, zip.file.length(), local.modifiedEpochSec, local.sha256,
+                        Build.MODEL, local.fileCount, "");
+                CloudSaveBackend.Result<Void> up = backend.upload(app, uid, titleId, zip.file, meta);
+                if (!up.ok) {
+                    Log.w(TAG, "auto-sync upload failed (" + backend.id() + "): " + up.errorCode);
+                    return;
+                }
+                CloudSaveLedger.recordSync(ledgerFile, titleId, new CloudSaveState.LedgerEntry(
+                        local.sha256, local.modifiedEpochSec, zip.file.length(), local.sha256, System.currentTimeMillis(), Build.MODEL));
             }
-            CloudSaveLedger.recordSync(ledgerFile, titleId, new CloudSaveState.LedgerEntry(
-                    local.sha256, local.modifiedEpochSec, zip.length, local.sha256, System.currentTimeMillis(), Build.MODEL));
             CloudSaveStore.lastAutoNote(app, "Uploaded " + titleId + " to " + backend.displayName());
             Log.i(TAG, "auto-sync uploaded " + titleId + " to " + backend.id());
         } catch (IOException | RuntimeException e) {

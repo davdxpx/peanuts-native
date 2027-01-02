@@ -349,17 +349,32 @@ public final class CloudSavesHubPage {
         Context app = a.getApplicationContext();
         new Thread(() -> {
             CloudSaveBackend.Result<List<CloudSaveEntry>> lr = backend.list(app, uid);
+            Map<String, CloudSaveEntry> remotes = CloudSaveState.listed(lr.ok, lr.value);
+            if (remotes == null) {
+                UI.post(() -> {
+                    if (a.isFinishing() || a.isDestroyed()) return;
+                    listBox.removeAllViews();
+                    if (!lr.ok && "MISSING_PERMISSION".equals(lr.errorCode) && !backend.permissionAction().isEmpty()) {
+                        listBox.addView(permissionCard(a, backend, uid, redraw), PUi.fill());
+                        return;
+                    }
+                    listBox.addView(PUi.small(a, lr.message.isEmpty() ? CloudSaveText.LIST_FAILED : lr.message));
+                });
+                return;
+            }
             List<SaveCloudBridge.GameInfo> lib = SaveCloudBridge.libraryGames(app);
             Map<String, String> names = new LinkedHashMap<>();
             for (SaveCloudBridge.GameInfo g : lib) names.put(g.titleId, g.name);
-            Map<String, CloudSaveEntry> remotes = new LinkedHashMap<>();
-            if (lr.ok) for (CloudSaveEntry e : lr.value) remotes.put(e.titleId.toUpperCase(Locale.ROOT), e);
             Map<String, CloudSaveState.LedgerEntry> ledger = CloudSaveLedger.load(CloudSaveStore.ledgerFile(app, backend.id(), uid));
 
             Map<String, String[]> rows = new LinkedHashMap<>(); // tid -> [name, subtitle]
             for (SaveCloudBridge.GameInfo g : lib) {
                 SaveCloudBridge.LocalInfo local = SaveCloudBridge.inspect(app, uid, g.titleId);
                 CloudSaveEntry rem = remotes.remove(g.titleId);
+                if (local.running || local.busy) {
+                    rows.put(g.titleId, new String[]{g.name, local.running ? CloudSaveText.GAME_RUNNING : CloudSaveText.SAVE_BUSY});
+                    continue;
+                }
                 if (!local.exists && rem == null) continue;
                 CloudSaveState.LocalSnapshot snap = local.exists
                         ? new CloudSaveState.LocalSnapshot(local.sha256, local.sizeBytes, local.fileCount, local.modifiedEpochSec)
@@ -375,11 +390,6 @@ public final class CloudSavesHubPage {
             UI.post(() -> {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 listBox.removeAllViews();
-                if (!lr.ok && "MISSING_PERMISSION".equals(lr.errorCode) && !backend.permissionAction().isEmpty()) {
-                    listBox.addView(permissionCard(a, backend, uid, redraw), PUi.fill());
-                    return;
-                }
-                if (!lr.ok) PUi.add(listBox, PUi.small(a, lr.message), 4);
                 if (rows.isEmpty()) {
                     listBox.addView(PUi.small(a, CloudSaveText.NO_SAVES_FOUND));
                     return;
@@ -408,8 +418,14 @@ public final class CloudSavesHubPage {
         new Thread(() -> {
             int uploaded = 0, conflicts = 0, failed = 0;
             CloudSaveBackend.Result<List<CloudSaveEntry>> lr = backend.list(app, uid);
-            Map<String, CloudSaveEntry> remotes = new LinkedHashMap<>();
-            if (lr.ok) for (CloudSaveEntry e : lr.value) remotes.put(e.titleId.toUpperCase(Locale.ROOT), e);
+            Map<String, CloudSaveEntry> remotes = CloudSaveState.listed(lr.ok, lr.value);
+            if (remotes == null) {
+                UI.post(() -> {
+                    try { wait.dismiss(); } catch (RuntimeException e) { /* gone */ }
+                    Toasts.makeText(app, lr.message.isEmpty() ? CloudSaveText.LIST_FAILED : lr.message, Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
             File ledgerFile = CloudSaveStore.ledgerFile(app, backend.id(), uid);
             Map<String, CloudSaveState.LedgerEntry> ledger = CloudSaveLedger.load(ledgerFile);
             for (SaveCloudBridge.GameInfo g : SaveCloudBridge.libraryGames(app)) {
@@ -420,12 +436,11 @@ public final class CloudSavesHubPage {
                 CloudSaveState.Status st = CloudSaveState.compare(snap, remotes.get(g.titleId), ledger.get(g.titleId));
                 if (st == CloudSaveState.Status.CONFLICT) { conflicts++; continue; }
                 if (st != CloudSaveState.Status.LOCAL_ONLY && st != CloudSaveState.Status.LOCAL_NEWER) continue;
-                try {
-                    byte[] zip = SaveCloudBridge.exportZip(app, uid, g.titleId, backend.maxSaveBytes());
-                    CloudSaveEntry meta = new CloudSaveEntry(g.titleId, zip.length, local.modifiedEpochSec, local.sha256, Build.MODEL, local.fileCount, "");
-                    if (backend.upload(app, uid, g.titleId, zip, meta).ok) {
+                try (dev.peanuts.app.SaveCloudArchive zip = SaveCloudBridge.exportZip(app, uid, g.titleId, backend.maxSaveBytes(), local)) {
+                    CloudSaveEntry meta = new CloudSaveEntry(g.titleId, zip.file.length(), local.modifiedEpochSec, local.sha256, Build.MODEL, local.fileCount, "");
+                    if (backend.upload(app, uid, g.titleId, zip.file, meta).ok) {
                         CloudSaveLedger.recordSync(ledgerFile, g.titleId, new CloudSaveState.LedgerEntry(
-                                local.sha256, local.modifiedEpochSec, zip.length, local.sha256, System.currentTimeMillis(), Build.MODEL));
+                                local.sha256, local.modifiedEpochSec, zip.file.length(), local.sha256, System.currentTimeMillis(), Build.MODEL));
                         uploaded++;
                     } else failed++;
                 } catch (IOException | RuntimeException e) {

@@ -35,6 +35,9 @@ public final class CloudSaveSystemJvmTest {
     private static final String UID = "0123456789abcdef0123456789abcdef";
 
     private static void testThreeWaySync() {
+        check(CloudSaveState.listed(false, Collections.emptyList()) == null, "failed listing is unknown");
+        check(CloudSaveState.listed(true, null) == null, "missing response is unknown");
+        check(CloudSaveState.listed(true, Collections.emptyList()).isEmpty(), "confirmed empty");
         CloudSaveState.LocalSnapshot l1 = new CloudSaveState.LocalSnapshot(H1, 100, 3, 1000);
         CloudSaveState.LocalSnapshot l2 = new CloudSaveState.LocalSnapshot(H2, 120, 4, 2000);
         CloudSaveEntry r1 = new CloudSaveEntry(TID, 100, 1000, H1, "Thor", 3, "");
@@ -135,9 +138,21 @@ public final class CloudSaveSystemJvmTest {
         try {
             FolderCloudClient fc = new FolderCloudClient(tmp);
             check(fc.usable(), "folder usable");
+            check(fc.list(UID).isEmpty(), "new user");
+            File blocked = new File(tmp, UID);
+            Files.write(blocked.toPath(), new byte[0]);
+            try {
+                fc.list(UID);
+                throw new AssertionError("unreadable listing must not authorize upload");
+            } catch (IOException expected) {
+                Files.delete(blocked.toPath());
+            }
             byte[] zip = "PK-folder-test-archive".getBytes(StandardCharsets.UTF_8);
+            File archive = Files.createTempFile("upload-", ".zip").toFile();
+            archive.deleteOnExit();
+            Files.write(archive.toPath(), zip);
             CloudSaveEntry meta = new CloudSaveEntry(TID, zip.length, 1700002222L, H2, "RG406V", 2, "");
-            fc.upload(UID, TID, zip, meta);
+            fc.upload(UID, TID, archive, meta);
             List<CloudSaveEntry> list = fc.list(UID);
             check(list.size() == 1 && TID.equals(list.get(0).titleId) && H2.equals(list.get(0).sha256), "folder list");
             check(Arrays.equals(zip, fc.download(UID, TID, 1024)), "folder download");
@@ -146,7 +161,7 @@ public final class CloudSaveSystemJvmTest {
             try { fc.download("../escape", TID, 1024); } catch (IOException e) { rejected = true; }
             check(rejected, "traversal uid rejected");
             boolean badTid = false;
-            try { fc.upload(UID, "../../evil", zip, meta); } catch (IOException e) { badTid = true; }
+            try { fc.upload(UID, "../../evil", archive, meta); } catch (IOException e) { badTid = true; }
             check(badTid, "traversal title id rejected");
 
             fc.delete(UID, TID);
@@ -162,6 +177,7 @@ public final class CloudSaveSystemJvmTest {
         check(WebDavCloudClient.validateBaseUrl("http://cloud.example.org/dav") == null, "remote http rejected");
         check(WebDavCloudClient.validateBaseUrl("https://u:p@cloud.example.org/dav") == null, "userinfo rejected");
 
+        AtomicInteger listCode = new AtomicInteger(207);
         Map<String, byte[]> files = new ConcurrentHashMap<>();
         AtomicInteger mkcolCount = new AtomicInteger();
         String wantAuth = "Basic " + Base64.getEncoder().encodeToString("alice:secretPass".getBytes(StandardCharsets.UTF_8));
@@ -216,8 +232,9 @@ public final class CloudSaveSystemJvmTest {
                 xml.append("</d:multistatus>");
                 byte[] resp = xml.toString().getBytes(StandardCharsets.UTF_8);
                 ex.getResponseHeaders().set("Content-Type", "application/xml");
-                ex.sendResponseHeaders(207, resp.length);
-                ex.getResponseBody().write(resp);
+                int code = listCode.get();
+                ex.sendResponseHeaders(code, code == 204 ? -1 : resp.length);
+                if (code != 204) ex.getResponseBody().write(resp);
                 ex.close();
             } else {
                 ex.sendResponseHeaders(405, -1);
@@ -231,9 +248,35 @@ public final class CloudSaveSystemJvmTest {
             for (char ch : pw) check(ch == '\0', "webdav password char[] zeroed");
 
             check(client.testConnection() == 207, "webdav testConnection");
+            for (int code : new int[]{200, 204, 404, 500}) {
+                listCode.set(code);
+                try {
+                    client.list(UID);
+                    throw new AssertionError("unconfirmed HTTP " + code);
+                } catch (IOException expected) { /* no listing, even if the body looks valid */ }
+            }
+            listCode.set(207);
+            check(client.list(UID).isEmpty(), "confirmed empty multistatus");
+            mkcolCount.set(0);
+            String start = "<multistatus xmlns=\"DAV:\">", end = "</multistatus>";
+            String entry = "<response><href>/" + TID + "%2Ezip</href></response>";
+            check(WebDavCloudClient.parsePropfind(start + entry + end).containsKey(TID), "default namespace");
+            for (String bad : new String[]{"", "<html/>", "<multistatus/>", start + entry,
+                    start + "<response><href><path>/</path></href></response>" + end,
+                    start + "<response/>" + end, start + entry + entry + end,
+                    start + "<response><href>/</href><status>HTTP/1.1 403 Forbidden</status></response>" + end,
+                    "<!DOCTYPE multistatus>" + start + end}) {
+                try {
+                    WebDavCloudClient.parsePropfind(bad);
+                    throw new AssertionError("accepted unreadable listing: " + bad);
+                } catch (IOException expected) { /* no partial or synthetic empty list */ }
+            }
             byte[] zip = "PK-webdav-save".getBytes(StandardCharsets.UTF_8);
+            File archive = Files.createTempFile("upload-", ".zip").toFile();
+            archive.deleteOnExit();
+            Files.write(archive.toPath(), zip);
             CloudSaveEntry meta = new CloudSaveEntry(TID, zip.length, 1700003333L, H3, "Thor", 4, "");
-            client.upload(UID, TID, zip, meta);
+            client.upload(UID, TID, archive, meta);
             check(mkcolCount.get() >= 2, "mkcol created prefix and user dir");
 
             List<CloudSaveEntry> listed = client.list(UID);
