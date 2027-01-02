@@ -51,17 +51,19 @@ public final class WebDavCloudBackend implements CloudSaveBackend {
         catch (IOException | RuntimeException e) { return Result.fail("network", 0, "Could not list WebDAV saves."); }
     }
 
-    @Override public Result<byte[]> download(Context c, String uid, String titleId) {
+    @Override public Result<Void> download(Context c, String uid, String titleId, java.io.File target) {
         if (!configured(c, uid)) return Result.fail("not_configured", 0, "WebDAV is not configured.");
-        try { return Result.ok(client(c).download(uid, titleId, maxSaveBytes())); }
+        try { client(c).download(uid, titleId, maxSaveBytes(), target); return Result.ok(null); }
         catch (WebDavCloudClient.AuthException e) { return Result.fail("auth", e.httpCode, "WebDAV sign-in failed."); }
         catch (IOException | RuntimeException e) { return Result.fail("network", 0, "Could not download WebDAV save."); }
     }
 
-    @Override public Result<Void> upload(Context c, String uid, String titleId, byte[] zipBytes, CloudSaveEntry meta) {
+    @Override public Result<Void> upload(Context c, String uid, String titleId, java.io.File archive, CloudSaveEntry meta) {
         if (!configured(c, uid)) return Result.fail("not_configured", 0, "WebDAV is not configured.");
-        try { client(c).upload(uid, titleId, zipBytes, meta); return Result.ok(null); }
-        catch (WebDavCloudClient.AuthException e) { return Result.fail("auth", e.httpCode, "WebDAV sign-in failed."); }
+        try {
+            boolean hasStrongTag = client(c).upload(uid, titleId, archive, meta);
+            return hasStrongTag ? Result.ok(null) : Result.unverifiedUpload(CloudSaveText.WEBDAV_UPLOAD_UNVERIFIED);
+        } catch (WebDavCloudClient.AuthException e) { return Result.fail("auth", e.httpCode, "WebDAV sign-in failed."); }
         catch (IOException | RuntimeException e) { return Result.fail("network", 0, "Could not upload WebDAV save."); }
     }
 

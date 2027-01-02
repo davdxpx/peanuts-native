@@ -87,6 +87,8 @@ public final class SaveZipJvmTest {
         damagedCopy(new File(t, "damagedCopy"));
         roundTrip(t);
         deviceOnly(new File(t, "deviceOnly"));
+        cloudSnapshot(t);
+        previousCloudCopy(t);
         unpacking(t);
         changingParts(new File(t, "changingParts"));
         gone();
@@ -101,6 +103,88 @@ public final class SaveZipJvmTest {
         SaveStore.backup(only, bk, "only");
         check(SaveStore.beforeNewBuild(only, List.of(), bk, "next", new File(t, "only-stamp"), "v3").isEmpty(),
                 "a device-only backup has no synthetic main folder");
+    }
+
+    static void cloudSnapshot(File t) throws IOException {
+        File save = new File(t, "cloud-save"), staging = new File(t, "staging");
+        save.mkdirs();
+        byte[] noise = new byte[131072];
+        new java.util.Random(7).nextBytes(noise);
+        Files.write(new File(save, "data").toPath(), noise);
+        write(new File(SaveStore.device(save), "part"), "original");
+        String hash = SaveCloudArchive.inspect(SaveStore.parts(save)).sha256;
+        long size;
+        try (SaveCloudArchive zip = SaveCloudArchive.stage(save, staging, "sample", 0, hash)) {
+            size = zip.file.length();
+            check(size > noise.length, "incompressible archive");
+        }
+        try (SaveCloudArchive zip = SaveCloudArchive.stage(save, staging, "sample", size, hash)) {
+            check(zip.file.length() == size, "exact archive cap");
+        }
+        try (SaveCloudArchive zip = SaveCloudArchive.stage(save, staging, "sample", size - 1, hash)) {
+            throw new AssertionError("oversize archive");
+        } catch (IOException e) { check(e.getMessage().contains("size limit"), "refused over cap"); }
+        write(new File(SaveStore.device(save), "part"), "modified");
+        try (SaveCloudArchive zip = SaveCloudArchive.stage(save, staging, "sample", 0, hash)) {
+            throw new AssertionError("approved hash no longer matches");
+        } catch (IOException e) { check(e.getMessage().contains("changed"), "stale inspection refused"); }
+        check(staging.list().length == 0, "all staging data removed");
+        check(!SaveStore.inUse(save), "backup released save lock");
+    }
+
+    static void previousCloudCopy(File t) throws IOException {
+        File save = new File(t, "previous"), staging = new File(t, "temp"), backups = new File(t, "retained");
+        String user = "0123456789abcdef0123456789abcdef";
+        java.util.Set<String> pinned = new java.util.HashSet<>();
+        for (int i = 0; i < 5; i++) {
+            write(new File(save, "data"), "version " + i);
+            String hash = SaveCloudArchive.inspect(SaveStore.parts(save)).sha256;
+            String stamp = "20261231-00000" + i;
+            try (SaveCloudArchive zip = SaveCloudArchive.stage(save, staging, "sample", 0, hash)) {
+                try {
+                    SaveCloudArchive.keepPrevious(zip.file, backups, stamp, "webdav", user, "wrong", pinned);
+                    throw new AssertionError("stale cloud listing accepted");
+                } catch (IOException expected) { check(expected.getMessage().contains("verify"), "verified hash"); }
+                for (int attempt = 0; attempt < 2; attempt++)
+                    SaveCloudArchive.keepPrevious(zip.file, backups, stamp, "webdav", user, hash, pinned);
+                if (i == 0) {
+                    pinned.add(SaveStore.list(backups).get(0).name);
+                    SaveCloudArchive.keepPrevious(zip.file, backups, stamp, "folder", user, hash, pinned);
+                    SaveCloudArchive.keepPrevious(zip.file, backups, stamp, "webdav", SaveStore.FIRST_USER, hash, pinned);
+                }
+            }
+        }
+        List<SaveStore.Backup> copies = SaveStore.list(backups);
+        check(copies.size() == 6, "three versions plus pinned, other provider and other player");
+        check(backups.list().length == 12, "no partial directories or orphan manifests");
+        SaveStore.Backup latest = copies.get(0);
+        check(user.equals(latest.user) && latest.source.isEmpty(), "local owner without remote paths");
+        check(SaveStore.when(latest.name).contains("previous cloud save"), "restore label");
+        // Simulate a stop between writing the manifest and publishing its directory.
+        File partial = new File(backups, SaveStore.PARTIAL + latest.name);
+        check(latest.dir.renameTo(partial), "stage interrupted cloud copy");
+        File abandoned = Files.createTempDirectory(backups.toPath(), SaveStore.PARTIAL + "cloud-").toFile();
+        SaveStore.cleanStale(backups, System.currentTimeMillis() + SaveStore.STALE_MS + 10000);
+        check(!abandoned.exists() && !partial.exists() && latest.dir.isDirectory(), "recover only the verified copy");
+        File restored = new File(t, "recovered");
+        SaveStore.restore(latest.dir, restored, new File(t, "before"), "restore");
+        check("version 4".equals(read(new File(restored, "data"))), "previous cloud copy restores");
+        File broken = new File(t, "broken.zip");
+        Files.write(broken.toPath(), zip(new String[][]{{"unrelated", "not a backup"}}));
+        try {
+            SaveCloudArchive.keepPrevious(broken, backups, "20261231-010000", "folder", user, "", pinned);
+            throw new AssertionError("missing manifest accepted");
+        } catch (SaveCloudArchive.UnreadableBackup expected) {
+            check(expected.getMessage().contains("Delete from cloud"), "missing manifest recovery");
+        }
+        Files.write(broken.toPath(), new byte[]{1, 2, 3});
+        try {
+            SaveCloudArchive.keepPrevious(broken, backups, "20261231-010001", "folder", user, "", pinned);
+            throw new AssertionError("broken archive accepted");
+        } catch (SaveCloudArchive.UnreadableBackup expected) {
+            check(expected.getMessage().contains("Delete from cloud"), "broken archive recovery");
+        }
+        check(backups.list().length == 12, "failed copies leave backups alone");
     }
 
     static void where(File t) {

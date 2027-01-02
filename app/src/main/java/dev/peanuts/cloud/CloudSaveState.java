@@ -7,6 +7,24 @@ import java.util.Map;
 public final class CloudSaveState {
     private CloudSaveState() {}
 
+    /** Only a complete listing can establish that a title is missing. */
+    static Map<String, CloudSaveEntry> listed(boolean ok, java.util.List<CloudSaveEntry> entries) {
+        if (!ok || entries == null) return null;
+        Map<String, CloudSaveEntry> index = new LinkedHashMap<>();
+        for (CloudSaveEntry entry : entries) {
+            if (entry == null || !CloudSaveEntry.validTitleId(entry.titleId)
+                    || index.put(entry.titleId, entry) != null) return null;
+        }
+        return index;
+    }
+
+    static boolean sameRemote(CloudSaveEntry expected, CloudSaveEntry current) {
+        if (expected == null || current == null) return expected == current;
+        return expected.titleId.equals(current.titleId) && expected.sizeBytes == current.sizeBytes
+                && expected.modifiedEpochSec == current.modifiedEpochSec && expected.sha256.equals(current.sha256)
+                && expected.unverifiedArchive == current.unverifiedArchive && expected.rawInfo.equals(current.rawInfo);
+    }
+
     public enum Status {
         EMPTY,
         LOCAL_ONLY,
@@ -80,6 +98,9 @@ public final class CloudSaveState {
         if (!hasLocal && !hasRemote) return Status.EMPTY;
         if (hasLocal && !hasRemote) return Status.LOCAL_ONLY;
         if (!hasLocal) return Status.CLOUD_ONLY;
+        // A replacement can preserve both the length and the modification time.
+        // Never let ledger fallback authorize an overwrite of an unverified ZIP.
+        if (remote.unverifiedArchive) return Status.CONFLICT;
 
         // Content hashes match identically: always synced regardless of clock skew or ledger state.
         if (!remote.sha256.isEmpty() && local.sha256.equals(remote.sha256)) {
