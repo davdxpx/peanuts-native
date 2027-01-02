@@ -11,6 +11,7 @@ mod astc;
 pub mod bands3d;
 mod bg_trim;
 mod buffers;
+pub(crate) mod cold_policy;
 pub(crate) mod compute;
 mod contents;
 mod conversion;

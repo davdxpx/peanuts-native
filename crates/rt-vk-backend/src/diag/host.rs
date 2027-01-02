@@ -32,6 +32,7 @@ mod rg_facts;
 mod scene;
 mod screenshot;
 mod selftest;
+mod tex_cold;
 mod tf;
 pub(crate) mod vk;
 
