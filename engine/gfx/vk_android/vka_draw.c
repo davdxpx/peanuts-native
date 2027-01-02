@@ -103,13 +103,12 @@ dm_mod_vertex_hook_t vka_vertex_hook;
 _Thread_local dm_mod_vp_adjust_t vka_vp_adjust;
 dm_mod_vp_adjust_t *vka_vp_adjust_get(void) { return &vka_vp_adjust; }   // the host table's vp_adjust: called by a hook, never on a draw without one
 void vka_draw_force(int on) { g_force_draws = on; }
+bool vka_draw_draws_on(bool force_draws, int env_mode, bool has_pool);
 static int draws_on(void) {
-    int env = DRAW_LIVE_I32(draw_mode, -1); if (env > 0) env = 1;
+    int env = DRAW_LIVE_I32(draw_mode, -1);
     const vka_hal_info_t *hal = vka_hal_get();
     int has_pool = V.placed || V.fd_alias || (hal->inited && (hal->mem_strategy == VKA_MEM_SHADOW || !(hal->quirks & PN_QUIRK_NO_PLACED_MEMORY)));
-    int on = g_force_draws || (env >= 0 ? env : has_pool);
-    if (!on) VRED_ONCE("draws and dispatches are off (%s): their records are skipped; events, counters and fences still signal", env == 0 ? "DM_VK_DRAW=0" : "no placed guest memory, so the GPU would see no pool; DM_VK_DRAW=1 turns them on");
-    return on;
+    return vka_draw_draws_on(g_force_draws != 0, env, has_pool != 0);
 }
 int vka_draw_texture_on(void) {
     return g_force_draws || (DRAW_LIVE_BOOL(draw_texture, 0) && draws_on());

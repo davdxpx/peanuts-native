@@ -33,6 +33,7 @@ static TBS_LOG: AtomicI32 = AtomicI32::new(0);
 static TBUF_MISS_LOG: AtomicI32 = AtomicI32::new(0);
 static TBUF_UNVIEW_LOG: AtomicI32 = AtomicI32::new(0);
 static UB_BACKOFF_LOGGED: AtomicI32 = AtomicI32::new(0);
+static DRAWS_OFF_LOGGED: AtomicI32 = AtomicI32::new(0);
 
 fn bcrt_image_copy(
     lv: u32,
@@ -601,13 +602,15 @@ fn ub_overlaps_prior(entries: &[PnRgUbEntry], index: usize) -> bool {
     if cur.n == 0 {
         return false;
     }
-    let cur_end = cur.dst.saturating_add(cur.n);
+    let cur_start = u128::from(cur.dst);
+    let cur_end = cur_start + u128::from(cur.n);
     for prev in &entries[..index] {
         if prev.n == 0 {
             continue;
         }
-        let prev_end = prev.dst.saturating_add(prev.n);
-        if prev.dst < cur_end && cur.dst < prev_end {
+        let prev_start = u128::from(prev.dst);
+        let prev_end = prev_start + u128::from(prev.n);
+        if prev_start < cur_end && cur_start < prev_end {
             return true;
         }
     }
@@ -631,6 +634,28 @@ pub unsafe extern "C" fn vka_draw_ub_overlaps_prior(
     // SAFETY: caller guarantees `index + 1` readable entries for this call.
     let slice = unsafe { std::slice::from_raw_parts(entries, index + 1) };
     ub_overlaps_prior(slice, index)
+}
+
+fn draws_on_decide(force_draws: bool, env_mode: i32, has_pool: bool) -> bool {
+    let env = if env_mode > 0 { 1 } else { env_mode };
+    force_draws || (if env >= 0 { env != 0 } else { has_pool })
+}
+
+/// Evaluates whether draws and dispatches run and logs the reason once when off.
+#[unsafe(no_mangle)]
+pub extern "C" fn vka_draw_draws_on(force_draws: bool, env_mode: i32, has_pool: bool) -> bool {
+    let on = draws_on_decide(force_draws, env_mode, has_pool);
+    if !on && DRAWS_OFF_LOGGED.swap(1, Ordering::Relaxed) == 0 {
+        let why = if env_mode == 0 {
+            "DM_VK_DRAW=0"
+        } else {
+            "no placed guest memory, so the GPU would see no pool; DM_VK_DRAW=1 turns them on"
+        };
+        red!(
+            "draws and dispatches are off ({why}): their records are skipped; events, counters and fences still signal"
+        );
+    }
+    on
 }
 
 #[cfg(test)]
@@ -780,5 +805,18 @@ mod tests {
         assert!(!ub_overlaps_prior(&entries, 1));
         assert!(ub_overlaps_prior(&entries, 2));
         assert!(!ub_overlaps_prior(&entries, 3));
+
+        let edge = [mk(u64::MAX - 1, 4), mk(u64::MAX, 2)];
+        assert!(ub_overlaps_prior(&edge, 1));
+    }
+
+    #[test]
+    fn draws_on_policy_respects_force_override_and_pool() {
+        assert!(draws_on_decide(true, 0, false));
+        assert!(draws_on_decide(false, 1, false));
+        assert!(draws_on_decide(false, 2, false));
+        assert!(!draws_on_decide(false, 0, true));
+        assert!(draws_on_decide(false, -1, true));
+        assert!(!draws_on_decide(false, -1, false));
     }
 }
