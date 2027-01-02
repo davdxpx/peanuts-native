@@ -99,60 +99,8 @@ void plat_icache_invalidate(void *p, size_t len) { __builtin___clear_cache((char
 // Falls back cleanly to the existing anonymous zero mapping if disabled, low on disk, or unsupported by TMPDIR.
 int plat_bss_fileback(void *addr, size_t len) {
 #if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
-    if (!addr || !len || (((uintptr_t)addr | len) & (PN_MEM_BSS_PAGE - 1))) return 0;
-    const char *dir = pn_env_get("TMPDIR");
-    if (!dir || !*dir) return 0;
-#ifndef TMPFS_MAGIC
-#define TMPFS_MAGIC 0x01021994
-#endif
-#ifndef RAMFS_MAGIC
-#define RAMFS_MAGIC 0x858458f6
-#endif
-    struct statfs sfs;
-    if (statfs(dir, &sfs) || sfs.f_type == TMPFS_MAGIC || sfs.f_type == RAMFS_MAGIC) return 0;
-    struct statvfs sv;
-    uint64_t free_bytes = statvfs(dir, &sv) ? 0 : (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
-    long long kb = 0;
-    FILE *mf = fopen("/proc/meminfo", "re");
-    char ml[128];
-    while (mf && fgets(ml, sizeof ml, mf))
-        if (sscanf(ml, "MemTotal: %lld kB", &kb) == 1) break;
-    if (mf) fclose(mf);
-    uint64_t ram_mb = kb > 0 ? (uint64_t)(kb / 1024) : 0;
-    if (!pn_mem_bss_should_fileback((uint64_t)len, ram_mb, free_bytes, 0)) return 0;
-#ifndef O_TMPFILE
-#define O_TMPFILE (020000000 | O_DIRECTORY)
-#endif
-    int fd = open(dir, O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
-    if (fd < 0) {
-        char p[512];
-        if (snprintf(p, sizeof p, "%s/pn_bss_XXXXXX", dir) >= (int)sizeof p) return 0;
-        fd = mkostemp(p, O_CLOEXEC);
-        if (fd < 0) return 0;
-        unlink(p);
-    }
-    if (fallocate(fd, 0, 0, (off_t)len)) { close(fd); return 0; }
-    void *tmp = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (tmp == MAP_FAILED) { close(fd); return 0; }
-    void *moved = mremap(tmp, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, addr);
-    if (moved == MAP_FAILED) {
-        int e = errno;
-        if (msync(addr, len, MS_ASYNC) && errno == ENOMEM) {
-            if (mmap(addr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != addr) {
-                int e2 = errno;
-                munmap(tmp, len);
-                close(fd);
-                die("module .bss file-backing: mremap failed (errno %d) and anonymous recovery failed (errno %d)", e, e2);
-            }
-        }
-        munmap(tmp, len);
-        close(fd);
-        LOG("module .bss file-backing: mremap failed (errno %d); kept anonymous mapping", e);
-        return 0;
-    }
-    close(fd);
-    LOG("module .bss file-backing: %zu MiB backed by unlinked flash file in %s", len >> 20, dir);
-    return 1;
+    int plat_bss_fileback_impl(void *addr, size_t len);
+    return plat_bss_fileback_impl(addr, len);
 #else
     (void)addr;
     (void)len;
@@ -299,26 +247,7 @@ void plat_thread_resume(plat_thread_t t) {
     atomic_store(&g_susp.tid, 0); atomic_store(&g_susp.state, SU_IDLE);
     pthread_mutex_unlock(&g_susp.mu);
 }
-int plat_threads(plat_thread_t **list, unsigned *n) {
-    DIR *d = opendir("/proc/self/task"); if (!d) return -1;
-    unsigned cap = 64, k = 0; plat_thread_t *l = malloc(cap * sizeof *l);
-    for (struct dirent *e; l && (e = readdir(d));) {
-        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-        if (k == cap) { plat_thread_t *m = realloc(l, (cap *= 2) * sizeof *l); if (!m) { free(l); l = NULL; break; } l = m; }
-        l[k++] = (plat_thread_t)strtoul(e->d_name, NULL, 10);
-    }
-    closedir(d); if (!l) return -1;
-    *list = l; *n = k; return 0;
-}
-void plat_threads_release(plat_thread_t *list, unsigned n) { (void)n; free(list); }
-// Classes as nice values (Android's THREAD_PRIORITY_DISPLAY -4, default 0, BACKGROUND 10); setpriority with a thread ID sets that thread only
-static int qos_nice(plat_qos_t q) { return q == PLAT_QOS_USER_INTERACTIVE ? -4 : q == PLAT_QOS_UTILITY ? 10 : 0; }
-int plat_qos_set_self(plat_qos_t q) { return setpriority(PRIO_PROCESS, (id_t)gettid(), qos_nice(q)) ? -1 : 0; }
-plat_qos_t plat_qos_of(pthread_t t) {
-    errno = 0; int n = getpriority(PRIO_PROCESS, (id_t)pthread_gettid_np(t));
-    if (errno) return PLAT_QOS_UNSPECIFIED;
-    return n < 0 ? PLAT_QOS_USER_INTERACTIVE : n > 0 ? PLAT_QOS_UTILITY : PLAT_QOS_USER_INITIATED;
-}
+// Thread enumeration and QoS nice mapping live in crates/rt-horizon/src/plat/sys.rs.
 void *plat_qos_override_start(pthread_t t, plat_qos_t q) { (void)t; (void)q; return NULL; }   // no priority lending between threads of an app
 void plat_qos_override_end(void *ov) { (void)ov; }
 struct plat_sem { sem_t s; };

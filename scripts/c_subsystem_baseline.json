@@ -135,7 +135,7 @@
       "platform_exception": "desktop replay (testlab level 2): no Bionic TLS slot, ARM64 signal context, and macOS compat guards",
       "exception": "upstream/dev intake ba5eb6f58a; macOS desktop replay guards"
     },
-    "engine/host/plat/plat_android.c": 965,
+    "engine/host/plat/plat_android.c": 894,
     "engine/host/plat/plat_guestmap.h": 8,
     "engine/host/romfs_image.h": 19,
     "engine/host/tests/memory_profile/game_profile.h": 16,
