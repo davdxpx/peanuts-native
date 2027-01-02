@@ -15,6 +15,7 @@ mod live;
 mod memu;
 mod memu_batch;
 mod nanscan;
+mod ndsr_vk;
 pub(crate) mod perf;
 mod png;
 mod readiness;

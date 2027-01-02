@@ -3801,6 +3801,42 @@ typedef struct PnVkbMemHost {
 } PnVkbMemHost;
 
 /**
+ * Output decision from [`pn_vkb_ndsr_pick`].
+ */
+typedef struct PnVkbNdsrDecision {
+    /**
+     * Input encoding: `-1` unknown, `0` linear, `1` sqrt(colour).
+     */
+    int32_t sq;
+    /**
+     * True when the input and output match replacement rules.
+     */
+    bool fits;
+    /**
+     * True when replacement should proceed (`mode > 0 && fits`).
+     */
+    bool replace;
+} PnVkbNdsrDecision;
+
+/**
+ * Input description for [`pn_vkb_ndsr_pick`].
+ */
+typedef struct PnVkbNdsrPickIn {
+    uint64_t key;
+    int32_t mode;
+    uint32_t input_override;
+    bool known;
+    bool has_in;
+    bool has_out;
+    int32_t in_vkfmt;
+    int32_t out_vkfmt;
+    uint32_t in_aspect;
+    uint32_t out_aspect;
+    uint32_t in_samples;
+    uint32_t out_samples;
+} PnVkbNdsrPickIn;
+
+/**
  * The device, the switches and the replay's own part of a save.
  */
 typedef struct PnVkbCacheHost {
@@ -5496,6 +5532,38 @@ typedef struct PnVkbNewImageBytes {
 } PnVkbNewImageBytes;
 
 /**
+ * One planned `DM_VK_IMG_DUMP` image entry.
+ */
+typedef struct PnVkbImgDumpEntry {
+    uint64_t serial;
+    uint32_t w;
+    uint32_t h;
+    int32_t vkf;
+    uint64_t off;
+    uint64_t len;
+} PnVkbImgDumpEntry;
+
+/**
+ * Summary row for a large GPU-unwritten image (`vka_tex_big_stats`).
+ */
+typedef struct PnVkbBigImgRow {
+    uint64_t serial;
+    uint64_t mem_size;
+    uint32_t w;
+    uint32_t h;
+    uint32_t format;
+    uint8_t zero_shared;
+    uint32_t nsamp;
+    int32_t refs;
+    uint32_t novl;
+    uint64_t ovl_serial[4];
+    /**
+     * Per overlap entry: `0` unknown (`?`), `1` same (`=`), `2` GPU-written (`W`), `3` other (`-`).
+     */
+    uint8_t ovl_kind[4];
+} PnVkbBigImgRow;
+
+/**
  * Snapshot of a candidate shared image memory block for placement or drain planning.
  */
 typedef struct PnImgBlockCand {
@@ -6825,6 +6893,211 @@ void pn_vkb_work_ends(uint32_t what,
 void pn_vkb_work_log(uint64_t frame,
                      double frames,
                      double other);
+
+/**
+ * Resolves and latches whether classic imageless render passes are enabled for
+ * the entire run so pipelines and passes always agree.
+ */
+bool pn_vkb_classic_rp_decide(int32_t cfg_classic_rp,
+                              bool policy_is_classic,
+                              bool hal_default,
+                              bool imageless);
+
+/**
+ * Looks up a cached `VkRenderPass` handle by raw `rpkey` bytes. `0` = miss.
+ *
+ * # Safety
+ *
+ * `key` must point to `key_len` readable bytes when non-null.
+ */
+uint64_t pn_vkb_rp_cache_get(const uint8_t *key, size_t key_len);
+
+/**
+ * Inserts a newly created `VkRenderPass` handle under raw `rpkey` bytes.
+ *
+ * # Safety
+ *
+ * `key` must point to `key_len` readable bytes when non-null.
+ */
+void pn_vkb_rp_cache_put(const uint8_t *key, size_t key_len, uint64_t handle);
+
+/**
+ * Looks up a cached imageless `VkFramebuffer` handle by raw `fbkey` bytes. `0` = miss.
+ *
+ * # Safety
+ *
+ * `key` must point to `key_len` readable bytes when non-null.
+ */
+uint64_t pn_vkb_fb_cache_get(const uint8_t *key, size_t key_len);
+
+/**
+ * Inserts a newly created imageless `VkFramebuffer` handle under raw `fbkey` bytes.
+ *
+ * # Safety
+ *
+ * `key` must point to `key_len` readable bytes when non-null.
+ */
+void pn_vkb_fb_cache_put(const uint8_t *key, size_t key_len, uint64_t handle);
+
+/**
+ * Computes block-aligned shadow dimensions for a block-compressed render target
+ * level, rounding tail mips smaller than one block (e.g. `2x2`, `1x1`) up to one
+ * whole block.
+ *
+ * # Safety
+ *
+ * `out_bw` and `out_bh` must be valid writable pointers when non-null.
+ */
+bool pn_vkb_bc_block_dims(uint32_t mw,
+                          uint32_t mh,
+                          uint32_t nbw,
+                          uint32_t nbh,
+                          uint32_t *out_bw,
+                          uint32_t *out_bh);
+
+/**
+ * Finds or allocates a slot index (`0..256`) for a BC render-target shadow.
+ * Returns `-1` when the table is full.
+ *
+ * # Safety
+ *
+ * `is_new` must be valid when non-null.
+ */
+int32_t pn_vkb_bcrt_slot(int32_t fmt, uint32_t w, uint32_t h, uint32_t nl, bool *is_new);
+
+/**
+ * Finds or allocates a slot index (`0..16`) for a depth-as-colour shadow.
+ * Returns `-1` when the table is full.
+ *
+ * # Safety
+ *
+ * `is_new` must be valid when non-null.
+ */
+int32_t pn_vkb_zrt_slot(int32_t fmt,
+                        uint32_t w,
+                        uint32_t h,
+                        uint32_t nl,
+                        uint32_t slot,
+                        bool *is_new);
+
+/**
+ * Returns true on milestone log counts for depth-as-colour shadow passes.
+ */
+bool pn_vkb_zrt_milestone(uint64_t n);
+
+/**
+ * Computes the byte capacity of the shared-memory spill buffer.
+ */
+uint64_t pn_vkb_spill_cap(uint32_t spill_mb, uint64_t max_storage_range, uint64_t shared_max);
+
+/**
+ * Splits an `(x, y, z)` dispatch into contiguous workgroup chunks of at most
+ * `ns` workgroups each, marking `barrier = true` before every chunk after the first.
+ *
+ * # Safety
+ *
+ * `emit` must be safe to call synchronously with `ctx`.
+ */
+void pn_vkb_spill_dispatch(uint32_t x,
+                           uint32_t y,
+                           uint32_t z,
+                           uint64_t ns,
+                           void *ctx,
+                           void (*emit)(void *ctx,
+                                        uint32_t bx,
+                                        uint32_t by,
+                                        uint32_t bz,
+                                        uint32_t cx,
+                                        uint32_t cy,
+                                        uint32_t cz,
+                                        bool barrier));
+
+/**
+ * Checks and records `(shader_key, stage, binding, want)` in the numeric-class
+ * mismatch dedup table (capped at 3072 entries and 64 logged lines).
+ */
+bool pn_vkb_class_note_take(uint64_t shader_key, int32_t stage, uint32_t binding, int32_t want);
+
+/**
+ * Records that one numeric-class mismatch diagnostic line was emitted.
+ */
+void pn_vkb_class_note_logged(void);
+
+/**
+ * Returns true when `key` appears in `keys[..count]`.
+ *
+ * # Safety
+ *
+ * `keys` must point to `count` readable `u64` entries when `count > 0`.
+ */
+bool pn_vkb_key_listed(const uint64_t *keys, size_t count, uint64_t key);
+
+/**
+ * Returns true when a shader binding may be omitted by `vegetation_cut`.
+ * Any writable, atomic, slotless, gmem-log, or unknown binding keeps the draw.
+ */
+bool pn_vkb_veg_bind_safe(uint32_t flags,
+                          uint32_t kind,
+                          uint32_t deny_flags,
+                          uint32_t gmem_log_kind,
+                          uint32_t unknown_kind);
+
+/**
+ * Returns true when a vegetation-cut omission count should be logged.
+ */
+bool pn_vkb_veg_log_due(uint64_t count);
+
+/**
+ * Evaluates whether an indirect-count multi-draw can be issued on the GPU.
+ */
+bool pn_vkb_mdi_gpu_ok(bool expand,
+                       bool draw_count_feat,
+                       bool enabled,
+                       bool indexed,
+                       uint32_t n,
+                       uint32_t stride,
+                       uint32_t max_count,
+                       bool has_fn);
+
+/**
+ * Deduplicates and logs a compute storage alias copy (up to 8 distinct pairs).
+ */
+void pn_vkb_cs_alias_log(uint64_t key, uint16_t binding, uint64_t serial, int32_t fmt);
+
+/**
+ * Deduplicates and logs a `tbuf gw` binding notice (up to 32 distinct entries).
+ */
+void pn_vkb_tbuf_gw_log(uint64_t frame,
+                        uint64_t key,
+                        uint32_t binding,
+                        uint64_t addr,
+                        uint64_t bytes,
+                        int32_t path,
+                        uint32_t off,
+                        uint32_t al,
+                        int32_t path_place,
+                        int32_t path_gpu);
+
+/**
+ * Deduplicates and logs a depth-feedback split (up to 16 fragment shaders).
+ */
+void pn_vkb_dfeed_log(uint64_t key, uint32_t width, uint32_t height);
+
+/**
+ * Deduplicates and logs a `DM_VK_MESH_LOG` entry (up to 256 mesh/pixel pairs).
+ */
+void pn_vkb_mesh_log(uint64_t task_key,
+                     uint64_t mesh_key,
+                     uint64_t frag_key,
+                     bool indirect,
+                     int32_t count,
+                     bool per_prim);
+
+/**
+ * Tracks up to 12 `DM_VK_BIND_LOG` draws per `(vs, ps)` pair (64 pairs max).
+ * Returns the 1-based draw number for the pair (`0` when suppressed).
+ */
+uint32_t pn_vkb_bindlog_pair_take(uint64_t vs, uint64_t ps);
 
 /**
  * Records the draw call of a draw that is no mesh draw, `PN_VKB_CALL_*`. `held` is the index buffer the command buffer
@@ -8824,6 +9097,92 @@ uint64_t pn_vkb_win_run(const struct PnVkbMemHost *mem,
                         uint64_t *offset);
 
 /**
+ * Returns true when `key` is a known NDVE compute shader key.
+ */
+bool pn_vkb_is_ndve_key(uint64_t key);
+
+/**
+ * Returns true when a compute shader matches Donkey Kong Bananza's NDSR shape.
+ */
+bool pn_vkb_ndsr_known_shape(uint32_t local_x,
+                             uint32_t local_y,
+                             uint32_t local_z,
+                             uint32_t shared,
+                             uint32_t flags);
+
+/**
+ * Evaluates whether an NDSR dispatch can be replaced and logs mode changes or
+ * unsupported format pairs once.
+ *
+ * # Safety
+ *
+ * `input` must be valid when non-null.
+ */
+struct PnVkbNdsrDecision pn_vkb_ndsr_pick(const struct PnVkbNdsrPickIn *input);
+
+/**
+ * Writes the 18 push-constant words for FSR 1 EASU (`a -> b`).
+ *
+ * # Safety
+ *
+ * `pc` must point to at least 18 writable `u32` words.
+ */
+void pn_vkb_ndsr_easu_pc(uint32_t aw, uint32_t ah, uint32_t bw, uint32_t bh, uint32_t *pc);
+
+/**
+ * Writes the 16-word RCAS constant block for sharpness `sharp` (in stops).
+ *
+ * # Safety
+ *
+ * `pc` must point to at least 16 writable `u32` words.
+ */
+void pn_vkb_ndsr_rcas_pc(float sharp, uint32_t *pc);
+
+/**
+ * Writes the 18 push-constant words for SGSR 1 (`a -> b`).
+ *
+ * # Safety
+ *
+ * `pc` must point to at least 18 writable `u32` words.
+ */
+void pn_vkb_ndsr_sgsr_pc(uint32_t aw, uint32_t ah, uint32_t bw, uint32_t bh, uint32_t *pc);
+
+/**
+ * Logs FSR 1 replacement parameters whenever the size or mode changes.
+ */
+void pn_vkb_ndsr_fsr_log(uint32_t aw,
+                         uint32_t ah,
+                         uint32_t bw,
+                         uint32_t bh,
+                         int32_t kernel,
+                         int32_t sq,
+                         bool rcas,
+                         bool packed);
+
+/**
+ * Logs SGSR 1 replacement parameters whenever the size or encoding changes.
+ */
+void pn_vkb_ndsr_sgsr_log(uint32_t aw,
+                          uint32_t ah,
+                          uint32_t bw,
+                          uint32_t bh,
+                          int32_t sq,
+                          bool packed);
+
+/**
+ * Logs a linear blit NDSR replacement once per shader key and once per size change.
+ */
+void pn_vkb_ndsr_blit_log(uint64_t key,
+                          int32_t tin,
+                          int32_t tout,
+                          uint32_t aw,
+                          uint32_t ah,
+                          uint32_t bw,
+                          uint32_t bh,
+                          int32_t la,
+                          int32_t lb);
+
+/**
  * No call is made again from now on.
  */
 void pn_vkb_no_memory_lost(void);
@@ -10590,6 +10949,262 @@ bool pn_vkb_tex_shares(const vka_img *im,
                        const PnFormatPlan *f,
                        bool learn,
                        bool run);
+
+/**
+ * Parses `DM_VK_IMG_DUMP=<w>x<h>[,<VkFormat>]`.
+ *
+ * # Safety
+ *
+ * `spec` must be a valid NUL-terminated string when non-null, and output
+ * pointers must be writable when non-null.
+ */
+bool pn_vkb_img_dump_parse(const char *spec, uint32_t *w_out, uint32_t *h_out, int32_t *fmt_out);
+
+/**
+ * Computes the tightly-packed level-0 byte size for one `DM_VK_IMG_DUMP` image
+ * and checks the 24-image and 64 MiB limits.
+ *
+ * # Safety
+ *
+ * `tot` and `out_off`/`out_len` must be valid writable pointers when non-null.
+ */
+bool pn_vkb_img_dump_fit(uint32_t count,
+                         uint32_t w,
+                         uint32_t h,
+                         uint32_t bw,
+                         uint32_t bh,
+                         uint32_t bpb,
+                         uint64_t *tot,
+                         uint64_t *out_off,
+                         uint64_t *out_len);
+
+/**
+ * Writes all planned `DM_VK_IMG_DUMP` buffers to `dir/imgdump-*.bin`.
+ *
+ * # Safety
+ *
+ * `dir`, `entries[..count]`, and `data[..total]` must be valid for the call.
+ */
+void pn_vkb_img_dump_write_all(const char *dir,
+                               const struct PnVkbImgDumpEntry *entries,
+                               size_t count,
+                               const uint8_t *data,
+                               size_t total);
+
+/**
+ * Records a compute dispatch key into the `DM_VK_NANSCAN` watch ring buffer.
+ */
+void pn_vkb_watch_dispatch_add(uint64_t fence, uint64_t key);
+
+/**
+ * Formats up to 12 dispatch keys recorded at or after `up_fence`.
+ *
+ * # Safety
+ *
+ * `out` must point to `out_len` writable bytes when non-null.
+ */
+void pn_vkb_watch_dispatches_since(uint64_t up_fence, char *out, size_t out_len);
+
+/**
+ * Finds the `/proc/self/maps` line containing `addr` and optionally returns the
+ * total mapping count.
+ *
+ * # Safety
+ *
+ * `out` must have `out_len` writable bytes; `count_out` must be writable when non-null.
+ */
+void pn_vkb_proc_maps_line(uint64_t addr,
+                           size_t max_len,
+                           char *out,
+                           size_t out_len,
+                           uint32_t *count_out);
+
+/**
+ * Formats the first 16-byte aligned difference between `snap[..len]` and
+ * `mem[..len]` (capped at 256 bytes).
+ *
+ * # Safety
+ *
+ * `snap` and `mem` must be readable for `len` bytes; `out` writable for `out_len`.
+ */
+void pn_vkb_hex_diff_line(const uint8_t *snap,
+                          const uint8_t *mem,
+                          size_t len,
+                          char *out,
+                          size_t out_len);
+
+/**
+ * Reports the `DM_VK_NANSCAN` placed-memory vs `mprotect` comparison for 6 pages.
+ *
+ * # Safety
+ *
+ * `cpu` and `gpu` must each point to at least `6 * 4096` readable bytes.
+ */
+void pn_vkb_ptest_report(const uint8_t *cpu, const uint8_t *gpu);
+
+/**
+ * Logs the `DM_VK_NANSCAN` GPU-vs-CPU comparison report for 256 bytes.
+ *
+ * # Safety
+ *
+ * `gpu_bytes` and `cpu_bytes` must each point to at least 256 readable bytes;
+ * `desc` must be a valid NUL-terminated string when non-null.
+ */
+void pn_vkb_gview_report(uint64_t mem,
+                         uint64_t serial,
+                         const uint8_t *gpu_bytes,
+                         const uint8_t *cpu_bytes,
+                         const char *desc);
+
+/**
+ * Writes `nan-now-<serial>.blk` into `temp_dir` and returns the full path in `out_path`.
+ *
+ * # Safety
+ *
+ * `temp_dir` must be a valid NUL-terminated string, `data` readable for `len` bytes,
+ * and `out_path` writable for `out_len` bytes.
+ */
+bool pn_vkb_tex_dump_blk(const char *temp_dir,
+                         uint64_t serial,
+                         const uint8_t *data,
+                         size_t len,
+                         char *out_path,
+                         size_t out_len);
+
+/**
+ * Computes per-frame deltas and emits the `texture follow` summary line.
+ *
+ * # Safety
+ *
+ * `counts` must hold `n_counts` entries; `stats` must hold at least 10 entries:
+ * `[fa, pr, mc, mp, mn, ub, fl, fm, ntrk, ntf, ngw]` (`11` entries).
+ */
+void pn_vkb_tex_follow_log(uint64_t frame,
+                           int32_t mode,
+                           int32_t kf,
+                           int32_t kd,
+                           int32_t key_f,
+                           int32_t key_d,
+                           const uint64_t *counts,
+                           size_t n_counts,
+                           const uint64_t *stats,
+                           size_t n_stats);
+
+/**
+ * Formats the `soft textures` summary line.
+ *
+ * # Safety
+ *
+ * `out` must point to `out_len` writable bytes when non-null.
+ */
+void pn_vkb_tex_soft_fmt(uint64_t soft_n,
+                         uint64_t soft_bytes,
+                         uint64_t made,
+                         uint64_t whole,
+                         char *out,
+                         size_t out_len);
+
+/**
+ * Logs a newly created soft texture at milestones (first 4 and powers of 2 / every 1024).
+ */
+void pn_vkb_tex_soft_note(uint64_t serial,
+                          uint32_t w,
+                          uint32_t h,
+                          uint32_t layers,
+                          uint32_t levels,
+                          uint32_t format,
+                          uint32_t base,
+                          uint64_t saved,
+                          uint64_t soft_n,
+                          uint64_t soft_bytes,
+                          uint64_t made,
+                          uint64_t whole);
+
+/**
+ * Formats the `large images the GPU has not written` ctl statistics line.
+ *
+ * # Safety
+ *
+ * `top[..ntop]` must be valid when `ntop > 0`, and `out` writable for `out_len` bytes.
+ */
+void pn_vkb_tex_big_stats_fmt(uint32_t all_count,
+                              const struct PnVkbBigImgRow *top,
+                              size_t ntop,
+                              char *out,
+                              size_t out_len);
+
+/**
+ * Logs an overlap against a large image (capped at 32 lines per process).
+ */
+void pn_vkb_tex_big_overlap_log(uint64_t big_serial,
+                                uint32_t big_w,
+                                uint32_t big_h,
+                                uint32_t big_fmt,
+                                uint64_t big_mem,
+                                uint64_t big_size,
+                                uint64_t tex_serial,
+                                uint32_t tex_w,
+                                uint32_t tex_h,
+                                uint32_t tex_d,
+                                uint32_t tex_layers,
+                                uint32_t tex_fmt,
+                                uint32_t tex_flags,
+                                int32_t tex_target,
+                                uint64_t tex_mem,
+                                uint64_t tex_size,
+                                bool zero_shared);
+
+/**
+ * Logs a large image created over an existing texture (capped at 32 lines total with overlaps).
+ */
+void pn_vkb_tex_big_made_log(uint64_t big_serial,
+                             uint32_t big_w,
+                             uint32_t big_h,
+                             uint32_t big_fmt,
+                             uint64_t big_mem,
+                             uint64_t big_size,
+                             uint64_t other_serial,
+                             uint32_t other_w,
+                             uint32_t other_h,
+                             uint32_t other_fmt,
+                             uint32_t other_flags,
+                             uint64_t other_mem,
+                             uint64_t other_size,
+                             bool other_gpu);
+
+/**
+ * Logs when a texture shares an existing large image (capped at 16 lines).
+ */
+void pn_vkb_tex_big_share_log(uint64_t big_serial,
+                              uint32_t big_w,
+                              uint32_t big_h,
+                              uint32_t big_fmt,
+                              uint64_t tex_serial,
+                              uint32_t tex_fmt);
+
+/**
+ * Computes the pairwise candidate bitmask of read-only and written compute
+ * storage bindings that may alias each other.
+ *
+ * # Safety
+ *
+ * All array pointers must hold at least `nb` elements when `nb > 0`.
+ */
+uint32_t pn_vkb_csa_cand_mask(size_t nb,
+                              const uint8_t *live,
+                              const uint8_t *rws,
+                              const uint8_t *has_map,
+                              const uint64_t *owner,
+                              const uint64_t *ser,
+                              const uint64_t *mlo,
+                              const uint64_t *mhi);
+
+/**
+ * Checks whether `(serial, decl_fmt)` was already tried for a declared-format
+ * remake (64-entry ring) and records it when `mark` is true.
+ * Returns `true` if it has NOT been tried yet.
+ */
+bool pn_vkb_decl_remake_check(uint64_t serial, int32_t decl_fmt, bool mark);
 
 /**
  * Limits and optional dedicated-allocation query from the replay's device.

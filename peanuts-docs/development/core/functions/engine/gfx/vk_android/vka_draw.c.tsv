@@ -1,22 +1,68 @@
 kind	name	function	commit	fate	where	test	why
-branch	if (sh[1] && vka_hal_defaults()->d16_depth_split && R.df == VK_FORMAT_D16_UNORM && !R.nci && (uint64_t)DM_GAME_DEPTH_SPLIT_AFTER != 0 && sh[1]->key == (uint64_t)DM_GAME_DEPTH_SPLIT_AFTER)	draw_body	ba5eb6f58a	gone			replaced by d16_pass_end combined helper in upstream d07ed3b788
+branch	else if (PC.n && pn_rg_clear_keep(why, vka_vwin_any_dirty(), DRAW_LIVE_I32(rg_rules, -1)))	vka_rp_end_why	69b033f34c	gone			replaced by per-submission cached g_rg_rules snapshotted in vka_draw_sub_begin
+branch	else if (dry && is_buf && R.on && r[i].what == VKA_R_TEX && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) && vka_tex_id_pending_rec(r[i].tid, r[i].dim) && tbuf_keep_pass_make(r[i].tid, r[i].dim))	make_images		gone			replaced by hoisted tbuf_keep = dry && R.on && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) above the loop in vka_draw.c make_images
+branch	if (!DRAW_DBG(PN_DBG_SB_WATCH) || !DRAW_LIVE_BOOL(sb_watch, 0) || !(r->flags & DMSH_VK_BF_RW))	sb_watch_add		moved	crates/rt-vk-backend/src/diag/peek.rs::watch_add	crates/rt-vk-backend/src/diag/reference.rs::storage_peeks_the_watch_and_the_reach	
+branch	if (!V.draw_count || !DRAW_LIVE_BOOL(mdi_gpu, 1))	vka_mdi_gpu		moved	crates/rt-vk-backend/src/draw_cold.rs::pn_vkb_mdi_gpu_ok	crates/rt-vk-backend/src/draw_cold.rs::mdi_gpu_and_bindlog_pair_rules_hold	
+branch	if (!mesh && DRAW_DBG(PN_DBG_SHADER_STATS) && DRAW_LIVE_BOOL(shader_stats, 0))	draw_body		moved	crates/rt-vk-backend/src/diag/draws.rs::draw	crates/rt-vk-backend/src/diag/reference.rs::shader_stats	
+branch	if (DRAW_CFG_GET(sb_unbounded, 1))	ssbo_desc	69b033f34c	gone			replaced by per-submission cached g_sb_unbounded snapshotted in vka_draw_sub_begin
+branch	if (DRAW_DBG(PN_DBG_SHADER_STATS) && DRAW_LIVE_BOOL(shader_stats, 0) && g_ss_last >= 0)	draw_body		gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+branch	if (DRAW_LIVE_BOOL(blend_copy, 1) && k.att[i].src == VK_BLEND_FACTOR_ONE && k.att[i].dst == VK_BLEND_FACTOR_ZERO && k.att[i].op == VK_BLEND_OP_ADD && k.att[i].srca == VK_BLEND_FACTOR_ONE && k.att[i].dsta == VK_BLEND_FACTOR_ZERO && k.att[i].opa == VK_BLEND_OP_ADD)	draw_body		moved	crates/rt-vk-backend/src/key.rs::is_copy	crates/rt-vk-backend/src/key.rs::a_target_blended_one_zero_is_a_copy_and_drawn_without_blending	
+branch	if (DRAW_LIVE_BOOL(rp_area, 1) && (uint64_t)w * h >= (16ull << 20) && !(g_miss_n >= 2 && has_rt && rt_same(rt, 1, &g_miss_rt, 1)) && !PC.n && has_sc && !d->rast_discard)	rp_begin		moved	crates/rt-vk-backend/src/exec/same_pass.rs::pn_vkb_area_narrow	crates/rt-vk-backend/src/exec/same_pass.rs::large_targets_are_narrowed_until_draws_keep_missing	the size and miss tests; rp_begin keeps the switch, the pending clears and the scissor
+branch	if (draw && !V.mesh && !V.memu && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP))	vka_ub_flush_before	69b033f34c	gone			replaced by per-submission cached g_rg_rules snapshotted in vka_draw_sub_begin
+branch	if (i == DM_GAME_NMESH_VEGETATION_CUT)	vegetation_cut		moved	crates/rt-vk-backend/src/draw_cold.rs::pn_vkb_key_listed	crates/rt-vk-backend/src/draw_cold.rs::vegetation_cut_rejects_writes_and_unknown_bindings	
+branch	if (n && DRAW_LIVE_BOOL(rd_gw, 1) && vka_tex_gw_has() && vka_cpu_read_gpu(addr, n, out))	rd_cb	b677c40b29	gone			replaced by single vka_cpu_read_gpu call before checking rd_gw and vka_tex_gw_overlay so misses avoid a second read
 branch	if (pn_pso_is_first_square_draw(DRAW_LIVE_BOOL(pso_first_atlas, 0), im->serial, vka_frame(), lv, t->d.target, t->d.flags, t->d.width, t->d.height))	rp_begin		gone			replaced by passing unscaled mip level im->base + lv to pn_pso_is_first_square_draw in rp_begin
+branch	if (sh[1] && vka_hal_defaults()->d16_depth_split && R.df == VK_FORMAT_D16_UNORM && !R.nci && (uint64_t)DM_GAME_DEPTH_SPLIT_AFTER != 0 && sh[1]->key == (uint64_t)DM_GAME_DEPTH_SPLIT_AFTER)	draw_body	ba5eb6f58a	gone			replaced by d16_pass_end combined helper in upstream d07ed3b788
+branch	if (vka_tbuf_sb_tb(r[i].size, DRAW_LIVE_BOOL(sb_gw, 1)))	stage_writes		gone			replaced by if (DRAW_LIVE_BOOL(sb_gw, 1) && r[i].size) in vka_draw.c stage_writes, tested by tests/test_sb_gw.py StageWrites
+function	adv_blend			moved	crates/rt-vk-backend/src/key.rs::of	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
+function	bfac			moved	crates/rt-vk-backend/src/key.rs::blend_factor	crates/rt-vk-backend/src/key.rs::every_blend_function_has_its_factor	
 function	bisect_drop			moved	crates/rt-vk-backend/src/diag/draws.rs::bisect	crates/rt-vk-backend/src/diag/reference.rs::the_bisect	
+function	bop			moved	crates/rt-vk-backend/src/key.rs::blend_op	crates/rt-vk-backend/src/key.rs::every_blend_function_has_its_factor	
 function	disp_count			moved	crates/rt-vk-backend/src/diag/dispatch.rs::count	crates/rt-vk-backend/src/diag/reference.rs::the_dispatch_census	
 function	do_mix			moved	crates/rt-vk-backend/src/diag/dispatch.rs::mix	crates/rt-vk-backend/src/diag/reference.rs::the_dispatch_objects	
 function	dobj_note			moved	crates/rt-vk-backend/src/diag/dispatch.rs::note	crates/rt-vk-backend/src/diag/reference.rs::the_dispatch_objects	
 function	dobj_on			moved	crates/rt-vk-backend/src/diag/dispatch.rs::follows	crates/rt-vk-backend/src/diag/reference.rs::dispatch_objects_past_a_probe_run_are_counted_as_not_kept	
 function	dobj_slot			moved	crates/rt-vk-backend/src/diag/dispatch.rs::slot	crates/rt-vk-backend/src/diag/reference.rs::dispatch_objects_past_a_probe_run_are_counted_as_not_kept	
 function	draw_log_from			moved	crates/rt-vk-backend/src/diag/mod.rs::log_from	crates/rt-vk-backend/src/diag/watch.rs::only_the_frames_asked_for_and_only_with_memory	
+function	fb_grow			moved	crates/rt-vk-backend/src/draw_cold.rs::pn_vkb_fb_cache_put	crates/rt-vk-backend/src/draw_cold.rs::classic_rp_policy_and_imageless_requirement	
+function	fb_hash			moved	crates/rt-vk-backend/src/draw_cold.rs::pn_vkb_fb_cache_get	crates/rt-vk-backend/src/draw_cold.rs::classic_rp_policy_and_imageless_requirement	
 function	gmem_reach			moved	crates/rt-vk-backend/src/diag/peek.rs::gmem_reach	crates/rt-vk-backend/src/diag/reference.rs::storage_peeks_the_watch_and_the_reach	
+function	ib_bind			moved	crates/rt-vk-backend/src/drawcall.rs::bind_own	crates/rt-vk-backend/src/drawcall.rs::a_draw_is_made_as_the_device_can	
+function	ib_set			moved	crates/rt-vk-backend/src/drawcall.rs::bind	crates/rt-vk-backend/src/drawcall.rs::a_draw_is_made_as_the_device_can	
+function	inst_close			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_cmp			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_fast			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_fast_arm			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_ib			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_reset			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_reset_on_ub			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_same_draw			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_snap			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_variant			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	inst_variant_make			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	is_src1			moved	crates/rt-vk-backend/src/key.rs::is_second_source	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
+function	mdi_cpu			moved	crates/rt-vk-backend/src/drawcall.rs::draw_counted	crates/rt-vk-backend/src/drawcall.rs::an_indirect_draw_needs_its_arguments_placed	
+function	mdi_ranges			moved	crates/rt-vk-backend/src/drawcall.rs::draw_indirect	crates/rt-vk-backend/src/drawcall.rs::an_indirect_draw_needs_its_arguments_placed	
+function	ndsr_iface			moved	crates/rt-pso/src/bind_walk/ndsr.rs::pn_pso_vka_ndsr	crates/rt-pso/src/bind_walk/ndsr.rs::only_compute_matrix_networks_qualify
+function	nf_bits			moved	crates/rt-vk-backend/src/ndsr.rs::pn_vkb_ndsr_easu_pc	crates/rt-vk-backend/src/ndsr.rs::easu_rcas_and_sgsr_push_constants_match_reference_math	
+function	nf_mid			moved	crates/rt-vk-backend/src/diag/host/ndsr_vk.rs::ensure_mid	crates/rt-vk-backend/src/ndsr.rs::ndsr_pick_modes_formats_and_sqrt_override	
+function	nf_mid_free			moved	crates/rt-vk-backend/src/diag/host/ndsr_vk.rs::retire_mid	crates/rt-vk-backend/src/ndsr.rs::ndsr_pick_modes_formats_and_sqrt_override	
+function	nf_pass			moved	crates/rt-vk-backend/src/diag/host/ndsr_vk.rs::record_pass	crates/rt-vk-backend/src/ndsr.rs::easu_rcas_and_sgsr_push_constants_match_reference_math	
+function	nf_pipe			moved	crates/rt-vk-backend/src/diag/host/ndsr_vk.rs::fsr_pipe	crates/rt-vk-backend/src/ndsr.rs::ndsr_pick_modes_formats_and_sqrt_override	
+function	nf_ready			moved	crates/rt-vk-backend/src/diag/host/ndsr_vk.rs::ensure_ready	crates/rt-vk-backend/src/ndsr.rs::ndsr_pick_modes_formats_and_sqrt_override	
 function	peek_done			moved	crates/rt-vk-backend/src/diag/peek.rs::done	crates/rt-vk-backend/src/diag/reference.rs::storage_peeks_the_watch_and_the_reach	
 function	peek_dump			moved	crates/rt-vk-backend/src/diag/peek.rs::dump	crates/rt-vk-backend/src/diag/reference.rs::a_peeked_buffer_is_dumped_once_as_far_as_it_is_readable	
 function	peek_line			moved	crates/rt-vk-backend/src/diag/peek.rs::log	crates/rt-vk-backend/src/diag/reference.rs::storage_peeks_the_watch_and_the_reach	
 function	peek_line1			moved	crates/rt-vk-backend/src/diag/peek.rs::line	crates/rt-vk-backend/src/diag/reference.rs::storage_peeks_the_watch_and_the_reach	
 function	peek_room			moved	crates/rt-vk-backend/src/diag/mod.rs::take_line	crates/rt-vk-backend/src/diag/mod.rs::a_raised_limit_gives_room_again	
+function	prepass_listed			moved	crates/rt-rendergraph/src/prepass.rs::observe	crates/rt-rendergraph/src/prepass.rs::prepass_reports_only_new_unlisted_pairs
+function	read_indices			moved	crates/rt-vk-backend/src/drawcall.rs::read	crates/rt-vk-backend/src/drawcall.rs::a_draw_is_made_as_the_device_can	
 function	res_buf			moved	crates/rt-vk-backend/src/diag/textures.rs::add_table	crates/rt-vk-backend/src/diag/reference.rs::the_record_table_of_the_texture_scan	
 function	res_what			moved	crates/rt-vk-backend/src/diag/textures.rs::kind	crates/rt-vk-backend/src/diag/reference.rs::the_record_table_of_the_texture_scan	
 function	res_word			moved	crates/rt-vk-backend/src/diag/textures.rs::word	crates/rt-vk-backend/src/diag/reference.rs::the_record_table_of_the_texture_scan	
+function	rp_keeps_color_store			gone			replaced by a direct call of pn_rg_keeps_color_store, which it only passed on
+function	rp_miss_reset			moved	crates/rt-vk-backend/src/exec/same_pass.rs::pn_vkb_area_reset	crates/rt-vk-backend/src/exec/same_pass.rs::large_targets_are_narrowed_until_draws_keep_missing	
+function	rt_range			gone			replaced by vka_img_rt_range, which it only passed on
 function	rw_copy			gone			replaced by watch_step in vka_draw.c, which records the copy pn_vkb_diag_watch_step names
 function	rw_done			moved	crates/rt-vk-backend/src/diag/watch.rs::log	crates/rt-vk-backend/src/diag/watch.rs::each_step_that_changed_the_bytes_is_logged_with_what_it_was	
 function	rw_hex			moved	crates/rt-vk-backend/src/diag/cfmt.rs::words	crates/rt-vk-backend/src/diag/watch.rs::each_step_that_changed_the_bytes_is_logged_with_what_it_was	
@@ -35,58 +81,22 @@ function	tex_peek			moved	crates/rt-vk-backend/src/diag/textures.rs::log_binding
 function	tex_peek_new			moved	crates/rt-vk-backend/src/diag/textures.rs::first	crates/rt-vk-backend/src/diag/reference.rs::a_full_table_of_seen_lines_logs_nothing_new	
 function	tex_peek_on			moved	crates/rt-vk-backend/src/diag/textures.rs::on	crates/rt-vk-backend/src/diag/reference.rs::texture_and_target_peeks	
 function	tex_peek_room			moved	crates/rt-vk-backend/src/diag/textures.rs::wants	crates/rt-vk-backend/src/diag/reference.rs::texture_and_target_peeks	
+function	tex_same			moved	crates/rt-vk-backend/src/exec/same_pass.rs::serial	crates/rt-vk-backend/src/exec/same_pass.rs::targets_are_the_same_by_texture_count_and_view	
 function	texstats_table			moved	crates/rt-vk-backend/src/diag/textures.rs::tex_scan	crates/rt-vk-backend/src/diag/reference.rs::the_record_table_of_the_texture_scan	
 function	ub_peek_note			moved	crates/rt-vk-backend/src/diag/peek.rs::uniform	crates/rt-vk-backend/src/diag/reference.rs::uniform_peeks	
 function	ubs_note			moved	crates/rt-vk-backend/src/diag/replay.rs::shadow	crates/rt-vk-backend/src/diag/replay.rs::a_shadow_counts_by_its_size	
 function	ubs_tick			moved	crates/rt-vk-backend/src/diag/replay.rs::tick	crates/rt-vk-backend/src/diag/replay.rs::uniform_counts_are_logged_a_frame_and_start_again	
-branch	if (!DRAW_DBG(PN_DBG_SB_WATCH) || !DRAW_LIVE_BOOL(sb_watch, 0) || !(r->flags & DMSH_VK_BF_RW))	sb_watch_add		moved	crates/rt-vk-backend/src/diag/peek.rs::watch_add	crates/rt-vk-backend/src/diag/reference.rs::storage_peeks_the_watch_and_the_reach	
-branch	if (!mesh && DRAW_DBG(PN_DBG_SHADER_STATS) && DRAW_LIVE_BOOL(shader_stats, 0))	draw_body		moved	crates/rt-vk-backend/src/diag/draws.rs::draw	crates/rt-vk-backend/src/diag/reference.rs::shader_stats	
-branch	if (DRAW_DBG(PN_DBG_SHADER_STATS) && DRAW_LIVE_BOOL(shader_stats, 0) && g_ss_last >= 0)	draw_body		gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	adv_blend			moved	crates/rt-vk-backend/src/key.rs::of	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
-function	bfac			moved	crates/rt-vk-backend/src/key.rs::blend_factor	crates/rt-vk-backend/src/key.rs::every_blend_function_has_its_factor	
-function	bop			moved	crates/rt-vk-backend/src/key.rs::blend_op	crates/rt-vk-backend/src/key.rs::every_blend_function_has_its_factor	
-function	is_src1			moved	crates/rt-vk-backend/src/key.rs::is_second_source	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
-function	vka_stamp			moved	crates/rt-vk-backend/src/state.rs::stamp	crates/rt-vk-backend/src/state.rs::only_a_record_that_changes_something_gives_a_new_stamp	
-function	vstate_put			moved	crates/rt-vk-backend/src/state.rs::replace_counted	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
-function	zero_src1			moved	crates/rt-vk-backend/src/key.rs::without_second_source	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
-branch	if (DRAW_LIVE_BOOL(blend_copy, 1) && k.att[i].src == VK_BLEND_FACTOR_ONE && k.att[i].dst == VK_BLEND_FACTOR_ZERO && k.att[i].op == VK_BLEND_OP_ADD && k.att[i].srca == VK_BLEND_FACTOR_ONE && k.att[i].dsta == VK_BLEND_FACTOR_ZERO && k.att[i].opa == VK_BLEND_OP_ADD)	draw_body		moved	crates/rt-vk-backend/src/key.rs::is_copy	crates/rt-vk-backend/src/key.rs::a_target_blended_one_zero_is_a_copy_and_drawn_without_blending	
-function	inst_close			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_cmp			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_fast			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_fast_arm			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_ib			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_reset			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_reset_on_ub			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_same_draw			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_snap			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_variant			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	inst_variant_make			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	vka_draw_run_break			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
-function	vka_inst_variant			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
 function	vb_set			moved	crates/rt-vk-backend/src/vertex.rs::take	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
+function	view_same			moved	crates/rt-vk-backend/src/exec/same_pass.rs::same_view	crates/rt-vk-backend/src/exec/same_pass.rs::a_view_differs_in_what_it_sets_only	
 function	vin_bind			moved	crates/rt-vk-backend/src/vertex.rs::bind	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
 function	vin_bind_kept			moved	crates/rt-vk-backend/src/vertex.rs::bind	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
 function	vin_build			moved	crates/rt-vk-backend/src/vertex.rs::attributes	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
 function	vin_build_kept			moved	crates/rt-vk-backend/src/vertex.rs::describe	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
 function	vin_format			moved	crates/rt-vk-backend/src/vin_format.rs::vin_format	crates/rt-vk-backend/src/vin_format.rs::exhaustive_all_1536_combinations_match_c_table	
-branch	if (vka_tbuf_sb_tb(r[i].size, DRAW_LIVE_BOOL(sb_gw, 1)))	stage_writes		gone			replaced by if (DRAW_LIVE_BOOL(sb_gw, 1) && r[i].size) in vka_draw.c stage_writes, tested by tests/test_sb_gw.py StageWrites
-function	rp_keeps_color_store			gone			replaced by a direct call of pn_rg_keeps_color_store, which it only passed on
-function	rt_range			gone			replaced by vka_img_rt_range, which it only passed on
+function	vka_draw_run_break			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
+function	vka_inst_variant			gone			dead: the instanced runs (DM_VK_INSTANCE) were removed on 2026-12-22, by decision: off by default, a tester lost the GPU with them on an Adreno 830, the cause was never found
 function	vka_rp_on			gone			replaced by vka_rp_is_open, the same test
-branch	else if (dry && is_buf && R.on && r[i].what == VKA_R_TEX && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) && vka_tex_id_pending_rec(r[i].tid, r[i].dim) && tbuf_keep_pass_make(r[i].tid, r[i].dim))	make_images		gone			replaced by hoisted tbuf_keep = dry && R.on && DRAW_LIVE_BOOL(tbuf_keep_pass, 0) above the loop in vka_draw.c make_images
-function	rp_miss_reset			moved	crates/rt-vk-backend/src/exec/same_pass.rs::pn_vkb_area_reset	crates/rt-vk-backend/src/exec/same_pass.rs::large_targets_are_narrowed_until_draws_keep_missing	
-function	tex_same			moved	crates/rt-vk-backend/src/exec/same_pass.rs::serial	crates/rt-vk-backend/src/exec/same_pass.rs::targets_are_the_same_by_texture_count_and_view	
-function	view_same			moved	crates/rt-vk-backend/src/exec/same_pass.rs::same_view	crates/rt-vk-backend/src/exec/same_pass.rs::a_view_differs_in_what_it_sets_only	
-branch	if (DRAW_LIVE_BOOL(rp_area, 1) && (uint64_t)w * h >= (16ull << 20) && !(g_miss_n >= 2 && has_rt && rt_same(rt, 1, &g_miss_rt, 1)) && !PC.n && has_sc && !d->rast_discard)	rp_begin		moved	crates/rt-vk-backend/src/exec/same_pass.rs::pn_vkb_area_narrow	crates/rt-vk-backend/src/exec/same_pass.rs::large_targets_are_narrowed_until_draws_keep_missing	the size and miss tests; rp_begin keeps the switch, the pending clears and the scissor
-function	ib_bind			moved	crates/rt-vk-backend/src/drawcall.rs::bind_own	crates/rt-vk-backend/src/drawcall.rs::a_draw_is_made_as_the_device_can	
-function	ib_set			moved	crates/rt-vk-backend/src/drawcall.rs::bind	crates/rt-vk-backend/src/drawcall.rs::a_draw_is_made_as_the_device_can	
-function	mdi_cpu			moved	crates/rt-vk-backend/src/drawcall.rs::draw_counted	crates/rt-vk-backend/src/drawcall.rs::an_indirect_draw_needs_its_arguments_placed	
-function	mdi_ranges			moved	crates/rt-vk-backend/src/drawcall.rs::draw_indirect	crates/rt-vk-backend/src/drawcall.rs::an_indirect_draw_needs_its_arguments_placed	
-function	read_indices			moved	crates/rt-vk-backend/src/drawcall.rs::read	crates/rt-vk-backend/src/drawcall.rs::a_draw_is_made_as_the_device_can	
-branch	if (DRAW_CFG_GET(sb_unbounded, 1))	ssbo_desc	69b033f34c	gone			replaced by per-submission cached g_sb_unbounded snapshotted in vka_draw_sub_begin
-branch	else if (PC.n && pn_rg_clear_keep(why, vka_vwin_any_dirty(), DRAW_LIVE_I32(rg_rules, -1)))	vka_rp_end_why	69b033f34c	gone			replaced by per-submission cached g_rg_rules snapshotted in vka_draw_sub_begin
-branch	if (draw && !V.mesh && !V.memu && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP))	vka_ub_flush_before	69b033f34c	gone			replaced by per-submission cached g_rg_rules snapshotted in vka_draw_sub_begin
-branch	if (n && DRAW_LIVE_BOOL(rd_gw, 1) && vka_tex_gw_has() && vka_cpu_read_gpu(addr, n, out))	rd_cb	b677c40b29	gone			replaced by single vka_cpu_read_gpu call before checking rd_gw and vka_tex_gw_overlay so misses avoid a second read
-function	prepass_listed			moved	crates/rt-rendergraph/src/prepass.rs::observe	crates/rt-rendergraph/src/prepass.rs::prepass_reports_only_new_unlisted_pairs
-function	ndsr_iface			moved	crates/rt-pso/src/bind_walk/ndsr.rs::pn_pso_vka_ndsr	crates/rt-pso/src/bind_walk/ndsr.rs::only_compute_matrix_networks_qualify
+function	vka_stamp			moved	crates/rt-vk-backend/src/state.rs::stamp	crates/rt-vk-backend/src/state.rs::only_a_record_that_changes_something_gives_a_new_stamp	
+function	vstate_put			moved	crates/rt-vk-backend/src/state.rs::replace_counted	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	
 function	walk_has_rw_img			gone			replaced by direct g_wk.has_rw_img access in rp_begin
+function	zero_src1			moved	crates/rt-vk-backend/src/key.rs::without_second_source	crates/rt-vk-backend/tests/c_state.rs::as_the_c_made_it	

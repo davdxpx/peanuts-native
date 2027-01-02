@@ -405,21 +405,17 @@ static void gml_poll(void) {   // caller holds g_tmu
 }
 // DM_VK_NANSCAN storage watch: the first 64 bytes of every tracked texture's storage, checked at each submission; a change the dirty tracker did not see (no CPU fault) is logged
 // with the compute shaders the submissions since its upload dispatched (a GPU writer)
-enum { WD_N = 4096 }; static struct { uint64_t fence, key; } g_wd[WD_N]; static uint64_t g_nwd;
 void vka_tex_watch_dispatch(uint64_t key) {
-    uint64_t f = vka_fence_last() + 1;
-    for (uint64_t i = g_nwd > 64 ? g_nwd - 64 : 0; i < g_nwd; i++) if (g_wd[i % WD_N].fence == f && g_wd[i % WD_N].key == key) return;
-    g_wd[g_nwd % WD_N].fence = f; g_wd[g_nwd % WD_N].key = key; g_nwd++;
+    pn_vkb_watch_dispatch_add(vka_fence_last() + 1, key);
 }
 // The GPU's view of the same bytes: copied out of the pool's buffer in this submission, compared with what the CPU reads once it is done
 typedef struct { vka_span s; const uint8_t *mem; uint64_t serial; } gv_t;
 void vka_mem_describe(uint64_t addr, char *out, size_t n);   // vka_mem.c
 static void gview_report(void *arg) {
-    gv_t *g = arg; char a[40], b[40]; for (int j = 0; j < 16; j++) { snprintf(a + 2 * j, 3, "%02x", g->s.ptr[j]); snprintf(b + 2 * j, 3, "%02x", g->mem[j]); }
-    char sd[400]; vka_mem_describe((uint64_t)(uintptr_t)g->mem, sd, sizeof sd);
-    char mp_[200] = ""; { FILE *f = fopen("/proc/self/maps", "re"); char ln[512]; uintptr_t ad = (uintptr_t)g->mem;
-        while (f && fgets(ln, sizeof ln, f)) { unsigned long lo, hi; if (sscanf(ln, "%lx-%lx", &lo, &hi) == 2 && ad >= lo && ad < hi) { ln[strcspn(ln, "\n")] = 0; snprintf(mp_, sizeof mp_, "%.120s", ln); break; } } if (f) fclose(f); }
-    VLOG("NaN scan: watch: serial %llu at %p: the GPU reads %s, the CPU reads %s (%s); %s; maps %s", (unsigned long long)g->serial, (const void *)g->mem, a, b, memcmp(g->s.ptr, g->mem, 256) ? "DIFFERENT memory" : "the same", sd, mp_);
+    gv_t *g = arg;
+    char sd[400];
+    vka_mem_describe((uint64_t)(uintptr_t)g->mem, sd, sizeof sd);
+    pn_vkb_gview_report((uint64_t)(uintptr_t)g->mem, g->serial, g->s.ptr, g->mem, sd);
 }
 static void gview(VkCommandBuffer cb, const vka_img *im) {
     static gv_t g[16]; static int n; if (n >= 16 || !cb) return;
@@ -433,10 +429,8 @@ static void gview(VkCommandBuffer cb, const vka_img *im) {
 // does, then copied by the GPU into a buffer; when the submission is done the GPU's bytes are compared with what the CPU reads
 static uint8_t *g_pt; static vka_span g_pt_out;
 static void ptest_report(void *arg) {
-    (void)arg; static const char *what[6] = {"written, untouched", "written, then read-only, then read-write", "written, then read-only (still read-only)", "read-only then read-write, then written",
-                                             "written, read-only, read-write, written again", "written, read-only and back 64 times"};
-    for (int p = 0; p < 6; p++) { const uint8_t *c = g_pt + 4096 * p, *g = g_pt_out.ptr + 4096 * p; int d = 0; for (int i = 0; i < 4096; i++) d += c[i] != g[i];
-        VLOG("NaN scan: placed memory test: page %d (%s): %d of 4096 bytes differ between the CPU (%02x%02x%02x%02x) and the GPU (%02x%02x%02x%02x)", p, what[p], d, c[0], c[1], c[2], c[3], g[0], g[1], g[2], g[3]); }
+    (void)arg;
+    pn_vkb_ptest_report(g_pt, g_pt_out.ptr);
 }
 static void ptest(VkCommandBuffer cb) {
     static int done; if (done || !cb) return; done = 1;
@@ -465,17 +459,20 @@ static void watch_scan(VkCommandBuffer cb) {   // caller holds g_tmu and nvn_poo
         if (h == im->head) continue;
         im->head = h;
         if (nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp)) continue;   // a CPU write the tracker saw
-        char keys[300] = ""; size_t o = 0; int nk = 0;
-        for (uint64_t j = g_nwd > WD_N ? g_nwd - WD_N : 0; j < g_nwd && nk < 12; j++) if (g_wd[j % WD_N].fence >= im->up_fence) { o += (size_t)snprintf(keys + o, sizeof keys - o, " %016llx@%llu", (unsigned long long)g_wd[j % WD_N].key, (unsigned long long)g_wd[j % WD_N].fence); nk++; }
+        char keys[300] = "";
+        pn_vkb_watch_dispatches_since(im->up_fence, keys, sizeof keys);
         nlog++;
-        char why[600], mp_[160] = ""; nvn_dirty_debug(im->span, im->mem, im->L.size, im->stamp, why, sizeof why);
-        { FILE *f = fopen("/proc/self/maps", "re"); char ln[512]; uintptr_t a = (uintptr_t)im->mem; int nv = 0;
-          while (f && fgets(ln, sizeof ln, f)) { nv++; unsigned long lo, hi; if (!mp_[0] && sscanf(ln, "%lx-%lx", &lo, &hi) == 2 && a >= lo && a < hi) { ln[strcspn(ln, "\n")] = 0; snprintf(mp_, sizeof mp_, "%.100s", ln); } }
-          if (f) fclose(f); size_t k = strlen(mp_); snprintf(mp_ + k, sizeof mp_ - k, " (%d mappings)", nv); }
-        char df[200] = ""; if (im->snap) { size_t n = im->L.size < 256 ? im->L.size : 256, k = 0; while (k < n && im->snap[k] == im->mem[k]) k++; k &= ~(size_t)15;
-            size_t o = (size_t)snprintf(df, sizeof df, "first change at +%#zx: ", k); for (size_t j = k; j < k + 16 && j < n; j++) o += (size_t)snprintf(df + o, sizeof df - o, "%02x", im->snap[j]);
-            o += (size_t)snprintf(df + o, sizeof df - o, " -> "); for (size_t j = k; j < k + 16 && j < n; j++) o += (size_t)snprintf(df + o, sizeof df - o, "%02x", im->mem[j]);
-            memcpy(im->snap, im->mem, n); }
+        char why[600], mp_[160] = "", mp_line[120] = "";
+        uint32_t nv = 0;
+        nvn_dirty_debug(im->span, im->mem, im->L.size, im->stamp, why, sizeof why);
+        pn_vkb_proc_maps_line((uint64_t)(uintptr_t)im->mem, 100, mp_line, sizeof mp_line, &nv);
+        snprintf(mp_, sizeof mp_, "%s (%u mappings)", mp_line, nv);
+        char df[200] = "";
+        if (im->snap) {
+            size_t n = im->L.size < 256 ? im->L.size : 256;
+            pn_vkb_hex_diff_line(im->snap, im->mem, n, df, sizeof df);
+            memcpy(im->snap, im->mem, n);
+        }
         VLOG("NaN scan: watch: %s; frame %llu", df, (unsigned long long)vka_frame());
         gview(cb, im);
         VLOG("NaN scan: watch: storage of texture serial %llu (%p+%#llx, format %#x %ux%u) changed with no CPU fault; uploaded in submission %llu, now %llu done / %llu recorded; compute since:%s; %s; maps: %s",
@@ -726,48 +723,63 @@ static uint64_t big_min(void) { double mb = (double)TEX_LIVE_F32(bigimg_mb_bits,
 static int ranges_meet(const uint8_t *a, uint64_t an, const uint8_t *b, uint64_t bn) { return a && b && a < b + bn && b < a + an; }
 static void ovl_add(vka_img *big, uint64_t serial) { if (big->novl < 4) big->ovl[big->novl] = serial; big->novl++; }
 static void big_note(vka_img *im, const tex_t *t) {   // a new image of texture t
-    uint64_t mn = big_min(); static _Atomic int nl;
+    uint64_t mn = big_min();
     if (!t->mem || mn == UINT64_MAX) return;
-    for (int i = 0; i < g_tc.n_large; i++) { vka_img *b = g_tc.large[i];
+    for (int i = 0; i < g_tc.n_large; i++) {
+        vka_img *b = g_tc.large[i];
         if (b == im || !ranges_meet(b->mem, b->L.size, t->mem, t->L.size)) continue;
         ovl_add(b, t->serial);
-        if (atomic_fetch_add(&nl, 1) < 32) VLOG("large image serial %llu (%ux%u format %#x, storage %p+%#llx): texture serial %llu %ux%ux%u layers %u format %#x flags %#x target %d over its storage (%p+%#llx), an image of its own%s",
-            (unsigned long long)b->serial, b->w, b->h, b->d.format, (const void *)b->mem, (unsigned long long)b->L.size, (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth, t->L.layers,
-            t->d.format, t->d.flags, t->d.target, (const void *)t->mem, (unsigned long long)t->L.size, im->m.z ? " (zero-shared)" : ""); }
+        pn_vkb_tex_big_overlap_log(b->serial, b->w, b->h, b->d.format, (uint64_t)(uintptr_t)b->mem, b->L.size,
+            t->serial, t->d.width, t->d.height, t->d.depth, t->L.layers, t->d.format, t->d.flags, t->d.target,
+            (uint64_t)(uintptr_t)t->mem, t->L.size, im->m.z != 0);
+    }
     if (im->m.size < mn) return;
-    for (int i = 0; i < g_nlive; i++) { vka_img *o = g_live[i];
+    for (int i = 0; i < g_nlive; i++) {
+        vka_img *o = g_live[i];
         if (o == im || !ranges_meet(o->mem, o->L.size, t->mem, t->L.size)) continue;
         ovl_add(im, o->serial);
-        if (atomic_fetch_add(&nl, 1) < 32) VLOG("large image serial %llu (%ux%u format %#x, storage %p+%#llx): made over the storage of texture serial %llu %ux%u format %#x flags %#x (%p+%#llx, %s)",
-            (unsigned long long)im->serial, im->w, im->h, im->d.format, (const void *)t->mem, (unsigned long long)t->L.size, (unsigned long long)o->serial, o->w, o->h, o->d.format, o->d.flags,
-            (const void *)o->mem, (unsigned long long)o->L.size, o->gpu_owned ? "GPU-written" : "not GPU-written"); }
+        pn_vkb_tex_big_made_log(im->serial, im->w, im->h, im->d.format, (uint64_t)(uintptr_t)t->mem, t->L.size,
+            o->serial, o->w, o->h, o->d.format, o->d.flags, (uint64_t)(uintptr_t)o->mem, o->L.size, o->gpu_owned != 0);
+    }
     if (g_tc.n_large < 64) g_tc.large[g_tc.n_large++] = im;
 }
 static void big_share(vka_img *im, const tex_t *t) {   // texture t shares im (same storage and shape)
     if (im->m.size < big_min() || t->serial == im->serial) return;
     ovl_add(im, t->serial);
-    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOG("large image serial %llu (%ux%u format %#x): texture serial %llu (format %#x) of the same storage and shape shares it", (unsigned long long)im->serial,
-                                                                  im->w, im->h, im->d.format, (unsigned long long)t->serial, t->d.format);
+    pn_vkb_tex_big_share_log(im->serial, im->w, im->h, im->d.format, t->serial, t->d.format);
 }
 void vka_tex_big_stats(char *b, size_t n) {
-    uint64_t mn = big_min(); if (n) b[0] = 0;
+    uint64_t mn = big_min();
+    if (n) b[0] = 0;
     if (mn == UINT64_MAX || !n) return;
     pthread_mutex_lock(&g_tmu);
-    vka_img *top[8]; int nt = 0, all = 0;
-    for (int i = 0; i < g_nlive; i++) { vka_img *im = g_live[i];
+    vka_img *top[8];
+    int nt = 0;
+    uint32_t all = 0;
+    for (int i = 0; i < g_nlive; i++) {
+        vka_img *im = g_live[i];
         if (im->gpu_owned || im->mode != ST_ZERO || im->from_mem || im->m.size < mn) continue;
         all++;
-        int k = nt < 8 ? nt++ : 8; if (k == 8) { if (im->m.size <= top[7]->m.size) continue; k = 7; }
+        int k = nt < 8 ? nt++ : 8;
+        if (k == 8) {
+            if (im->m.size <= top[7]->m.size) continue;
+            k = 7;
+        }
         while (k > 0 && top[k - 1]->m.size < im->m.size) { top[k] = top[k - 1]; k--; }
-        top[k] = im; }
-    size_t l = (size_t)snprintf(b, n, "large images the GPU has not written: %d", all);
-    for (int i = 0; i < nt && l < n; i++) { vka_img *im = top[i];
-        l += (size_t)snprintf(b + l, n - l, "; serial %llu %ux%u format %#x %.0f MiB%s, sampled by %u draws, %d refs, %u other textures over its storage", (unsigned long long)im->serial, im->w, im->h, im->d.format,
-                              im->m.size / 1048576.0, im->m.z ? " zero-shared" : "", im->nsamp, im->refs, im->novl);
-        for (uint32_t k = 0; k < im->novl && k < 4 && l < n; k++) { smap_ent *e = map_get(im->ovl[k]);
-            l += (size_t)snprintf(b + l, n - l, "%s%llu%s", k ? " " : " (", (unsigned long long)im->ovl[k], !e || !e->im ? "?" : e->im == im ? "=" : e->im->gpu_owned ? "W" : "-"); }
-        if (im->novl && l < n) l += (size_t)snprintf(b + l, n - l, ")"); }
+        top[k] = im;
+    }
+    PnVkbBigImgRow rows[8] = {0};
+    for (int i = 0; i < nt; i++) {
+        vka_img *im = top[i];
+        rows[i] = (PnVkbBigImgRow){im->serial, im->m.size, im->w, im->h, im->d.format, (uint8_t)(im->m.z != 0), im->nsamp, im->refs, im->novl};
+        for (uint32_t k = 0; k < im->novl && k < 4; k++) {
+            smap_ent *e = map_get(im->ovl[k]);
+            rows[i].ovl_serial[k] = im->ovl[k];
+            rows[i].ovl_kind[k] = (!e || !e->im) ? 0 : (e->im == im) ? 1 : e->im->gpu_owned ? 2 : 3;
+        }
+    }
     pthread_mutex_unlock(&g_tmu);
+    pn_vkb_tex_big_stats_fmt(all, rows, (size_t)nt, b, n);
 }
 
 // ---------- Zero-shared images ----------
@@ -888,16 +900,13 @@ static int soft_want(const tex_t *t, const vka_fmt *f, int mode) {   // caller h
     return f->kind < 3 && pn_tex_soft_candidate(&c) && !pn_tex_whole_has(&g_soft_hard, (uint64_t)(uintptr_t)t->mem) && soft_on();
 }
 static void soft_line(char *b, size_t n) {   // caller holds g_tmu
-    snprintf(b, n, "soft textures: %llu now without their finest level, %.1f MiB of storage left out of their images (%llu made, %llu made whole again: the game copied from them)",
-             (unsigned long long)g_tc.soft_n, g_tc.soft_bytes / 1048576.0, (unsigned long long)g_soft_made, (unsigned long long)g_soft_whole);
+    pn_vkb_tex_soft_fmt(g_tc.soft_n, g_tc.soft_bytes, g_soft_made, g_soft_whole, b, n);
 }
 static void soft_note(vka_img *im, const tex_t *t) {   // a new soft image (caller holds g_tmu)
     if (!im->base) return;   // (img_create starts it at 0 when it could not; DM_VK_TEX_SOFT_LEVELS may start it at 2 or 3)
     im->soft = 1; im->soft_saved = pn_tex_soft_saved(nvn_tex_level_offset(&t->d, im->base ? im->base : 1), im->layers);
     g_tc.soft_n++; g_tc.soft_bytes += im->soft_saved; g_soft_made++;
-    if (g_soft_made <= 4) VLOG("soft texture serial %llu %ux%u layers %u levels %u format %#x: an image of its levels %u-%u (%.1f MiB of storage left out)", (unsigned long long)t->serial,
-                               t->d.width, t->d.height, im->layers, t->d.levels, t->d.format, im->base, t->d.levels - 1, im->soft_saved / 1048576.0);
-    if (!(g_soft_made & (g_soft_made - 1)) || !(g_soft_made % 1024)) { char b[300]; soft_line(b, sizeof b); VLOG("%s", b); }   // (1, 2, 4, ... and every 1024th; the ctl stats print it too)
+    pn_vkb_tex_soft_note(t->serial, t->d.width, t->d.height, im->layers, t->d.levels, (uint32_t)t->d.format, im->base, im->soft_saved, g_tc.soft_n, g_tc.soft_bytes, g_soft_made, g_soft_whole);
 }
 void vka_tex_soft_stats(char *b, size_t n) { pthread_mutex_lock(&g_tmu); soft_line(b, n); pthread_mutex_unlock(&g_tmu); }
 
@@ -1529,25 +1538,14 @@ void nvn_tex_follow_counts(uint64_t *c) { pthread_mutex_lock(&g_tmu); memcpy(c, 
 void vka_tex_follow_line(unsigned long long frame) {
     int m = nvn_tex_follow(), kf = DM_GAME_TEX_FLUSH_UPLOAD != 0, kd = DM_GAME_TEX_DIRTY_UPLOAD != 0;
     if (!m && !kf && !kd) return;
-    static uint64_t pc[PN_TF_N], pfa, pmc, pmp, pmn, pub, pfm; static unsigned long long pf;
     uint64_t c[PN_TF_N], fa, pr, mc, mp, mn, ub = gpb_upload_bytes(), fl = 0, fm = 0; int ngw, ntrk = 0, ntf = 0;
     nvn_dirty_stats(&fa, &pr); nvn_dirty_mp_stats(&mc, &mp, &mn); nvn_ft_stats(&fl, &fm);
     pthread_mutex_lock(&g_tmu);
     memcpy(c, g_tc.follow_counts, sizeof c); ngw = (int)pn_tex_gwr_len(g_tc.followed);
     for (int i = 0; i < g_nlive; i++) if (g_live[i]->track && !g_live[i]->gpu_owned) { ntrk++; ntf += g_live[i]->tf; }
     pthread_mutex_unlock(&g_tmu);
-    if (pf && frame > pf) {
-        double nf = (double)(frame - pf);
-        #define D(i) ((c[i] - pc[i]) / nf)
-        VLOG("texture follow up to frame %llu: mode %d (profile keys flush %d dirty %d, in force %d / %d); per frame: first uses tracked %.2f by a key, %.2f by the rule (%.2f empty), declined over GPU content %.2f; "
-            "flushes marked %.2f (registered %llu; rule: before first use %.2f, after %.2f, declined %.2f); rule re-uploads %.2f, declined after a GPU write %.2f; write faults %.1f, mprotect calls %.1f pages %.1f ms %.3f; uploads %.2f MB; "
-            "tracked images %d (%d by the rule), GPU-written ranges %d",
-            frame, m, kf, kd, pn_tex_tf_key(m, kf), pn_tex_tf_key(m, kd), D(PN_TF_FIRST_KEY), D(PN_TF_FIRST), D(PN_TF_FIRST_EMPTY), D(PN_TF_FIRST_GPU),
-            (fm - pfm) / nf, (unsigned long long)fl, D(PN_TF_FLUSH_NEW), D(PN_TF_FLUSH_REDO), D(PN_TF_FLUSH_GPU), D(PN_TF_REUP), D(PN_TF_SKIP_GPU),
-            (fa - pfa) / nf, (mc - pmc) / nf, (mp - pmp) / nf, (mn - pmn) / 1e6 / nf, (ub - pub) / 1048576.0 / nf, ntrk, ntf, ngw);
-        #undef D
-    }
-    memcpy(pc, c, sizeof pc); pfa = fa; pmc = mc; pmp = mp; pmn = mn; pub = ub; pfm = fm; pf = frame;
+    uint64_t stats[11] = {fa, pr, mc, mp, mn, ub, fl, fm, (uint64_t)ntrk, (uint64_t)ntf, (uint64_t)ngw};
+    pn_vkb_tex_follow_log(frame, m, kf, kd, pn_tex_tf_key(m, kf), pn_tex_tf_key(m, kd), c, PN_TF_N, stats, 11);
 }
 unsigned gpb_cpu_tex_count(void) {   // live images whose content follows their storage
     pthread_mutex_lock(&g_tmu); unsigned n = 0; for (int i = 0; i < g_nlive; i++) n += g_live[i]->track && !g_live[i]->gpu_owned; pthread_mutex_unlock(&g_tmu); return n;
@@ -2323,9 +2321,9 @@ int vka_tex_csa_probe(const int *tids, const uint8_t *dims, const uint8_t *rws, 
     if (nb <= 0) return 0;
     if (nb > 32) nb = 32;
     uint8_t live[32] = {0}, has_map[32] = {0};
-    const vka_img *owner[32] = {0};
+    uint64_t owner[32] = {0};
     uint64_t ser[32] = {0};
-    uintptr_t mlo[32] = {0}, mhi[32] = {0};
+    uint64_t mlo[32] = {0}, mhi[32] = {0};
     treg_ent to_get[32];
     uint32_t cand = 0, get_mask = 0;
 
@@ -2336,25 +2334,15 @@ int vka_tex_csa_probe(const int *tids, const uint8_t *dims, const uint8_t *rws, 
         if (!te->t.serial || treg_dead(tids[k], te)) continue;
         live[k] = 1;
         ser[k] = te->t.serial;
-        mlo[k] = (uintptr_t)te->t.mem;
-        mhi[k] = mlo[k] ? mlo[k] + (te->t.L.size ? (uintptr_t)te->t.L.size : 1u) : 0;
+        mlo[k] = (uint64_t)(uintptr_t)te->t.mem;
+        mhi[k] = mlo[k] ? mlo[k] + (te->t.L.size ? te->t.L.size : 1u) : 0;
         smap_ent *se = map_get(te->t.serial);
         if (se) {
             has_map[k] = 1;
-            owner[k] = se->im ? (se->im->par ? se->im->par : se->im) : NULL;
+            owner[k] = (uint64_t)(uintptr_t)(se->im ? (se->im->par ? se->im->par : se->im) : NULL);
         }
     }
-    for (int i = 0; i < nb; i++) {
-        if (rws[i] || !live[i]) continue;
-        for (int j = 0; j < nb; j++) {
-            if (j == i || !rws[j] || !live[j]) continue;
-            int may;
-            if (has_map[i] && has_map[j]) may = owner[i] && owner[i] == owner[j];
-            else if ((has_map[i] && !owner[i]) || (has_map[j] && !owner[j])) may = 0;
-            else may = (ser[i] == ser[j]) || (mlo[i] && mlo[j] && mlo[i] < mhi[j] && mlo[j] < mhi[i]);
-            if (may) cand |= (1u << i) | (1u << j);
-        }
-    }
+    cand = pn_vkb_csa_cand_mask((size_t)nb, live, rws, has_map, owner, ser, mlo, mhi);
     if (!cand) { pthread_mutex_unlock(&g_tmu); return 0; }
     for (int k = 0; k < nb; k++) {
         if (!(cand & (1u << k)) || has_map[k]) continue;
@@ -2649,8 +2637,9 @@ void vka_tex_id_dump(int id) {
     uint8_t *buf = malloc(n); if (!buf) return;
     nvn_pool_use(1); int bad = treg_dead(id, &e) || (e.t.pool && !nvn_pool_live(e.t.pool, NULL, NULL)) || nvn_deswizzle(&e.t.d, &e.t.L, 0, 0, e.t.mem, buf, pitch); nvn_pool_use(0);   // (a finalized pool's storage is not read)
     if (!bad) {
-        char fn[512]; snprintf(fn, sizeof fn, "%s/nan-now-%llu.blk", tex_temp_dir_or("/data/local/tmp"), (unsigned long long)e.t.serial);
-        FILE *fo = fopen(fn, "wb"); if (fo) { fwrite(buf, 1, n, fo); fclose(fo); VLOG("NaN scan: texture ID %d serial %llu storage %p (pool flags %#x, layout %d): level 0 as it is now written to %s", id, (unsigned long long)e.t.serial, (void *)e.t.mem, pool_flags(e.t.pool), e.t.has_layout, fn); }
+        char fn[512];
+        if (pn_vkb_tex_dump_blk(tex_temp_dir_or("/data/local/tmp"), e.t.serial, buf, n, fn, sizeof fn))
+            VLOG("NaN scan: texture ID %d serial %llu storage %p (pool flags %#x, layout %d): level 0 as it is now written to %s", id, (unsigned long long)e.t.serial, (void *)e.t.mem, pool_flags(e.t.pool), e.t.has_layout, fn);
     }
     free(buf);
 }
@@ -2662,13 +2651,14 @@ void vka_tex_id_check(int id) {
     smap_ent *e = map_get(te->t.serial); vka_img *im = e ? e->im : NULL;
     if (im && im->track && !im->gpu_owned && im->mem && im->hash && !pn_vkb_tex_pool_gone(im)) {
         uint64_t h = mem_hash(im->mem, im->L.size); int dirty = nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp);
-        static _Atomic int n; if (h != im->hash && atomic_fetch_add(&n, 1) < 32) { char why[600]; nvn_dirty_debug(im->span, im->mem, im->L.size, im->stamp, why, sizeof why);
-            {   // the mapping's protection as the kernel has it (diagnostic)
-                FILE *f = fopen("/proc/self/maps", "re"); char ln[512]; uintptr_t a = (uintptr_t)im->mem;
-                while (f && fgets(ln, sizeof ln, f)) { unsigned long lo, hi; if (sscanf(ln, "%lx-%lx", &lo, &hi) == 2 && a >= lo && a < hi) { size_t k = strlen(why); ln[strcspn(ln, "\n")] = 0; snprintf(why + k, sizeof why - k, "; maps: %s", ln); break; } }
-                if (f) fclose(f);
-            }
-            VLOG("NaN scan: texture ID %d serial %llu storage %p+%#llx changed since its upload; the dirty tracker %s: %s", id, (unsigned long long)im->serial, (const void *)im->mem, (unsigned long long)im->L.size, dirty ? "knows (re-upload pending)" : "MISSED it", why); }
+        static _Atomic int n;
+        if (h != im->hash && atomic_fetch_add(&n, 1) < 32) {
+            char why[600], mp[200] = "";
+            nvn_dirty_debug(im->span, im->mem, im->L.size, im->stamp, why, sizeof why);
+            pn_vkb_proc_maps_line((uint64_t)(uintptr_t)im->mem, sizeof mp - 1, mp, sizeof mp, NULL);
+            if (mp[0]) { size_t k = strlen(why); snprintf(why + k, sizeof why - k, "; maps: %s", mp); }
+            VLOG("NaN scan: texture ID %d serial %llu storage %p+%#llx changed since its upload; the dirty tracker %s: %s", id, (unsigned long long)im->serial, (const void *)im->mem, (unsigned long long)im->L.size, dirty ? "knows (re-upload pending)" : "MISSED it", why);
+        }
     }
     pthread_mutex_unlock(&g_tmu); nvn_pool_use(0);
 }
@@ -2694,7 +2684,6 @@ int vka_tex_id_decl_pending(int id, VkFormat decl, int mark) {
     int decl_on = tex_epoch_default(1u);
 #endif
     if (!decl || !decl_on) return 0;
-    static struct { uint64_t serial; VkFormat f; } tried[64]; static int ntried;
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = treg_lookup(id);
     smap_ent *e = id > 0 && te->t.serial ? map_get(te->t.serial) : NULL;
@@ -2704,8 +2693,7 @@ int vka_tex_id_decl_pending(int id, VkFormat decl, int mark) {
     if (!r && im && !img_lists(im, decl)) { static _Atomic int said; if (atomic_fetch_add(&said, 1) < 6)
         VLOG("texture serial %llu VkFormat %d: its list lacks the declared VkFormat %d, not remade now (storage use %d, level child %d, scaled %d, zero-shared %d, holds %d of them readbacks %d, storage able %d)",
              (unsigned long long)im->serial, im->f.vk, decl, !!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT), im->par || im->nkids, !!im->rsc, !!im->m.z, im->holds, (int)im->rb_holds, storage_able(im, decl)); }
-    for (int k = 0; r && k < ntried; k++) if (tried[k].serial == im->serial && tried[k].f == decl) r = 0;
-    if (r && mark) { tried[ntried % 64].serial = im->serial; tried[ntried % 64].f = decl; ntried++; }   // (the dry pass only asks: marked when the remake is tried)
+    if (r) r = pn_vkb_decl_remake_check(im->serial, (int32_t)decl, mark != 0) ? 1 : 0;
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
@@ -2757,22 +2745,23 @@ int vka_tex_img_samp_rec(int tid, int sid, VkCommandBuffer cb, uint8_t dim, uint
 // PEANUTS: DM_VK_IMG_DUMP=<w>x<h>[,<VkFormat number>] (live, with a ctl `screenshot`): level 0 of every live image of that size (and format) is copied to a host buffer outside a render pass
 // (vka_tex_dump_record, on the present's command buffer, as the screenshot's copy) and written by vka_tex_dump_done as imgdump-<serial>-<w>x<h>-vk<format>.bin beside the screenshot: the raw
 // blocks (compressed formats) or texels, rows top to bottom, no padding. At most 24 images and 64 MiB
-static struct { int n; struct { uint64_t serial; uint32_t w, h; int vkf; VkDeviceSize off, len; } e[24]; VkBuffer buf; VkDeviceMemory mem; uint8_t *map; } g_idump;
+static struct { int n; PnVkbImgDumpEntry e[24]; VkBuffer buf; VkDeviceMemory mem; uint8_t *map; VkDeviceSize tot; } g_idump;
 void vka_tex_dump_record(VkCommandBuffer cb, const char *spec) {
-    unsigned W = 0, H = 0; int F = 0;
-    if (g_idump.n || !spec || sscanf(spec, "%ux%u,%d", &W, &H, &F) < 2) return;
-    vka_img *ims[24]; int n = 0; VkDeviceSize tot = 0;
+    uint32_t W = 0, H = 0; int F = 0;
+    if (g_idump.n || !pn_vkb_img_dump_parse(spec, &W, &H, &F)) return;
+    vka_img *ims[24]; int n = 0; uint64_t tot = 0;
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te;
     for (int i = 0, id; n < 24 && (te = treg_at(i, &id)); i++) {
         if (!te->t.serial) continue;
         smap_ent *m = map_get(te->t.serial); vka_img *im = m ? m->im : NULL;
         if (!im || !im->img || !im->inited || im->w != W || im->h != H || im->samples != 1 || im->aspect != VK_IMAGE_ASPECT_COLOR_BIT || !im->f.bpb || (F && (int)im->f.vk != F)) continue;
-        int dup = 0; for (int i = 0; i < n; i++) dup |= ims[i] == im;
+        int dup = 0; for (int k = 0; k < n; k++) dup |= ims[k] == im;
         if (dup) continue;
-        VkDeviceSize len = (VkDeviceSize)((im->w + im->f.bw - 1) / im->f.bw) * ((im->h + im->f.bh - 1) / im->f.bh) * im->f.bpb;
-        if (tot + len > (64u << 20)) break;
-        ims[n] = im; g_idump.e[n].serial = im->serial; g_idump.e[n].w = im->w; g_idump.e[n].h = im->h; g_idump.e[n].vkf = (int)im->f.vk; g_idump.e[n].off = tot; g_idump.e[n].len = len; tot += len; n++;
+        uint64_t off = 0, len = 0;
+        if (!pn_vkb_img_dump_fit((uint32_t)n, im->w, im->h, im->f.bw, im->f.bh, im->f.bpb, &tot, &off, &len)) break;
+        ims[n] = im;
+        g_idump.e[n++] = (PnVkbImgDumpEntry){im->serial, im->w, im->h, (int32_t)im->f.vk, off, len};
     }
     pthread_mutex_unlock(&g_tmu);
     if (!n) { VLOG("ctl: img dump: no live image %ux%u%s", W, H, F ? " of that format" : ""); return; }
@@ -2786,6 +2775,7 @@ void vka_tex_dump_record(VkCommandBuffer cb, const char *spec) {
         if (g_idump.mem) vk.vkFreeMemory(V.dev, g_idump.mem, NULL);
         vk.vkDestroyBuffer(V.dev, g_idump.buf, NULL); g_idump.buf = VK_NULL_HANDLE; g_idump.mem = VK_NULL_HANDLE; VLOG("ctl: img dump: no host-visible memory"); return; }
     g_idump.map = map;
+    g_idump.tot = tot;
     vka_barrier(cb);
     for (int i = 0; i < n; i++) {
         VkBufferImageCopy r = {g_idump.e[i].off, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {ims[i]->w, ims[i]->h, 1}};   // tightly packed rows
@@ -2799,15 +2789,12 @@ void vka_tex_dump_done(VkFence fence, const char *dir) {   // after the present'
     if (!g_idump.n) return;
     int n = fence ? g_idump.n : 0; g_idump.n = 0;
     if (fence && !vka_wait_private(fence, "texture dump")) return;
-    for (int i = 0; i < n; i++) {
-        char p[1200]; snprintf(p, sizeof p, "%s/imgdump-%llu-%ux%u-vk%d.bin", dir, (unsigned long long)g_idump.e[i].serial, g_idump.e[i].w, g_idump.e[i].h, g_idump.e[i].vkf);
-        FILE *f = fopen(p, "wb");
-        if (f && fwrite(g_idump.map + g_idump.e[i].off, 1, g_idump.e[i].len, f) == g_idump.e[i].len) VLOG("ctl: img dump: image serial %llu %ux%u VkFormat %d, %llu bytes → %s", (unsigned long long)g_idump.e[i].serial, g_idump.e[i].w, g_idump.e[i].h, g_idump.e[i].vkf, (unsigned long long)g_idump.e[i].len, p);
-        else VLOG("ctl: img dump: cannot write %s", p);
-        if (f) fclose(f);
-    }
+    if (n > 0) pn_vkb_img_dump_write_all(dir, g_idump.e, (size_t)n, g_idump.map, (size_t)g_idump.tot);
     vk.vkUnmapMemory(V.dev, g_idump.mem); vk.vkFreeMemory(V.dev, g_idump.mem, NULL); vk.vkDestroyBuffer(V.dev, g_idump.buf, NULL);
-    g_idump.buf = VK_NULL_HANDLE; g_idump.mem = VK_NULL_HANDLE; g_idump.map = NULL;
+    g_idump.buf = VK_NULL_HANDLE;
+    g_idump.mem = VK_NULL_HANDLE;
+    g_idump.map = NULL;
+    g_idump.tot = 0;
 }
 // PEANUTS: DM_VK_REUP_SAME (live, default 1; 0 = off): the written pages of a tracked texture that hold the same bytes as the image are not uploaded again. A game
 // can rewrite unchanged data into a texture's pages every frame: Batman: Arkham Asylum stores the same bytes into about 1 MB of two 2048x2048 BC textures' storage at
