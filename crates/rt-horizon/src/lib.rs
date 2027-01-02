@@ -197,6 +197,8 @@ pub mod pad_gyro;
 pub mod pad_join;
 pub mod pad_slots;
 pub mod pads;
+/// cbindgen:ignore
+mod plat;
 pub mod pnk_tune;
 /// cbindgen:ignore
 #[cfg(unix)]

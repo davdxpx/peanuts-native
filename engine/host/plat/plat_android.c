@@ -49,15 +49,6 @@ void plat_wait_until(uint64_t abs) {
     struct timespec ts = {(time_t)(abs / 1000000000ull), (long)(abs % 1000000000ull)};
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR) {}
 }
-int64_t plat_process_age_ns(void) {   // starttime (field 22 of /proc/self/stat, clock ticks after boot) against CLOCK_BOOTTIME
-    char b[1024]; int fd = open("/proc/self/stat", O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
-    ssize_t n = read(fd, b, sizeof b - 1); close(fd); if (n <= 0) return -1; b[n] = 0;
-    char *p = strrchr(b, ')'); if (!p) return -1;   // the command name may hold spaces: fields count from after it (field 3 first)
-    unsigned long long start = 0; int f = 2;
-    for (char *t = strtok(p + 1, " "); t; t = strtok(NULL, " ")) if (++f == 22) { start = strtoull(t, NULL, 10); break; }
-    long hz = sysconf(_SC_CLK_TCK); if (f != 22 || hz <= 0) return -1;
-    return (int64_t)plat_clock_ns(CLOCK_BOOTTIME) - (int64_t)(start * (1000000000ull / (unsigned long long)hz));
-}
 // ---- Memory ----
 // process_vm_readv / writev on this process: the kernel copies and fails with EFAULT on a page that is not mapped (readable / writable), as vm_read_overwrite / vm_write do
 static int vm_copy(uint64_t addr, void *local, size_t len, int wr) {
@@ -78,18 +69,6 @@ static int vm_copy(uint64_t addr, void *local, size_t len, int wr) {
 }
 int plat_mem_read(uint64_t addr, void *out, size_t len) { return vm_copy(addr, out, len, 0); }
 int plat_mem_write(uint64_t addr, const void *src, size_t len) { return vm_copy(addr, (void *)src, len, 1); }
-// /proc/self/maps: the first mapping that ends above addr (as vm_region: the one holding addr, or the next one)
-int plat_mem_region(uint64_t addr, uint64_t *start, uint64_t *size, int *prot) {
-    FILE *f = fopen("/proc/self/maps", "re"); if (!f) return -1;
-    char line[512]; int r = -1;
-    while (fgets(line, sizeof line, f)) {
-        unsigned long long a, b; char perm[5] = "";
-        if (sscanf(line, "%llx-%llx %4s", &a, &b, perm) != 3 || b <= addr) continue;
-        *start = a; *size = b - a; *prot = (perm[0] == 'r' ? PROT_READ : 0) | (perm[1] == 'w' ? PROT_WRITE : 0) | (perm[2] == 'x' ? PROT_EXEC : 0);
-        r = 0; break;
-    }
-    fclose(f); return r;
-}
 // a second view of the same pages needs them to be shared memory. The loader maps modules as private anonymous memory, except in a run with a hook module: there the module
 // arena is a memfd (plat_mem_reserve_shared), and a view is a second mmap of it. Page-aligned ranges inside the memfd only; anything else has no view
 static int g_shared_fd = -1; static uint8_t *g_shared; static size_t g_shared_len;
@@ -216,27 +195,6 @@ void *plat_mem_reserve(size_t size) {
 // the same, so a fixed map inside the block (guest_release, the Vulkan replay's give-back) is named again: unnamed, every such map stayed a mapping of its own beside the
 // named rest, and the alias region's map and unmap churn left thousands of them (vm.max_map_count, peanuts-docs/reference/memory.md). The flags must match as well (plat_guestmap.h)
 void plat_mem_name_guest(void *p, size_t n) { prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, n, "nxnative guest"); }
-// Lines of /proc/self/maps, counted in a stack buffer (no allocation: at the limit malloc may need a new mapping itself); vm.max_map_count read once
-int plat_maps_count(int *max) {
-    static _Atomic int mx;
-    if (max) {
-        int m = atomic_load(&mx);
-        if (!m) { char b[32]; int fd = open("/proc/sys/vm/max_map_count", O_RDONLY | O_CLOEXEC); ssize_t k = fd >= 0 ? read(fd, b, sizeof b - 1) : -1; if (fd >= 0) close(fd);
-                  m = k > 0 ? (b[k] = 0, atoi(b)) : 0; if (m <= 0) m = 65530; atomic_store(&mx, m); }   // (the kernel's default when it cannot be read)
-        *max = m;
-    }
-    int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
-    char b[16384]; ssize_t k; int n = 0;
-    while ((k = read(fd, b, sizeof b)) > 0) for (ssize_t i = 0; i < k; i++) n += b[i] == '\n';
-    close(fd);
-    return k < 0 ? -1 : n;
-}
-int64_t plat_footprint_bytes(void) {
-    char b[128]; int fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
-    ssize_t n = read(fd, b, sizeof b - 1); close(fd); if (n <= 0) return -1; b[n] = 0;
-    unsigned long long total, rss; if (sscanf(b, "%llu %llu", &total, &rss) != 2) return -1;
-    return (int64_t)(rss * (unsigned long long)getpagesize());
-}
 struct plat_zone { char unused; };
 static struct plat_zone g_zone;
 plat_zone_t *plat_zone_create(const char *name) { (void)name; return &g_zone; }   // Scudo's heap: the accounting goes by malloc_usable_size
@@ -340,21 +298,6 @@ void plat_thread_resume(plat_thread_t t) {
     int s; while ((s = atomic_load(&g_susp.state)) != SU_LEFT) futex_wait(&g_susp.state, s, NULL);
     atomic_store(&g_susp.tid, 0); atomic_store(&g_susp.state, SU_IDLE);
     pthread_mutex_unlock(&g_susp.mu);
-}
-static int task_stat(pid_t tid, char *b, size_t n) {
-    char p[64]; snprintf(p, sizeof p, "/proc/self/task/%d/stat", (int)tid);
-    int fd = open(p, O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
-    ssize_t k = read(fd, b, n - 1); close(fd); if (k <= 0) return -1; b[k] = 0; return 0;
-}
-int plat_thread_run_state(plat_thread_t t) {   // the state letter after the command name, in Mach's TH_STATE_* numbers
-    char b[512]; if (task_stat((pid_t)t, b, sizeof b)) return -1;
-    const char *p = strrchr(b, ')'); if (!p || !p[1] || !p[2]) return -1;
-    switch (p[2]) { case 'R': return 1; case 'T': case 't': return 2; case 'S': return 3; case 'D': return 4; case 'Z': case 'X': return 5; default: return -1; }
-}
-int64_t plat_thread_cpu_us(plat_thread_t t) {   // the thread's CPU-time clock: (~tid << 3) | CPUCLOCK_PERTHREAD | CPUCLOCK_SCHED
-    struct timespec ts; clockid_t c = (clockid_t)((~(unsigned)t << 3) | 4 | 2);
-    if (clock_gettime(c, &ts)) return -1;
-    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
 int plat_threads(plat_thread_t **list, unsigned *n) {
     DIR *d = opendir("/proc/self/task"); if (!d) return -1;
@@ -975,12 +918,7 @@ int plat_setxattr(const char *path, const char *name, const void *buf, size_t n)
 int plat_removexattr(const char *path, const char *name) { char x[256]; return xattr_absent(lremovexattr(path, xname(name, x, sizeof x))); }
 
 // ---- Device ----
-void plat_device_model(char *out, size_t n) {
-    char m[PROP_VALUE_MAX] = "", b[PROP_VALUE_MAX] = "";
-    __system_property_get("ro.product.manufacturer", b); __system_property_get("ro.product.model", m);
-    snprintf(out, n, "%s%s%s", b, *b && *m ? " " : "", m);
-}
-void plat_build_commit(char *out, size_t n) { const char *c = pn_env_get("DM_BUILD_COMMIT"); if (c && *c) snprintf(out, n, "%s", c); }   // the launcher passes the commit Gradle stamped into the APK (BuildConfig.NX_COMMIT)
+// plat_device_model and plat_build_commit live in crates/rt-horizon/src/plat/proc.rs.
 
 // ---- SHA-256 (FIPS 180-4) ----
 typedef struct { uint32_t h[8]; uint64_t len; uint8_t buf[64]; unsigned nbuf; } sha_state;
@@ -1024,16 +962,4 @@ void plat_sha256_final(uint8_t out[32], plat_sha256_t *c) {
 void plat_sha256(const void *p, size_t n, uint8_t out[32]) { plat_sha256_t c; plat_sha256_init(&c); plat_sha256_update(&c, p, n); plat_sha256_final(out, &c); }
 
 // ---- Sorting ----
-static void msort(uint8_t *a, uint8_t *t, size_t n, size_t sz, int (*cmp)(const void *, const void *)) {
-    if (n < 2) return;
-    size_t h = n / 2; msort(a, t, h, sz, cmp); msort(a + h * sz, t, n - h, sz, cmp);
-    size_t i = 0, j = h, k = 0;
-    while (i < h && j < n) { if (cmp(a + j * sz, a + i * sz) < 0) memcpy(t + k++ * sz, a + j++ * sz, sz); else memcpy(t + k++ * sz, a + i++ * sz, sz); }   // equal keys keep their order
-    while (i < h) memcpy(t + k++ * sz, a + i++ * sz, sz);
-    while (j < n) memcpy(t + k++ * sz, a + j++ * sz, sz);
-    memcpy(a, t, n * sz);
-}
-int plat_sort_stable(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
-    uint8_t *t = malloc(n * size ? n * size : 1); if (!t) return -1;
-    msort(base, t, n, size, cmp); free(t); return 0;
-}
+// plat_sort_stable lives in crates/rt-horizon/src/plat/sort.rs.
