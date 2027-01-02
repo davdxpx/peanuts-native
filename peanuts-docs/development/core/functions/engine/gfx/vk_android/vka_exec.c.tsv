@@ -113,3 +113,4 @@ branch	if (!PN_SCHED(pn_sched_replay_nice(&s, EXEC_LIVE_I32(replay_nice, PN_REPL
 branch	if (EXEC_DBG(PN_DBG_PARTLOG) && EXEC_LIVE_BOOL(partlog, 0) && g_nx)	sub_commit	4a1f23abf6	gone			replaced by EXEC_LIVE(partlog, 0) in the same debug condition
 branch	if (EXEC_DBG(PN_DBG_PARTLOG) && EXEC_LIVE_BOOL(partlog, 0))	chunk	4a1f23abf6	gone			replaced by EXEC_LIVE(partlog, 0) in the same debug condition
 branch	if (EXEC_DBG(PN_DBG_PARTLOG) && EXEC_LIVE_BOOL(partlog, 0))	chunk_check	4a1f23abf6	gone			replaced by EXEC_LIVE(partlog, 0) in the same debug condition
+function	chunk_pass_eff			moved	crates/rt-vk-backend/src/exec/cold.rs::pn_vkb_exec_rg_switches	crates/rt-vk-backend/src/exec/cold.rs::rg_switches_resolves_override_and_preserves_fields	Moved into Rust alongside PnRgShadowSwitches construction.

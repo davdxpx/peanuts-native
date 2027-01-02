@@ -70,9 +70,9 @@ static void skipwarn_frame(uint64_t f) {
     if (th <= 0 || g_skipw.fired) return;
     uint64_t dev[PN_VKB_SKIP_CAUSES], work, other; vka_draw_skips(dev, &work, &other);
     if (!pn_vkb_skip_warn(&g_skipw, f, work, dev, other, th)) return;
-    int mesh = g_skipw.largest == PN_VKB_SKIP_MESH;   // (the largest cause: this device has no mesh shading, which no driver choice here changes)
-    VRED("%d %% of draws skipped over the last %d frames (causes: %s): %s", g_skipw.pct, PN_VKB_SKIP_WINDOW, g_skipw.causes,
-         mesh ? "this GPU has no mesh shading, so some models are missing" : "the GPU driver may not suit this game");
+    char msg[384];
+    pn_vkb_exec_skip_warn_line(g_skipw.pct, g_skipw.largest, g_skipw.causes, msg, sizeof msg);
+    VRED("%s", msg);
     atomic_store_explicit(&g_skipw_pct, g_skipw.pct, memory_order_release);
 }
 // The launcher's notice (Native.skipStatus): "<percent> <causes>" once the warning fired, "" before; the buffer ends with a NUL
@@ -93,14 +93,14 @@ void gpb_set_frame(uint64_t f) {
     { if (atomic_load_explicit(&vka_synclog_n, memory_order_relaxed) > 0) VLOG("sync frame %llu begins at %.2f ms", (unsigned long long)f, (now_ns() % 1000000000000ull) / 1e6); }
     skipwarn_frame(f);
     warm_frame(f);   // PEANUTS
-    static uint64_t f0, d0, rp0, b0, sb0, ub0, s0, r0, o0, pc0, ch0, gt0, fw0;   // PEANUTS: sb0
-    int on = EXEC_LIVE(vk_stats, 1) != 0;
-    if (on && f - f0 >= 300) {
-        double n = (double)(f - f0);
-        if (f0) VLOG("replay up to frame %llu: per frame %.0f draws, %.0f render passes, %.0f clears / copies (%.0f in a pass), %.0f barriers (%.0f full, %.0f scoped), %.0f inline uniform updates, %.1f submissions (%.1f parts; switches %.2f chunk, %.2f gate, %.2f flush wait); recording %.2f ms a frame (%.2f us a draw)",   // PEANUTS: report both full and scoped barriers
-                     (unsigned long long)f, (g_stat_draws - d0) / n, (vka_n_rp - rp0) / n, (g_stat_ops - o0) / n, (g_n_pclear - pc0) / n, (vka_n_bar + vka_n_sbar - b0 - sb0) / n, (vka_n_bar - b0) / n, (vka_n_sbar - sb0) / n, (g_n_ub - ub0) / n, (g_n_sub - s0) / n, (g_n_sub - s0 + g_n_chunks - ch0) / n, (g_n_chunks - ch0 - (g_n_gate - gt0)) / n, (g_n_gate - gt0) / n, (g_n_fw - fw0) / n, (g_rec_ns - r0) / n / 1e6,
-                     g_stat_draws > d0 ? (g_rec_ns - r0) / 1e3 / (double)(g_stat_draws - d0) : 0.0);
-        { char pb[600]; void vka_draw_prof(char *b, size_t n, double draws); vka_draw_prof(pb, sizeof pb, (double)(g_stat_draws - d0)); if (pb[0]) VLOG("draw path per draw (us): %s", pb);
+    const PnVkbExecStats cur = {f, g_stat_draws, vka_n_rp, vka_n_bar, vka_n_sbar, g_n_ub, g_n_sub, g_rec_ns, g_stat_ops, g_n_pclear, g_n_chunks, g_n_gate, g_n_fw};
+    char summary[384];
+    double n = 0.0, dd = 0.0;
+    uint32_t st = pn_vkb_exec_frame_stats(EXEC_LIVE(vk_stats, 1) != 0, &cur,
+                                          summary, sizeof summary, &n, &dd);
+    if (st & PN_VKB_STATS_WINDOW) {
+        if (st & PN_VKB_STATS_LINE) VLOG("%s", summary);
+        { char pb[600]; void vka_draw_prof(char *b, size_t n, double draws); vka_draw_prof(pb, sizeof pb, dd); if (pb[0]) VLOG("draw path per draw (us): %s", pb);
           vka_enc_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
           vka_floor_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb);
           vka_rp_bar_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
@@ -114,11 +114,8 @@ void gpb_set_frame(uint64_t f) {
           pn_rg_replay_stats(&g_replay_stats, pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
           { void vka_tbuf_stats(char *b, size_t n, double frames); vka_tbuf_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb); }   // texel buffer views and copies (vka_draw.c)
           { void vka_draw_unplaced(char *b, size_t n); vka_draw_unplaced(pb, sizeof pb); if (pb[0]) VRED("%s", pb); } }   // draws and buffers lost to memory that is not placed, while the counts move (vka_draw.c)
-        { static uint64_t fc; if (f - fc >= 1800) { vka_disp_census(f); fc = f; } }   // (every 1,800 frames)
+        if (st & PN_VKB_STATS_CENSUS) vka_disp_census(f);   // (every 1,800 frames)
         vka_dobj_census(f);   // DM_VK_DISP_OBJ (its own interval)
-        f0 = f; d0 = g_stat_draws; rp0 = vka_n_rp; b0 = vka_n_bar; sb0 = vka_n_sbar; ub0 = g_n_ub; s0 = g_n_sub; r0 = g_rec_ns; o0 = g_stat_ops; pc0 = g_n_pclear; ch0 = g_n_chunks;   // PEANUTS: sb0
-        gt0 = g_n_gate;
-        fw0 = g_n_fw;
     }
 }
 uint64_t vka_frame(void) { return g_frame; }
@@ -128,26 +125,19 @@ void gpb_stats(uint64_t *passes, uint64_t *draws) { if (passes) *passes = g_stat
 void gpb_prepare(void) { vka_init(); }
 void gpb_sub_index(const uint64_t *h, int n) { (void)h; (void)n; }
 void gpb_exec_rest(const uint64_t *handles, int n) { (void)handles; (void)n; }
+_Static_assert(offsetof(qstate, serial) == 0 && offsetof(qstate, used) == 8, "qstate header layout");
 void vka_rp_queue_activate(uint64_t serial) {
-    if (S.serial == serial) goto hit;
-    for (int i = 0; i < NQS; i++) if (g_qs[i].serial == serial) { g_sp = &g_qs[i]; goto hit; }
-    if (!S.serial) { S.serial = serial; goto hit; }
-    int slot = -1;
-    for (int i = 0; i < NQS; i++)
-        if (&g_qs[i] != g_sp && (slot < 0 || (g_qs[slot].serial && (!g_qs[i].serial || g_qs[i].used < g_qs[slot].used)))) slot = i;
+    bool reset = false;
+    uint32_t slot = pn_vkb_exec_qslot_activate(g_qs, sizeof(qstate), NQS, (uint32_t)(g_sp - g_qs), serial, &g_q_use, &reset);
     g_sp = &g_qs[slot];
-    memset(g_sp, 0, sizeof *g_sp);
-    g_sp->serial = serial;
-hit:
-    S.used = ++g_q_use;
+    if (reset) {
+        memset(g_sp, 0, sizeof *g_sp);
+    }
+    S.serial = serial;
+    S.used = g_q_use;
 }
 void vka_rp_queue_forget(uint64_t serial) {
-    for (int i = 0; i < NQS; i++) {
-        if (g_qs[i].serial == serial) {
-            memset(&g_qs[i], 0, sizeof g_qs[i]);
-            break;
-        }
-    }
+    pn_vkb_exec_qslot_forget(g_qs, sizeof(qstate), NQS, serial);
     pn_vkb_targets_forget(serial);
 }
 // Drop finalized programs from every queue's bindings (crates/rt-nvn/src/bindings.rs).
@@ -160,7 +150,10 @@ static int prog_unbind(vka_dstate *d, const prog_t *p, uint64_t serial) {
 void vka_rp_prog_forget(const prog_t *p, uint64_t serial) {
     int active = prog_unbind(&S.d, p, serial) > 0, inactive = 0;
     for (int i = 0; i < NQS; i++) if (g_qs[i].serial && &g_qs[i] != g_sp && prog_unbind(&g_qs[i].d, p, serial)) inactive++;
-    if (active || inactive) { static unsigned n; if (!n++ || !(n & (n - 1))) VLOG("finalized program %p dropped from queue bindings (active queue %d, inactive queues %d; %u times so far)", (const void *)p, active, inactive, n); }
+    if (active || inactive) {
+        uint32_t n = pn_vkb_exec_prog_forget_log();
+        if (n) VLOG("finalized program %p dropped from queue bindings (active queue %d, inactive queues %d; %u times so far)", (const void *)p, active, inactive, n);
+    }
 }
 static void post(pop o) { pn_vkb_effect_post(&o); }
 // What the CPU does for a submission after its fence, the occlusion queries and the GPU's times: crates/rt-vk-backend/src/exec
@@ -249,14 +242,9 @@ void vka_perf_thread(int nice);   // rt-vk-backend diag/host/perf
 enum { NHREC = 16 };
 static struct { uint64_t fence, frame, queue, draws, ops, skipped, t_ns, sub_ns; } g_hrec[NHREC];
 static uint64_t g_sub_draws0, g_sub_ops0, g_sub_skip0, g_sub_t0;
+_Static_assert(sizeof(PnVkbHangRec) == sizeof(g_hrec[0]) && offsetof(PnVkbHangRec, sub_ns) == offsetof(typeof(g_hrec[0]), sub_ns), "hang ring layout");
 void vka_exec_hang_report(uint64_t fence) {
-    uint64_t t = now_ns();
-    for (uint64_t f = fence; f < fence + NHREC; f++) {
-        int i = (int)(f % NHREC); if (g_hrec[i].fence != f) continue;
-        // sub_ns 0: its commit had not returned from the submit yet (the submit that failed is this one's), so nothing of it after its last part split went to the queue. (Printed as "-1.00 s before" until 2026-11-10.) A submission cut at a GPU wait is entered at each of its commits: these are its latest
-        char line[256];
-        pn_rg_format_hang_sub(g_hrec[i].fence, g_hrec[i].frame, g_hrec[i].queue, g_hrec[i].draws, g_hrec[i].ops, g_hrec[i].skipped, g_hrec[i].t_ns, g_hrec[i].sub_ns, t, line, sizeof line);
-        VRED("%s", line); }
+    pn_vkb_exec_hang_dump((const PnVkbHangRec *)g_hrec, NHREC, fence, now_ns(), exec_red);
     unsigned k = (g_slot_i - 1) % NSLOT;
     pn_vkb_times_hang(k);
     vka_qtrace_dump();   // the scheduler's and the submissions' last events (replay_worker.rs, DM_VK_QS_TRACE)
@@ -470,13 +458,14 @@ int vka_rp_flush_wait(void) {
     g_n_fw++;   // a command buffer switch for the wait (the statistics' flush waits)
     return !r;
 }
-// DM_VK_CHUNK_PASS overrides the HAL default, including on drivers that avoid mid-pass splits.
-static int chunk_pass_eff(int set) { return set >= 0 ? set : g_chunks.pass_default; }
 // PEANUTS: DM_VK_RG_SHADOW: the part and pass switches this submission is replayed with, for the render graph to plan with (rt-vk-backend diag/host/rg_facts.rs)
 int vka_rg_switches(struct PnRgShadowSwitches *s) {
-    *s = (struct PnRgShadowSwitches){.chunk_draws = g_chunks.draws, .chunk_first_draws = g_chunks.first, .chunk_pass_draws = (uint32_t)chunk_pass_eff(SUB_LIVE(chunk_pass_draws, -1)), .max_parts = NCHUNK,
-                                     .pass_keep = vka_pass_keep(), .bar_keep = EXEC_LIVE(bar_keep, 1), .pass_clears = EXEC_LIVE(pass_clears, 1), .mdi_kinds = (uint32_t)(vka_mdi_gpu(0, NVN_DRAW_PRIMITIVE_TRIANGLES, 1, 16) | vka_mdi_gpu(1, NVN_DRAW_PRIMITIVE_TRIANGLES, 1, 20) << 1), .mdi_max_draws = V.props.limits.maxDrawIndirectCount, .tf_pass = vka_tf_q.mode > 0};
-    return g_cb != VK_NULL_HANDLE;
+    bool has_cb = g_cb != VK_NULL_HANDLE;
+    bool tf_pass = vka_tf_q.mode > 0;
+    bool m0 = vka_mdi_gpu(0, NVN_DRAW_PRIMITIVE_TRIANGLES, 1, 16) != 0;
+    bool m1 = vka_mdi_gpu(1, NVN_DRAW_PRIMITIVE_TRIANGLES, 1, 20) != 0;
+    return pn_vkb_exec_rg_switches(s, has_cb, g_chunks.draws, g_chunks.first, SUB_LIVE(chunk_pass_draws, -1), g_chunks.pass_default,
+                                   NCHUNK, vka_pass_keep(), EXEC_LIVE(bar_keep, 1), EXEC_LIVE(pass_clears, 1), m0, m1, V.props.limits.maxDrawIndirectCount, tf_pass);
 }
 static inline void chunk_check(void) {
     int gs = g_profile_split;   // DM_VK_GPUPROF_SPLIT: in the profiled frame a pass ends after every gs draws and opens again at the next one, with no new part
@@ -689,9 +678,8 @@ void vka_clear_outside(const vka_pclear *c) { pn_vkb_clear_outside((const PnVkbC
 // ---------- Copies ----------
 _Atomic uint64_t vka_swbcn_n[VKA_SWBCN_N];
 void vka_swbcn_line(unsigned long long frame) {
-    uint64_t c[VKA_SWBCN_N]; char buf[320];
-    for (int i = 0; i < VKA_SWBCN_N; i++) c[i] = atomic_load(&vka_swbcn_n[i]);
-    if (pn_rg_format_swbcn_line(frame, c, buf, sizeof buf)) VLOG("%s", buf);
+    char buf[320];
+    if (pn_vkb_exec_swbcn_line(frame, vka_swbcn_n, VKA_SWBCN_N, buf, sizeof buf)) VLOG("%s", buf);
 }
 _Static_assert(sizeof(PnVkbScratch) == sizeof(vka_span) && offsetof(PnVkbScratch, bytes) == offsetof(vka_span, ptr) && offsetof(PnVkbScratch, offset) == offsetof(vka_span, off), "scratch memory, as the Rust reads it");
 _Static_assert(VKA_SWBCN_COPIES == 0 && VKA_SWBCN_WAITS == 1 && VKA_SWBCN_T2B_REFUSED == 2 && VKA_SWBCN_T2T_REFUSED == 3 && VKA_SWBCN_MIRROR_SKIPPED == 5, "the counters copies.rs counts in");
@@ -813,8 +801,8 @@ static void rc_settle(void) { if (S.rc.gpu) pn_vkb_rc_settle(&S.rc); }
 static void rc_draw_begin(void) { if (S.rc.gpu) pn_vkb_rc_draw_begin(&S.rc); }
 static void rc_draw_end(void) { if (S.rc.gpu) pn_vkb_rc_draw_end(); }
 static void rcl_op(uint32_t op, const void *a) {   // DM_VK_RC_LOG, after the op ran
-    static int init; if (!init) { init = 1; g_rcl = EXEC_CFG(exec.rc_log_lines, 0); }
-    if (g_rcl <= 0) { g_rcl = 0; return; }
+    static int init;
+    if (!pn_vkb_exec_rcl_gate(&init, &g_rcl, init ? 0 : EXEC_CFG(exec.rc_log_lines, 0))) return;
     const PnVkbConditionLog l = {&g_rcl, g_frame, SUB_LIVE(log_from_frame, 0), g_stat_draws - g_sub_draws0, S.has_rt ? &S.rt : NULL, &S.rc,
                                  S.d.bst[NVN_SHADER_STAGE_FRAGMENT] ? S.d.bst[NVN_SHADER_STAGE_FRAGMENT] : S.d.bst[0] ? S.d.bst[0] : S.d.bst[7], S.d.cprog};
     pn_vkb_rc_log(&l, op, a);
@@ -866,7 +854,7 @@ static void mesh_before_draw(const uint8_t *p, const p_draw *d) {
     pn_vkb_quad_before_draw(&m, quad_storage);
 }
 int vka_mdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o) {
-    if (!vka_mesh_on()) return vka_gpu_addr(ind, 12, b, o) && !(*o & 3);   // virtual pool indirect mesh
+    if (!vka_mesh_on()) return pn_vkb_exec_mdx_aligned(vka_gpu_addr(ind, 12, b, o) != 0, *o);   // virtual pool indirect mesh
     return pn_vkb_mesh_arguments(ind, (uint64_t *)b, o);
 }
 typedef struct { VkCommandBuffer cb; uint32_t q; bool top; } seg_arg;
@@ -883,10 +871,9 @@ static int mdi_rest(uint32_t op, const void *a, uint32_t size) {   // (a multi-d
 }
 // The game's discards (by target: colour 0-7, depth-stencil) and tiled cache actions (by NVNtiledCacheAction 1-6, slot 0 for any other value) as the replay meets them, and the discards met inside an open render pass; the census line of the replay statistics (gpb_set_frame)
 static void hint_count(uint32_t op, const void *a) {
-    if (op == OP_TILED_CACHE) { int32_t act = ((const p_tiled_cache *)a)->action; g_replay_stats.tiled[act >= 1 && act <= 6 ? act : 0]++; return; }
-    const p_discard *d = a; int k = d->kind == DISCARD_DS ? 8 : d->index >= 0 && d->index < 8 ? d->index : -1;
-    if (k < 0) return;
-    g_replay_stats.discard[k]++; if (vka_rp_is_open()) g_replay_stats.in_pass++;
+    if (op == OP_TILED_CACHE) { pn_vkb_exec_hint_count(&g_replay_stats, true, ((const p_tiled_cache *)a)->action, false, 0, false); return; }
+    const p_discard *d = a;
+    pn_vkb_exec_hint_count(&g_replay_stats, false, 0, d->kind == DISCARD_DS, d->index, vka_rp_is_open());
 }
 static int oq_report(uint64_t ad, uint32_t t) {   // OP_REPORT_COUNTER(SAMPLES_PASSED): 1 = counted, 0 = the constant 1
     // On Qualcomm 891.14, closing the depth pass after a counted query keeps Ocarina of Time's cave geometry stable. Store and reload the attachments through vka_rp_end. The reported count and its completion fence still use the regular query path.

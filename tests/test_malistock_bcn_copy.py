@@ -145,8 +145,10 @@ class TestMaliStockBcnCopy(unittest.TestCase):
         self.assertLess(mirror.index("(bytes, bw, bh) = nvn_block(t.d.format);"), mirror.index("PnB2tMirrorIn {"))
         for field in ("ibpb: bytes.into(),", "bw: bw.into(),", "bh: bh.into(),"):
             self.assertIn(field, mirror)
-        # pairs past the table are still logged; the window line takes a lock
-        self.assertIn("pn_rg_format_swbcn_line(frame, c, buf, sizeof buf)", _func(self.exec_c, "void vka_swbcn_line(unsigned long long frame) {"))
+        # pairs past the table are still logged; the window line delegates through cold.rs and takes a lock
+        self.assertIn("pn_vkb_exec_swbcn_line(frame, vka_swbcn_n, VKA_SWBCN_N, buf, sizeof buf)", _func(self.exec_c, "void vka_swbcn_line(unsigned long long frame) {"))
+        cold_rs = (ROOT / "crates/rt-vk-backend/src/exec/cold.rs").read_text(encoding="utf-8")
+        self.assertIn("pn_rg_format_swbcn_line(frame, vals.as_ptr(), out, cap)", cold_rs)
         stats_rs = (ROOT / "crates/rt-rendergraph/src/stats.rs").read_text(encoding="utf-8")
         self.assertIn("self.overflow += 1;", stats_rs)
         self.assertIn("SWBCN_PREV.lock()", stats_rs)

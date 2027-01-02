@@ -28,6 +28,7 @@ pub mod blits;
 mod clear_shaders;
 pub mod clears;
 pub(crate) mod cmdhandle;
+pub mod cold;
 pub mod completion;
 pub mod conditions;
 pub mod copies;

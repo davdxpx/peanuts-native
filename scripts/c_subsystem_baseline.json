@@ -70,7 +70,7 @@
       "platform_lines": 12,
       "platform_exception": "x86_64 desktop replay (testlab level 2): cntvct() and tick_us() without the ARM64 counter"
     },
-    "engine/gfx/vk_android/vka_exec.c": 1098,
+    "engine/gfx/vk_android/vka_exec.c": 1085,
     "engine/gfx/vk_android/vka_fd_alias.h": 46,
     "engine/gfx/vk_android/vka_fg_backend.h": 27,
     "engine/gfx/vk_android/vka_fileback.h": {
