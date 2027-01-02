@@ -514,11 +514,11 @@ static void state(void) {
 }
 #ifdef NEW
 // A GPU-written image whose texture object the game's memory no longer holds, unused for longer than the sweep of the dead images waits: it stays while a texture ID of a pool that is alive
-// names a copy of the object, unless a newer image over the same storage was used or the system is short of memory
+// names a copy of the object, unless a newer image over the same storage was used, memory is urgent (a system trim warning), or pressed under critical trim / over the cache limit or byte cap
 static int orphans(void) {
-    enum { KEPT, NEVER_REGISTERED, CLEARED, POOL_GONE, NEWER_IMAGE, PRESSED, WARNED, LOW, CASES };
+    enum { KEPT, NEVER_REGISTERED, CLEARED, POOL_GONE, NEWER_IMAGE, PRESSED, WARNED, LOW, CRITICAL, CASES };
     static const char *names[CASES] = {"registered in a live pool", "never registered", "its texture ID cleared", "its pool finalized", "registered, with a newer image over its storage", "registered, the system stalls on memory",
-                                       "registered, a memory warning of the system's, no stall time to be read", "registered, little memory available, no stall time to be read"};
+                                       "registered, a memory warning of the system's, no stall time to be read", "registered, little memory available, no stall time to be read", "registered, little memory available under critical trim"};
     int wrong = 0;
     seed = 1, atomic_store(&live.img_dead, 1), atomic_store(&live.img_psi_enabled, 1);
     setup();
@@ -547,14 +547,16 @@ static int orphans(void) {
             frame += PN_TEX_TL_GPU_FRAMES;
             if (c == POOL_GONE) pool_gen[0]++;
             g_tc.budget.state.pressed = c == PRESSED;
-            memory_now.some = memory_now.full = -1, memory_now.available = c == LOW ? 1ull << 30 : 4ull << 30;
+            trim_now = c == CRITICAL ? PN_TEX_TRIM_CRITICAL : 0;
+            memory_now.some = memory_now.full = -1, memory_now.available = (c == LOW || c == CRITICAL) ? 1ull << 30 : 4ull << 30;
             pthread_mutex_lock(&g_tmu); prune(c == WARNED && !k); pthread_mutex_unlock(&g_tmu);
             if (c == POOL_GONE) pool_gen[0]--;
         }
+        trim_now = 0;
         int alive = 0;
         for (int i = 0; i < g_nlive; i++) alive |= g_live[i]->serial == serial;
         printf("%s: %s\n", names[c], alive ? "kept" : "evicted");
-        wrong += alive != (c == KEPT);
+        wrong += alive != (c == KEPT || c == PRESSED || c == LOW);
         treg(10 + c, NULL, NULL, 0);
         pool_gen[0] = 0, vka_tex_drop_pool(&pools[0]), pool_gen[0] = ++pool_gens;   // (none of its images is left for the next case)
     }

@@ -52,12 +52,32 @@ fn sweep_dead_cap(arm_driver: bool, force: bool, count: usize) -> usize {
     }
 }
 
-fn keeps_named_image(pressed: bool, urgent: bool) -> bool {
-    !pressed && !urgent
+/// Maximum total bytes of pool-registered orphaned GPU-written images kept while under
+/// non-urgent memory pressure (`pressed` with `trim_level < PN_TEX_TRIM_CRITICAL` and
+/// `total <= limit`), matching `LIGHTMAP_PROTECT_TOTAL_MAX` so 6-8 GB devices cannot
+/// accumulate unbounded stale pool targets.
+const ORPHAN_PROTECT_PRESSED_TOTAL_MAX: u64 = LIGHTMAP_PROTECT_TOTAL_MAX;
+
+fn keeps_named_image(pressed: bool, urgent: bool, trim_level: u32, over_limit: bool) -> bool {
+    if urgent {
+        return false;
+    }
+    !pressed || (trim_level < PN_TEX_TRIM_CRITICAL && !over_limit)
 }
 
-fn checks_registered(gone: bool, newer_fast: bool, pressed: bool, urgent: bool) -> bool {
-    (gone && keeps_named_image(pressed, urgent)) || (newer_fast && !urgent)
+fn orphan_named_within_cap(pressed: bool, kept_bytes: u64, size: u64) -> bool {
+    !pressed || kept_bytes.saturating_add(size) <= ORPHAN_PROTECT_PRESSED_TOTAL_MAX
+}
+
+fn checks_registered(
+    gone: bool,
+    newer_fast: bool,
+    pressed: bool,
+    urgent: bool,
+    trim_level: u32,
+    over_limit: bool,
+) -> bool {
+    (gone && keeps_named_image(pressed, urgent, trim_level, over_limit)) || (newer_fast && !urgent)
 }
 
 /// Maximum total bytes of pool-named baked lightmaps protected simultaneously under mild/moderate pressure.
@@ -1022,6 +1042,11 @@ impl Tex {
         let mut found = [(0u32, 0u64); 2];
         let mut marked = None;
         let mut pooled = (0u32, 0u64);
+        let mut orphan_kept_bytes = 0u64;
+        // SAFETY: the cache.
+        let (trim_level, limit) = unsafe { ((*b).state.trim.level, (*b).limit) };
+        // SAFETY: the cache.
+        let over_limit = limit != 0 && unsafe { self.total_bytes(c, frame) } > limit;
         let superseded_frames = if force || pressed {
             PN_TEX_TL_GPU_SUPERSEDED_PRESSED_FRAMES
         } else {
@@ -1067,9 +1092,13 @@ impl Tex {
             let newer = newer_any || newer_fast;
             let (last, size) = (im.last_frame, im.bytes);
             // the walk over the pools' textures is made once, at the first image whose object is gone (or superseded early).
-            // Early superseded eviction (< 120 frames) always checks pool registration unless VRAM is urgent, so active
-            // shadow/lightmap pool textures are not evicted after 8 frames under normal memory pressure.
-            let check_reg = checks_registered(gone, newer_fast, pressed, urgent);
+            // Early superseded eviction (< 120 frames) always checks pool registration unless VRAM is urgent.
+            // Orphaned GPU-written targets also check pool registration under non-urgent pressure when under the
+            // cache limit and below critical trim (capped to ORPHAN_PROTECT_PRESSED_TOTAL_MAX when pressed), so
+            // active baked lighting cubemaps and shadow/lightmap pool targets are not evicted under routine low
+            // MemAvailable (< 1536 MiB) and recreated blank.
+            let check_reg =
+                checks_registered(gone, newer_fast, pressed, urgent, trim_level, over_limit);
             let registered = check_reg && {
                 // SAFETY: the lock is held; it writes the images' `pool_frame`, and `im` is not used after it.
                 unsafe {
@@ -1082,6 +1111,8 @@ impl Tex {
                 pooled.1 += size;
                 continue;
             }
+            let keep_orphan =
+                gone && registered && orphan_named_within_cap(pressed, orphan_kept_bytes, size);
             let kind = dead_kind_with_age(
                 frame,
                 last,
@@ -1090,12 +1121,15 @@ impl Tex {
                 waits,
                 newer,
                 gone,
-                registered,
+                keep_orphan,
                 superseded_frames,
                 orphan_frames,
             );
             let (n, bytes) = match kind {
-                0 if registered => &mut pooled,
+                0 if keep_orphan => {
+                    orphan_kept_bytes = orphan_kept_bytes.saturating_add(size);
+                    &mut pooled
+                }
                 0 => continue,
                 _ => {
                     dead.push((at, kind));
@@ -2277,10 +2311,25 @@ mod tests {
 
     #[test]
     fn urgent_does_not_keep_named_dead_images() {
-        assert!(keeps_named_image(false, false));
-        assert!(!keeps_named_image(true, false));
-        assert!(!keeps_named_image(false, true));
-        assert!(!keeps_named_image(true, true));
+        // Unpressed non-urgent keeps pool-registered orphans.
+        assert!(keeps_named_image(false, false, PN_TEX_TRIM_NONE, false));
+        assert!(keeps_named_image(false, false, PN_TEX_TRIM_CRITICAL, true));
+        // Pressed non-urgent keeps pool-registered orphans only while below critical trim and under limit.
+        assert!(keeps_named_image(true, false, PN_TEX_TRIM_NONE, false));
+        assert!(keeps_named_image(true, false, PN_TEX_TRIM_TIGHT, false));
+        assert!(!keeps_named_image(true, false, PN_TEX_TRIM_CRITICAL, false));
+        assert!(!keeps_named_image(true, false, PN_TEX_TRIM_NONE, true));
+        assert!(!keeps_named_image(true, false, PN_TEX_TRIM_CRITICAL, true));
+        // Urgent always evicts.
+        assert!(!keeps_named_image(false, true, PN_TEX_TRIM_NONE, false));
+        assert!(!keeps_named_image(true, true, PN_TEX_TRIM_NONE, false));
+        // Byte cap applies under pressed pressure only.
+        let cap = ORPHAN_PROTECT_PRESSED_TOTAL_MAX;
+        assert!(orphan_named_within_cap(false, cap, cap));
+        assert!(orphan_named_within_cap(true, 0, cap));
+        assert!(orphan_named_within_cap(true, cap - 1024, 1024));
+        assert!(!orphan_named_within_cap(true, cap, 1));
+        assert!(!orphan_named_within_cap(true, cap - 1024, 1025));
     }
 
     #[test]
@@ -2977,8 +3026,12 @@ mod tests {
             dead_kind(cur, old + 1, true, false, false, true, false, false),
             0
         );
-        // Orphaned image still referenced by a live texture pool is kept when not pressed/urgent.
-        assert!(keeps_named_image(false, false));
+        // Orphaned image still referenced by a live texture pool is kept unless urgent,
+        // or pressed with critical trim / over limit.
+        assert!(keeps_named_image(false, false, PN_TEX_TRIM_NONE, false));
+        assert!(keeps_named_image(true, false, PN_TEX_TRIM_TIGHT, false));
+        assert!(!keeps_named_image(true, false, PN_TEX_TRIM_CRITICAL, false));
+        assert!(!keeps_named_image(true, false, PN_TEX_TRIM_NONE, true));
         assert_eq!(
             dead_kind(cur, old, true, false, false, false, true, true),
             0
@@ -2986,14 +3039,79 @@ mod tests {
         // Superseded image goes even if registered, once rest + fence + busy guards pass.
         assert_eq!(dead_kind(cur, old, true, false, false, true, true, true), 2);
         // Early superseded eviction checks pool registration unless VRAM is urgent;
-        // orphaned eviction skips the check when pressed or urgent.
-        assert!(checks_registered(false, true, false, false));
-        assert!(checks_registered(false, true, true, false));
-        assert!(!checks_registered(false, true, true, true));
-        assert!(!checks_registered(false, true, false, true));
-        assert!(checks_registered(true, false, false, false));
-        assert!(!checks_registered(true, false, true, false));
-        assert!(!checks_registered(true, false, false, true));
+        // orphaned eviction checks pool registration unless urgent or pressed at critical trim / over limit.
+        assert!(checks_registered(
+            false,
+            true,
+            false,
+            false,
+            PN_TEX_TRIM_NONE,
+            false
+        ));
+        assert!(checks_registered(
+            false,
+            true,
+            true,
+            false,
+            PN_TEX_TRIM_CRITICAL,
+            true
+        ));
+        assert!(!checks_registered(
+            false,
+            true,
+            true,
+            true,
+            PN_TEX_TRIM_NONE,
+            false
+        ));
+        assert!(!checks_registered(
+            false,
+            true,
+            false,
+            true,
+            PN_TEX_TRIM_NONE,
+            false
+        ));
+        assert!(checks_registered(
+            true,
+            false,
+            false,
+            false,
+            PN_TEX_TRIM_NONE,
+            false
+        ));
+        assert!(checks_registered(
+            true,
+            false,
+            true,
+            false,
+            PN_TEX_TRIM_TIGHT,
+            false
+        ));
+        assert!(!checks_registered(
+            true,
+            false,
+            true,
+            false,
+            PN_TEX_TRIM_CRITICAL,
+            false
+        ));
+        assert!(!checks_registered(
+            true,
+            false,
+            true,
+            false,
+            PN_TEX_TRIM_NONE,
+            true
+        ));
+        assert!(!checks_registered(
+            true,
+            false,
+            false,
+            true,
+            PN_TEX_TRIM_NONE,
+            false
+        ));
     }
 
     #[test]
