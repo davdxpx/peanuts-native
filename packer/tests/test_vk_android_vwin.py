@@ -122,9 +122,20 @@ class VirtualPoolWindow(unittest.TestCase):
         self.assertEqual(out[7], f'capture 1 0 1 {0x750} {0x600}')
 
     def test_file_backed_pools_leave_room_on_the_flash(self):
-        fb = c_function(VKA / 'vka_mem.c', 'void dm_gfx_pool_fileback(')
-        self.assertIn('PN_MEM_BSS_DISK_RESERVE', fb)
-        self.assertIn('!free_b', fb)
+        vka_mem = (VKA / 'vka_mem.c').read_text(encoding='utf-8')
+        m_wrap = re.search(r'^void dm_gfx_pool_fileback\([^\n]*', vka_mem, re.M)
+        self.assertIsNotNone(m_wrap, 'dm_gfx_pool_fileback not found in vka_mem.c')
+        self.assertIn('pn_mem_fb_pool_move(', m_wrap.group(0))
+        fb_rs = (REPO / 'crates/rt-memory/src/fileback_ctl.rs').read_text(encoding='utf-8')
+        m_fn = re.search(r'^pub unsafe extern "C" fn pn_mem_fb_pool_move\(', fb_rs, re.M)
+        self.assertIsNotNone(m_fn, 'pn_mem_fb_pool_move not found in fileback_ctl.rs')
+        m_next = re.search(r'^pub (?:unsafe )?extern "C" fn ', fb_rs[m_fn.end():], re.M)
+        body = fb_rs[m_fn.start():m_fn.end() + m_next.start()] if m_next else fb_rs[m_fn.start():]
+        self.assertIn('PN_MEM_BSS_DISK_RESERVE', body)
+        self.assertIn('free_b == 0', body)
+        self.assertIn('free_b < size + reserve_b', body)
+        self.assertIn('PnBssDecision::LowDisk', body)
+        self.assertIn('PnBssDecision::DiskUnknown', body)
 
 
 if __name__ == '__main__':
