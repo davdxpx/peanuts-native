@@ -1,7 +1,5 @@
 # Official Turnip Driver Integration (`:official-turnip`)
 
-Target repository path: `peanuts-docs/development/core/official-turnip-driver.md`
-
 Status: Design specification (implementation-ready)
 
 This specification defines how Peanuts Native integrates the official `davdxpx/peanuts-turnip` driver release channel (currently `T14`) as a first-class, SHA-256-verified logical driver slot (`:official-turnip`), with automatic Adreno variant selection, strict non-Adreno exclusion, boot-loop fallback, atomic update safety, and clean UI/HUD presentation.
@@ -77,7 +75,7 @@ The client parser must handle these real properties observed in `T14`:
 3. **`minApi: 34` on `a8xx-gen8`:** The selector must filter out any variant with `minApi > Build.VERSION.SDK_INT` before choosing, falling back to `universal` (`minApi: 31`).
 4. **Bucket specificity in `recommendedEnv`:** In `a6xx-opt` and `a8xx-gen8`, the broad catch-all bucket (`a6xx` / `a8xx`) sets `TU_UBO_SUBVEC4_LDC: "1"` while the narrower chip buckets (`a610-a619`, `a630-a640`, `a650-a660`, `a810-a829`, `a830-a840`) set `"0"`. The resolver must pick the bucket with the **smallest `chips.length`** matching the detected chip.
 5. **Missing `author` and `queryResultStride` fields:** `T14` omits `author` (UI displays `"by davdxpx"` from the official channel definition, or `manifest.author` when present in a future schema) and omits `queryResultStride`.
-6. **Conflict on `TU_OQ_WFI` (plus runtime override bugs found on Thor):** `T14` `manifest.json` sets `TU_OQ_WFI: "0"` in every `recommendedEnv` bucket, while `crates/rt-vk-backend/src/driver_env.rs:50-56` emits `TU_OQ_WFI=2` whenever `meta.json` reports `"supportsQueryWaitSkip": true` (and unconditionally emits that log note even when `TU_OQ_WFI=0` is already set). Additionally, `crates/rt-vk-backend/src/exec/queries.rs:400-409` computes `query_wait_skip() || pn_rt_config_tu_oq_wfi2_env()`, ignoring an explicit `TU_OQ_WFI=0` env override. See Section 9 (Open Question 1) and `IMPLEMENTATION-TICKETS.md` Section 1 for the exact precedence rule and required fix.
+6. **Conflict on `TU_OQ_WFI` (plus runtime override bugs found on Thor):** `T14` `manifest.json` sets `TU_OQ_WFI: "0"` in every `recommendedEnv` bucket, while `crates/rt-vk-backend/src/driver_env.rs:50-56` emits `TU_OQ_WFI=2` whenever `meta.json` reports `"supportsQueryWaitSkip": true` (and unconditionally emits that log note even when `TU_OQ_WFI=0` is already set). Additionally, `crates/rt-vk-backend/src/exec/queries.rs:400-409` computes `query_wait_skip() || pn_rt_config_tu_oq_wfi2_env()`, ignoring an explicit `TU_OQ_WFI=0` env override. See Section 9 (Open Question 1) for the exact precedence rule and required fix.
 
 ## 2. The `:official-turnip` Logical Slot
 

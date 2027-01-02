@@ -1,7 +1,5 @@
 # Declarative Kit Controls and Device Rules
 
-Target repository path: `peanuts-docs/development/core/kit-controls.md`
-
 Status: Design specification (implementation-ready)
 
 This specification defines declarative custom controls (`[[controls]]`) and hardware-conditioned default rules (`[[device_rules]]`) for `.pnk` (`format = "pnk/1"`) game kits. The goal is to let a game kit expose safe, typed, controller-friendly settings in both the launcher (`GameSettings.java`) and the in-game Performance tab (`InGamePanel.java` / `SidePanel.java`) without adding title-specific branches to core engine code or reintroducing flat environment-variable bags.
@@ -680,4 +678,4 @@ note = "High-headroom default for Adreno 8xx with 12 GB+ RAM; device verificatio
 
 1. **Companion flag persistence scope:** Should `companion_flag` controls persist in DSMod's existing flag store or in `KitControlsModel`'s per-title preference file as the single source of truth pushed on connect? I recommend `KitControlsModel` owns persistence and pushes values onto the companion flag bus on connect so "Use recommended" resets both cleanly.
 2. **Dynamic `DM_VK_TEX_SOFT` pairing:** Setting `DM_VK_TEX_SOFT_LEVELS` to `"0"` should either imply `DM_VK_TEX_SOFT=0` automatically in `rt-config` or require a small helper rule when `tex_soft_levels == 0` so kits do not need two separate controls.
-3. **Ocarina of Time build hashes and `patch_option` IDs:** Exact `v65536` / `v131072` build SHA-256 / module IDs and any `option_patch` rows live outside `E:\cc-wave2` in `davdxpx/peanuts-kits` and must be confirmed when authoring the pilot kit.
+3. **Ocarina of Time build hashes and `patch_option` IDs:** Exact `v65536` / `v131072` build SHA-256 / module IDs and any `option_patch` rows live outside this repository in `davdxpx/peanuts-kits` and must be confirmed when authoring the pilot kit.
