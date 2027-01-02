@@ -337,7 +337,7 @@ pub static ZEROFG: PnVkbFgBackend = PnVkbFgBackend {
     load,
     ready: None,
     build,
-    begin,
+    begin: Some(begin),
     input,
     record,
     free,

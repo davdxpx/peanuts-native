@@ -386,13 +386,25 @@ class FrameGenUiAndHalTests(unittest.TestCase):
                 f"-I{gen_inc}",
                 f"-I{ROOT / 'engine/peanuts/profile'}",
                 f"-I{ROOT / 'engine/include'}",
+                f"-I{ROOT / 'engine/gfx/vk_android'}",
                 f"-I{ROOT / 'engine/gfx/nvn/include'}",
                 f"-I{ROOT / 'third_party/vulkan-headers/include'}",
                 f"-I{ROOT / 'engine/host'}",
             ]
             c_files = [
-                str(ROOT / "engine/gfx/vk_android/vka_framegen.c"),
+                str(ROOT / "archive/c-reference/engine/gfx/vk_android/vka_framegen.c"),
             ]
+            fg_rs = (ROOT / "crates/rt-vk-backend/src/diag/host/framegen.rs").read_text(encoding="utf-8")
+            for sym in (
+                "pub extern \"C\" fn nxhost_framegen_enabled(",
+                "pub extern \"C\" fn nxhost_framegen_set(",
+                "pub unsafe extern \"C\" fn nxhost_framegen_status(",
+                "pub extern \"C\" fn nxhost_framegen_backend(",
+                "pub unsafe extern \"C\" fn nxhost_framegen_backend_set(",
+                "pub unsafe extern \"C\" fn vka_fg_image_new(",
+                "pub unsafe extern \"C\" fn vka_fg_frame(",
+            ):
+                self.assertIn(sym, fg_rs)
             variants = [
                 ("lsfg_on_rust_on", ["-DNX_LSFG", "-DPN_HAS_RT_FRAMEGEN=1", "-DPN_HAS_RT_GPU_HAL=1"]),
                 ("lsfg_on_rust_off", ["-DNX_LSFG", "-DPN_HAS_RT_FRAMEGEN=0", "-DPN_HAS_RT_GPU_HAL=0"]),

@@ -23,7 +23,6 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 VKA_DIR = ROOT / "engine" / "gfx" / "vk_android"
 TRACK_B_C_FILES = (
-    "vka_framegen.c",
     "vka_dev.c",
     "vka_present.c",
     "vka_tex.c",
@@ -63,7 +62,7 @@ class HalRtMigrationTests(unittest.TestCase):
 
     def test_vka_ctl_syncs_pn_live_controls_and_framegen_queries_hal(self) -> None:
         ctl = (ROOT / "crates/rt-vk-backend/src/diag/live_switches.rs").read_text(encoding="utf-8")
-        fg_c = (VKA_DIR / "vka_framegen.c").read_text(encoding="utf-8")
+        fg_rs = (ROOT / "crates/rt-vk-backend/src/diag/host/framegen.rs").read_text(encoding="utf-8")
 
         self.assertIn("live.$field.store($value, Release)", ctl)
         self.assertIn("live.generation.fetch_add(1, AcqRel);", ctl)
@@ -77,9 +76,9 @@ class HalRtMigrationTests(unittest.TestCase):
             self.assertIn(f'b"{key}" => set!({field}, ', ctl)
         self.assertRegex(ctl, r'b"DM_LSFG_FLOW" => set!\(\s*lsfg_flow_pct,')
 
-        self.assertIn('#include "vka_hal.h"', fg_c)
-        self.assertIn("vka_hal_recommended_flow_pct()", fg_c)
-        self.assertNotIn("flow ? flow / 100.0f : 1.0f", fg_c)
+        self.assertIn("use rt_gpu_hal::state::vka_hal_recommended_flow_pct;", fg_rs)
+        self.assertIn("vka_hal_recommended_flow_pct()", fg_rs)
+        self.assertNotIn("flow ? flow / 100.0f : 1.0f", fg_rs)
 
     def test_vka_tex_and_draw_route_through_hal_and_rt_config(self) -> None:
         tex_c = (VKA_DIR / "vka_tex.c").read_text(encoding="utf-8")
@@ -115,7 +114,6 @@ class HalRtMigrationTests(unittest.TestCase):
             "engine/gfx/vk_android/vka_tex.c",
             "engine/gfx/vk_android/vka_exec.c",
             "engine/gfx/vk_android/vka_mem.c",
-            "engine/gfx/vk_android/vka_framegen.c",
         ):
             self.assertIn(required, migrated)
         self.assertGreaterEqual(len(migrated), 39)
@@ -199,7 +197,7 @@ class HalRtMigrationTests(unittest.TestCase):
         vka_hal_h = (VKA_DIR / "vka_hal.h").read_text(encoding="utf-8")
         hal_live_rs = (ROOT / "crates/rt-gpu-hal/src/live.rs").read_text(encoding="utf-8")
         pace = (ROOT / "crates/rt-vk-backend/src/diag/host/perf/pace.rs").read_text(encoding="utf-8")
-        vka_fg_c = (VKA_DIR / "vka_framegen.c").read_text(encoding="utf-8")
+        vka_fg_rs = (ROOT / "crates/rt-vk-backend/src/diag/host/framegen.rs").read_text(encoding="utf-8")
         vka_dev_c = (VKA_DIR / "vka_dev.c").read_text(encoding="utf-8")
 
         for sym in ("vka_hal_live_adapt_tick", "vka_hal_live_lsfg_flow_pct", "vka_hal_live_lsfg_paused"):
@@ -208,8 +206,8 @@ class HalRtMigrationTests(unittest.TestCase):
 
         self.assertIn("vka_hal_live_adapt_tick(status, 0, 0)", pace)
         self.assertIn("vka_shadow_stats(", pace)
-        self.assertIn("vka_hal_live_lsfg_flow_pct()", vka_fg_c)
-        self.assertIn("vka_hal_live_lsfg_paused()", vka_fg_c)
+        self.assertIn("vka_hal_live_lsfg_flow_pct()", vka_fg_rs)
+        self.assertIn("vka_hal_live_lsfg_paused()", vka_fg_rs)
         self.assertIn("vka_hal_defaults()->skip_timeline_probe", vka_dev_c)   # the RADV rule is the HAL's (crates/rt-gpu-hal defaults.rs)
         self.assertIn("skip_timeline_probe: input.driver_id == VK_DRIVER_ID_MESA_RADV",
                       (Path(__file__).resolve().parents[1] / "crates/rt-gpu-hal/src/defaults.rs").read_text(encoding="utf-8"))

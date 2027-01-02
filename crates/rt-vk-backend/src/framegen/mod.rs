@@ -10,6 +10,7 @@ mod host_state;
 mod kernels;
 mod load;
 mod lsfg31;
+/// cbindgen:ignore
 mod lsfg31_chain;
 #[cfg(test)]
 mod tests;
@@ -496,17 +497,18 @@ unsafe extern "C" fn debug_images(out: *mut PnVkbFgDebugImage, max: c_int) -> c_
 /// `vka_fg_backend` (`vka_fg_backend.h`): handles are pointers there and numbers here, of the same 64 bits.
 #[repr(C)]
 pub struct PnVkbFgBackend {
-    name: *const c_char,
-    slots: c_int,
-    uses_flow: c_int,
-    load: unsafe extern "C" fn(*mut c_char, c_int) -> c_int,
-    ready: Option<unsafe extern "C" fn(*mut c_char, c_int) -> c_int>,
-    build: unsafe extern "C" fn(PnVkbFgSize, c_int, *const *const PnTexImg, *const u64) -> c_int,
-    begin: unsafe extern "C" fn(*mut c_void),
-    input: unsafe extern "C" fn(u64) -> u64,
-    record: unsafe extern "C" fn(*mut c_void, u32, u64, c_int, usize) -> usize,
-    free: unsafe extern "C" fn(),
-    debug_images: Option<unsafe extern "C" fn(*mut PnVkbFgDebugImage, c_int) -> c_int>,
+    pub(crate) name: *const c_char,
+    pub(crate) slots: c_int,
+    pub(crate) uses_flow: c_int,
+    pub(crate) load: unsafe extern "C" fn(*mut c_char, c_int) -> c_int,
+    pub(crate) ready: Option<unsafe extern "C" fn(*mut c_char, c_int) -> c_int>,
+    pub(crate) build:
+        unsafe extern "C" fn(PnVkbFgSize, c_int, *const *const PnTexImg, *const u64) -> c_int,
+    pub(crate) begin: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub(crate) input: unsafe extern "C" fn(u64) -> u64,
+    pub(crate) record: unsafe extern "C" fn(*mut c_void, u32, u64, c_int, usize) -> usize,
+    pub(crate) free: unsafe extern "C" fn(),
+    pub(crate) debug_images: Option<unsafe extern "C" fn(*mut PnVkbFgDebugImage, c_int) -> c_int>,
 }
 
 // SAFETY: constants and functions that lock what they share.
@@ -521,7 +523,7 @@ pub static vka_fg_lsfg4: PnVkbFgBackend = PnVkbFgBackend {
     load,
     ready: Some(ready),
     build,
-    begin,
+    begin: Some(begin),
     input,
     record,
     free,

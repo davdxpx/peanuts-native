@@ -313,7 +313,9 @@ public class DisplayTest {
 
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_requested_frame_generation_state_precedes_rendering(self):
-        text = (ROOT / 'engine/gfx/vk_android/vka_framegen.c').read_text()
+        fg_rs = (ROOT / 'crates/rt-vk-backend/src/diag/host/framegen.rs').read_text(encoding='utf-8')
+        self.assertIn('pub extern "C" fn nxhost_framegen_enabled() -> c_int {\n    settings_init();\n    c_int::from(G_ON.load(Ordering::SeqCst) > 0)\n}', fg_rs)
+        text = (ROOT / 'archive/c-reference/engine/gfx/vk_android/vka_framegen.c').read_text()
         init = text[text.index('static void settings_sync('):text.index('// let window display policy')]
         requested = text[text.index('int nxhost_framegen_enabled(void) {'):text.index('void nxhost_framegen_set(')]
         setter = text[text.index('void nxhost_framegen_set('):text.index('int nxhost_framegen_status(')]
@@ -360,7 +362,11 @@ int main(void) {
 
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_frame_generation_waits_only_for_submitted_inputs(self):
-        src = (ROOT / 'engine/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
+        fg_rs = (ROOT / 'crates/rt-vk-backend/src/diag/host/framegen.rs').read_text(encoding='utf-8')
+        self.assertIn('if fg.fr[k].submitted {', fg_rs)
+        self.assertIn('if vka_hung() != 0 {', fg_rs)
+        self.assertLess(fg_rs.index('should_prewait('), fg_rs.index('libc::pthread_mutex_lock(qmu);'))
+        src = (ROOT / 'archive/c-reference/engine/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
         reuse = src.index('    if (F.fr[k].submitted) {', src.index('pn_vkb_slot_create('))
         submit = src.index('    F.fr[k].submitted = r == VK_SUCCESS;', reuse)
         hang = src.rindex('\n', 0, src.index('if (vka_hung()) { vka_tex_drop(im); F.fr[k].submitted = 0;'))

@@ -67,11 +67,13 @@ class Wiring(unittest.TestCase):
         for k in ('#pragma weak nxhost_framegen_backend\n', '#pragma weak nxhost_framegen_backend_set', 'Java_dev_peanuts_app_Native_frameGenBackend(',
                   'Java_dev_peanuts_app_Native_frameGenBackendSet('):
             self.assertIn(k, launch)
-        fg = read(ROOT / 'engine/gfx/vk_android/vka_framegen.c')
-        self.assertIn('if (F.state && pn_fg_backend_switch(live, F.ask)) {', fg)
-        self.assertIn('if (F.state < 0) { F.state = pn_fg_backend_state_when_off(F.state); F.be = NULL; atomic_store(&g_backend, -1); }', fg,
+        fg = read(ROOT / 'crates/rt-vk-backend/src/diag/host/framegen.rs')
+        self.assertIn('if fg.state != 0 && pn_fg_backend_switch(live, fg.ask) != 0 {', fg)
+        self.assertIn('fg.state = pn_fg_backend_state_when_off(fg.state);', fg,
                       'Off after a failure says off, and the next on tries again')
-        self.assertIn('return L.mods.n || pn_vkb_lsfg31_load(why, n);', fg, 'switching back to LSFG reads the DLL once')
+        self.assertIn('G_BACKEND.store(-1, Ordering::SeqCst);', fg)
+        self.assertIn('if lock(&LSFG_STATE).mods.count != 0 {', fg, 'switching back to LSFG reads the DLL once')
+        self.assertIn('pn_vkb_lsfg31_load(why, n)', fg)
 
     def test_a_picked_dll_stays(self):
         lsfg = read(SRC / 'Lsfg.java')

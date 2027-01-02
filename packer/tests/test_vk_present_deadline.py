@@ -390,11 +390,19 @@ int main(void) {
         switch = replay.index('    if (!vka_enc_part(', args)
         chunk = replay[args:replay.index('    uint32_t part =', args)] + replay[switch:replay.index('    g_chunk_d0 =', switch)]
         replay = replay[start:replay.index('    vka_gbar_cb(g_cb);', start)]
-        frame = (ROOT / 'engine/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
-        start = frame.index('    VkCommandBuffer cb = F.fr[k].cb;')
-        begin = frame[start:frame.index('    vka_barrier(cb);', start)]
-        stop = frame.index('    r = vk.vkEndCommandBuffer(cb);', start)
-        end = frame[stop:frame.index('    VkPipelineStageFlags st', stop)]
+        frame = (ROOT / 'crates/rt-vk-backend/src/diag/host/framegen.rs').read_text(encoding='utf-8')
+        start = frame.index('    let cb = fg.fr[k].cb;')
+        begin = frame[start:frame.index('        unsafe { super::replay::barrier(cb,', start)]
+        stop = frame.index('        r = unsafe { vk::vkEndCommandBuffer(cb) };', start)
+        end = frame[stop:frame.index('        let mut inst_h: Handle', stop)]
+        assert 'if r == VK_SUCCESS {' in begin
+        assert 'let mut r = unsafe { pn_vkb_slot_begin(cb, fg.fr[k].fence, null_mut(), None) };' in begin
+        assert 'if r == VK_SUCCESS {' in end
+        frame_c = (ROOT / 'archive/c-reference/engine/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
+        start_c = frame_c.index('    VkCommandBuffer cb = F.fr[k].cb;')
+        begin = frame_c[start_c:frame_c.index('    vka_barrier(cb);', start_c)]
+        stop_c = frame_c.index('    r = vk.vkEndCommandBuffer(cb);', start_c)
+        end = frame_c[stop_c:frame_c.index('    VkPipelineStageFlags st', stop_c)]
         self.run_slot(r"""#include <vulkan/vulkan_core.h>
 #include <assert.h>
 #include <stdbool.h>

@@ -131,7 +131,7 @@ class ConformanceApkTests(unittest.TestCase):
             self.assertIn(sym, hdr)
 
         self.assertFalse((ROOT / "engine" / "gfx" / "vk_android" / "lsfg" / "lsfg_dll.c").exists(), "one reader of the DLL, in Rust")
-        framegen = (ROOT / "engine" / "gfx" / "vk_android" / "vka_framegen.c").read_text(encoding="utf-8")
+        framegen = (ROOT / "crates" / "rt-vk-backend" / "src" / "diag" / "host" / "framegen.rs").read_text(encoding="utf-8")
         self.assertIn("pn_vkb_lsfg31_load(why, n)", framegen)
         self.assertIn("pn_vkb_lsfg31_ready(", framegen)
 
@@ -625,7 +625,6 @@ public class ConformanceDriver {
             common = ["-fsyntax-only", "-std=gnu11", "-Wall", "-Wno-unused-function", "-Wno-format", "-D_GNU_SOURCE", "-DNX_COOP_VENDOR=1"]
 
             checks = [
-                (["-DNX_LSFG", "-DPN_HAS_RT_FRAMEGEN=1", "-DPN_HAS_RT_GPU_HAL=1"], ROOT / "engine/gfx/vk_android/vka_framegen.c"),
                 (["-DPN_HAS_RT_GPU_HAL=1"], ROOT / "engine/gfx/vk_android/vka_tex.c"),
                 ([], ROOT / "app/src/main/cpp/nxlaunch.c"),
             ]

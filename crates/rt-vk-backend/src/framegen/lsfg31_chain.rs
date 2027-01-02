@@ -2647,7 +2647,7 @@ mod ffi {
     use crate::diag::host::vk::{vkGetDeviceProcAddr, vkGetPhysicalDeviceProperties2, vka_fn};
 
     unsafe extern "C" {
-        fn vka_queue_idle() -> c_int;
+        safe fn vka_queue_idle() -> c_int;
     }
 
     static G_DUMMY: DummyState = DummyState::new();
@@ -2717,7 +2717,7 @@ mod ffi {
             unsafe { libc::pthread_mutex_unlock(lock) };
             if r == 0 {
                 // SAFETY: CPU wait so any gate holding the queue opens.
-                if unsafe { vka_queue_idle() } == 0 {
+                if vka_queue_idle() == 0 {
                     r = VK_TIMEOUT;
                 }
             }

@@ -105,6 +105,7 @@ vka_fns vk;
 vka_dev V = {.qmu = PTHREAD_MUTEX_INITIALIZER};
 void *vka_fn(const char *name) { VKA_INSTANCE_FNS(VKA_NAMED) VKA_DEVICE_FNS(VKA_NAMED) return NULL; }   // the table's function of that name as it is now, and the device, for rt-vk-backend diag/host
 PnVkbReplayDevice vka_replay_device(void) { return (PnVkbReplayDevice){V.pd, V.dev, V.q, &V.qmu, V.props.deviceName, V.qf, V.sb_align, V.push_desc, V.vin_dyn, V.null_desc, V.placed, V.fd_alias, V.perf_hint != NULL, DM_GAME_ID, DM_GAME_BASELINE}; }
+void vka_fg_handles(VkInstance *i, VkSemaphore *t, PFN_vkGetInstanceProcAddr *g, PFN_vkEnumerateInstanceVersion *e) { *i = V.inst; *t = V.tl; *g = vk.vkGetInstanceProcAddr; *e = vk.vkEnumerateInstanceVersion; }
 static int g_state;   // 0 not tried, 1 up, -1 failed
 static int g_fault_on;   // VK_EXT_device_fault enabled (fault_report)
 static pthread_mutex_t g_init_mu = PTHREAD_MUTEX_INITIALIZER;

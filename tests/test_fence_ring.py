@@ -46,7 +46,12 @@ class FenceRing(unittest.TestCase):
         self.assertTrue(any(run.returncode for run in self.runs(source.replace(WAITS, "    "), range(1, 4))))
 
     def test_framegen_teardown(self) -> None:
-        source = (ROOT / "engine/gfx/vk_android/vka_framegen.c").read_text("utf8")
+        rs = (ROOT / "crates/rt-vk-backend/src/framegen/host_state.rs").read_text("utf8")
+        self.assertIn("pub(crate) fn teardown_can_run(", rs)
+        self.assertIn("1_000_000_000", rs)
+        fg_rs = (ROOT / "crates/rt-vk-backend/src/diag/host/framegen.rs").read_text("utf8")
+        self.assertIn("teardown_can_run(has_state, now_ns(), &mut fg.retry_teardown, queue_idle)", fg_rs)
+        source = (ROOT / "archive/c-reference/engine/gfx/vk_android/vka_framegen.c").read_text("utf8")
         with tempfile.TemporaryDirectory() as tmp:
             code = between(source, "static uint64_t retry_teardown;", "// An output as a vka_img")
             (Path(tmp) / "teardown.inc").write_text(code, encoding="utf8")

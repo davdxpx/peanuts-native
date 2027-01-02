@@ -12,10 +12,6 @@ DIAG = ROOT / 'crates/rt-vk-backend/src/diag'
 # getenv readers of a live-table switch that run once, at start (the switch is not live there, and never was)
 START_ONLY = {
     ('engine/host/loader.c', 'DM_VK_PICTURE_ASPECT'),            # the aspect plan, when main is loaded
-    ('engine/gfx/vk_android/vka_framegen.c', 'DM_LSFG'),          # settings_init: the start's settings; live lines go through nxhost_framegen_set
-    ('engine/gfx/vk_android/vka_framegen.c', 'DM_LSFG_MULT'),
-    ('engine/gfx/vk_android/vka_framegen.c', 'DM_LSFG_TARGET'),
-    ('engine/gfx/vk_android/vka_framegen.c', 'DM_LSFG_FLOW'),
 }
 
 
@@ -52,12 +48,12 @@ class LiveEnvReaders(unittest.TestCase):
             self.assertIsNone(re.search(r'\b(setenv|unsetenv|putenv|set_var|remove_var)\s*\(', text), f)
 
     def test_a_control_line_starts_from_frame_generations_own_defaults(self):
-        ctl, fg = (f.read_text(encoding='utf-8') for f in (DIAG / 'host/live.rs', VK / 'vka_framegen.c'))
+        ctl, fg = (f.read_text(encoding='utf-8') for f in (DIAG / 'host/live.rs', DIAG / 'host/framegen.rs'))
         start = ctl[ctl.index('fn at_start() -> Self {'):]
         line = ctl[ctl.index('fn take(&mut self, key: &CStr, value: &CStr) -> bool {'):]
-        for key, name in (('MULT', 'g_mult'), ('TARGET', 'g_target'), ('FLOW', 'g_flow')):
-            own = re.search(r'static _Atomic int g_on = -1,[^;]*\b' + name + r'(?: = (\d+))?[,;]', fg)
-            default = own.group(1) or '0'
+        for key, name in (('MULT', 'G_MULT'), ('TARGET', 'G_TARGET'), ('FLOW', 'G_FLOW')):
+            own = re.search(r'static ' + name + r': AtomicI32 = AtomicI32::new\((\d+)\);', fg)
+            default = own.group(1)
             self.assertEqual(re.search(r'number\(c"DM_LSFG_' + key + r'", (\d+)\)', start).group(1), default, key)
             self.assertEqual(re.search(r'b"DM_LSFG_' + key + r'" => self\.\w+ = number\((\d+)\)', line).group(1), default, key)   # "env KEY=" gives the same back
 

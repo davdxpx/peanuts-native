@@ -148,7 +148,6 @@ LF_CHECK_ROOTS = [
     "engine/include/pn_rendergraph.h",
     "engine/include/pn_core_host_api.h",
     "engine/include/pn_rt_env.h",
-    "engine/gfx/vk_android/vka_framegen.c",
     "engine/gfx/vk_android/vk_android.h",
     "engine/gfx/vk_android/vka_tex.c",
     "engine/gfx/vk_android/lsfg/lsfg.h",

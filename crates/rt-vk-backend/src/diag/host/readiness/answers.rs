@@ -111,7 +111,7 @@ pub const LIBRARY_FEATURES: (i32, &str) = (1_000_320_000, "graphicsPipelineLibra
 
 pub const PROPERTIES_11: (i32, &str) = (
     50,
-    "uuids*10 rest*2 subgroupSize subgroupSupportedStages rest*16",
+    "uuids*10 rest*2 subgroupSize subgroupSupportedStages subgroupSupportedOperations rest*15",
 );
 pub const PROPERTIES_13: (i32, &str) = (
     54,

@@ -648,6 +648,77 @@ pub unsafe extern "C" fn pn_vkb_fg_dump_path(
     write_cstr(out, cap, &text);
 }
 
+/// Resolves the active frame-generation crop rectangle in window-texture pixels.
+///
+/// When `has_rsc` is true and a valid crop is given, `rs_rect` converts it into scaled-image
+/// pixels; if conversion reports an empty or invalid region, it falls back to the full texture
+/// `[0, 0, w, h]`.
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+pub(crate) fn resolve_crop(
+    crop: Option<[c_int; 4]>,
+    w: u32,
+    h: u32,
+    has_rsc: bool,
+    rs_rect: impl FnOnce(&mut c_int, &mut c_int, &mut c_int, &mut c_int) -> bool,
+) -> [c_int; 4] {
+    let (mut cx, mut cy, mut cw, mut ch) = (0, 0, w as c_int, h as c_int);
+    let valid = match crop {
+        Some(c) if c[2] > 0 && c[3] > 0 => {
+            cx = c[0];
+            cy = c[1];
+            cw = c[2];
+            ch = c[3];
+            true
+        }
+        _ => false,
+    };
+    if has_rsc && valid && !rs_rect(&mut cx, &mut cy, &mut cw, &mut ch) {
+        return [0, 0, w as c_int, h as c_int];
+    }
+    [cx, cy, cw, ch]
+}
+
+/// Whether frame generation should pre-wait for `fence` on the CPU before taking `V.qmu`.
+///
+/// On Turnip/KGSL a submission waiting for a still-pending timeline value can block inside
+/// `vkQueueSubmit` with `V.qmu` held. Disabled when `DM_VK_PRESENT_PREWAIT=0`, when no fence is
+/// pending, when the GPU is already hung, or when `fence > tl_queued`.
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+pub(crate) fn should_prewait(fence: u64, hung: bool, prewait_cfg: c_int, tl_queued: u64) -> bool {
+    fence != 0 && !hung && prewait_cfg != 0 && fence <= tl_queued
+}
+
+/// One-second backoff gate for retrying frame-generation chain teardown after a busy queue.
+#[cfg_attr(
+    not(any(target_os = "android", feature = "c-host", test)),
+    allow(dead_code)
+)]
+pub(crate) fn teardown_can_run(
+    has_state: bool,
+    now_ns: u64,
+    retry_at: &mut u64,
+    queue_idle: impl FnOnce() -> bool,
+) -> bool {
+    if !has_state {
+        return true;
+    }
+    if now_ns < *retry_at {
+        return false;
+    }
+    if !queue_idle() {
+        *retry_at = now_ns.saturating_add(1_000_000_000);
+        return false;
+    }
+    *retry_at = 0;
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1112,5 +1183,81 @@ mod tests {
                 VKA_FG_ASK_AUTO
             );
         }
+    }
+
+    #[test]
+    fn resolve_crop_scales_or_falls_back_to_full_texture() {
+        let mut called = false;
+        assert_eq!(
+            resolve_crop(None, 1280, 720, true, |_, _, _, _| {
+                called = true;
+                false
+            }),
+            [0, 0, 1280, 720]
+        );
+        assert!(!called);
+        assert_eq!(
+            resolve_crop(Some([10, 20, 0, 720]), 1280, 720, true, |_, _, _, _| {
+                called = true;
+                false
+            }),
+            [0, 0, 1280, 720]
+        );
+        assert!(!called);
+        assert_eq!(
+            resolve_crop(Some([10, 20, 640, 360]), 1280, 720, false, |_, _, _, _| {
+                called = true;
+                false
+            }),
+            [10, 20, 640, 360]
+        );
+        assert!(!called);
+        assert_eq!(
+            resolve_crop(Some([10, 20, 640, 360]), 1920, 1080, true, |x, y, w, h| {
+                *x = 15;
+                *y = 30;
+                *w = 960;
+                *h = 540;
+                true
+            }),
+            [15, 30, 960, 540]
+        );
+        assert_eq!(
+            resolve_crop(Some([10, 20, 640, 360]), 1920, 1080, true, |x, y, w, h| {
+                *x = 0;
+                *y = 0;
+                *w = 0;
+                *h = 0;
+                false
+            }),
+            [0, 0, 1920, 1080]
+        );
+    }
+
+    #[test]
+    fn should_prewait_enforces_turnip_kgsl_policy_gate() {
+        assert!(!should_prewait(0, false, -1, 10));
+        assert!(!should_prewait(5, true, -1, 10));
+        assert!(!should_prewait(5, false, 0, 10));
+        assert!(!should_prewait(11, false, -1, 10));
+        assert!(should_prewait(10, false, -1, 10));
+        assert!(should_prewait(5, false, 1, 10));
+    }
+
+    #[test]
+    fn teardown_can_run_backs_off_for_one_second_when_busy() {
+        let mut retry_at = 0u64;
+        assert!(teardown_can_run(false, 100, &mut retry_at, || {
+            panic!("must not poll idle without state");
+        }));
+        assert!(!teardown_can_run(true, 1_000, &mut retry_at, || false));
+        assert_eq!(retry_at, 1_000_001_000);
+        assert!(!teardown_can_run(true, 500_000_000, &mut retry_at, || {
+            panic!("must honor backoff");
+        }));
+        assert!(teardown_can_run(true, 1_000_001_000, &mut retry_at, || {
+            true
+        }));
+        assert_eq!(retry_at, 0);
     }
 }

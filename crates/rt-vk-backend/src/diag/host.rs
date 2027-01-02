@@ -10,6 +10,7 @@ mod dlss;
 mod draw_filters;
 mod enc_ops;
 mod frame_replay;
+mod framegen;
 mod fsr3;
 mod gl;
 mod hal_state;

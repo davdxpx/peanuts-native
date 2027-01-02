@@ -149,7 +149,7 @@ pub(super) struct RenderingAttachment {
 
 /// `VkPhysicalDeviceFeatures2`
 #[repr(C)]
-pub(super) struct Features {
+pub(crate) struct Features {
     pub stype: i32,
     pub next: *mut c_void,
     /// `VkPhysicalDeviceFeatures`, a word each, in its order.

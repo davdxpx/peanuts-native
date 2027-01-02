@@ -22,13 +22,15 @@ class TestVulkan(unittest.TestCase):
         # Check both constraints together for these three translation units.
         baseline = VK.parents[2] / "scripts/c_subsystem_baseline.json"
         limits = json.loads(baseline.read_text(encoding="utf-8"))["files"]
-        for name in ("vka_present.c", "vka_framegen.c", "vka_tex.c"):
+        for name in ("vka_present.c", "vka_tex.c"):
             with self.subTest(name=name):
                 source_file = VK / name
                 limit = limits[source_file.relative_to(VK.parents[2]).as_posix()]
                 ceiling = limit["ceiling"] if isinstance(limit, dict) else limit
                 self.assertLessEqual(len(source_file.read_bytes().splitlines()), ceiling)
                 self.assertNotIn(b'"vka_slot.h"', source_file.read_bytes())
+        self.assertFalse((VK / "vka_framegen.c").exists())
+        self.assertNotIn("engine/gfx/vk_android/vka_framegen.c", limits)
 
     @unittest.skipUnless(shutil.which("rustc"), "requires rustc")
     def test_present_slot_failures(self):
@@ -41,8 +43,8 @@ class TestVulkan(unittest.TestCase):
             exe = Path(tmp) / "test.exe"
             subprocess.run(["rustc", "--edition=2024", "--test", "-Adead_code", str(path), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
-        for name in ("vka_framegen.c", "vka_present.c"):
-            self.assertIn("!pn_vkb_slot_create(", (VK / name).read_text(encoding="utf-8"))
+        self.assertIn("!pn_vkb_slot_create(", (VK / "vka_present.c").read_text(encoding="utf-8"))
+        self.assertIn("pn_vkb_slot_create(", (VK.parents[2] / "crates/rt-vk-backend/src/diag/host/framegen.rs").read_text(encoding="utf-8"))
 
     def test_allocation(self):
         program = r"""
