@@ -45,18 +45,23 @@ impl IdTech6Group {
     }
 }
 
+/// Splits `<base>_<ascii-digits>` and parses the numeric suffix into `T`.
+fn split_numeric_suffix<T: std::str::FromStr>(stem: &str) -> Option<(&str, T)> {
+    let (base, num) = stem.rsplit_once('_')?;
+    if num.is_empty() || !num.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((base, num.parse::<T>().ok()?))
+}
+
 /// Parses `<prefix>.index`, `<prefix>.pindex`, or `<prefix>_<digits>.pindex` -> `(prefix, ver)`.
 pub(super) fn parse_index_name(rel: &str) -> Option<(&str, u32)> {
     if let Some(prefix) = rel.strip_suffix(".index") {
         return Some((prefix, 0));
     }
     let stem = rel.strip_suffix(".pindex")?;
-    if let Some((base, num)) = stem.rsplit_once('_')
-        && !num.is_empty()
-        && num.bytes().all(|b| b.is_ascii_digit())
-        && let Ok(ver) = num.parse::<u32>()
-    {
-        return Some((base, ver));
+    if let Some(pair) = split_numeric_suffix(stem) {
+        return Some(pair);
     }
     Some((stem, 1))
 }
@@ -67,12 +72,8 @@ pub(super) fn parse_data_name(rel: &str) -> Option<(&str, u8)> {
         return Some((prefix, 0));
     }
     let stem = rel.strip_suffix(".patch")?;
-    if let Some((base, num)) = stem.rsplit_once('_')
-        && !num.is_empty()
-        && num.bytes().all(|b| b.is_ascii_digit())
-        && let Ok(pnum) = num.parse::<u8>()
-    {
-        return Some((base, pnum));
+    if let Some(pair) = split_numeric_suffix(stem) {
+        return Some(pair);
     }
     Some((stem, 1))
 }
@@ -623,6 +624,12 @@ mod tests {
         .unwrap();
         std::fs::write(base.join("other.index"), b"NOT_SER_MAGIC_BYTES_HERE").unwrap();
         std::fs::write(base.join("other.resources"), b"dummy").unwrap();
+        std::fs::write(
+            base.join("false_positive.index"),
+            b"\x05SERnot_a_real_idtech6_index",
+        )
+        .unwrap();
+        std::fs::write(base.join("false_positive.resources"), b"dummy").unwrap();
 
         let mut out = ShaderCollector::new(SplitConfig::default());
         let res = scan_directory(&tmp, &mut out, 64 * 1024 * 1024);

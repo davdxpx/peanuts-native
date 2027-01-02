@@ -2931,7 +2931,9 @@ fn scan_directory_file_list(
         check_blob_limit(idx_rel, idx_meta.len(), max_blob_bytes)?;
         let idx_bytes = std::fs::read(idx_path)?;
         let idx_label = format!("/{idx_rel}");
-        let parsed = idtech6::parse_index(&idx_bytes, &idx_label)?;
+        let Ok(parsed) = idtech6::parse_index(&idx_bytes, &idx_label) else {
+            continue;
+        };
         let by_data = idtech6::group_shader_entries(&parsed);
         group.insert_all_members(&mut paired_idtech6);
         for (pnum, ents) in by_data {
@@ -3198,7 +3200,9 @@ pub fn scan_switch_romfs<R: Read + Seek>(
         let mut idx_bytes = vec![0u8; idx_entry.size as usize];
         romfs.open_entry(idx_entry)?.read_exact(&mut idx_bytes)?;
         let idx_label = format!("/{idx_rel}");
-        let parsed = idtech6::parse_index(&idx_bytes, &idx_label)?;
+        let Ok(parsed) = idtech6::parse_index(&idx_bytes, &idx_label) else {
+            continue;
+        };
         let by_data = idtech6::group_shader_entries(&parsed);
         group.insert_all_members(&mut paired_idtech6);
         for (pnum, ents) in by_data {
@@ -3779,7 +3783,9 @@ fn scan_nup_files<R: Read + Seek>(
             }
             None => format!("/{idx_rel}"),
         };
-        let parsed = idtech6::parse_index(&idx_bytes, &idx_label)?;
+        let Ok(parsed) = idtech6::parse_index(&idx_bytes, &idx_label) else {
+            continue;
+        };
         let by_data = idtech6::group_shader_entries(&parsed);
         group.insert_all_members(&mut paired_idtech6);
         for (pnum, ents) in by_data {
